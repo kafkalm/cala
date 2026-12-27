@@ -213,12 +213,43 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     wait_for(lambda: finding('Login fails',118))
     feed(b,'old-cjk','每次保存草稿都会直接闪退')
     wait_for(lambda: finding('保存草稿后闪退',1))
+    def calls():
+        return [json.loads(line) for line in trace.read_text().splitlines()]
     for report in ['Historical login regression','每次保存草稿都会直接闪退']:
-        calls = [json.loads(line) for line in trace.read_text().splitlines()]
-        assert [c['count'] for c in calls if c['report'] == report] == [32]
+        assert [c['count'] for c in calls() if report in c['reports']] == [32]
     evidence = radar('evidence','inspiration',f['id'])['evidence']
     assert len(evidence) == 118 and evidence[-1]['external_id'] == 'historical'
     assert len({(e['source_id'], e['external_id']) for e in evidence}) == 118
+    # A burst can span multiple scheduler ticks. Every call gets a disjoint input.
+    with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
+        def burst(prefix, texts):
+            for i,text in enumerate(texts):
+                feed(a if i%2 else b, prefix+str(i), text)
+        def settled(prefix):
+            return db.execute("SELECT e.external_id,e.analyzed,e.error,f.title FROM radar_evidence e "
+                              "LEFT JOIN radar_findings f ON f.id=e.finding WHERE e.external_id LIKE ? ORDER BY e.rowid",
+                              [prefix+'%']).fetchall()
+        start_call=len(calls())
+        texts=[['Login failed','Please add PDF export','Thanks!'][i%3]+' #'+str(i) for i in range(100)]
+        burst('batch-',texts)
+        wait_for(lambda: all(row[1] for row in settled('batch-')))
+        batches = calls()[start_call:]
+        assert [len(c['reports']) for c in batches] == [20]*5, batches
+        assert len({c['pid'] for c in batches})==5
+        assert sorted(r for c in batches for r in c['reports'])==sorted(texts)
+        assert [row[3] for row in settled('batch-')]==[['Login fails','Export as PDF',None][i%3] for i in range(100)]
+        print('PASS: 100 reports, 5 Agent sessions, correct grouping across sources')
+        start_call=len(calls())
+        burst('partial-', ['Thanks!', 'incomplete', 'Add PDF export'])
+        wait_for(lambda: settled('partial-')[1][2])
+        assert [row[1] for row in settled('partial-')]==[1,0,1]
+        Path(str(trace)+'.retry').touch()
+        db.execute("UPDATE radar_evidence SET retry_at=unixepoch() WHERE external_id='partial-1'")
+        db.commit()
+        wait_for(lambda: settled('partial-')[1][1])
+        assert [c['reports'] for c in calls()[start_call:]]==[['Thanks!', 'incomplete', 'Add PDF export'],['incomplete']]
+        assert settled('partial-')[1][2:]==(None,'Login fails')
+        print('PASS: incomplete response only retries missing evidence')
     # Each slow mailbox has its own local endpoint. Hold the TLS handshakes
     # open to check actual concurrency, not just how many tasks were scheduled.
     listeners = []

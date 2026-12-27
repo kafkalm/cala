@@ -694,9 +694,15 @@ The Core polls enabled sources from binding time, approximately once a minute. I
 | `feishu` | Group chat ID (`oc_…`) | Select a Space connection with optional source field `account`; it defaults to the Space's preferred available Feishu account. Its bot must belong to the group and be granted access to group message history, including messages without a mention. Collects user text messages. |
 | `push` | Adapter or feed name | Submit messages to the authenticated messages endpoint. |
 
-Each classification uses the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task. A failed turn or invalid decision leaves the report queued for retry.
+Radar batches pending reports across sources within one Project. A batch becomes eligible when the oldest report has waited about two seconds, 20 reports are ready, or a retry is due. Core takes up to 20 in arrival order, splitting earlier at an estimated 12,000 tokens of report text. Each report is capped at 12,000 characters. A single report over the token budget runs alone.
 
-The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Each classification attempt sends one Agent prompt with at most 32 candidates. Core keeps the eight newest findings and ranks all other Project titles locally using word and CJK character overlap, with recency breaking ties. Older paraphrases without shared terms can be missed. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
+Each batch uses one prompt in a temporary Session with the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task.
+
+The model groups reports by issue or request, matches groups to existing findings, and marks unrelated reports for dismissal. Each report retains its original source and external ID. Core saves valid decisions and retries only reports with missing, duplicate, or invalid decisions after two minutes. A failed turn or unreadable response retries the whole batch. When another batch creates findings concurrently, Core can recheck proposed new titles once against the updated candidates.
+
+Each prompt includes up to 32 findings from the same Project, including archived and started findings. Core keeps the eight newest findings. Reports take turns selecting the remaining candidates by word and CJK character overlap with the title, with recency breaking ties. Older paraphrases without shared terms can be missed.
+
+Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
 
 ### Topic and Task cards in snapshots
 
