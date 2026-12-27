@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import { Globe, ChevronRight, LoaderCircle, Network, Plus, X } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { workspaceError, type WorkspaceApi } from '../../api/workspace';
@@ -39,13 +40,15 @@ export function RemoteAccess({ api, revision }: { api: WorkspaceApi; revision: n
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const result = await api<Routes>('remoteRoutes');
+        const result = await readStatus(() => api<Routes>('remoteRoutes'), () => active);
         if (!active) return;
         setRoutes(result);
         setError('');
         if (result.relay) timer = setTimeout(load, 5000);
       } catch (e) {
-        if (active) setError(routeError(e));
+        if (!active) return;
+        setError(routeError(e));
+        timer = setTimeout(load, 5000);
       }
     }
     void load();
@@ -74,15 +77,18 @@ export function RemoteAccess({ api, revision }: { api: WorkspaceApi; revision: n
         )}
       </header>
       <div className="settings-list">
-        {error ? (
+        {error && (
           <p role="alert" className="settings-error">
             {error}
           </p>
-        ) : !routes || available.length === 2 ? (
-          <div className="settings-row route-empty">
-            <Globe size={20} aria-hidden="true" />
-            {t(routes ? 'routeNotSet' : 'loading')}
-          </div>
+        )}
+        {!routes || available.length === 2 ? (
+          !error && (
+            <div className="settings-row route-empty">
+              <Globe size={20} aria-hidden="true" />
+              {t(routes ? 'routeNotSet' : 'loading')}
+            </div>
+          )
         ) : (
           types.map((kind) => {
             const route = routes[kind];
@@ -95,8 +101,8 @@ export function RemoteAccess({ api, revision }: { api: WorkspaceApi; revision: n
                   <strong>{kind === 'relay' ? 'Relay' : 'HTTPS'}</strong>
                   <small title={route.url}>{new URL(route.url).host}</small>
                 </span>
-                <span className="route-state" data-connected={route.connected} role="status">
-                  {t(kind === 'https' ? 'routeConfigured' : route.connected ? 'connected' : 'disconnected')}
+                <span className="route-state" data-connected={error ? undefined : route.connected} role="status">
+                  {t(kind === 'https' ? 'routeConfigured' : error ? 'cached' : route.connected ? 'connected' : 'disconnected')}
                 </span>
               </>
             );

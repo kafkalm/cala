@@ -108,6 +108,11 @@ function qualify(row: Args, src: Node, home: string) {
 function compare(a: Args, b: Args) {
   return a.at - b.at || a.owner.localeCompare(b.owner) || a.seq - b.seq;
 }
+function accessLost(error: unknown) {
+  const status = (error as {status?:number})?.status;
+  return status === 401 || status === 403 || status === 404;
+}
+
 const lists = new Set(['botActivity', 'botFiles', 'botSchedules', 'botClientActions']);
 const details = new Set([
   'botFile',
@@ -186,6 +191,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   }
   const cursors: Cursor | undefined = typeof input.before === 'string' ? JSON.parse(input.before) : undefined;
   const next: Cursor = {};
+  const revoked = new Set<string>();
   const pages = await Promise.all(
     sources.map(async (src) => {
       const hostId = src.host_id === local ? '' : src.host_id;
@@ -210,8 +216,10 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
       try {
         page = await api<Args>(op, req);
       } catch (e) {
-        if (!hostId) throw e;
         if (cursors) throw e;
+        const denied = accessLost(e);
+        if (!hostId && (denied || op !== 'botActivity' || sources.length === 1)) throw e;
+        if (denied) revoked.add(src.host_id);
         return;
       }
       // Fill each independent gap before advancing that source's watermark.
@@ -252,7 +260,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     versions: Object.fromEntries(good.map((p) => [p.owner, p.version])),
     watermarks: Object.fromEntries(good.map((p) => [p.owner, p.watermark])),
     changes: good.flatMap((p) => p.changes ?? []),
-    sources: [local, ...d.targets.map((t) => t.host_id)],
+    sources: [local, ...d.targets.map((t) => t.host_id)].filter(id => !revoked.has(id)),
   };
 }
 
@@ -262,11 +270,16 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
     if (op === 'snapshot' || op === 'spaces') {
       const d = await directory(api);
       if (!d?.personal || (op === 'snapshot' && d.available !== false)) return api<T>(op, args);
+      const unavailable: Args[] = [];
       const parts = await Promise.all(
         [d, ...d.targets]
-          .filter((t) => t.available !== false)
           .map(async (t) => {
             const hostId = t === d ? '' : t.host_id;
+            const offline = { host_id: hostId, name: t.name || t.host_id, state: 'unavailable', available: false, stale: true };
+            if (t.available === false) {
+              unavailable.push(offline);
+              return;
+            }
             try {
               return await api<any>(op === 'spaces' ? 'spaces' : 'directSnapshot', {
                 ...(args as Args),
@@ -275,6 +288,7 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
               });
             } catch (e) {
               if (!hostId) throw e;
+              if (!accessLost(e)) unavailable.push(offline);
             }
           }),
       );
@@ -289,6 +303,8 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
       const board: Args = { snapshot_at: Math.max(...live.map((s) => s.snapshot_at)) };
       for (const k of ['projects', 'topics', 'tasks', 'requests', 'devices', 'unavailable'])
         board[k] = live.flatMap((s) => s[k]);
+      board.unavailable.push(...unavailable);
+      board.devices.push(...unavailable);
       return board as T;
     }
     if (!op.startsWith('bot')) {

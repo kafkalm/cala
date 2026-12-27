@@ -2,6 +2,7 @@ import { uiText } from '../../i18n/catalog.cjs';
 import {
   boardTaskStatus,
   isUnread,
+  needsMerge,
   type BoardProgress,
   type Snapshot,
   type TopicGit,
@@ -15,7 +16,6 @@ function mergeDetail(git: TopicGit): string {
   if (git.state === 'dirty') return uiText('gitDirty');
   if (git.state === 'pending') return uiText('gitAwaitingMerge', { branch });
   if (git.state === 'unpushed') return uiText('gitUnpushed', { branch });
-  if (git.state === 'unknown') return uiText('gitUnknown');
   return uiText('pendingMerge');
 }
 
@@ -143,12 +143,12 @@ export function projectPeekItems(
     }
 
     if (topic.status === 'done') {
-      if (topic.git && !['merged', 'checking'].includes(topic.git.state)) {
+      if (topic.git && needsMerge(topic.git)) {
         merge.push({
           id: topic.id,
           kind: 'merge',
           title: topic.title,
-          detail: mergeDetail(topic.git),
+          detail: mergeDetail(topic.git) + (topic.git.stale ? ` · ${uiText('cached')}` : ''),
         });
         continue;
       }

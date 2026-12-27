@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useId,useState} from 'react';
 import {Check,LoaderCircle,RefreshCw,X} from 'lucide-react';
@@ -46,14 +47,15 @@ export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Pro
     let stopped=false,timer:ReturnType<typeof setTimeout>;
     const args={id,draft:!account};
     setState({phase:'starting'});
+    const statusRead=()=>readStatus(()=>api<ScanState>('feishuStatus',args),()=>!stopped);
     async function begin(){
       if(draftId&&!revision){
-        const status=await api<ScanState>('feishuStatus',args);
+        const status=await statusRead();
         if(!['idle','error'].includes(status.phase))return status;
       }
       // The desktop menu can target the seeded account before its first grant.
       if(fromMenu){
-        const catalog=await api<{feishu:{id:string}[]}>('connectionCatalog');
+        const catalog=await readStatus(()=>api<{feishu:{id:string}[]}>('connectionCatalog'),()=>!stopped);
         args.draft=!catalog.feishu.some(row=>row.id===account);
       }
       if(stopped)return;
@@ -67,7 +69,7 @@ export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Pro
         setState(row);
         if(row.phase==='connected')timer=setTimeout(()=>done.current(),650);
         else if(!['error','external','idle'].includes(row.phase))
-          timer=setTimeout(()=>void read(api('feishuStatus',args)),900);
+          timer=setTimeout(()=>void read(statusRead()),900);
       }catch(e){if(!stopped)setState({phase:'error',message:workspaceError(e)})}
     }
     void read(start);

@@ -13,7 +13,7 @@ const failureLimit=3;
 
 export function quotaRoster(key:string){
  let saved:SavedQuota[]=[];
- try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+ if(key)try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
 
  // A failed request affects every known account. A successful catalog remains
  // authoritative for removals, unsupported providers and account changes.
@@ -34,7 +34,7 @@ export function quotaRoster(key:string){
   saved=rows.filter(visibleQuota).map(({id,name,agents,builtin,quota,failures,lastFailure})=>({
    id,name:builtin?agentNames[agents[0]]:name,agents,quota,failures,lastFailure,
   }));
-  try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
+  if(key)try{localStorage.setItem(key,JSON.stringify(saved))}catch{}
   return rows;
  }
  return {current:()=>saved,update};
@@ -44,7 +44,9 @@ export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,en
  const [result,setResult]=useState<{hostId?:string;rows:Row[];error?:string;loading:boolean}>({rows:[],loading:true});
  const [revision,reload]=React.useReducer((v:number)=>v+1,0);
  const key=includeNative?scopedKey('cala.quota.'+hostId):'';
- const roster=React.useMemo(()=>key?quotaRoster(key):null,[key]);
+ // Settings share the failure policy without persisting a second account list.
+ const track=includeNative||(enabled&&!!source&&source!=='api');
+ const roster=React.useMemo(()=>track?quotaRoster(key):null,[track,key,hostId,source]);
  useEffect(()=>{
   if(!enabled){
    if(roster)setResult({hostId,rows:roster.current(),loading:false});
@@ -58,12 +60,16 @@ export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,en
     const {providers}=await api<{providers:Row[]}>('providerUsage',{hostId,source,includeNative,refresh});
     if(active)setResult({hostId,rows:roster?.update(providers)??providers,loading:false});
    }catch(e){
-    if(active)setResult({hostId,rows:roster?.update()??[],loading:false,error:String(e)});
+    if(active){
+     const saved=roster?.update();
+     setResult(prev=>({hostId,rows:saved??(prev.hostId===hostId?prev.rows:[]),loading:false,error:String(e)}));
+    }
    }
    if(active&&roster)schedule();
   };
   const schedule=()=>{
    const retry=roster?.current().some(row=>row.failures&&row.failures<failureLimit);
+   if(!retry&&!includeNative)return;
    timer=setTimeout(()=>{if(document.hidden)schedule();else void read(false)},retry?30_000:180_000);
   };
   void read(revision>0);

@@ -16,6 +16,17 @@ function merge<T extends { id: string; seq: number; at: number; owner?: string }
   );
 }
 
+// A missing version means the host is still paired but did not answer.
+// A successful empty page (or a removed device) must clear its old data.
+function missingSources(page: ChatPage) {
+  return new Set(page.sources?.filter(id => !Object.hasOwn(page.versions ?? {}, id)));
+}
+
+export function mergeUnread(previous: string[], page: ChatPage, missing = missingSources(page)) {
+  const incoming = page.unread ?? [];
+  return missing.size ? incoming.concat(previous.filter(id => missing.has(ownerOf(id)))) : incoming;
+}
+
 type Conversation = {
   entries: Entry[];
   jobs: Job[];
@@ -161,15 +172,16 @@ export function useConversation(visible: boolean) {
       }
     }
     function subscribe(snapshot: ChatPage) {
-      setUnread(snapshot.unread ?? []);
+      const missing = missingSources(snapshot);
+      setUnread(previous => mergeUnread(previous, snapshot, missing));
       versions = snapshot.versions ?? { '': snapshot.version };
       for (const source of cursors.keys()) {
-        if (source in versions) continue;
+        if (source in versions || missing.has(source)) continue;
         cursors.delete(source);
         replies.update(source, {});
       }
       for (const source of Object.keys(versions)) void watch(source);
-      if (!Object.keys(versions).length) timer = setTimeout(update, 2400);
+      if (missing.size || !Object.keys(versions).length) timer = setTimeout(update, 2400);
     }
     async function update() {
       if (!alive || document.hidden) return;
@@ -196,7 +208,11 @@ export function useConversation(visible: boolean) {
           ...(old.watermarks ? { changes: old.watermarks } : {}),
         });
         if (!alive) return;
-        const active = latest.active ?? [];
+        const missing = missingSources(latest);
+        const active = [
+          ...(latest.active ?? []),
+          ...old.active.filter(job => job.owner && missing.has(job.owner)),
+        ];
         const pages = [latest];
         // An inactive tab can miss several entire pages. Reconnect both ends
         // before publishing the new tail so no results vanish between them.
@@ -215,6 +231,7 @@ export function useConversation(visible: boolean) {
             .filter(
               (e) =>
                 e.flow &&
+                (!e.owner || (latest.sources?.includes(e.owner) && !missing.has(e.owner))) &&
                 (e.pending || ['queued', 'next'].includes(e.data?.dispatch || '')) &&
                 !ids.has(e.id) &&
                 (!active.some((j) => j.id === e.flow && j.state === e.state) ||

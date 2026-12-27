@@ -301,7 +301,8 @@ export function useSession(
             : next,
         );
       },
-      () => setContextUsage(null),
+      // A failed metrics read says nothing about the current context.
+      () => {},
       10000,
     );
     return () => {

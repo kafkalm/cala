@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import React,{useCallback,useEffect,useState} from 'react';
 import {ChevronDown,LoaderCircle,Plus,RefreshCw} from 'lucide-react';
 import {Collapsible} from '@base-ui/react/collapsible';
@@ -71,7 +72,7 @@ function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;pic
     setLoading(true);setError('');
     async function read(attempt=0){
       try{
-        const result=await api<Catalog>('connectionCatalog',{profiles:true});
+        const result=await readStatus(()=>api<Catalog>('connectionCatalog',{profiles:true}),()=>active);
         if(!active)return;
         setCatalog(result);
         if(attempt<5&&result.feishu.some(row=>row.profile_pending))

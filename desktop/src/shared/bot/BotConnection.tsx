@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import { useCallback, useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { workspaceApi, workspaceError, type WorkspaceApi } from '../../api/workspace';
@@ -27,7 +28,7 @@ function SlackConnection({ api, request }: { api: WorkspaceApi; request: Connect
           connected = true;
           request.finish({ status: 'applied', actual: 'connected' });
         } else if (!status.running) throw Error(t('connectionFailed'));
-        else timer = setTimeout(() => void check(api('slackStatus', { id })), 900);
+        else timer = setTimeout(() => void check(readStatus(() => api<SlackStatus>('slackStatus', { id }), () => active)), 900);
       } catch (e) {
         if (active) {
           setAttempt(0);
