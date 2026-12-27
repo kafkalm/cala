@@ -124,7 +124,7 @@ def check(root):
         assert unavailable.pop('failed_at_ms')>0
         assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}
         assert calls.read_text().splitlines()==['query','query']
-        print('PASS: Claude /usage is independent per profile before any session, and failed refresh clears the meter')
+        print('PASS: Claude /usage is independent per profile before any session, and failed refresh has a distinct timestamp')
 
         fixed, automatic = task(False), task(True)
         for id in (fixed,automatic):

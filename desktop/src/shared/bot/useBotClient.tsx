@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
@@ -273,14 +274,14 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       timer: ReturnType<typeof setTimeout>,
       busy = false;
     async function check() {
-      if (!active || document.hidden || busy) return;
+      if (!active || displayPaused() || busy) return;
       busy = true;
       clearTimeout(timer);
       try {
         const page = await api<{ items: Command[]; active: boolean }>('botClientActions', {
           client_id: clientId,
         });
-        if (!active || document.hidden) return;
+        if (!active || displayPaused()) return;
         const w = current.current.workspace;
         // Inline connections belong to their own messages and never move the window.
         const occupied = new Set<string>();

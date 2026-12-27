@@ -1,3 +1,4 @@
+import { displayPaused } from '../../shared/spaces/workspacePolling';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Diamond, LoaderCircle, X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
@@ -81,7 +82,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
   useLayoutEffect(() => {
     if (files === panel || !visible || props.obscured) return;
     let cancelled = false;
-    const current = () => !cancelled && !document.hidden && document.hasFocus();
+    const current = () => !cancelled && !displayPaused() && document.hasFocus();
     function reveal() {
       if (!current()) return;
       const path = files.active;

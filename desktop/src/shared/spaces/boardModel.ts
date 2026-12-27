@@ -45,7 +45,7 @@ export type Snapshot = {
   requests?: (SessionRequestData & { task_id: string; status: string })[];
   unavailable?: { host_id: string; name: string; state: string }[];
   snapshot_at?: number;
-  projects: (TopicProject & { radar_pending?: number })[];
+  projects: (TopicProject & { hostId?: string; radar_pending?: number })[];
   topics: {
     git?: TopicGit;
     source_summary?: SourceSummary;
@@ -67,6 +67,31 @@ export type Snapshot = {
   }[];
   tasks: (ExecutionTask & { file_request?: import('../session/filePanels').FileRequest })[];
 };
+// Only carry forward hosts explicitly reported unavailable. An absent host may
+// have been unpaired, and a successful empty snapshot means real removals.
+export function retainUnavailable(next: Snapshot, previous?: Snapshot): Snapshot {
+  if (!previous || !next.unavailable?.length) return next;
+  const missing = new Map(next.unavailable.map(device => [device.host_id, device]));
+  // Core can already have supplied its own offline copy.
+  for (const project of next.projects) missing.delete(project.hostId ?? '');
+  const projects = previous.projects.filter(p => missing.has(p.hostId ?? ''));
+  if (!projects.length) return next;
+  const hosts = new Map(projects.map(p => [p.id, missing.get(p.hostId ?? '')!]));
+  const topics = previous.topics.filter(t => hosts.has(t.project_id)).map(t => ({
+    ...t, device: { name: hosts.get(t.project_id)!.name, ...t.device, state: 'offline', stale: true },
+  }));
+  const topicIds = new Set(topics.map(t => t.id));
+  const tasks = previous.tasks.filter(t => topicIds.has(t.topic_id));
+  const taskIds = new Set(tasks.map(t => t.id));
+  return {
+    ...next,
+    projects: next.projects.concat(projects),
+    topics: next.topics.concat(topics),
+    tasks: next.tasks.concat(tasks),
+    requests: (next.requests ?? []).concat((previous.requests ?? []).filter(r => taskIds.has(r.task_id))),
+  };
+}
+
 // Apply metrics only to mounted rows. Searches, project totals and pending
 // requests keep using the same structural index between full snapshots.
 export function cardProgress(
@@ -123,7 +148,7 @@ export function indexBoard(snapshot?: Snapshot) {
     count.total++;
     if (item.status === 'working') count.working++;
     if (item.status === 'needs_you') count.attention++;
-    if (item.status === 'done' && item.git && !['merged', 'checking'].includes(item.git.state))
+    if (item.status === 'done' && item.git && needsMerge(item.git))
       count.merge = (count.merge ?? 0) + 1;
     for (const task of tasksByTopic.get(item.id) ?? []) {
       if (!isUnread(task)) continue;
@@ -322,7 +347,12 @@ export type TopicGit = {
   target?: string;
   local?: boolean;
   oid?: string;
+  stale?: boolean;
 };
+
+export function needsMerge(git: TopicGit) {
+  return git.state === 'dirty' || git.state === 'pending' || git.state === 'unpushed';
+}
 
 // Use the same checkout as Core, even when an older branch finished later.
 export function gitSessions(tasks: ExecutionTask[]) {
@@ -348,7 +378,7 @@ export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
     return true;
   }
   const needsYou = requests.filter(item => claim(item.id));
-  const merges = [...queue.pending, ...queue.uncertain].filter(item => claim(item.taskId));
+  const merges = queue.pending.filter(item => claim(item.taskId));
   const unread = index.unread.filter(item => claim(item.taskId));
   const merged = queue.merged.filter(item => claim(item.taskId));
   const count = needsYou.length + merges.length + unread.length;
@@ -361,7 +391,6 @@ export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
 
 export function mergeQueue(index: BoardIndex) {
   const pending = [],
-    uncertain = [],
     merged = [];
   let checking = false;
   for (const topic of index.topics) {
@@ -383,11 +412,10 @@ export function mergeQueue(index: BoardIndex) {
       device: topic.device,
       finished: last.timing?.finished_at ?? 0,
     };
-    if (git.state === 'unknown') uncertain.push(item);
-    else if (git.state === 'merged') merged.push(item);
-    else pending.push(item);
+    if (git.state === 'merged') merged.push(item);
+    else if (needsMerge(git)) pending.push(item);
   }
   pending.sort((a, b) => b.finished - a.finished);
   merged.sort((a, b) => b.finished - a.finished);
-  return { pending, uncertain, merged, checking };
+  return { pending, merged, checking };
 }

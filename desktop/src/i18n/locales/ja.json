@@ -584,6 +584,8 @@
   "notes": "注釈",
   "addNote": "注釈を追加",
   "preview": "プレビュー",
+  "filePreviewHint": "Markdown の表示をプレビュー",
+  "fileDiffHint": "前回のコミットと比較",
   "sourceCode": "ソース",
   "editNote": "注釈を編集",
   "reviewNotes": "注釈を確認",

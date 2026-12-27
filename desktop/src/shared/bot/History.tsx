@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import {
   ArrowUpRight,
@@ -78,7 +79,7 @@ export function ActivityEntry({ entry, query, controls: { nav, revision } }: { e
   const [busy, wait] = useState(false);
   useEffect(() => {
     // The Topic may have transitioned again since this notice was opened.
-    if (entry.kind === 'notice' && document.hasFocus() && !document.hidden)
+    if (entry.kind === 'notice' && document.hasFocus() && !displayPaused())
       void api('botRead', { ids: [entry.id] }).then(nav.refresh, nav.error);
   }, [entry.id]);
   async function watch() {

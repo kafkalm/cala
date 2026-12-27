@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { workspaceApi, workspaceError } from '../../api/workspace';
 import { offlineScope, projectSnapshot, readWorkspace, saveWorkspace } from '../../api/offline';
 import { pollWhileVisible, workspaceReader } from './workspacePolling';
-import type { BoardProgress, Snapshot } from './boardModel';
+import { retainUnavailable, type BoardProgress, type Snapshot } from './boardModel';
 
 // Board is keyed by Space. Project selection only changes the local view.
 export function useWorkspaceSnapshot(
@@ -21,13 +21,20 @@ export function useWorkspaceSnapshot(
   const cursor = useRef<Pick<Snapshot, 'revision' | 'progress_key'>>({});
   const hasRunning = useRef(false);
   const pairing = offlineScope();
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
+  const cachedBoard = useRef<Promise<void> | undefined>(undefined);
   const [reader] = useState(() =>
     workspaceReader(
-      () =>
-        workspaceApi<Snapshot | { unchanged: true } | { progress: BoardProgress }>('snapshot', {
+      async () => {
+        const result = await workspaceApi<Snapshot | { unchanged: true } | { progress: BoardProgress }>('snapshot', {
           id: space,
           ...cursor.current,
-        }),
+        });
+        if ('unavailable' in result && result.unavailable?.length && !latest.current)
+          await cachedBoard.current;
+        return result;
+      },
       (snap) => {
         if (!mounted.current) return;
         setSyncError('');
@@ -37,6 +44,8 @@ export function useWorkspaceSnapshot(
           setProgress(snap.progress);
           return;
         }
+        snap = retainUnavailable(snap, latest.current);
+        latest.current = snap;
         cursor.current = { revision: snap.revision, progress_key: snap.progress_key };
         hasRunning.current = !!snap.progress_key && snap.tasks.some((task) => task.status === 'running');
         setProgress(undefined);
@@ -52,13 +61,14 @@ export function useWorkspaceSnapshot(
   useEffect(() => {
     mounted.current = true;
     if (pairing)
-      void readWorkspace<Snapshot>('board.' + space)
+      cachedBoard.current = readWorkspace<Snapshot>('board.' + space)
         .then((cached) => {
-          if (!mounted.current || !cached) return;
+          if (!mounted.current || !cached || latest.current) return;
+          latest.current = cached;
           setSnapshot((current) => current ?? cached);
           lastSync.current ??= cached.snapshot_at;
         })
-        .catch(() => {});
+        .catch(() => undefined);
     const stop = pollWhileVisible(reader.poll, reportSyncError, () => (hasRunning.current ? 1200 : 3500));
     return () => {
       mounted.current = false;

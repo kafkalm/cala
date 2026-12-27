@@ -74,7 +74,7 @@ impl Project {
             for topic in &topics {
                 if results
                     .get(&topic.id)
-                    .is_some_and(|git| git["state"] == "merged")
+                    .is_some_and(|git| git["state"] == "merged" && git["stale"] != true)
                 {
                     for (task, id, legacy) in &topic.reviews {
                         if let Err(e) =
@@ -353,6 +353,7 @@ pub(crate) async fn branch_base(
     Ok(oid.to_owned())
 }
 
+#[derive(Clone)]
 struct Target {
     name: String,
     local: Option<String>,
@@ -501,7 +502,12 @@ async fn merged(repo: &Path, tip: &str, heads: &[&str]) -> Result<HashSet<String
     Ok(merged)
 }
 
-async fn classify(repo: &Path, dest: &Target, out: &mut HashMap<String, Value>) -> Result<()> {
+async fn classify(
+    repo: &Path,
+    dest: &Target,
+    out: &mut HashMap<String, Value>,
+    stale: bool,
+) -> Result<()> {
     let tip = dest.upstream.as_deref().context("Missing target")?;
     let heads: Vec<_> = out
         .values()
@@ -525,6 +531,9 @@ async fn classify(repo: &Path, dest: &Target, out: &mut HashMap<String, Value>) 
         item["target"] = json!(dest.name);
         item["local"] = json!(dest.remote.is_none());
         item["state"] = json!(state);
+        if stale {
+            item["stale"] = json!(true);
+        }
     }
     Ok(())
 }
@@ -590,9 +599,11 @@ async fn scan(
             item["local"] = json!(dest.remote.is_none());
         }
         if committed {
-            if let Ok(dest) = refresh(repo, dest, remote_check).await {
-                let _ = classify(repo, &dest, &mut out).await;
-            }
+            // The remote-tracking ref survives a failed fetch, even across restarts.
+            // Always compare the current checkout against it, never reuse a Topic verdict.
+            let updated = refresh(repo, dest.clone(), remote_check).await;
+            let stale = updated.is_err();
+            let _ = classify(repo, &updated.unwrap_or(dest), &mut out, stale).await;
         }
     }
     for item in out.values_mut().filter(|v| v["state"] == "committed") {
@@ -728,6 +739,20 @@ mod tests {
             "merged"
         );
         git(&tree, &["switch", "--detach"]).await?;
+        git(&repo, &["remote", "set-url", "origin", "../missing"]).await?;
+        let mut offline = None;
+        let cached = scan(&db, &repo, &topics, &mut offline).await;
+        assert_eq!(cached[&id]["state"], "merged");
+        assert_eq!(cached[&id]["stale"], true);
+        git(&tree, &["commit", "--allow-empty", "-m", "offline"]).await?;
+        let changed = scan(&db, &repo, &topics, &mut offline).await;
+        assert_eq!(changed[&id]["state"], "pending");
+        assert_ne!(changed[&id]["oid"], head);
+        git(&tree, &["switch", "--detach", &head]).await?;
+        git(&repo, &["remote", "set-url", "origin", "../origin"]).await?;
+        let recovered = scan(&db, &repo, &topics, &mut None).await;
+        assert_eq!(recovered[&id]["state"], "merged");
+        assert!(recovered[&id].get("stale").is_none());
         git(&tree, &["branch", "-d", "fix/issue"]).await?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut checked).await[&id]["state"],
@@ -747,6 +772,7 @@ mod tests {
             "merged"
         );
         git(&repo, &["remote", "set-url", "origin", "../missing"]).await?;
+        git(&repo, &["update-ref", "-d", "refs/remotes/origin/trunk"]).await?;
         assert_eq!(
             scan(&db, &repo, &topics, &mut None).await[&id]["state"],
             "unknown"

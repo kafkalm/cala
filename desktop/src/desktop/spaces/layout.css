@@ -1,3 +1,7 @@
+html[data-display-paused] *,
+html[data-display-paused] *::before,
+html[data-display-paused] *::after {animation-play-state:paused !important}
+
 #project-nav {grid-area:nav;position:relative;min-height:0}
 .workspace-toolbar {grid-area:toolbar;min-width:0}
 .command-trigger {min-width:0}

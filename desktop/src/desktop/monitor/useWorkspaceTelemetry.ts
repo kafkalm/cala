@@ -3,7 +3,7 @@ import { workspaceApi } from '../../api/workspace';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { pollWhileVisible } from '../../shared/spaces/workspacePolling';
 
-type Reading = { total_tokens: number | null; output_tokens_per_second: number | null };
+type Reading = { day: number; total_tokens: number | null; output_tokens_per_second: number | null };
 
 export function useWorkspaceTelemetry(space: string, projectId: string, enabled: boolean, revision?: string) {
   const [reading, setReading] = useState<Reading>();
@@ -22,7 +22,7 @@ export function useWorkspaceTelemetry(space: string, projectId: string, enabled:
         if (revision && completedDay === start.getTime()) return;
         const end = new Date(start);
         end.setDate(end.getDate() + 1);
-        const result = await workspaceApi<Reading>('workspaceMonitor', {
+        const result = await workspaceApi<Omit<Reading, 'day'> & { devices?: { available: boolean }[] }>('workspaceMonitor', {
           space,
           executor: project?.hostId,
           project_id: project?.id,
@@ -30,17 +30,25 @@ export function useWorkspaceTelemetry(space: string, projectId: string, enabled:
           from_ms: start.getTime(),
           to_ms: end.getTime(),
         });
+        // A subtotal from responsive devices cannot replace the workspace total.
+        if (result.devices?.some(device => device.available === false)) {
+          if (current) setReading(prev => prev?.day === start.getTime() ? prev : undefined);
+          return;
+        }
         completedDay = start.getTime();
         if (current)
           setReading((previous) =>
-            previous &&
+            previous?.day === start.getTime() &&
             previous.total_tokens === result.total_tokens &&
             previous.output_tokens_per_second === result.output_tokens_per_second
               ? previous
-              : result,
+              : { ...result, day: start.getTime() },
           );
       },
-      () => setReading(undefined),
+      () => {
+        const day = new Date().setHours(0, 0, 0, 0);
+        setReading(prev => prev?.day === day ? prev : undefined);
+      },
     );
     return () => {
       current = false;

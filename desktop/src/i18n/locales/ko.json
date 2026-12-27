@@ -584,6 +584,8 @@
   "notes": "주석",
   "addNote": "주석 추가",
   "preview": "미리보기",
+  "filePreviewHint": "마크다운 서식 미리 보기",
+  "fileDiffHint": "마지막 커밋과 비교",
   "sourceCode": "출처",
   "editNote": "주석 편집",
   "reviewNotes": "주석 검토",

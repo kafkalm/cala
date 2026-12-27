@@ -65,7 +65,7 @@ export function ActivityResults({
     const presentation = gitPresentation(item.git);
     if (!presentation) return null;
     const { Icon, text, branch } = presentation;
-    const status = item.git.state === 'pending' ? t('activityMerge', { branch }) : text;
+    const status = item.git.state === 'pending' ? t('activityMerge', { branch }) + presentation.suffix : text;
     return (
       <ActivityRow
         key={item.taskId}

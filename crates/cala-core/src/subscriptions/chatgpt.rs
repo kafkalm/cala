@@ -49,10 +49,12 @@ pub(super) const PROVIDER: Source = Source {
             cmd
         },
         status: |o| {
-            Ok(serde_json::json!({"ready":o.status.success()
-            && String::from_utf8_lossy(&o.stderr)
-                .to_lowercase()
-                .contains("chatgpt")}))
+            let message = String::from_utf8_lossy(&o.stderr).to_lowercase();
+            anyhow::ensure!(
+                o.status.success() || message.contains("not logged in"),
+                "Codex login status unavailable"
+            );
+            Ok(serde_json::json!({"ready":o.status.success() && message.contains("chatgpt")}))
         },
     },
 };

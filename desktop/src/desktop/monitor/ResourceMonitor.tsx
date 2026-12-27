@@ -1,3 +1,4 @@
+import { displayPaused } from '../../shared/spaces/workspacePolling';
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { sectionsFor, total, groups, type Mode, type Sort, type Row, type Snapshot, type Usage } from './resourceModel';
@@ -78,7 +79,7 @@ export function ResourceMonitor({openSession}: {openSession: (id: string, space:
     let timer: number;
     let reading = false;
     async function read() {
-      if (document.hidden || reading) return;
+      if (displayPaused() || reading) return;
       reading = true;
       try {
         const data = await workspaceApi<Snapshot>('resourceUsage', {ports});
@@ -99,7 +100,7 @@ export function ResourceMonitor({openSession}: {openSession: (id: string, space:
     }
     function resume() {
       clearTimeout(timer);
-      if (!document.hidden) void read();
+      if (!displayPaused()) void read();
     }
     if (open) { setLoading(true); void read(); }
     else timer = window.setTimeout(read, 15000);

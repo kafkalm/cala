@@ -584,6 +584,8 @@
   "notes": "Notas",
   "addNote": "Añadir nota",
   "preview": "Vista previa",
+  "filePreviewHint": "Previsualizar Markdown con formato",
+  "fileDiffHint": "Comparar con el último commit",
   "sourceCode": "Fuente",
   "editNote": "Editar nota",
   "reviewNotes": "Revisar notas",

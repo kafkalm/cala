@@ -1,3 +1,4 @@
+import {displayPaused} from './spaces/workspacePolling';
 import {useEffect,useState} from 'react';
 import {uiText} from '../i18n';
 import {duration} from '../i18n/format';
@@ -5,8 +6,19 @@ import {duration} from '../i18n/format';
 export function WorkingTime({since,clock=false}:{since:number;clock?:boolean}){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
-    const timer=setInterval(()=>setNow(Date.now()),1000);
-    return()=>clearInterval(timer);
+    let timer: number;
+    function sync(){
+      clearInterval(timer);
+      if(displayPaused())return;
+      setNow(Date.now());
+      timer=window.setInterval(()=>setNow(Date.now()),1000);
+    }
+    sync();
+    document.addEventListener('visibilitychange',sync);
+    return()=>{
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',sync);
+    };
   },[]);
   if(clock){
     const seconds=Math.max(0,Math.floor((now-since)/1000));

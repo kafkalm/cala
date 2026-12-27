@@ -1,3 +1,4 @@
+import {displayPaused} from '../spaces/workspacePolling';
 import {WorkingTime} from '../WorkingTime';
 import {ProjectLabel} from '../../ui/ProjectLabel';
 import {Menu} from '@base-ui/react/menu';
@@ -97,7 +98,7 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
    if(changing)return;
    let active=true,loading=false,timer:ReturnType<typeof setTimeout>;
    async function load(){
-     if(loading||document.hidden)return;
+     if(loading||displayPaused())return;
      clearTimeout(timer);
      loading=true;
      let delay=15000;
@@ -112,7 +113,7 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
        setRadar(current=>({...r,since:current?.analysis_id===r.analysis_id?current?.since:since}));
        setError('');
      }catch(e){if(active)setError(String(e))}
-     finally{loading=false;if(active)timer=setTimeout(load,delay)}
+     finally{loading=false;if(active&&!displayPaused())timer=setTimeout(load,delay)}
    }
    void load();
    document.addEventListener('visibilitychange',load);

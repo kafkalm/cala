@@ -1,4 +1,10 @@
 const {contextBridge,ipcRenderer}=require('electron');
+ipcRenderer.on('cala:display-paused', (_, paused) => {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-display-paused') === paused) return;
+  root.toggleAttribute('data-display-paused', paused);
+  if (!document.hidden) document.dispatchEvent(new Event('visibilitychange'));
+});
 ipcRenderer.on('cala:tool-key',(_,input)=>window.dispatchEvent(new KeyboardEvent('keydown',input)));
 ipcRenderer.on('cala:close-current',()=>window.dispatchEvent(new Event('cala-close-current')));
 ipcRenderer.on('cala:connect-current',(_,brand)=>window.dispatchEvent(new CustomEvent('cala-connect-current',{detail:brand})));

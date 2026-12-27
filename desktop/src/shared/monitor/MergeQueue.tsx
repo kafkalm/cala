@@ -18,7 +18,8 @@ export function gitPresentation(git?:TopicGit) {
       unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
-  return {Icon,text,tone,branch};
+  const suffix = git.stale ? ` · ${t('cached')}` : '';
+  return {Icon, text: text + suffix, tone, branch, suffix};
 }
 export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   const presentation=gitPresentation(git);
