@@ -1,3 +1,4 @@
+import {WorkingTime} from '../WorkingTime';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import {Menu} from '@base-ui/react/menu';
 import type {Space,WorkspaceApi} from '../../api/workspace';
@@ -7,7 +8,7 @@ import {Button} from '@base-ui/react/button';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {Switch} from '@base-ui/react/switch';
 import {Tabs} from '@base-ui/react/tabs';
-import {Ellipsis,Info,Plus,Radio,Radar as RadarIcon,ExternalLink,Pause,Play,Search,X,ArrowLeft,RefreshCw,Archive,ArrowUpRight,LoaderCircle} from 'lucide-react';
+import {Ellipsis,Info,Plus,Radio,Radar as RadarIcon,ExternalLink,Pause,Play,Search,X,ArrowLeft,RotateCcw,RefreshCw,Archive,ArrowUpRight,LoaderCircle} from 'lucide-react';
 import {RadarSourcesDialog,RadarSourceList,type SourceDialog} from './RadarSourcesDialog';
 import {SourceIcon} from './RadarSourceIcon';
 import {RadarVirtualList} from './RadarVirtualList';
@@ -45,24 +46,51 @@ function RadarPolicyHelp(){
 export type OpenRadarTopic=(id:string,stillSelected:()=>boolean)=>Promise<void>;
 export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space,settingsOnly=false,openFindings,back}:{feedbackOnly?:boolean;api:WorkspaceApi;hostId:string;project:{id:string;name:string};openTopic:OpenRadarTopic;space:Space;settingsOnly?:boolean;openFindings?:()=>void;back?:()=>void}){
 
- const [radar,setRadar]=useState<Radar>(),[error,setError]=useState(''),[pendingOp,setPendingOp]=useState<string>(),[panel,setPanel]=useState(settingsOnly?'sources':'feedback'),[dialog,setDialog]=useState<SourceDialog>(),[sourceQuery,setSourceQuery]=useState(''),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
+ const [radar,setRadar]=useState<Radar & {since?:number}>(),[error,setError]=useState(''),[pendingOp,setPendingOp]=useState<string>(),[panel,setPanel]=useState(settingsOnly?'sources':'feedback'),[dialog,setDialog]=useState<SourceDialog>(),[sourceQuery,setSourceQuery]=useState(''),[filter,setFilter]=useState('pending'),[query,setQuery]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState<Finding|null>(null);
  const busy=!!pendingOp;
  const [retrySetting,setRetrySetting]=useState<{op:string;args:Record<string,unknown>}>();
  const [writeError,setWriteError]=useState('');
  const [archived,setArchived]=useState<Finding|null>(null);
  const q=useDebounced(query),ref=useRef(api);ref.current=api;
  useEffect(()=>{setSelected(null)},[q,filter]);
- useEffect(()=>{let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[hostId,project.id,revision]);
+ const changing=pendingOp==='radarRun'||pendingOp==='radarRestart'||pendingOp==='radarPolicy';
+ const lastPending=useRef(0);
+ const [completed,setCompleted]=useState(0);
+ useEffect(()=>{
+   if(changing)return;
+   let active=true,loading=false,timer:ReturnType<typeof setTimeout>;
+   async function load(){
+     if(loading||document.hidden)return;
+     clearTimeout(timer);
+     loading=true;
+     let delay=15000;
+     try{
+       const r=await ref.current<Radar>('radar',{hostId,project:project.id});
+       if(!active)return;
+       if(r.running&&r.analysis_pending)delay=2000;
+       if(lastPending.current&&!r.analysis_pending)setCompleted(n=>n+1);
+       lastPending.current=r.analysis_pending;
+       // Measure from Core's elapsed time so paired devices need no clock sync.
+       const since=r.analysis_elapsed_ms==null?undefined:Date.now()-r.analysis_elapsed_ms;
+       setRadar(current=>({...r,since:current?.analysis_id===r.analysis_id?current?.since:since}));
+       setError('');
+     }catch(e){if(active)setError(String(e))}
+     finally{loading=false;if(active)timer=setTimeout(load,delay)}
+   }
+   void load();
+   document.addEventListener('visibilitychange',load);
+   return()=>{active=false;clearTimeout(timer);document.removeEventListener('visibilitychange',load)};
+ },[hostId,project.id,revision,changing]);
  async function action(op:string,args:Record<string,unknown>,retry=false){
    setPendingOp(op);setWriteError('');setRetrySetting(undefined);
    const target={hostId,project:project.id};
    try{
-     if(retry){
+     if(retry&&op!=='radarRestart'){
        const latest=await api<Radar>('radar',target);
-       setRadar(latest);
        if(op==='radarRun'?latest.running===args.running:latest.auto_start===args.auto_start)return;
      }
      const result=await api<any>(op,{...target,...args});
+     if(op==='radarRestart')return result;
      if(op==='radarPolicy'||op==='radarRun'){
        setRadar(current=>current&&{...current,...result});
        return result;
@@ -74,16 +102,22 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
      setRevision(n=>n+1);
      return result;
    }catch(e){
-     if(op==='radarRun'||op==='radarPolicy')setRetrySetting({op,args});
+     if(op==='radarRun'||op==='radarPolicy'||op==='radarRestart')setRetrySetting({op,args});
      setWriteError(String(e));
      throw e;
    }finally{setPendingOp(undefined)}
  }
  const perform=(op:string,args:Record<string,unknown>,retry=false)=>{void action(op,args,retry).catch(()=>{})};
 
- const feedback=<RadarBrowser refresh={()=>setRevision(n=>n+1)} {...{revision,api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/>;
+ const feedback=<RadarBrowser refresh={()=>setRevision(n=>n+1)} revision={revision+completed} {...{api,hostId,project,filter,q,query,setQuery,setFilter,selected,setSelected,busy,openTopic,action}}/>;
  const runLabel=uiText(radar?.running?'pauseRadar':'resumeRadar');
  const toggleRun=()=>perform('radarRun',{running:!radar?.running});
+ const restarting=pendingOp==='radarRestart';
+ const analyzing=radar?.running&&!!radar.analysis_id;
+ const waiting=radar?.running&&!analyzing&&!!radar.analysis_pending&&!!radar.analysis_errors.length;
+ const restart=()=>perform('radarRestart',{analysis_id:radar?.analysis_id??''});
+ const status=!radar?'—':!radar.running?uiText('paused'):restarting?uiText('radarRestarting'):
+   analyzing?uiText('radarAnalyzing'):waiting?uiText('radarRetryPending'):uiText('running');
  return <section className="radar-page" data-feedback-only={feedbackOnly} aria-label={project.name+' '+uiText('radarLabel')}>
  <header className="radar-controls radar-control-row">
      <div className="radar-control-state">
@@ -91,14 +125,22 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
        {settingsOnly?<strong>{uiText('radarLabel')}</strong>:<><h1><RadarIcon size={19} aria-hidden="true"/>{uiText('radarLabel')}</h1><ProjectLabel name={project.name}/></>}
      </div>
      <div className="radar-control-actions">
-       <span className="radar-running" data-running={radar?.running} role="status"><i/>{radar?radar.running?uiText('running'):uiText('paused'):'—'}</span>
+       <span className="radar-running" data-running={radar?.running} data-waiting={waiting}>
+         <span className="radar-phase"><i/><span role="status">{status}</span>
+           {analyzing&&!restarting&&radar?.since!=null&&<WorkingTime key={radar.analysis_id} since={radar.since} clock/>}
+         </span>
+         {!!radar?.analysis_pending&&<span className="radar-queue">{uiText('radarAwaitingAnalysis',{count:radar.analysis_pending})}</span>}
+       </span>
        {feedbackOnly?<Menu.Root>
          <Menu.Trigger className="board-icon-button" disabled={busy||!radar} aria-label={uiText('actions')}>
-           {pendingOp==='radarRun'?<LoaderCircle className="radar-spin" size={17}/>:<Ellipsis size={20}/>}
+           {pendingOp==='radarRun'||restarting?<LoaderCircle className="radar-spin" size={17}/>:<Ellipsis size={20}/>}
          </Menu.Trigger>
          <Menu.Portal container={document.querySelector('.workspace-app')}>
            <Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
              <Menu.Popup className="agent-picker-menu base-popup">
+               {(analyzing||waiting)&&<Menu.Item nativeButton render={<button type="button"/>} onClick={restart}>
+                 <RotateCcw size={16}/>{uiText('restartAnalysis')}
+               </Menu.Item>}
                <Menu.Item nativeButton render={<button type="button"/>} onClick={toggleRun}>
                  {radar?.running?<Pause size={16}/>:<Play size={16}/>}{runLabel}
                </Menu.Item>
@@ -106,6 +148,9 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
            </Menu.Positioner>
          </Menu.Portal>
        </Menu.Root>:<>
+       {(analyzing||waiting)&&<Button className="settings-button" disabled={busy} aria-busy={restarting} aria-label={uiText('restartAnalysis')} onClick={restart}>
+         {restarting?<LoaderCircle size={15} className="radar-spin"/>:<RotateCcw size={15}/>}<span>{uiText('restartAnalysis')}</span>
+       </Button>}
        <Button className="settings-button" disabled={busy||!radar} aria-label={runLabel} onClick={toggleRun}>
          {pendingOp==='radarRun'?<LoaderCircle size={15} className="radar-spin"/>:radar?.running?<Pause size={15}/>:<Play size={15}/>}<span>{radar?.running?uiText('pauseAction'):uiText('resume')}</span>
        </Button>

@@ -157,22 +157,42 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     stop()
     stop = start()
     assert not api(p)['running']
+    api(p+'/restart', {}, expected=409)
+    assert not api(p)['running'] and api(p)['analysis_pending']==1
     assert next(s['concurrency'] for s in api(scanners)['scanners'] if s['channel']=='imap') == 1
     api(f'{p}/sources/{a}/messages', {'external_id':'1','text':'Login failed'}, expected=409)
     for _ in range(2):
         assert api(p+'/start', {}) == {'running':True}
     feed(a, 'held', 'hold analysis')
     wait_for(lambda: trace.exists() and 'hold analysis' in trace.read_text())
+    held = api(p)['analysis_pending']
     feed(a, '1', 'Login failed')
     feed(a, '1', 'Login failed')
     feed(b, '1', 'Cannot sign in')
     feed(b, '2', 'Thanks!')
     assert trace.read_text().count('hold analysis')==1
+    status = api(p+'?include_findings=false')
+    assert status['analysis_pending']==held+3 and status['analysis_elapsed_ms']>=0
+    with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
+        def collection():
+            return db.execute("SELECT generation,running FROM project_radars WHERE project='inspiration'").fetchone()
+        original = collection()
+        assert radar('restart','inspiration')=={'restarted':True}
+        feed(a, 'while-restarting', 'Thanks!')
+        wait_for(lambda: trace.read_text().count('hold analysis')==2)
+        current = api(p)
+        assert current['analysis_id']!=status['analysis_id'] and current['analysis_pending']==held+4
+        assert api(p+'/restart?analysis_id='+status['analysis_id'], {})=={'restarted':False}
+        assert api(p)['analysis_id']==current['analysis_id'] and collection()==original
+        assert db.execute("SELECT sum(attempts) FROM radar_evidence").fetchone()==(0,)
+    print('PASS: restart replaces a held analysis, preserves ingestion and ignores stale clicks')
     api(p+'/stop', {})
     Path(str(trace)+'.release').touch()
     api(p+'/start', {})
-    wait_for(lambda: trace.read_text().count('hold analysis')==2)
+    wait_for(lambda: trace.read_text().count('hold analysis')==3)
     f = wait_for(lambda: finding('Login fails', 2))
+    assert api(p)['analysis_pending']==0 and 'analysis_id' not in api(p)
+    assert api(p+'/restart', {})=={'restarted':False}
     path = p+'/findings/'+f['id']
     assert len(api(p)['findings']) == 1 and f['status']=='pending'
     assert len(api(path+'/evidence')['evidence']) == 2
@@ -292,13 +312,11 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         burst('exit-', ['disconnect', 'Add PDF export'])
         wait_for(lambda: all(row[2] for row in settled('exit-')))
         assert db.execute("SELECT analysis_retry_at>unixepoch() FROM project_radars WHERE project='inspiration'").fetchone() == (1,)
-        with db:
-            db.execute("UPDATE project_radars SET analysis_retry_at=unixepoch() WHERE project='inspiration'")
-            db.execute("UPDATE radar_evidence SET retry_at=unixepoch() WHERE external_id LIKE 'exit-%'")
+        assert api(p+'/restart?analysis_id=', {})=={'restarted':True}
         wait_for(lambda: all(row[1] for row in settled('exit-')))
         assert [c['reports'] for c in calls()[start_call:]] == [['disconnect', 'Add PDF export'], ['disconnect'], ['Add PDF export']]
         assert [row[2:] for row in settled('exit-')] == [(None, 'Login fails'), (None, 'Export as PDF')]
-        print('PASS: Agent exit triggers backoff and automatic retries in smaller batches')
+        print('PASS: restart during backoff retries failed feedback in smaller batches')
         # Use the selected native model's advertised window once discovery has run.
         connection = db.execute("SELECT provider_id FROM project_provider WHERE id='inspiration'").fetchone()[0]
         catalog = api('/v1/agents/codex/models?provider_id='+connection)

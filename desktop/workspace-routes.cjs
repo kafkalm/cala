@@ -121,6 +121,7 @@ const operations={
     radarFindings:({project,...query})=>['/v1/projects/'+segment(project)+'/radar/findings?'+new URLSearchParams(Object.entries(query).filter(([,v])=>v!=null))],
     radarPolicy:({project,...body})=>['/v1/projects/'+segment(project)+'/radar','PATCH',body],
     radarRun:({project,running})=>['/v1/projects/'+segment(project)+'/radar/'+(running?'start':'stop'),'POST',{}],
+    radarRestart:({project,analysis_id})=>['/v1/projects/'+segment(project)+'/radar/restart?'+new URLSearchParams({analysis_id}),'POST',{}],
     radarSource:({project,...body})=>['/v1/projects/'+segment(project)+'/radar/sources','POST',body],
     radarToggle:({project,id,enabled})=>['/v1/projects/'+segment(project)+'/radar/sources/'+segment(id),'PATCH',{enabled}],
     radarRemove:({project,id,kind})=>['/v1/projects/'+segment(project)+'/radar/channels/'+segment(kind)+'/'+segment(id)+'/remove','POST',{}],

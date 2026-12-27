@@ -96,6 +96,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         sessions: Default::default(),
         startup_event_id,
         side_chats: Default::default(),
+        radar_analyses: Default::default(),
         worktrees,
         disk_scan: Default::default(),
         default_cleanup_minutes: std::env::var("CALA_WORKTREE_RETENTION_DAYS")

@@ -588,10 +588,11 @@ Each Project has one Radar. All its sources share one analysis queue. The defaul
 
 | Method | Path under `/v1/projects/{project}/radar` | Input or result |
 | --- | --- | --- |
-| GET | base path | Project policy, sources, findings, collection and analysis errors |
+| GET | base path | Project policy, sources, findings, errors and pending analysis count. Active batches include their ID and elapsed time. |
 | GET | `/findings` | Cursor-paged findings; `q`, `status`, `before`, `limit` |
 | PATCH | base path | `{"auto_start":true}` |
 | POST | `/start`, `/stop` | Set the Project Radar's persistent `running` state. Repeating a command is safe. |
+| POST | `/restart` | Restart analysis for this project. Accepts an optional `analysis_id` query parameter. Returns `{"restarted":true}` when a restart or immediate retry was requested. |
 | POST | `/sources` | `{"kind":"github","target":"owner/repo"}` → source ID. CLI: `cala radar github add PROJECT OWNER/REPO`, `list PROJECT`, `remove PROJECT SOURCE_ID`. |
 | POST | `/sources` | `{"kind":"reddit","target":"subreddit_name"}` → source ID. Adding an existing source enables it again. |
 | GET | `/channels/{kind}` | List configured sources of this kind. |
@@ -607,6 +608,12 @@ For browsing, use `GET /radar?include_findings=false` for policy/sources without
 `cala radar show PROJECT`, `cala radar evidence PROJECT FINDING`, and `cala radar open PROJECT FINDING` operate on the local execution device. The evidence command reads all pages and prints the reports in chronological order. Select a paired execution device with the usual global `--host ID` flag. The same routes support the existing peer proxy and write receipts.
 
 Use `cala radar stop PROJECT` and `cala radar start PROJECT` to pause and resume monitoring. Radar starts enabled by default. Stopping pauses polling, classification and automatic dispatch. Running Tasks continue. Pending items, source settings and cursors survive restart. Push senders receive HTTP 409 while stopped and can retry after resume.
+
+The Radar snapshot includes `analysis_pending`, the number of unclassified reports across all sources, including the active batch and scheduled retries. This is separate from the board's review count. During analysis, `analysis_id` identifies the current attempt and `analysis_elapsed_ms` measures its duration on the Core. Clients can advance the displayed timer locally.
+
+Use `cala radar restart PROJECT` to cancel just the active analysis. The scheduler reads the unfinished reports again. While waiting for a retry, this command makes delayed reports eligible immediately without resetting split sizes or attempt counts. Collection, source cursors, committed findings and existing Topics are unaffected. A paused Radar returns HTTP 409. An idle queue returns `{"restarted":false}`.
+
+To scope a restart to the batch on screen, send `POST /restart?analysis_id=<id>`. For a delayed retry, send `?analysis_id=` to require that no batch is running. A mismatch returns `{"restarted":false}` and leaves the current batch alone. Omitting the parameter targets the current state at request time.
 
 ### Feishu group setup
 

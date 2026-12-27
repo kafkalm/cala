@@ -12,6 +12,14 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
+pub(crate) type Analyses = std::sync::Mutex<std::collections::HashMap<String, Analysis>>;
+
+pub(crate) struct Analysis {
+    pub id: uuid::Uuid,
+    pub started: std::time::Instant,
+    pub cancel: futures_util::future::AbortHandle,
+}
+
 pub(crate) fn values(
     conn: &Connection,
     sql: &str,
@@ -58,9 +66,13 @@ pub(crate) fn snapshot_options(
     } else {
         vec![]
     };
+    let pending: i64 = conn.query_row(
+        "SELECT count(*) FROM radar_evidence e JOIN radar_sources s ON s.id=e.source WHERE s.project=? AND e.analyzed=0",
+        [p], |r| r.get(0),
+    )?;
     let errors=values(conn,"SELECT json_object('source_id',e.source,'external_id',e.external_id,'error',e.error) FROM radar_evidence e JOIN radar_sources s ON s.id=e.source WHERE s.project=? AND e.error IS NOT NULL ORDER BY e.rowid LIMIT 20",[p])?;
     Ok(
-        json!({"project_id":p,"auto_start":auto,"running":running,"sources":sources,"findings":findings,"analysis_errors":errors}),
+        json!({"project_id":p,"auto_start":auto,"running":running,"sources":sources,"findings":findings,"analysis_errors":errors,"analysis_pending":pending}),
     )
 }
 

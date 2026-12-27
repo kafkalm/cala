@@ -1,8 +1,9 @@
 //! One writer per project. Evidence stays in SQLite until a valid result commits.
 use super::{App, Result};
+use futures_util::future::{AbortHandle, Abortable};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use rusqlite::{params, Connection};
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 const COLLECT_SECS: u64 = 2;
 const SESSIONS: usize = 4;
@@ -69,7 +70,7 @@ impl Batch {
     }
 }
 
-fn pending(db: &Connection, active: &HashSet<String>) -> Result<Vec<Batch>> {
+fn pending(db: &Connection, active: &[&str]) -> Result<Vec<Batch>> {
     let mut projects = db.prepare(
         "SELECT p.id,p.name,COALESCE(r.generation,0)
          FROM radar_evidence e JOIN radar_sources s ON s.id=e.source
@@ -101,17 +102,27 @@ fn pending(db: &Connection, active: &HashSet<String>) -> Result<Vec<Batch>> {
 }
 
 pub(in crate::radar) async fn run(app: &Arc<App>) {
-    let mut active = HashSet::new();
     let mut jobs = FuturesUnordered::new();
     loop {
-        if active.len() < SESSIONS {
-            let batches = pending(&app.db.0.lock().unwrap(), &active);
+        if jobs.len() < SESSIONS {
+            let db = app.db.0.lock().unwrap();
+            let mut active = app.radar_analyses.lock().unwrap();
+            let batches = pending(&db, &active.keys().map(String::as_str).collect::<Vec<_>>());
             match batches {
                 Ok(batches) => {
                     for mut batch in batches {
-                        active.insert(batch.project.clone());
+                        let (cancel, registration) = AbortHandle::new_pair();
+                        active.insert(
+                            batch.project.clone(),
+                            crate::radar::Analysis {
+                                id: uuid::Uuid::new_v4(),
+                                started: std::time::Instant::now(),
+                                cancel,
+                            },
+                        );
                         jobs.push(async move {
-                            let result = super::analyze(app, &mut batch).await;
+                            let result =
+                                Abortable::new(super::analyze(app, &mut batch), registration).await;
                             (batch.project, result)
                         });
                     }
@@ -121,10 +132,10 @@ pub(in crate::radar) async fn run(app: &Arc<App>) {
         }
         tokio::select! {
             Some((project,result)) = jobs.next(), if !jobs.is_empty() => {
-                active.remove(&project);
-                if let Err(e) = result { eprintln!("Radar analysis: {e}"); }
+                app.radar_analyses.lock().unwrap().remove(&project);
+                if let Ok(Err(e)) = result { eprintln!("Radar analysis: {e}"); }
             }
-            _ = tokio::time::sleep(Duration::from_secs(1)), if active.len() < SESSIONS => {}
+            _ = tokio::time::sleep(Duration::from_secs(1)), if jobs.len() < SESSIONS => {}
         }
     }
 }
@@ -167,7 +178,7 @@ mod tests {
     }
 
     fn next_batch(db: &Connection) -> Result<Batch> {
-        let mut batch = pending(db, &HashSet::new())?.remove(0);
+        let mut batch = pending(db, &[])?.remove(0);
         batch.load(db, 128)?;
         Ok(batch)
     }
@@ -183,7 +194,7 @@ mod tests {
             "UPDATE radar_evidence SET received_at=(unixepoch()+10)*1000 WHERE source='a'",
             [],
         )?;
-        assert_eq!(pending(&db, &HashSet::new())?.len(), 1);
+        assert_eq!(pending(&db, &[])?.len(), 1);
         db.execute(
             "UPDATE radar_evidence SET received_at=0 WHERE external_id='0'",
             [],
@@ -191,7 +202,7 @@ mod tests {
         let mut batch = next_batch(&db)?;
         prepare(&mut batch, &[], None)?;
         assert_eq!(batch.reports.len(), 40);
-        let other = pending(&db, &HashSet::from(["p".to_owned()]))?;
+        let other = pending(&db, &["p"])?;
         assert_eq!(other.len(), 1);
         assert_eq!(other[0].project, "q");
         Ok(())
@@ -205,7 +216,7 @@ mod tests {
         }
         let batch = next_batch(&db)?;
         save(&mut db, &batch, "[truncated")?;
-        assert!(pending(&db, &HashSet::new())?.is_empty());
+        assert!(pending(&db, &[])?.is_empty());
         add(&db, "a", 4, "Healthy");
         let healthy = next_batch(&db)?;
         assert_eq!(healthy.reports.len(), 1);
@@ -273,7 +284,7 @@ mod tests {
         add(&db, "c", 3, "other");
         drop(db);
         let db = open()?;
-        let ready = pending(&db, &HashSet::new())?;
+        let ready = pending(&db, &[])?;
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].project, "q");
         db.execute_batch(
@@ -360,7 +371,7 @@ mod tests {
         for i in [1, 3, 4, 5] {
             assert_eq!(rows[i], (false, true, None));
         }
-        assert!(pending(&db, &HashSet::new())?.is_empty());
+        assert!(pending(&db, &[])?.is_empty());
         Ok(())
     }
 

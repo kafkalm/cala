@@ -12,6 +12,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/projects/{id}/radar/findings", get(findings))
         .route("/v1/projects/{id}/radar/start", post(start_radar))
         .route("/v1/projects/{id}/radar/stop", post(stop_radar))
+        .route("/v1/projects/{id}/radar/restart", post(restart_analysis))
         .route("/v1/projects/{id}/radar/sources", post(add))
         .route("/v1/projects/{id}/radar/channels/{kind}", get(list_sources))
         .route(
@@ -78,6 +79,53 @@ async fn start_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiR
 async fn stop_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiResult {
     set_running(&app, &p, false)
 }
+
+#[derive(Deserialize)]
+struct RestartQuery {
+    analysis_id: Option<String>,
+}
+
+async fn restart_analysis(
+    State(app): State<Arc<App>>,
+    Path(p): Path<String>,
+    Query(query): Query<RestartQuery>,
+) -> ApiResult {
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(anyhow::Error::from)?;
+    let running: bool = tx.query_row(
+        "SELECT COALESCE(r.running,1) FROM projects p LEFT JOIN project_radars r ON r.project=p.id WHERE p.id=?",
+        [&p], |r| r.get(0),
+    ).map_err(anyhow::Error::from)?;
+    if !running {
+        return Err(ApiError(StatusCode::CONFLICT, "Radar is paused".into()));
+    }
+    let active = app.radar_analyses.lock().unwrap();
+    // A delayed click or retry from another device must not cancel a newer batch.
+    if let Some(expected) = query.analysis_id {
+        if expected != active.get(&p).map(|a| a.id.to_string()).unwrap_or_default() {
+            return Ok(Json(json!({"restarted":false})));
+        }
+    }
+    let restarted = if let Some(batch) = active.get(&p) {
+        batch.cancel.abort();
+        true
+    } else {
+        // During backoff there is no Agent to stop. Retry now, keeping split sizes.
+        let project = tx.execute(
+            "UPDATE project_radars SET analysis_retry_at=0 WHERE project=? AND analysis_retry_at>unixepoch()",
+            [&p],
+        ).map_err(anyhow::Error::from)?;
+        let reports = tx.execute(
+            "UPDATE radar_evidence SET retry_at=unixepoch() WHERE analyzed=0 AND retry_at>unixepoch()
+             AND source IN (SELECT id FROM radar_sources WHERE project=?)",
+            [&p],
+        ).map_err(anyhow::Error::from)?;
+        project + reports > 0
+    };
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"restarted":restarted})))
+}
+
 #[derive(Deserialize)]
 struct SnapshotQuery {
     #[serde(default = "include_findings")]
@@ -93,6 +141,12 @@ async fn show(
 ) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let mut snapshot = crate::radar::snapshot_options(&conn, &p, query.include_findings)?;
+    if snapshot["running"] == true && snapshot["analysis_pending"] != 0 {
+        if let Some(batch) = app.radar_analyses.lock().unwrap().get(&p) {
+            snapshot["analysis_id"] = json!(batch.id);
+            snapshot["analysis_elapsed_ms"] = json!(batch.started.elapsed().as_millis());
+        }
+    }
     if let Some((_, account)) = project_group(&conn, &p)? {
         snapshot["project_group_account"] = json!(account);
     }

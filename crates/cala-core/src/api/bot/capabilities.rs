@@ -125,6 +125,7 @@ const GROUPS:&[(&str,&[Rule])] = &[
         ("GET","/v1/projects/{project}/radar/findings","Review findings"),
         ("POST","/v1/projects/{project}/radar/start","Start monitoring; opening the page is a client action"),
         ("POST","/v1/projects/{project}/radar/stop","Pause monitoring"),
+        ("POST","/v1/projects/{project}/radar/restart","Restart analysis without pausing collection"),
         ("GET","/v1/projects/{project}/radar/channels/{kind}","List sources by channel"),
         ("POST","/v1/projects/{project}/radar/sources","Add source via radar github|feishu|email add"),
         ("PATCH","/v1/projects/{project}/radar/sources/{source}","enabled"),

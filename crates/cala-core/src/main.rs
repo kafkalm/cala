@@ -66,6 +66,7 @@ pub struct App {
     processes: processes::Processes,
     sessions: crate::runtime::Sessions,
     side_chats: api::side_chat::Questions,
+    radar_analyses: radar::Analyses,
     cli_sessions: agent_cli::Sessions,
     mcp: Arc<agent_mcp::Hub>,
     bot_updates: tokio::sync::Notify,

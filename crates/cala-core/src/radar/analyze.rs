@@ -167,6 +167,14 @@ async fn analyze(app: &Arc<App>, batch: &mut Batch) -> Result<()> {
         return Ok(());
     };
     let mut conn = app.db.0.lock().unwrap();
+    // Restart takes the same DB lock. A reply already being polled when
+    // cancellation arrived must not commit results or schedule a failed retry.
+    if app.radar_analyses.lock().unwrap()[&project]
+        .cancel
+        .is_aborted()
+    {
+        return Ok(());
+    }
     if batch.reports.is_empty() {
         // A model or account lookup failed before we could size a prompt.
         batch.load(&conn, 1)?;

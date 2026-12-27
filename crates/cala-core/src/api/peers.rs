@@ -314,7 +314,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["topics"]
                 | ["topics", _, "sources"]
                 | ["topics", _, "card-extensions", "refresh"]
-                | ["projects", _, "radar", "sources" | "start" | "stop"]
+                | [
+                    "projects",
+                    _,
+                    "radar",
+                    "sources" | "start" | "stop" | "restart"
+                ]
                 | ["projects", _, "radar", "channels", _, _, "remove"]
                 | ["projects", _, "radar", "sources", _, "messages"]
                 | [

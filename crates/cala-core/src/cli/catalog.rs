@@ -46,6 +46,7 @@ pub const ROUTES: &[Route] = &[
     ("radar concurrency", "PATCH", "/v1/radar/scanners/{channel}", "Set concurrent scans for a channel"),
     ("radar start", "POST", "/v1/projects/{project}/radar/start", "Start monitoring a project"),
     ("radar stop", "POST", "/v1/projects/{project}/radar/stop", "Stop monitoring a project"),
+    ("radar restart", "POST", "/v1/projects/{project}/radar/restart", "Restart pending analysis without pausing collection"),
     ("radar github add", "POST", "/v1/projects/{project}/radar/sources", "Monitor a GitHub repository"),
     ("radar github list", "GET", "/v1/projects/{project}/radar/channels/github", "List monitored sources"),
     ("radar github remove", "POST", "/v1/projects/{project}/radar/channels/github/{target}/remove", "Remove a monitored source"),
@@ -460,6 +461,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         | "task compact"
         | "topic archive"
         | "radar stop"
+        | "radar restart"
         | "radar open"
         | "radar archive"
         | "radar restore"
