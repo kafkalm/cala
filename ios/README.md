@@ -1,6 +1,6 @@
 # Cala iOS
 
-[iOS 页面](../desktop/src/ios/App.tsx)独立构建。Swift 管理应用生命周期、系统配色、主机连接和钥匙串。WKWebView 从包内加载 HTML，桌面端与 iOS 共用业务逻辑和通用组件。
+[iOS 页面](../desktop/src/ios/App.tsx)独立构建。Swift 管理应用生命周期、系统配色、相机取景、主机连接和钥匙串。WKWebView 从包内加载 HTML，桌面端与 iOS 共用业务逻辑和通用组件。
 
 手机 Web 和 iOS 的入口、能力差异与桌面专属操作见[手机端功能表](../docs/mobile-features.md)。
 
@@ -12,19 +12,19 @@
 bash ios/Scripts/build-simulator.sh <simulator-udid>
 ```
 
-也可打开 `ios/Cala.xcodeproj`，选择 Cala scheme 和模拟器后 Run。构建脚本运行 `node build.mjs ios`，直接生成 `ios/Resources/index.html`。产物位于 `ios/build/Build/Products/Debug-iphonesimulator/Cala.app`。不要设置 `CODE_SIGNING_ALLOWED=NO`：模拟器钥匙串需要本地签名，无需 Apple 开发者账号。
+也可打开 `ios/Cala.xcodeproj`，选择 Cala scheme 和模拟器后 Run。构建脚本运行 `node build.mjs ios`，在 `ios/Resources/` 生成 `index.html` 和供 JavaScriptCore 使用的 `pairing.js`。产物位于 `ios/build/Build/Products/Debug-iphonesimulator/Cala.app`。不要设置 `CODE_SIGNING_ALLOWED=NO`：模拟器钥匙串需要本地签名，无需 Apple 开发者账号。
 
-`project.yml` 是工程配置源。修改后先在仓库根目录执行 `npm --prefix desktop run build:ios`，让 XcodeGen 能收集 `Resources/index.html`，再执行 `cd ios && xcodegen generate`。生成的 Xcode 工程一同保存。日常构建直接打开已有工程即可。
+`project.yml` 是工程配置源。修改后先在仓库根目录执行 `npm --prefix desktop run build:ios`，让 XcodeGen 能收集这两个资源，再执行 `cd ios && xcodegen generate`。生成的 Xcode 工程一同保存。日常构建直接打开已有工程即可。
 
 ## 配对
 
-首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑」，输入 8 位码。若电脑无法生成短码，点「复制链接」，再点手机配对码下方的「粘贴链接」。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
+首次使用，在电脑的「设置 → 设备 → 配对码」生成 8 位码。在 iPhone [引导页](../docs/design/proposals/mobile-pairing/README.md) 点「连接电脑 → 扫码配对」，对准电脑上数字上方的图像。相机画面在本机处理，只有识别出的 8 位码会交给配对页面。也可以手动输入或粘贴 8 位码。若电脑无法生成短码，点「复制链接」，再点手机配对码下方的「粘贴链接」。App 通过 [Cala Pair](../docs/remote-pairing.md) 解析短码，核对主机身份后向主机兑换凭据并存入钥匙串。后续打开直接进入工作区。
 
 邀请链接由 App 本地解析，无需访问 Pair。输入框也兼容原有的邀请 JSON 和手机链接。主机需有可达的局域网、HTTPS 或自建 Relay 入口。v2 邀请通过 MeshChannel 校验主机证书并建立连接。短码默认入口来自 [pair-urls.txt](../assets/shared/pair-urls.txt)，调试时可用 `CALA_PAIR_URL` 覆盖，设为空字符串关闭短码查询。
 
 网络变化和返回前台时重新选择连接地址；失效凭据返回配对页。网络错误保留凭据，不自动重放可能已执行的写请求。外部链接由系统浏览器打开，原生桥接仅接受包内主页面消息。
 
-本轮不含相机扫码、推送通知或 App Store 分发；真机签名须配置开发者团队。
+真机签名须配置开发者团队。本轮不含推送通知或 App Store 分发。
 
 ## 隔离验收
 

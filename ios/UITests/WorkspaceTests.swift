@@ -154,7 +154,8 @@ final class WorkspaceTests: XCTestCase {
 
     func testFirstConnectionWithCode() async throws {
         continueAfterFailure = false
-        guard ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] == "http://127.0.0.1:5165" else {
+        guard let origin = ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"],
+              URL(string: origin)?.host == "127.0.0.1" else {
             throw XCTSkip("Start the isolated Core and local Cala Pair")
         }
         let app = XCUIApplication()
@@ -188,17 +189,29 @@ final class WorkspaceTests: XCTestCase {
         guard input.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         XCTAssertFalse(app.buttons["关于 Cala Mesh"].firstMatch.exists)
         XCTAssertTrue(app.buttons["粘贴链接"].firstMatch.isHittable)
+        let scan = app.buttons["扫码配对"].firstMatch
+        XCTAssertTrue(scan.isHittable)
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 3) else {
             capture("Missing keyboard")
             return XCTFail(app.debugDescription)
         }
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY)
+        capture("Scan or enter")
         func enterDigits(_ text: String) {
             for digit in text { keyboard.keys[String(digit)].tap() }
         }
-        enterDigits("078")
+        enterDigits("07")
         capture("Enter code")
+        #if targetEnvironment(simulator)
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["相机不可用，请输入配对码"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(input.value as? String, "07")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 4))
+        capture("Camera fallback")
+        #endif
+        enterDigits("8")
+        XCTAssertEqual(input.value as? String, "078")
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5)).tap()
         enterDigits("5")
         XCTAssertEqual(input.value as? String, "058")
@@ -667,6 +680,40 @@ final class WorkspaceTests: XCTestCase {
             _ = try await fixture("/fixture/network/online", body: [:])
         }
         print("CALA_SCROLL_RETURN label=\(label) before=\(y) after=\(after)")
+    }
+
+    func testJumpToLatest() async throws {
+        continueAfterFailure = false
+        let title = "Cala Test Session " + UUID().uuidString.prefix(6)
+        let project = try await fixture("/v1/projects", body: ["name": title, "space_id": "personal"])
+        let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
+        let task = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.waitForExistence(timeout: 5) { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let allow = app.buttons["允许一次"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10))
+        for _ in 0..<5 {
+            _ = try await fixture("/v1/tasks/\(task)/reply", body: ["prompt": "设置页的模型连接怎么分组？先给我看设计稿。"])
+            try await Task.sleep(for: .seconds(1))
+        }
+        let web = app.webViews.firstMatch
+        web.swipeDown()
+        let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "回到最新")).firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 6))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Latest"
+        shot.lifetime = .keepAlways
+        add(shot)
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 4))
     }
 
     func testInteractiveSessionReply() async throws {

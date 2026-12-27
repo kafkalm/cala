@@ -275,3 +275,6 @@
 .ios-app .context-skill-line {min-height:34px}
 .ios-app .fork-review {padding:4px 12px}
 .ios-app .fork-review button {min-height:36px;width:100%}
+
+.ios-app .session-latest {min-width:36px;height:36px;background:var(--glass-panel)}
+.ios-app .session-latest::before {content:"";position:absolute;inset:-4px;border-radius:inherit}

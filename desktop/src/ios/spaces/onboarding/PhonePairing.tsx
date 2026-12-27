@@ -1,8 +1,8 @@
 import React,{useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Drawer} from '@base-ui/react/drawer';
-import {ArrowRight,Check,ChevronRight,Link2,Monitor,X} from 'lucide-react';
-import {focusPairingInput,pairDevice,pastePairingLink} from '../../../api/host';
+import {ArrowRight,Check,ChevronRight,Link2,Monitor,ScanLine,X} from 'lucide-react';
+import {focusPairingInput,openCameraSettings,pairDevice,pastePairingLink,scanPairingCode} from '../../../api/host';
 import {uiText} from '../../../i18n';
 import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
@@ -21,6 +21,8 @@ export function PhonePairing({container,connected}:Props){
   const [code,setCode]=useState('');
   const [selection,setSelection]=useState<{start:number;end:number}>();
   const [error,setError]=useState('');
+  const [scanning,setScanning]=useState(false);
+  const [cameraError,setCameraError]=useState<'denied'|'unavailable'>();
   const busy=phase==='connecting'||phase==='connected';
   // Keep legacy invitations available for retry without filling the number pad
   // with an invisible URL that intercepts long presses in WKWebView.
@@ -57,6 +59,22 @@ export function PhonePairing({container,connected}:Props){
       field.setSelectionRange(field.value.length,field.value.length);
     }
   }
+  async function scan(){
+    const field=input.current;
+    if(!field||scanning||busy)return;
+    const start=field.selectionStart,end=field.selectionEnd;
+    setScanning(true);
+    setCameraError(undefined);
+    field.blur();
+    const result=await scanPairingCode().catch(()=>'unavailable');
+    setScanning(false);
+    if(!field.isConnected||field!==input.current)return;
+    if(/^\d{8}$/.test(result))return change(result);
+    if(result)setCameraError(result==='denied'?'denied':'unavailable');
+    await focusPairingInput(field.id);
+    field.setSelectionRange(start,end);
+    syncSelection();
+  }
   async function pasteLink(){
     const field=input.current;
     const text=await pastePairingLink();
@@ -65,6 +83,7 @@ export function PhonePairing({container,connected}:Props){
   }
   function change(raw:string,linkOnly=false){
     if(busy)return;
+    setCameraError(undefined);
     const value=raw.trim();
     // Keep accepting existing invitations when pasted into the same native field.
     const invitation=value.startsWith('cala://pair#')||/^(?:\{|https?:\/\/[^/]+\/mobile#)/.test(value);
@@ -98,14 +117,15 @@ export function PhonePairing({container,connected}:Props){
     syncSelection();
   }
   function clearCode(){
-    setCode('');setError('');
+    setCode('');setError('');setCameraError(undefined);
     input.current?.focus({preventScroll:true});
     setSelection({start:0,end:0});
   }
   return <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
-    if(busy)return event.cancel();
+    if(busy||scanning)return event.cancel();
     if(!next){
       dismissKeyboard();
+      setCameraError(undefined);
       return setPhase('intro');
     }
     // WKWebView only shows the number pad while the tap gesture is still active.
@@ -145,7 +165,7 @@ export function PhonePairing({container,connected}:Props){
               <div className="pairing-code-field" data-invalid={!!error}>
                 <input ref={input} id="pair-code" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="go"
                   autoCapitalize="none" autoCorrect="off" spellCheck={false} value={digits} aria-label={uiText('pairingCode')}
-                  aria-invalid={!!error} aria-describedby={error?'pair-error':'pair-source'}
+                  aria-invalid={!!error} aria-describedby={error&&!cameraError?'pair-error':'pair-source'}
                   onChange={e=>change(e.target.value)} onClick={pickDigit} onSelect={syncSelection}
                   onFocus={syncSelection} onBlur={()=>setSelection(undefined)}
                   onPaste={e=>{
@@ -155,10 +175,15 @@ export function PhonePairing({container,connected}:Props){
                 <div aria-hidden="true">{code&&!digits?<span className="pair-invitation">{uiText('pairingInvitation')}</span>:
                   <PairingCodeCells value={digits} selection={!busy&&!error?selection:undefined}/>}</div>
               </div>
+              {cameraError?<div className="pair-camera-error" role="alert">
+                {cameraError==='denied'?<>{uiText('pairCameraDenied')}<button type="button" onClick={openCameraSettings}>{uiText('openSettings')}</button></>:uiText('pairCameraUnavailable')}
+              </div>:error&&<p id="pair-error" role="alert">{error}</p>}
               <div className="pair-feedback">
-                {error&&<p id="pair-error" role="alert">{error}</p>}
+                <button type="button" onClick={scan} disabled={scanning} aria-busy={scanning}>
+                  <ScanLine size={17} aria-hidden="true"/>{uiText('scanToPair')}
+                </button>
                 {!error||error===uiText('invalidInviteLink')
-                  ?<button type="button" className="pair-paste" onClick={pasteLink}><Link2 size={16} aria-hidden="true"/>{uiText('pasteLink')}</button>
+                  ?<button type="button" onClick={pasteLink}><Link2 size={16} aria-hidden="true"/>{uiText('pasteLink')}</button>
                   :reenter?<button type="button" onClick={clearCode}>{uiText('reenterCode')}</button>
                     :<button type="submit">{uiText('retry')}</button>}
               </div>

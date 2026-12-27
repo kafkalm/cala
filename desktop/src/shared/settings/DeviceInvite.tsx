@@ -22,8 +22,14 @@ type Code = {
   host_name?: string;
   paired_name?: string;
 };
-type Props = { api: WorkspaceApi; close: () => void; hostId?: string; name?: string };
-export function DeviceInvite({ api, close, hostId = '', name }: Props) {
+type Props = {
+  api: WorkspaceApi;
+  close: () => void;
+  hostId?: string;
+  name?: string;
+  PairingMark?: React.ComponentType<{ code: string }>;
+};
+export function DeviceInvite({ api, close, hostId = '', name, PairingMark }: Props) {
   const delegated = !!hostId || !canManageDevices();
   const title = delegated ? uiText('inviteNewDevice') : uiText('allowOtherDevicesToConnect');
   const id = useId();
@@ -130,6 +136,7 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
   const paired = code?.state === 'paired';
   const linkInvite = !!code?.expires_at && !code.code;
   const hostName = name || code?.host_name || title;
+  const activeCode = active && !busy ? code.code : undefined;
   return (
     <Modal className="remote-connect" aria-label={title} onClose={close}>
       <div className="remote-allow">
@@ -205,6 +212,11 @@ export function DeviceInvite({ api, close, hostId = '', name }: Props) {
                   <MeshInfo />
                 </div>
               ))}
+            {PairingMark && (activeCode || (busy && !linkInvite && !paired)) && (
+              <div className="pairing-mark">
+                {activeCode && <PairingMark code={activeCode} />}
+              </div>
+            )}
             <div
               className="remote-code-display"
               role="status"

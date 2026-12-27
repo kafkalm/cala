@@ -170,5 +170,13 @@ if (!target || target === 'desktop') {
 }
 if (!target || target === 'ios') {
   await mkdir('../ios/Resources', { recursive: true });
+  // JavaScriptCore reads camera pixels on the capture queue, outside the UI thread.
+  await build({
+    entryPoints: ['src/shared/pairing/scan.ts'],
+    bundle: true,
+    minify: true,
+    globalName: 'Pairing',
+    outfile: '../ios/Resources/pairing.js',
+  });
   await render('ios', await readStyles(iosSheets), '../ios/Resources/index.html');
 }

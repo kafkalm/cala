@@ -21,7 +21,7 @@ targets:
     preBuildScripts:
       - name: Bundle Cala iOS interface
         script: 'cd "$SRCROOT/../desktop" && node build.mjs ios'
-        outputFiles: ['$(SRCROOT)/Resources/index.html']
+        outputFiles: ['$(SRCROOT)/Resources/index.html', '$(SRCROOT)/Resources/pairing.js']
         basedOnDependencyAnalysis: false
   CalaTests:
     type: bundle.unit-test

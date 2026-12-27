@@ -97,3 +97,12 @@ iPhone 16 模拟器，iOS 18.3。Xcode 直接打包 iOS 页面。验证使用隔
 - Go To、看板、长项目列表返回、会话旋转、审批、创建 Topic、离线重启与重连通过。验证离线升级时，先单独运行 `testLongProjectListRetainsPositionOnReturn` 并保留其最后打开的项目看板，紧接着覆盖安装并运行 `testOfflineAfterUpgrade`。中间运行会话测试会改变重启时恢复的页面。
 
 本次未在实体 iPhone 上验收。
+
+## 2026-12-27 · 扫码配对
+
+在 iPhone 16 Pro 和 iPhone 16e 模拟器（iOS 18.3）使用独立 Core 和本地 Cala Pair 验收。[浅色入口](../docs/design/proposals/mobile-pairing/scan-entry.png) · [深色入口](../docs/design/proposals/mobile-pairing/scan-entry-dark.png)
+
+- `testOpticalPairing` 使用桌面渲染的固定帧，验证四种方向、前导零和空白帧拒读。
+- 单独联调时，用 Core 签发的有效短码渲染一帧，将 iOS 识别结果交给 MobileHost。兑换、读取工作区、拒绝重复兑换和撤销授权均通过。
+- `testFirstConnectionWithCode` 覆盖[相机不可用时继续输码](../docs/design/proposals/mobile-pairing/scan-fallback.png)、错误重试、首次连接和重启恢复。
+- 模拟器没有后置相机。实体 iPhone 的授权提示、取景方向、对焦与跨屏识别仍需实测。

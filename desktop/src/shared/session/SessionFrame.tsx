@@ -8,7 +8,7 @@ import { ChildSessions, SessionDelegations, type RelatedSessions } from './Sessi
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import type { SearchHit } from '../navigation/useGoTo';
 import { renderedMatches } from '../../ui/textMatches';
-import { TurnNavigator } from './TurnNavigator';
+import { LatestButton, TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { isContextCommand, sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
@@ -526,6 +526,7 @@ export function useSession(
   const [hasEarlier, setHasEarlier] = useState(false);
   const detail = useRef<(id: number) => Promise<void>>(async () => {});
   const [hasLater, setHasLater] = useState(false);
+  const latest = useRef<() => Promise<void>>(async () => {});
   const later = useRef<() => Promise<void>>(async () => {});
   const laterSentinel = useRef<HTMLDivElement>(null);
   const [laterError, setLaterError] = useState('');
@@ -669,7 +670,7 @@ export function useSession(
   }, [searchHit]);
   useEffect(() => {
     // A fast next/previous can overtake an earlier page request.
-    if (searchHit && !events.some(row => row.id === searchHit.event)) setHistoryAnchor(searchHit.event);
+    if (searchHit && jumped.current !== searchHit && !events.some(row => row.id === searchHit.event)) setHistoryAnchor(searchHit.event);
   }, [searchHit, events]);
   const activeTurn = useRef(false);
   activeTurn.current = task.status === 'running';
@@ -721,6 +722,7 @@ export function useSession(
     detail.current = history.detail;
     setHasLater(false);
     setLaterError('');
+    latest.current = history.latest;
     later.current = history.later;
     earlier.current = history.earlier;
     setVerified(!interaction.validateReply);
@@ -1352,6 +1354,17 @@ export function useSession(
             </div>
           </div>
         </div>
+        <LatestButton scroller={scroller} entries={entries} working={working} hasLater={hasLater}
+          jump={async () => {
+            if (hasLater) await latest.current();
+            const node = scroller.current;
+            if (!node) return;
+            restored.current = stick.current = true;
+            historyStart.current = undefined;
+            setJumpAnchor(undefined);
+            node.scrollTop = node.scrollHeight;
+            interaction.savePosition?.(node, true);
+          }} />
         <TurnNavigator entries={entries} scroller={scroller} jump={jumpToTurn} />
       </div>
     );
