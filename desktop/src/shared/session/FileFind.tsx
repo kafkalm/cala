@@ -13,7 +13,7 @@ export function useFileFind(active:boolean,mode:string,text:string,patch?:unknow
   const [ranges,setRanges]=useState<Range[]>([]);
   const button=useRef<HTMLButtonElement>(null);
   const input=useRef<HTMLInputElement>(null);
-  const code=mode==='edit'||mode==='source';
+  const code=mode==='source';
   const term=open&&active?query:'';
   const positions=useMemo(()=>{
     if(!code||!term)return [];

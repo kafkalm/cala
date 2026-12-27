@@ -576,6 +576,8 @@
   "notes": "批注",
   "addNote": "添加批注",
   "preview": "预览",
+  "filePreviewHint": "预览 Markdown 排版",
+  "fileDiffHint": "对比上次提交，查看未提交的更改",
   "sourceCode": "源码",
   "editNote": "编辑批注",
   "reviewNotes": "查看批注",

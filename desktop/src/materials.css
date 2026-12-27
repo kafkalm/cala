@@ -391,7 +391,7 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 }
 .base-tooltip {
   pointer-events:none;max-width:min(320px,80vw);overflow-wrap:anywhere;padding:6px 10px;border-radius:8px;
-  background:var(--pane);color:var(--text-main);border:1px solid var(--seam);font-size:var(--type-control);
+  background:var(--canvas);color:var(--text-main);border:1px solid var(--seam);font-size:var(--type-control);
 }
 :where(.project-row,.goto-result,.race-segments>button,.settings-segment>button) {position:relative;isolation:isolate}
 :where(.project-row,.goto-result,.race-segments>button,.settings-segment>button)::before {
