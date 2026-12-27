@@ -99,6 +99,8 @@ for line in sys.stdin:
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
         item = {'model':model,'displayName':model}
+        if more and os.environ.get('CALA_TEST_RADAR_TRACE'):
+            item.update(model='radar-codex', contextWindow=4096)
         if more:
             if os.environ.get('CALA_TEST_CATALOG_LOG'):
                 with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:

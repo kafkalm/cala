@@ -72,7 +72,7 @@ pub(crate) async fn list_with_env(
                 let id = model["model"]
                     .as_str()
                     .context("Missing model identifier")?;
-                models.push(json!({
+                let mut entry = json!({
                     "id": id,
                     "name": model["displayName"].as_str().unwrap_or(id),
                     "resolved_model": model["resolvedModel"],
@@ -81,7 +81,14 @@ pub(crate) async fn list_with_env(
                     "is_default": model["isDefault"],
                     "service_tiers": codex_service_tiers(model),
                     "default_service_tier": model["defaultServiceTier"],
-                }));
+                });
+                if let Some(window) = model["contextWindow"]
+                    .as_u64()
+                    .or(model["context_window"].as_u64())
+                {
+                    entry["context_window"] = window.into();
+                }
+                models.push(entry);
             }
             let Some(next) = page["nextCursor"].as_str() else {
                 break;

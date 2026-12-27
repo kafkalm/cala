@@ -194,6 +194,8 @@ def radar_decision(prompt, context, model, provider):
     if trace:
         with open(trace, 'a') as calls:
             print(json.dumps({'reports':texts,'count':len(context['existing']),'pid':os.getpid()}), file=calls)
+    if texts[0].startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
+        time.sleep(1.8)  # Cross a queue tick, but not the slow-batch threshold.
     groups = {}
     for report in reports:
         text = report['text']
@@ -206,7 +208,9 @@ def radar_decision(prompt, context, model, provider):
         title = 'Export as PDF' if 'PDF' in text else 'Login fails'
         if '闪退' in text:
             title = '保存草稿后闪退'
-        match = next((f for f in context['existing'] if f['title'] == title), None)
+        if text.startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
+            title = text
+        match = next((f for f in context['existing'] if f['title'] == title.replace('Unresponsive ', 'Freeze ')), None)
         if text.startswith('Thanks!'):
             decision = {'action':'ignore'}
         elif match:

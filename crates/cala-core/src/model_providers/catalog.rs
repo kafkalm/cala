@@ -161,13 +161,19 @@ pub(super) fn entry(row: &Value, id: &str, agent: AgentKind, wire: Wire) -> Opti
         "name": row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),
         "reasoning_efforts": levels,
     });
-    if agent == AgentKind::Codex {
-        if let Some(window) = ["context_length", "context_window", "max_input_tokens"]
-            .iter()
-            .find_map(|key| row[*key].as_i64().filter(|n| *n > 0))
+    if let Some(window) = ["context_length", "context_window", "max_input_tokens"]
+        .iter()
+        .find_map(|key| row[*key].as_i64().filter(|n| *n > 0))
+    {
+        entry["context_window"] = window.into();
+        if let Some(input) = row["max_input_tokens"]
+            .as_i64()
+            .filter(|n| *n > 0 && *n < window)
         {
-            entry["context_window"] = window.into();
+            entry["max_input_tokens"] = input.into();
         }
+    }
+    if agent == AgentKind::Codex {
         if let Some(limit) = row["auto_compact_token_limit"].as_i64().filter(|n| *n > 0) {
             entry["auto_compact_token_limit"] = limit.into();
         }
@@ -282,8 +288,8 @@ mod tests {
             };
             let result = service.models(&db).await.unwrap();
             let mut expected = json!({"id":"anthropic/claude-sonnet-4.6","name":client,"reasoning_efforts":levels});
+            expected["context_window"] = json!(1048576);
             if agent == Codex {
-                expected["context_window"] = json!(1048576);
                 expected["input_modalities"] = json!(["text", "image"]);
             }
             assert_eq!(result["models"], json!([expected]));

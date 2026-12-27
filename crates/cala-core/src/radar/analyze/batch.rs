@@ -1,52 +1,51 @@
-//! Queue ownership stays in memory. Unfinished evidence is still eligible after a restart.
+//! In-flight rows are reserved in memory. Unfinished evidence survives a restart.
 use super::{App, Result};
 use futures_util::stream::{FuturesUnordered, StreamExt};
 use rusqlite::{params, Connection};
-use std::sync::Arc;
+use std::{
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
 
 const MAX_REPORTS: usize = 20;
 const COLLECT_SECS: u64 = 2;
-const BATCH_TOKENS: usize = 12_000;
 const SESSIONS: usize = 4;
+// This only opens a second slot. The first Agent keeps running until it
+// finishes or the user stops Radar.
+const SLOW_BATCH: Duration = Duration::from_secs(60);
 
 pub(super) struct Report {
-    row: i64,
-    pub source: String,
-    pub external: String,
+    pub row: i64,
     pub body: String,
-    pub fresh: bool,
+    pub rechecking: bool,
+    pub manual: bool,
 }
 
 pub(super) struct Batch {
     pub project: String,
     pub name: String,
     pub generation: i64,
-    pub reports: Vec<Report>,
+    started: Instant,
+    reports: Vec<Report>,
+    // Reserve the full selection during model discovery, then release the
+    // unsent tail before waiting for a potentially slow Agent.
+    sent: OnceLock<usize>,
 }
 
 impl Batch {
-    fn fit(&mut self) {
-        let tokenizer = bpe_openai::o200k_base();
-        let mut tokens = 0;
-        let mut count = 0;
-        for report in &self.reports {
-            tokens += tokenizer.count(&report.body);
-            // A single long report retains the existing 12,000 character allowance.
-            if count > 0 && tokens > BATCH_TOKENS {
-                break;
-            }
-            count += 1;
-        }
-        self.reports.truncate(count);
+    pub fn reports(&self) -> &[Report] {
+        &self.reports[..self.sent.get().copied().unwrap_or(self.reports.len())]
+    }
+
+    pub fn reserve(&self, count: usize) {
+        self.sent.set(count).expect("a batch is prepared once");
     }
 }
 
-// Reserve one batch per project per sweep. A slow batch can be overtaken on
-// the next sweep, but no project can occupy more than half of the slots.
 fn pending(db: &Connection, active: &[Arc<Batch>]) -> Result<Vec<Batch>> {
     let rows: Vec<_> = active
         .iter()
-        .flat_map(|b| b.reports.iter().map(|r| r.row))
+        .flat_map(|b| b.reports().iter().map(|r| r.row))
         .collect();
     let excluded = serde_json::to_string(&rows)?;
     let mut projects = db.prepare(
@@ -68,18 +67,27 @@ fn pending(db: &Connection, active: &[Arc<Batch>]) -> Result<Vec<Batch>> {
                     project: r.get(0)?,
                     name: r.get(1)?,
                     generation: r.get(2)?,
+                    started: Instant::now(),
                     reports: Vec::new(),
+                    sent: OnceLock::new(),
                 })
             },
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let busy = |batch: &Batch| active.iter().filter(|b| b.project == batch.project).count();
-    projects.sort_by_key(busy);
-    projects.retain(|b| busy(b) < 2);
+    // Prefer an idle project. Only a single slow batch may be overtaken.
+    projects.retain(|project| {
+        let mut running = active.iter().filter(|b| b.project == project.project);
+        match running.next() {
+            None => true,
+            Some(first) => first.started.elapsed() >= SLOW_BATCH && running.next().is_none(),
+        }
+    });
+    projects.sort_by_key(|project| active.iter().any(|b| b.project == project.project));
     projects.truncate(SESSIONS - active.len());
 
     let mut reports = db.prepare(
-        "SELECT e.rowid,e.source,e.external_id,substr(e.body,1,12000),e.retry_at=0
+        "SELECT e.rowid,e.body,e.retry_at>0 AND e.error IS NULL,
+                s.kind IN ('email','gmail') AND COALESCE(e.url LIKE 'https://x.com/i/web/status/%',0)
          FROM radar_evidence e JOIN radar_sources s ON s.id=e.source
          WHERE s.project=?1 AND e.analyzed=0 AND e.retry_at<=unixepoch()
            AND e.rowid NOT IN (SELECT value FROM json_each(?2))
@@ -90,10 +98,9 @@ fn pending(db: &Connection, active: &[Arc<Batch>]) -> Result<Vec<Batch>> {
             .query_map(params![batch.project, excluded, MAX_REPORTS], |r| {
                 Ok(Report {
                     row: r.get(0)?,
-                    source: r.get(1)?,
-                    external: r.get(2)?,
-                    body: r.get(3)?,
-                    fresh: r.get(4)?,
+                    body: r.get_ref(1)?.as_str()?.chars().take(12_000).collect(),
+                    rechecking: r.get(2)?,
+                    manual: r.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -109,8 +116,7 @@ pub(in crate::radar) async fn run(app: &Arc<App>) {
             let batches = pending(&app.db.0.lock().unwrap(), &active);
             match batches {
                 Ok(batches) => {
-                    for mut batch in batches {
-                        batch.fit();
+                    for batch in batches {
                         let batch = Arc::new(batch);
                         active.push(batch.clone());
                         jobs.push(async move {
@@ -134,9 +140,12 @@ pub(in crate::radar) async fn run(app: &Arc<App>) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{decisions, persist, rank, Decision};
+    use super::super::{
+        parse_decisions, persist,
+        prompt::{prepare, rank, Finding},
+    };
     use super::*;
-    use serde_json::json;
+    use serde_json::Value;
 
     fn fixture() -> Connection {
         let db = crate::sqlite::Db::open(
@@ -200,20 +209,24 @@ mod tests {
         add(&db, "c", 0, "Separate project");
         let mut batches = pending(&db, &[])?;
         assert_eq!(batches.len(), 2);
-        let mut first = batches.remove(0);
-        first.fit();
-        assert_eq!(first.reports.len(), 1);
+        let first = batches.remove(0);
+        prepare(&first, &[], None)?;
+        assert_eq!(first.reports().len(), 1);
         assert_eq!(first.reports[0].body.chars().count(), 12000);
         let mut active = vec![Arc::new(first)];
+        let normal = pending(&db, &active)?;
+        assert_eq!(normal.len(), 1);
+        assert_eq!(normal[0].project, "q");
+        Arc::get_mut(&mut active[0]).unwrap().started -= SLOW_BATCH;
         let mut batches = pending(&db, &active)?;
         assert_eq!(batches[0].project, "q");
-        let mut second = batches.remove(1);
-        second.fit();
-        assert_eq!(second.reports[0].external, "1");
+        let second = batches.remove(1);
+        prepare(&second, &[], None)?;
+        assert_eq!(second.reports[0].row, active[0].reports[1].row);
         active.push(Arc::new(second));
         let remaining = pending(&db, &active)?;
         assert_eq!(remaining.len(), 1);
-        assert_eq!(remaining[0].reports[0].source, "c");
+        assert_eq!(remaining[0].project, "q");
         Ok(())
     }
 
@@ -223,10 +236,15 @@ mod tests {
         for id in 1..=3 {
             add(&db, "a", id, &" a".repeat(5000));
         }
-        let mut batch = pending(&db, &[])?.remove(0);
-        batch.fit();
-        assert_eq!(batch.reports.len(), 2);
-        persist(&mut db, &batch, &[], decisions("truncated [", 2))?;
+        let batch = pending(&db, &[])?.remove(0);
+        prepare(&batch, &[], Some(12_000))?;
+        assert_eq!(batch.reports().len(), 2);
+        persist(
+            &mut db,
+            &batch,
+            &[],
+            parse_decisions("truncated [", batch.reports()),
+        )?;
         let delayed: usize = db.query_row(
             "SELECT count(*) FROM radar_evidence WHERE analyzed=0 AND retry_at>unixepoch() AND error IS NOT NULL",
             [],
@@ -235,7 +253,7 @@ mod tests {
         assert_eq!(delayed, 2);
         let next = pending(&db, &[])?.remove(0);
         assert_eq!(next.reports.len(), 1);
-        assert_eq!(next.reports[0].external, "3");
+        assert_eq!(next.reports[0].row, batch.reports[2].row);
         Ok(())
     }
 
@@ -246,14 +264,14 @@ mod tests {
         add(&db, "b", 1, "保存草稿闪退");
         let batch = pending(&db, &[])?.remove(0);
         let mut findings: Vec<_> = (0..100)
-            .map(|id| json!({"id":id,"title":"export PDF repeatedly"}))
+            .map(|id| finding(id, "export PDF repeatedly"))
             .collect();
-        findings.push(json!({"id":100,"title":"保存草稿闪退"}));
+        findings.push(finding(100, "保存草稿闪退"));
         let selected = rank(findings, &batch.reports);
         assert_eq!(selected.len(), 32);
-        assert_eq!(selected[0]["id"], 0);
-        assert_eq!(selected[8]["id"], 8);
-        assert_eq!(selected[9]["id"], 100);
+        assert_eq!(selected[0].id, "0");
+        assert_eq!(selected[8].id, "8");
+        assert_eq!(selected[9].id, "100");
         Ok(())
     }
 
@@ -265,14 +283,14 @@ mod tests {
             add(&db, "a", id, "text");
         }
         let batch = pending(&db, &[])?.remove(0);
-        let answers = decisions(
+        let answers = parse_decisions(
             r#"[
             {"ids":[7,1,2],"action":"new","title":"Problem","kind":"issue"},
             {"ids":[0,2,3,40],"action":"ignore"},
             {"ids":[4],"action":"match","finding_id":"outside"},
             {"ids":[5],"action":"unknown"}
         ]"#,
-            7,
+            batch.reports(),
         );
         persist(&mut db, &batch, &[], answers)?;
         let mut statement=db.prepare("SELECT analyzed, error IS NOT NULL AND retry_at>unixepoch(), finding FROM radar_evidence ORDER BY rowid")?;
@@ -295,42 +313,146 @@ mod tests {
         Ok(())
     }
 
+    fn finding(id: usize, title: &str) -> Finding {
+        Finding {
+            id: id.to_string(),
+            title: title.into(),
+            kind: "issue".into(),
+        }
+    }
+
     #[test]
-    fn new_findings_reconsider_concurrent_matches_once_and_ignore_stale_runs() -> Result<()> {
+    fn budget_counts_candidates_escaped_json_and_output_without_altering_evidence() -> Result<()> {
+        let db = fixture();
+        for i in 0..20 {
+            add(&db, "a", i, &"a\0登录不了".repeat(45));
+        }
+        let findings: Vec<_> = (0..32).map(|i| finding(i, &" title".repeat(120))).collect();
+        let small = pending(&db, &[])?.remove(0);
+        let (guide, prompt) = prepare(&small, &findings, Some(4096))?;
+        let input: Value = serde_json::from_str(&prompt)?;
+        assert_eq!(input[0]["text"], small.reports[0].body);
+        let candidates = guide.data["existing"].as_array().unwrap();
+        assert!(!candidates.is_empty() && candidates.len() < 32);
+        let bpe = bpe_openai::o200k_base();
+        let tokens =
+            bpe.count(&guide.guide) + bpe.count(&guide.data.to_string()) + bpe.count(&prompt);
+        assert!(tokens + small.reports().len() * 128 + 512 <= 4096);
+        let large = pending(&db, &[])?.remove(0);
+        prepare(&large, &findings, Some(65536))?;
+        assert!(small.reports().len() < large.reports().len());
+        assert_eq!(large.reports().len(), 20);
+        let tiny = pending(&db, &[])?.remove(0);
+        let (_, prompt) = prepare(&tiny, &[], Some(1024))?;
+        let input: Value = serde_json::from_str(&prompt)?;
+        let text = input[0]["text"].as_str().unwrap();
+        assert!(!text.is_empty() && tiny.reports[0].body.starts_with(text));
+        assert!(text.len() < tiny.reports[0].body.len());
+        assert_eq!(tiny.reports().len(), 1);
+        Ok(())
+    }
+
+    fn save(db: &mut Connection, batch: &Batch, answer: &str) -> Result<()> {
+        persist(db, batch, &[], parse_decisions(answer, batch.reports()))
+    }
+
+    #[test]
+    fn linked_x_mail_needs_review_regardless_of_group_or_arrival_order() -> Result<()> {
+        for order in [["a", "b"], ["b", "a"]] {
+            for answer in [
+                r#"[{"ids":[1,2],"action":"new","title":"Problem","kind":"issue"}]"#,
+                r#"[{"ids":[2],"action":"new","title":" Problem ","kind":"issue"},
+                      {"ids":[1],"action":"new","title":"Problem","kind":"issue"}]"#,
+            ] {
+                let mut db = fixture();
+                db.execute_batch(
+                    "INSERT INTO project_radars(project,auto_start) VALUES('p',1);
+                     UPDATE radar_sources SET kind='gmail' WHERE id='b';",
+                )?;
+                for source in order {
+                    add(&db, source, 1, "Login failed");
+                }
+                db.execute("UPDATE radar_evidence SET url='https://x.com/i/web/status/42' WHERE source='b'",[])?;
+                let batch = pending(&db, &[])?.remove(0);
+                save(&mut db, &batch, answer)?;
+                assert_eq!(
+                    db.query_row(
+                        "SELECT count(*) FROM radar_findings WHERE NOT auto_start
+                   AND (SELECT count(*) FROM radar_evidence WHERE finding=radar_findings.id)=2",
+                        [],
+                        |r| r.get::<_, i64>(0)
+                    )?,
+                    1
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_reports_recheck_with_their_group_and_invalid_results_back_off() -> Result<()> {
         let mut db = fixture();
-        add(&db, "a", 1, "Cannot sign in");
+        for i in 1..=4 {
+            add(&db, "a", i, "Cannot sign in");
+        }
+        db.execute(
+            "UPDATE radar_evidence SET retry_at=unixepoch()-1,error='failed' WHERE external_id='1'",
+            [],
+        )?;
         let batch = pending(&db, &[])?.remove(0);
         db.execute("INSERT INTO radar_findings(id,project,title,kind,auto_start) VALUES('login','p','Login fails','issue',0)",[])?;
-        persist(
+        save(
             &mut db,
             &batch,
-            &[],
-            Ok(vec![Ok(Decision::New {
-                kind: "issue".into(),
-                title: "Sign-in failure".into(),
-            })]),
+            r#"[{"ids":[1,2],"action":"new","kind":"issue","title":"Sign-in failure"},
+            {"ids":[3],"action":"new","kind":"other","title":"Title"},
+            {"ids":[4],"action":"new","kind":"issue","title":" "}]"#,
         )?;
+        assert_eq!(db.query_row("SELECT count(*) FROM radar_evidence WHERE retry_at>unixepoch() AND error IS NOT NULL",[],|r|r.get::<_,i64>(0))?,2);
         let retry = pending(&db, &[])?.remove(0);
-        assert!(!retry.reports[0].fresh);
+        assert_eq!(retry.reports.len(), 2);
+        assert!(retry.reports.iter().all(|r| r.rechecking));
         db.execute(
             "INSERT INTO project_radars(project,running,generation) VALUES('p',1,1)",
             [],
         )?;
-        persist(&mut db, &retry, &[], Ok(vec![Ok(Decision::Ignore)]))?;
+        save(&mut db, &retry, r#"[{"ids":[1,2],"action":"ignore"}]"#)?;
         let current = pending(&db, &[])?.remove(0);
         assert_eq!(current.generation, 1);
-        persist(
+        save(
             &mut db,
             &current,
-            &[],
-            Ok(vec![Ok(Decision::Match {
-                finding_id: "login".into(),
-            })]),
+            r#"[{"ids":[1,2],"action":"match","finding_id":"login"}]"#,
         )?;
         assert_eq!(
-            db.query_row("SELECT finding FROM radar_evidence", [], |r| r
-                .get::<_, String>(0))?,
-            "login"
+            db.query_row(
+                "SELECT count(*) FROM radar_evidence WHERE finding='login'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            2
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_insert_cannot_keep_requeuing_a_new_finding() -> Result<()> {
+        let mut db = fixture();
+        add(&db, "a", 1, "Unrelated");
+        db.execute("INSERT INTO radar_findings(id,project,title,kind,auto_start) VALUES('login','p','Login fails','issue',0)",[])?;
+        let answer = r#"[{"ids":[1],"action":"new","kind":"request","title":"PDF"}]"#;
+        for _ in 0..2 {
+            let batch = pending(&db, &[])?.remove(0);
+            save(&mut db, &batch, answer)?;
+        }
+        assert!(pending(&db, &[])?.is_empty());
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM radar_findings WHERE title='PDF'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            1
         );
         Ok(())
     }

@@ -16,8 +16,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def wait_for(check):
-    for _ in range(150):
+def wait_for(check, seconds=15):
+    for _ in range(seconds*10):
         value = check()
         if value:
             return value
@@ -163,12 +163,15 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         assert api(p+'/start', {}) == {'running':True}
     feed(a, 'held', 'hold analysis')
     wait_for(lambda: trace.exists() and 'hold analysis' in trace.read_text())
+    held_at = time.monotonic()
     feed(a, '1', 'Login failed')
     feed(a, '1', 'Login failed')
     feed(b, '1', 'Cannot sign in')
     feed(b, '2', 'Thanks!')
-    f = wait_for(lambda: finding('Login fails', 2))
+    f = wait_for(lambda: finding('Login fails', 2), seconds=75)
+    assert time.monotonic()-held_at >= 55
     assert trace.read_text().count('hold analysis')==1
+    print('PASS: slow batch overtaken without cancelling or duplicating its reports')
     api(p+'/stop', {})
     Path(str(trace)+'.release').touch()
     api(p+'/start', {})
@@ -220,11 +223,17 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     evidence = radar('evidence','inspiration',f['id'])['evidence']
     assert len(evidence) == 118 and evidence[-1]['external_id'] == 'historical'
     assert len({(e['source_id'], e['external_id']) for e in evidence}) == 118
-    # A burst can span multiple scheduler ticks. Every call gets a disjoint input.
+    # Stage a single burst atomically so a slow HTTP client cannot split it.
+    api(p, {'auto_start':False}, 'PATCH')
+    api('/v1/projects/inspiration', {'default_agent':'codex','default_model':'radar-codex'}, 'PATCH')
     with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
-        def burst(prefix, texts):
-            for i,text in enumerate(texts):
-                feed(a if i%2 else b, prefix+str(i), text)
+        def burst(prefix, texts, failed=None):
+            with db:
+                db.executemany("INSERT INTO radar_evidence(source,external_id,body) VALUES(?,?,?)",
+                               [(a if i%2 else b, prefix+str(i), text) for i,text in enumerate(texts)])
+                if failed is not None:
+                    db.execute("UPDATE radar_evidence SET retry_at=unixepoch()-1,error='Missing Radar decision' "
+                               "WHERE external_id=?", [prefix+str(failed)])
         def settled(prefix):
             return db.execute("SELECT e.external_id,e.analyzed,e.error,f.title FROM radar_evidence e "
                               "LEFT JOIN radar_findings f ON f.id=e.finding WHERE e.external_id LIKE ? ORDER BY e.rowid",
@@ -250,6 +259,30 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         assert [c['reports'] for c in calls()[start_call:]]==[['Thanks!', 'incomplete', 'Add PDF export'],['incomplete']]
         assert settled('partial-')[1][2:]==(None,'Login fails')
         print('PASS: incomplete response only retries missing evidence')
+        for prefix, texts, expected, failed in [
+            ('distinct-', ['Distinct issue '+str(i) for i in range(100)], 100, None),
+            ('same-', ['Freeze A']*20+['Unresponsive A']*20, 1, None),
+            ('retry-', ['Freeze B']*20+['Unresponsive B']*20, 1, 20),
+        ]:
+            start_call = len(calls())
+            burst(prefix, texts, failed)
+            wait_for(lambda: all(row[1] for row in settled(prefix)), seconds=25)
+            batches = calls()[start_call:]
+            assert [r for c in batches for r in c['reports']] == texts
+            assert [len(c['reports']) for c in batches] == [20]*(len(texts)//20)
+            titles = {row[3] for row in settled(prefix)}
+            assert len(titles) == expected and None not in titles, titles
+            print('PASS:', prefix, len(texts), 'reports,', len(batches), 'sessions, findings:', len(titles))
+        # Use the selected native model's advertised window once discovery has run.
+        connection = db.execute("SELECT provider_id FROM project_provider WHERE id='inspiration'").fetchone()[0]
+        catalog = api('/v1/agents/codex/models?provider_id='+connection)
+        assert catalog['models'][0]['context_window'] == 4096
+        start_call = len(calls())
+        texts = ['Thanks! '+str(i)+' word'*1800 for i in range(3)]
+        burst('small-window-', texts)
+        wait_for(lambda: all(row[1] for row in settled('small-window-')))
+        assert [c['reports'] for c in calls()[start_call:]] == [[t] for t in texts]
+        print('PASS: 4096-token model splits long reports without losing text')
     # Each slow mailbox has its own local endpoint. Hold the TLS handshakes
     # open to check actual concurrency, not just how many tasks were scheduled.
     listeners = []
