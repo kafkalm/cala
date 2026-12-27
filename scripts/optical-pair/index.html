@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cala · 单帧光学测试</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #f5f6f8;
+      color: #222731;
+      font: 15px system-ui;
+      margin: 0;
+    }
+    main {
+      width: min(100% - 24px, 488px);
+      margin: 4vh auto;
+      padding: 24px;
+      border: 1px solid #e5e8eb;
+      border-radius: 24px;
+      background: white;
+      box-shadow: 0 12px 40px #17293809;
+    }
+    header,
+    section {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font-size: 18px;
+      margin: 0;
+    }
+    canvas,
+    video {
+      width: 100%;
+      display: block;
+      object-fit: contain;
+    }
+    #mark {
+      max-width: 352px;
+      margin: 16px auto;
+    }
+    #frame,
+    video {
+      max-height: 36vh;
+      border-radius: 10px;
+      margin-top: 12px;
+    }
+    [hidden] {
+      display: none;
+    }
+    button {
+      border: 0;
+      border-radius: 12px;
+      min-height: 44px;
+      font: 550 14px system-ui;
+      background: #f2f4f6;
+      color: inherit;
+      padding: 0 10px;
+      cursor: pointer;
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    section button {
+      flex: 1;
+    }
+    #read,
+    #live {
+      background: #e4f5f1;
+      color: #127661;
+    }
+    .digits {
+      position: relative;
+      margin: 4px auto 20px;
+    }
+    #code {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      opacity: 0;
+      font-size: 18px;
+      cursor: text;
+    }
+    #cells {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr) 12px repeat(4, 1fr);
+      gap: clamp(3px, 1vw, 8px);
+      align-items: center;
+      text-align: center;
+      font: 500 clamp(19px, 5vw, 30px) system-ui;
+      font-variant-numeric: tabular-nums;
+    }
+    #cells span {
+      display: grid;
+      place-items: center;
+      min-width: 0;
+      height: clamp(48px, 13vw, 68px);
+      border: 1px solid #dde2e7;
+      background: #f7f8fa;
+      border-radius: 13px;
+    }
+    #cells b {
+      font-size: 16px;
+      color: #888f98;
+    }
+    .digits:focus-within #cells span {
+      border-color: #28a48e;
+      background: #edf9f6;
+    }
+    #mark[data-invalid='true'] {
+      visibility: hidden;
+    }
+    main:has(video:not([hidden])) :is(#mark, .digits, header, section button:not(#live)) {
+      display: none;
+    }
+    video:not([hidden]) {
+      margin-top: 20px;
+      max-height: 65vh;
+    }
+    output {
+      display: block;
+      text-align: center;
+      margin-top: 16px;
+      font-size: 16px;
+      font-weight: 550;
+      min-height: 24px;
+      color: #127661;
+    }
+    output[data-error='true'] {
+      color: #b44417;
+    }
+    @media (max-width: 400px) {
+      main {
+        padding: 16px;
+      }
+      section {
+        gap: 5px;
+      }
+      button {
+        padding: 0 6px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>单帧光学测试</h1>
+      <button id="pause">暂停动画</button>
+    </header>
+    <canvas id="mark" width="768" height="768" aria-label="海浪配对图案"></canvas>
+    <div class="digits">
+      <div id="cells" aria-hidden="true"></div>
+      <input
+        id="code"
+        aria-label="8 位测试数字"
+        inputmode="numeric"
+        maxlength="8"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </div>
+    <section>
+      <button id="next">换一组</button>
+      <button id="read">读当前帧</button>
+      <button id="photo">读文件</button>
+      <button id="live">相机</button>
+    </section>
+    <input type="file" id="file" accept="image/*,video/*" hidden />
+    <video muted playsinline hidden></video>
+    <canvas id="frame" hidden></canvas>
+    <output aria-live="polite"></output>
+  </main>
+  <script>
+    /* optical bundle */
+  </script>
+  <script>
+    let paint;
+    const el = (id) => document.getElementById(id);
+    const mark = el('mark'),
+      field = el('code'),
+      frame = el('frame');
+    const video = document.querySelector('video'),
+      result = document.querySelector('output');
+    let paused = matchMedia('(prefers-reduced-motion: reduce)').matches,
+      time = 0,
+      last = 0;
+    function status(message = '', error = false) {
+      result.textContent = message;
+      result.dataset.error = error;
+    }
+    function stop() {
+      video.srcObject?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+      video.hidden = frame.hidden = true;
+      el('live').textContent = '相机';
+      status();
+    }
+    function refresh() {
+      stop();
+      el('cells').replaceChildren();
+      for (let i = 0; i < 8; i++) {
+        if (i === 4) el('cells').append(Object.assign(document.createElement('b'), { textContent: '–' }));
+        el('cells').append(
+          Object.assign(document.createElement('span'), { textContent: field.value[i] || '' }),
+        );
+      }
+      mark.dataset.invalid = String(!/^[0-9]{8}$/.test(field.value));
+      if (mark.dataset.invalid === 'true') return status('需要 8 位数字', true);
+      paint = Optical.createRenderer(mark, field.value);
+      paint(time);
+    }
+    function shuffle() {
+      field.value = String(Math.floor(Math.random() * 1e8)).padStart(8, '0');
+      refresh();
+    }
+    function animate(now) {
+      if (!paused && mark.dataset.invalid !== 'true' && !video.srcObject && now - last >= 1000 / 30 - 1) {
+        time += Math.min(now - last, 100) / 1000;
+        last = now;
+        paint(time);
+      }
+      requestAnimationFrame(animate);
+    }
+    function capture(source, w, h, maxSize = 1280) {
+      const scale = Math.min(1, maxSize / Math.max(w, h));
+      const width = Math.round(w * scale);
+      const height = Math.round(h * scale);
+      if (frame.width !== width) frame.width = width;
+      if (frame.height !== height) frame.height = height;
+      const ctx = frame.getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(source, 0, 0, frame.width, frame.height);
+      return Optical.scan(ctx.getImageData(0, 0, frame.width, frame.height));
+    }
+    function show(code) {
+      status(code ? '读到 ' + code.slice(0, 4) + ' – ' + code.slice(4) : '未识别', !code);
+    }
+    el('next').onclick = shuffle;
+    field.oninput = () => {
+      field.value = field.value.replace(/[^0-9]/g, '');
+      refresh();
+    };
+    field.onclick = () => field.select();
+    function label() {
+      el('pause').textContent = paused ? '播放动画' : '暂停动画';
+    }
+    el('pause').onclick = () => {
+      paused = !paused;
+      label();
+    };
+    el('read').onclick = () => {
+      stop();
+      if (mark.dataset.invalid === 'true') return status('需要 8 位数字', true);
+      show(capture(mark, mark.width, mark.height, mark.clientWidth));
+    };
+    el('photo').onclick = () => {
+      stop();
+      el('file').click();
+    };
+    el('file').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+      const movie = file.type.startsWith('video/');
+      const img = movie ? document.createElement('video') : new Image();
+      status('读取中…');
+      img.src = URL.createObjectURL(file);
+      try {
+        if (movie) {
+          img.muted = true;
+          img.playsInline = true;
+          await new Promise((resolve, reject) => {
+            img.requestVideoFrameCallback(resolve);
+            img.play().catch(reject);
+          });
+          img.pause();
+          show(capture(img, img.videoWidth, img.videoHeight));
+        } else {
+          await img.decode();
+          show(capture(img, img.naturalWidth, img.naturalHeight));
+        }
+        frame.hidden = false;
+      } catch {
+        status('无法读取文件', true);
+      } finally {
+        URL.revokeObjectURL(img.src);
+      }
+    };
+    el('live').onclick = async () => {
+      if (video.srcObject) return stop();
+      stop();
+      try {
+        el('live').disabled = true;
+        video.srcObject = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+          audio: false,
+        });
+        video.hidden = false;
+        el('live').textContent = '停止';
+        await video.play();
+        status('扫描中…');
+        const stream = video.srcObject;
+        function tick() {
+          if (!stream || stream !== video.srcObject) return;
+          const code = capture(video, video.videoWidth, video.videoHeight);
+          if (code) {
+            stop();
+            frame.hidden = false;
+            show(code);
+          } else setTimeout(tick, 100);
+        }
+        tick();
+      } catch {
+        stop();
+        status('相机不可用，可改用照片', true);
+      } finally {
+        el('live').disabled = false;
+      }
+    };
+    addEventListener('pagehide', stop);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && video.srcObject) stop();
+    });
+    shuffle();
+    label();
+    requestAnimationFrame(animate);
+  </script>
+</html>

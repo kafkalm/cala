@@ -5,6 +5,20 @@ import WebKit
 // Integration fixture: scripts/run-ios-fixture.cjs. Never uses the user's Core.
 @MainActor
 final class MobileHostTests: XCTestCase {
+    // Pairing.png is a 240px frame from the desktop renderer, with a leading zero.
+    func testOpticalPairing() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Pairing", withExtension: "png"))
+        let image = try XCTUnwrap(CIImage(contentsOf: url))
+        let reader = try XCTUnwrap(PairingReader())
+        let background = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 640, height: 480))
+        let frame = image.transformed(by: CGAffineTransform(translationX: 200, y: 120)).composited(over: background)
+        XCTAssertNil(reader.read(background))
+        for orientation in [CGImagePropertyOrientation.up, .right, .down, .left] {
+            XCTAssertEqual(reader.read(frame.oriented(orientation)), "01234567")
+        }
+        XCTAssertNil(reader.read(background))
+    }
+
     func testPairingName() {
         XCTAssertEqual(MobileHost.deviceModel(machine: "iPhone19,4"), "iPhone Duo")
         XCTAssertEqual(MobileHost.deviceModel(machine: "iPhone19,1"), "iPhone")

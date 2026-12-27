@@ -17,8 +17,15 @@ import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
 
 type Peer={host_id:string;name:string;state:string};
 type Device={online?:boolean;mobile_model?:string|null;mesh?:boolean;id:string;name:string;host_id?:string|null};
-export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.ComponentType<DeviceToolsProps>;api:WorkspaceApi;openProject:(host:string,project:RemoteProject)=>Promise<void>;spaceId:string}) {
+type DevicesPageProps = {
+  api: WorkspaceApi;
+  openProject: (host: string, project: RemoteProject) => Promise<void>;
+  spaceId: string;
+  tools: React.ComponentType<DeviceToolsProps>;
+  PairingMark?: React.ComponentProps<typeof DeviceInvite>['PairingMark'];
+};
 
+export function DevicesPage({ api, openProject, spaceId, tools: Tools, PairingMark }: DevicesPageProps) {
   const hostControls=canManageDevices();
   const [peers,setPeers]=useState<Peer[]>([]),[hostId,setHostId]=useState('');
   const [devices,setDevices]=useState<Device[]>([]),[pairing,setPairing]=useState(false);
@@ -55,7 +62,7 @@ export function DevicesPage({api,openProject,spaceId,tools:Tools}:{tools:React.C
       </div>
     </header>
     {pairing&&<RemoteConnect api={api} close={()=>setPairing(false)} connected={()=>setRevision(v=>v+1)} onPaired={peer=>{setPeers(rows=>[...rows.filter(row=>row.host_id!==peer.host_id),{...peer,state:'connecting'}]);setHostId(peer.host_id);setPairing(false)}}/>}
-    {invite&&<DeviceInvite api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
+    {invite&&<DeviceInvite PairingMark={PairingMark} api={api} close={closeAllow} hostId={invite.host_id} name={invite.name}/>}
     <DeviceMap api={api} peers={relations} selected={hostId} select={setHostId} disabled={busy}/>
     {hostControls&&!hostId&&<RemoteAccess api={api} revision={revision}/>}
     {selected&&<section className="device-selected"><header><div>{island}<h2>{selected.name}</h2></div><div>

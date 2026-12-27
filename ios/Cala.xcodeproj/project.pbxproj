@@ -7,12 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0856A8B84708471C26171E62 /* Pairing.png in Resources */ = {isa = PBXBuildFile; fileRef = EC27AC9B6105454ABD23D7E5 /* Pairing.png */; };
 		471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */; };
 		4A60DE525609B9864A6F3745 /* MobileHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */; };
 		548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D281CE3B2F97874B96D7227 /* MobileHost.swift */; };
+		5B55A8979DE905DCB4939921 /* pairing.js in Resources */ = {isa = PBXBuildFile; fileRef = 36B7DD631B9D11A93A90F42B /* pairing.js */; };
 		713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B78604237675AD2D1862E367 /* MeshChannel.swift */; };
 		7988D99DF227FB5BC88C906B /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A749FD4AC99DA1983638215 /* App.swift */; };
 		8C968CDF86707627DF1E4AD5 /* pair-urls.txt in Resources */ = {isa = PBXBuildFile; fileRef = 895F557A46B597862F81A358 /* pair-urls.txt */; };
+		B905A0E9F284183074248045 /* PairingScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */; };
 		F26E9D854874E5A1C5EA757F /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = 09864D30E52180DE18012D96 /* index.html */; };
 		FB8E7954E8C4F0C595AFBEF1 /* WorkspaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */; };
 /* End PBXBuildFile section */
@@ -39,13 +42,16 @@
 		2D281CE3B2F97874B96D7227 /* MobileHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHost.swift; sourceTree = "<group>"; };
 		328AF8531D2D1D47EB2CB7FE /* WorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceTests.swift; sourceTree = "<group>"; };
 		352C9D395A183E7463824350 /* Cala.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Cala.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		36B7DD631B9D11A93A90F42B /* pairing.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = pairing.js; sourceTree = "<group>"; };
 		5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScanner.swift; sourceTree = "<group>"; };
 		6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHostTests.swift; sourceTree = "<group>"; };
 		7A749FD4AC99DA1983638215 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		895F557A46B597862F81A358 /* pair-urls.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "pair-urls.txt"; sourceTree = "<group>"; };
 		B78604237675AD2D1862E367 /* MeshChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshChannel.swift; sourceTree = "<group>"; };
 		DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E55D93CB180C6C04D6196C44 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		EC27AC9B6105454ABD23D7E5 /* Pairing.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = Pairing.png; sourceTree = "<group>"; };
 		FD2AE10B735FABBDDE9EF6A6 /* CalaUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -94,6 +100,7 @@
 			children = (
 				5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */,
 				09864D30E52180DE18012D96 /* index.html */,
+				36B7DD631B9D11A93A90F42B /* pairing.js */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -102,6 +109,7 @@
 			isa = PBXGroup;
 			children = (
 				6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */,
+				EC27AC9B6105454ABD23D7E5 /* Pairing.png */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -113,6 +121,7 @@
 				E55D93CB180C6C04D6196C44 /* Info.plist */,
 				B78604237675AD2D1862E367 /* MeshChannel.swift */,
 				2D281CE3B2F97874B96D7227 /* MobileHost.swift */,
+				5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */,
 			);
 			path = Cala;
 			sourceTree = "<group>";
@@ -125,6 +134,7 @@
 			buildConfigurationList = AF2EAEFEAF0A538E81B334B7 /* Build configuration list for PBXNativeTarget "CalaTests" */;
 			buildPhases = (
 				6B0371CF21E410B3FA6F86B0 /* Sources */,
+				E6CD483F3BD6E9D2BB9B1248 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -218,6 +228,15 @@
 				471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */,
 				F26E9D854874E5A1C5EA757F /* index.html in Resources */,
 				8C968CDF86707627DF1E4AD5 /* pair-urls.txt in Resources */,
+				5B55A8979DE905DCB4939921 /* pairing.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E6CD483F3BD6E9D2BB9B1248 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0856A8B84708471C26171E62 /* Pairing.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -239,6 +258,7 @@
 			);
 			outputPaths = (
 				"$(SRCROOT)/Resources/index.html",
+				"$(SRCROOT)/Resources/pairing.js",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -270,6 +290,7 @@
 				7988D99DF227FB5BC88C906B /* App.swift in Sources */,
 				713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */,
 				548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */,
+				B905A0E9F284183074248045 /* PairingScanner.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

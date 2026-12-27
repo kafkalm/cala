@@ -154,7 +154,8 @@ final class WorkspaceTests: XCTestCase {
 
     func testFirstConnectionWithCode() async throws {
         continueAfterFailure = false
-        guard ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] == "http://127.0.0.1:5165" else {
+        guard let origin = ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"],
+              URL(string: origin)?.host == "127.0.0.1" else {
             throw XCTSkip("Start the isolated Core and local Cala Pair")
         }
         let app = XCUIApplication()
@@ -188,17 +189,29 @@ final class WorkspaceTests: XCTestCase {
         guard input.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         XCTAssertFalse(app.buttons["关于 Cala Mesh"].firstMatch.exists)
         XCTAssertTrue(app.buttons["粘贴链接"].firstMatch.isHittable)
+        let scan = app.buttons["扫码配对"].firstMatch
+        XCTAssertTrue(scan.isHittable)
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 3) else {
             capture("Missing keyboard")
             return XCTFail(app.debugDescription)
         }
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY)
+        capture("Scan or enter")
         func enterDigits(_ text: String) {
             for digit in text { keyboard.keys[String(digit)].tap() }
         }
-        enterDigits("078")
+        enterDigits("07")
         capture("Enter code")
+        #if targetEnvironment(simulator)
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["相机不可用，请输入配对码"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(input.value as? String, "07")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 4))
+        capture("Camera fallback")
+        #endif
+        enterDigits("8")
+        XCTAssertEqual(input.value as? String, "078")
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5)).tap()
         enterDigits("5")
         XCTAssertEqual(input.value as? String, "058")

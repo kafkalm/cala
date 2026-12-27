@@ -18,6 +18,7 @@
 | 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
 | 本机外网访问 | [桌面入口及实测](proposals/remote-services/README.md) | 设备图下方管理本机的一条 HTTPS 和一条 Relay。两种可共存，验证后立即生效。iPhone 沿用配对流程。 |
+| 桌面扫码配对 | [浅色](proposals/remote-by-default/pair-wave.png) · [深色](proposals/remote-by-default/pair-wave-dark.png) · [单帧识别实验](../../scripts/optical-pair/README.md) | 2026-12-27。有效短码上方显示雾蓝海浪，深色模式提亮粒子。在 4＋4 码格上方展示手机端操作路径「在手机上打开 Cala › 连接电脑 › 扫码配对」。切换模式后图案随新码更新。链接邀请、过期和已配对状态不显示海浪。 |
 | 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
 | 会话图片生成 | [进度组件](proposals/image-generation/progress.png) | 图片就地展示柔和流光、耗时和不定进度条，加载成功后显图。仅确认组件，外围沿用当前会话。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
@@ -27,7 +28,7 @@
 | Session 侧边聊天与消息操作 | [桌面并排、手机切换](proposals/session-side/README.md) | 在已有会话输入 `/side` 或 `/side 问题`。主聊天和侧边聊天独立输入、停止、滚动。手机也可从「⋯」进入。两端消息下方显示本地时间，跨日显示日期。主聊天在最终回复的 Agent 名称旁显示本轮用时，扣除等待审批和答复的时间。 |
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
 | 桌面连接器扩展 | [设备和安装管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择。内置连接器随 Cala 发布，设置中隐藏版本和更新入口。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
-| 手机首次连接 | [首次引导与配对面板](proposals/mobile-pairing/README.md) · [折纸海鹦](proposals/mobile-pairing/bot-origami.png) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
+| 手机首次连接 | [首次引导与配对面板](proposals/mobile-pairing/README.md) · [折纸海鹦](proposals/mobile-pairing/bot-origami.png) | 在任意一幕点「连接电脑 → 扫码配对」，识别后自动连接。也可输入或粘贴 8 位码。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，主按钮 `settings-primary` 用 13px。底色 / 文字色为浅色 `#DDE9EA / #135F69`、深色 `#22242E / #C2CAF8`。悬停、按下时分别混入 8%、16% 文字色，取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
 | Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面顶栏默认用单色线框海鹦，打开对话或侧栏后显示彩色海鹦。iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |

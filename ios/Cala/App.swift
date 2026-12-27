@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import WebKit
 
@@ -173,6 +174,26 @@ final class WorkspaceController: UIViewController, WKNavigationDelegate, WKScrip
                 if body["op"] as? String == "focusInput", let id = body["id"] as? String {
                     _ = try await webView.callAsyncJavaScript("document.getElementById(id)?.focus({preventScroll:true})",
                                                             arguments: ["id": id], in: nil, in: .page)
+                    replyHandler(nil, nil)
+                } else if body["op"] as? String == "scanPairingCode",
+                          let title = body["title"] as? String, let manual = body["manual"] as? String {
+                    guard AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil else {
+                        replyHandler("unavailable", nil)
+                        return
+                    }
+                    guard await AVCaptureDevice.requestAccess(for: .video) else {
+                        replyHandler("denied", nil)
+                        return
+                    }
+                    guard presentedViewController == nil, let scene = view.window?.windowScene,
+                          scene.activationState != .background else {
+                        replyHandler("", nil)
+                        return
+                    }
+                    let scanner = PairingScanner(title: title, enterCode: manual) { replyHandler($0, nil) }
+                    present(scanner, animated: true)
+                } else if body["op"] as? String == "openCameraSettings" {
+                    await UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
                     replyHandler(nil, nil)
                 } else if body["op"] as? String == "pastePairingLink" {
                     replyHandler(UIPasteboard.general.string ?? "", nil)

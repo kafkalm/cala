@@ -11,6 +11,7 @@ import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/
 import { ExtensionViews } from '../../shared/projects/CardExtensionSettings';
 import { ExtensionCatalog } from './ExtensionCatalog';
 import { InstallCardExtension } from './InstallCardExtension';
+import { PairingWave } from './pairing/PairingWave';
 import { DeviceTools } from './DeviceTools';
 
 const extensionViews = { Layout: ExtensionCatalog, Install: filePicker && InstallCardExtension };
@@ -98,7 +99,14 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<DockIconSetting />} shortcuts={<ShortcutSettings />} deviceTools={DeviceTools} />
+        <SettingsContent
+          {...props}
+          voiceModels={VoiceModels}
+          appOptions={<DockIconSetting />}
+          shortcuts={<ShortcutSettings />}
+          deviceTools={DeviceTools}
+          pairingMark={PairingWave}
+        />
       </ExtensionViews>
     </section>
   );

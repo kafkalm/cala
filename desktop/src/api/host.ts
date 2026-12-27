@@ -8,6 +8,7 @@ type NativeReply = { scope?: string; status: number; mime: string; data: string 
 type NativeMobile = {
   paired: boolean;
   scope: string;
+  call(body: { op: 'scanPairingCode'; title: string; manual: string }): Promise<string>;
   call(body: { op: 'pastePairingLink' }): Promise<string>;
   call(body: Record<string, unknown>): Promise<NativeReply>;
 };
@@ -97,6 +98,18 @@ async function request(path: string, method = 'GET', body?: unknown, key?: strin
 
 export function focusPairingInput(id: string) {
   return nativeMobile!.call({ op: 'focusInput', id });
+}
+
+export function scanPairingCode() {
+  return nativeMobile!.call({
+    op: 'scanPairingCode',
+    title: uiText('scanToPair'),
+    manual: uiText('enterPairingCode'),
+  });
+}
+
+export function openCameraSettings() {
+  return nativeMobile!.call({ op: 'openCameraSettings' });
 }
 
 export function pastePairingLink() {
