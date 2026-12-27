@@ -1250,6 +1250,7 @@
   "gitDefaultBranch": "預設分支",
   "gitRunning": "仍有 {count} 個工作階段執行中",
   "gitSessionScope": "請只處理本次工作階段的變更，保留其他工作階段的工作。若無法分開，請先問我。",
+  "gitTopicIntegration": "需要同步時，若能安全變基，優先在 Topic 分支上 rebase 到最新目標，再快轉合併。不要改寫目標分支的歷史。",
   "gitTopicScope": "請檢查目前 Topic 各工作階段的變更並統一處理。保留無關變更。",
   "gitDirty": "未提交",
   "activityMerge": "合併 → {branch}",

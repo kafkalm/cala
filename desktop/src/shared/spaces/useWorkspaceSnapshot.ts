@@ -4,9 +4,10 @@ import { offlineScope, projectSnapshot, readWorkspace, saveWorkspace } from '../
 import { pollWhileVisible, workspaceReader } from './workspacePolling';
 import { retainUnavailable, type BoardProgress, type Snapshot } from './boardModel';
 
-// Board is keyed by Space. Project selection only changes the local view.
+// Project selection hints which Git cache to refresh on the next Space read.
 export function useWorkspaceSnapshot(
   space: string,
+  project: string,
   reconcileProjects: ((projects: Snapshot['projects']) => void) | undefined,
   setActiveTask: (update: (id: string) => string) => void,
   receiveTasks?: (tasks: Snapshot['tasks']) => void,
@@ -20,6 +21,19 @@ export function useWorkspaceSnapshot(
   const [progress, setProgress] = useState<BoardProgress>();
   const cursor = useRef<Pick<Snapshot, 'revision' | 'progress_key'>>({});
   const hasRunning = useRef(false);
+  const gitFocus = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const focus = () => { gitFocus.current = project; };
+    focus();
+    window.addEventListener('focus', focus);
+    window.addEventListener('online', focus);
+    document.addEventListener('visibilitychange', focus, true);
+    return () => {
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('online', focus);
+      document.removeEventListener('visibilitychange', focus, true);
+    };
+  }, [project]);
   const pairing = offlineScope();
   const latest = useRef(snapshot);
   latest.current = snapshot;
@@ -27,8 +41,11 @@ export function useWorkspaceSnapshot(
   const [reader] = useState(() =>
     workspaceReader(
       async () => {
+        const git_focus = gitFocus.current;
+        gitFocus.current = undefined;
         const result = await workspaceApi<Snapshot | { unchanged: true } | { progress: BoardProgress }>('snapshot', {
           id: space,
+          git_focus,
           ...cursor.current,
         });
         if ('unavailable' in result && result.unavailable?.length && !latest.current)

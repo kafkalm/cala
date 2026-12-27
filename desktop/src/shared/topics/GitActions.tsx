@@ -70,11 +70,11 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
     await refresh();
   }
   if (view) return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
-  function command(Icon: typeof GitMerge, label: string) {
+  function command(Icon: typeof GitMerge, label: string, merge = false) {
     return <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
       disabled={!!busy || !enabled} onClick={() => void perform(label, () => api('reply', {
         ...workspaceRef(session.id), topic: workspaceRef(session.topic_id).id,
-        expected_idle: true, prompt: scope + '\n' + label,
+        expected_idle: true, prompt: [scope, label, whole && merge && t('gitTopicIntegration')].filter(Boolean).join('\n'),
       }))}>
       {busy === label ? <LoaderCircle className="spin" size={15}/> : <Icon size={15}/>}
       {label}
@@ -101,7 +101,7 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
             <Menu.Separator/>
             {dirty && command(GitCommitHorizontal,t('gitCommit'))}
             {!git.local && command(ArrowUpFromLine,t(dirty?'gitCommitBranch':'gitPushBranch'))}
-            {command(GitMerge,t(git.local?'gitMergeLocal':dirty?'gitCommitTarget':'gitPushTarget',{branch}))}
+            {command(GitMerge,t(git.local?'gitMergeLocal':dirty?'gitCommitTarget':'gitPushTarget',{branch}), true)}
           </>}
           {error && <p role="alert">{error}</p>}
         </Menu.Popup>

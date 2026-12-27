@@ -567,13 +567,22 @@ impl Peers {
             }
         }
     }
-    pub async fn snapshot(self: &Arc<Self>, peer: &Arc<Peer>, defer: bool) -> Option<Value> {
+    pub async fn snapshot(
+        self: &Arc<Self>,
+        peer: &Arc<Peer>,
+        defer: bool,
+        path: String,
+    ) -> Option<Value> {
         // Waiting for another client is not a disconnect. Bound the queue
         // and network wait together. Only an already started refresh may
         // outlive that deadline and commit a new offline snapshot.
         let read = async {
             let revision = peer.refresh.clone().lock_owned().await;
-            tokio::spawn(self.clone().fetch_snapshot(peer.clone(), revision, defer)).await
+            tokio::spawn(
+                self.clone()
+                    .fetch_snapshot(peer.clone(), revision, defer, path),
+            )
+            .await
         };
         match tokio::time::timeout(Duration::from_millis(750), read).await {
             Ok(Ok(Ok(fresh))) => Some(fresh),
@@ -586,8 +595,8 @@ impl Peers {
         peer: Arc<Peer>,
         mut revision: tokio::sync::OwnedMutexGuard<Option<String>>,
         defer: bool,
+        mut path: String,
     ) -> Result<Value> {
-        let mut path = String::from("/v1/snapshot?active=true");
         if let Some(value) = revision.as_ref() {
             url::form_urlencoded::Serializer::new(&mut path)
                 .append_pair("revision", value)

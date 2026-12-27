@@ -7,6 +7,8 @@ pub(super) struct SnapshotQuery {
     #[serde(default)]
     projects_only: bool,
     revision: Option<String>,
+    git_focus: Option<String>,
+    git_space: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +72,9 @@ pub(super) async fn snapshot(
         return project_list(app, None).await;
     }
     if query.active {
+        if let Some(project) = query.git_focus.as_deref() {
+            app.git_focus(query.git_space.as_deref(), project);
+        }
         if let Some(data) = app
             .board_update("", query.revision.as_deref(), None)
             .await?

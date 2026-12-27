@@ -1250,6 +1250,7 @@
   "gitDefaultBranch": "la branche par défaut",
   "gitRunning": "Sessions en cours : {count}",
   "gitSessionScope": "Inclure uniquement les changements de cette session. Préserver les autres modifications. Me consulter si la séparation est impossible.",
+  "gitTopicIntegration": "Si une synchronisation est nécessaire et qu’un rebase est sûr, privilégier un rebase de la branche du Topic sur la dernière version de la branche cible, puis une fusion en avance rapide. Préserver l’historique de la branche cible.",
   "gitTopicScope": "Vérifier et inclure les changements de toutes les sessions de ce Topic. Préserver les changements sans rapport.",
   "gitDirty": "Non validé",
   "activityMerge": "Fusionner → {branch}",

@@ -3,7 +3,7 @@ const accountRoute='/v1/connectors/feishu/accounts';
 const operations={
     resourceUsage:({ports}={})=>[ports?'/v1/device/processes?ports=true':'/v1/device/processes'],
     stopResource:({owner,pid,target,force})=>['/v1/device/processes/stop','POST',{owner,request:{pid,target,tree:false,force}}],
-    directSnapshot:({id})=>['/v1/mesh/spaces/'+segment(id)+'/snapshot'],
+    directSnapshot:({id,git_focus})=>['/v1/mesh/spaces/'+segment(id)+'/snapshot'+(git_focus?'?git_focus='+segment(git_focus):'')],
     mesh:()=>['/v1/workspace/v2'],
     meshGrant:({id,mesh})=>['/v1/devices/'+segment(id)+'/mesh','PUT',{mesh}],
     botClientActions:({client_id,wait=true})=>['/v1/bot/client-actions?client_id='+segment(client_id)+'&wait='+wait],
@@ -175,7 +175,7 @@ const operations={
     createAccount:({name})=>[accountRoute,'POST',{name}],
     updateSpace:({id,...body})=>['/v1/spaces/'+segment(id),'PATCH',body],
     archivePage:({space,...filter})=>['/v1/spaces/'+segment(space)+'/archive?'+new URLSearchParams(filter)],
-    snapshot:({id,revision,progress_key})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot?cards=true'+(revision?'&revision='+segment(revision):progress_key?'&progress_key='+segment(progress_key):'')],
+    snapshot:({id,revision,progress_key,git_focus})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot?cards=true'+(revision?'&revision='+segment(revision):progress_key?'&progress_key='+segment(progress_key):'')+(git_focus?'&git_focus='+segment(git_focus):'')],
     project:body=>['/v1/projects','POST',body],
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],

@@ -1250,6 +1250,7 @@
   "gitDefaultBranch": "默认分支",
   "gitRunning": "仍有 {count} 个会话运行中",
   "gitSessionScope": "请只处理本次会话的改动，保留其他会话的工作。若无法分开，请先问我。",
+  "gitTopicIntegration": "需要同步时，若能安全变基，优先在 Topic 分支上 rebase 到最新目标，再快进合入。不要改写目标分支的历史。",
   "gitTopicScope": "请检查当前 Topic 各会话的改动，统一处理。保留无关改动。",
   "gitDirty": "未提交",
   "activityMerge": "合入 → {branch}",

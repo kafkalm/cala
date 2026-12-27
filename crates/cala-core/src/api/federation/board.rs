@@ -5,7 +5,11 @@ use super::*;
 pub(in crate::api) async fn direct_snapshot(
     State(app): State<Arc<App>>,
     Path(space): Path<String>,
+    Query(refresh): Query<Refresh>,
 ) -> ApiResult {
+    if let Some(project) = refresh.git_focus.as_deref() {
+        app.git_focus(Some(&space), project);
+    }
     let board = app.board_snapshot(Some(&space), BoardView::Active).await?;
     let mut peer = board["device"].clone();
     peer["path"] = json!("direct");
@@ -29,6 +33,7 @@ pub(in crate::api) struct Refresh {
     cards: bool,
     revision: Option<String>,
     progress_key: Option<String>,
+    git_focus: Option<String>,
 }
 pub(in crate::api) async fn snapshot(
     State(app): State<Arc<App>>,
@@ -37,6 +42,9 @@ pub(in crate::api) async fn snapshot(
     guest: Option<axum::Extension<mesh::Guest>>,
     actor: Option<axum::Extension<mesh::Actor>>,
 ) -> ApiResult {
+    if let Some(project) = refresh.git_focus.as_deref() {
+        app.git_focus(Some(&space), project);
+    }
     if (refresh.revision.is_some() || refresh.progress_key.is_some())
         && app.peers.all().is_empty()
         && app.peers.via.lock().unwrap().is_empty()
@@ -77,6 +85,7 @@ pub(in crate::api) async fn snapshot(
         view,
         space: Some(space.clone()),
         local_revision,
+        git_focus: refresh.git_focus,
     };
     let mut hosts = collect(app.clone(), read, owner, actor).await?;
     if deferred {
@@ -121,6 +130,7 @@ pub(in crate::api) async fn raw_snapshot(State(app): State<Arc<App>>) -> ApiResu
         Read::Snapshot {
             space: None,
             local_revision: None,
+            git_focus: None,
             view: BoardView::Active,
         },
         None,

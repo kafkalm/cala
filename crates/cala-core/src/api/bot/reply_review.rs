@@ -306,8 +306,15 @@ pub(crate) fn merged(app: &Arc<App>, task: &str, id: &str, legacy: bool) -> Resu
             .await
             .is_some_and(|v| v["until_merge"] == true)
         {
-            let result = resolve_merge(&app.db.0.lock().unwrap(), &review.task, &review.id);
-            if matches!(result, Ok(true)) {
+            // Classification may have taken seconds. Let the board verify
+            // the current checkout again before clearing this reminder.
+            let result = app.db.0.lock().unwrap().execute(
+                "UPDATE tasks SET reply_review=json_set(reply_review,'$.until_merge',json('true'))
+                 WHERE id=? AND reply_review->>'$.id'=? AND reply_review->>'$.kind'='reply'
+                 AND reply_review->>'$.dismissed' IS NOT 1",
+                params![review.task, review.id],
+            );
+            if matches!(result, Ok(1)) {
                 jobs::changed(&app);
             }
         }

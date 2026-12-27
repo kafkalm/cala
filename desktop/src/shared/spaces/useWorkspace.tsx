@@ -94,8 +94,9 @@ export function useWorkspace(
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<'' | 'task' | 'topic'>('');
   const [input, setInput] = useState('');
+  const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
   const { snapshot, progress, setSnapshot, invalidate, refresh, poll, syncAfterWrite, syncError, lastSync } =
-    useWorkspaceSnapshot(space.id, nav.reconcileProjects, setActiveTask, nav.receiveTasks);
+    useWorkspaceSnapshot(space.id, workspaceRef(projectId).id, nav.reconcileProjects, setActiveTask, nav.receiveTasks);
   const { rememberWorkspaceScroll, returnFocus, clearWorkspaceScroll } = useWorkspaceScroll(
     workspace,
     nav.scroll,
@@ -229,7 +230,6 @@ export function useWorkspace(
       focusSession(attention, requestId, expanded, match);
     }, 'open');
   }
-  const projectId = scope === 'INSPIRATION' ? space.inspiration_id : scope;
   function finishTopicCreation(result: CreatedTopic, hostId: string) {
     const project = workspaceKey(hostId, result.topic.project_id),
       topicId = workspaceKey(hostId, result.topic.id);

@@ -1250,6 +1250,7 @@
   "gitDefaultBranch": "default branch",
   "gitRunning": "Sessions still running: {count}",
   "gitSessionScope": "Only include changes from this session. Preserve other sessions’ work. Ask me first if the changes cannot be separated.",
+  "gitTopicIntegration": "If synchronization is needed and rebasing is safe, prefer rebasing the Topic branch onto the latest target before a fast-forward merge. Preserve the target branch history.",
   "gitTopicScope": "Review and include changes across all sessions in this Topic. Preserve unrelated work.",
   "gitDirty": "Uncommitted",
   "activityMerge": "Merge → {branch}",

@@ -1250,6 +1250,7 @@
   "gitDefaultBranch": "la rama predeterminada",
   "gitRunning": "Sesiones en curso: {count}",
   "gitSessionScope": "Incluye solo los cambios de esta sesión. Conserva el resto. Si no se pueden separar, pregúntame primero.",
+  "gitTopicIntegration": "Si hay que sincronizar y es seguro hacerlo, aplica rebase a la rama del Topic sobre la última versión de la rama de destino y luego fusiona con avance rápido. Conserva el historial de la rama de destino.",
   "gitTopicScope": "Revisa e incluye los cambios de todas las sesiones de este Topic. Conserva los cambios ajenos.",
   "gitDirty": "Sin confirmar",
   "activityMerge": "Fusionar → {branch}",

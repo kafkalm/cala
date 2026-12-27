@@ -16,6 +16,7 @@ enum Read {
     Snapshot {
         space: Option<String>,
         local_revision: Option<String>,
+        git_focus: Option<String>,
         view: BoardView,
     },
     Catalog,
@@ -36,7 +37,21 @@ enum Read {
 impl Read {
     fn route(&self) -> String {
         let (path, params) = match self {
-            Self::Snapshot { .. } => return "/v1/snapshot?active=true".into(),
+            Self::Snapshot {
+                git_focus, space, ..
+            } => {
+                let mut path = String::from("/v1/snapshot?active=true");
+                if let Some(project) = git_focus {
+                    path.push_str("&git_focus=");
+                    path.push_str(&encode(project));
+                    // Peer snapshots span every Space, but focus does not.
+                    if let Some(space) = space {
+                        path.push_str("&git_space=");
+                        path.push_str(&encode(space));
+                    }
+                }
+                return path;
+            }
             Self::Catalog => return "/v1/connection-catalog".into(),
             Self::Monitor {
                 space,
@@ -88,6 +103,7 @@ impl Read {
                 space,
                 local_revision,
                 view,
+                ..
             } => {
                 if let (Some(id), Some(key)) = (&space, local_revision) {
                     if app.board_update(id, Some(&key), None).await?.is_some() {
@@ -232,8 +248,11 @@ async fn collect(
         let app = app.clone();
         let read = read.clone();
         pending.spawn(async move {
-            if let Read::Snapshot { local_revision, .. } = read {
-                let cached = app.peers.snapshot(&peer, local_revision.is_some()).await;
+            if let Read::Snapshot { local_revision, .. } = &read {
+                let cached = app
+                    .peers
+                    .snapshot(&peer, local_revision.is_some(), read.route())
+                    .await;
                 return Some(HostRead::snapshot(cached, || peer.info()));
             }
             let result = tokio::time::timeout(
@@ -268,7 +287,7 @@ async fn collect(
                     read.route().trim_start_matches("/v1/")
                 )
             } else if board {
-                "/v1/mesh/board?active=true".into()
+                read.route().replacen("/v1/snapshot", "/v1/mesh/board", 1)
             } else {
                 read.route()
             };

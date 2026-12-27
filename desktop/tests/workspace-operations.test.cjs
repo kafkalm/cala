@@ -150,6 +150,15 @@ test('terminal tickets select home or task without creating a session', () => {
   assert.deepEqual(terminalTicket({id:'task'}), ['/v1/tasks/task/terminal','POST',{}]);
 });
 
+test('Git focus travels with conditional and direct board reads only when supplied', () => {
+  const { snapshot, directSnapshot } = require('../workspace-routes.cjs').operations;
+  const args = { id: 'personal', git_focus: 'a/b' };
+  assert.deepEqual(snapshot({ id: 'personal' }), ['/v1/workspace/spaces/personal/snapshot?cards=true']);
+  assert.deepEqual(snapshot({...args, revision:'git-1'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&revision=git-1&git_focus=a%2Fb']);
+  assert.deepEqual(snapshot({...args, progress_key:'live'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&progress_key=live&git_focus=a%2Fb']);
+  assert.deepEqual(directSnapshot(args), ['/v1/mesh/spaces/personal/snapshot?git_focus=a%2Fb']);
+});
+
 test('device project picker scopes the list to its space and executor', async () => {
   const {run,calls}=bridge();
   await run('deviceProjects',{hostId:'mini',space:'personal'});
