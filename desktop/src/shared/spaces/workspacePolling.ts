@@ -27,6 +27,11 @@ export function workspaceReader<T>(read: () => Promise<T>, publish: (value: T) =
   return { invalidate, refresh, poll: () => active ?? refresh() };
 }
 
+// Electron can report a visible page while the Mac is locked.
+export function displayPaused() {
+  return document.hidden || document.documentElement.hasAttribute('data-display-paused');
+}
+
 // Pause in the background. Resume immediately when the window or network returns.
 export function pollWhileVisible(
   read: () => Promise<void>,
@@ -40,7 +45,7 @@ export function pollWhileVisible(
     delay = nextInterval();
   async function tick() {
     clearTimeout(timer);
-    if (stopped || running || document.hidden) return;
+    if (stopped || running || displayPaused()) return;
     running = true;
     try {
       await read();
@@ -50,7 +55,7 @@ export function pollWhileVisible(
       delay = Math.min(30000, delay * 2);
     } finally {
       running = false;
-      if (!stopped && !document.hidden) timer = setTimeout(tick, delay);
+      if (!stopped && !displayPaused()) timer = setTimeout(tick, delay);
     }
   }
   document.addEventListener('visibilitychange', tick);

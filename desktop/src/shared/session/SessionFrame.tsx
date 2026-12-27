@@ -12,7 +12,7 @@ import { TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { isContextCommand, sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
-import { pollWhileVisible } from '../spaces/workspacePolling';
+import { displayPaused, pollWhileVisible } from '../spaces/workspacePolling';
 import { boardTaskStatus, type TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
@@ -742,7 +742,7 @@ export function useSession(
     let polling = false,
       again = false;
     async function poll() {
-      if (cancelled || document.hidden) return;
+      if (cancelled || displayPaused()) return;
       // A write can finish while the previous cursor is still in flight.
       if (polling) {
         again = true;

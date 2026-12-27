@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import {agentNames} from '../topics/AgentPicker';
 import type {WorkspaceApi} from '../../api/workspace';
 import {scopedKey} from '../../api/offline';
@@ -70,7 +71,7 @@ export function useProviderUsage(api:WorkspaceApi,hostId:string,source:string,en
   const schedule=()=>{
    const retry=roster?.current().some(row=>row.failures&&row.failures<failureLimit);
    if(!retry&&!includeNative)return;
-   timer=setTimeout(()=>{if(document.hidden)schedule();else void read(false)},retry?30_000:180_000);
+   timer=setTimeout(()=>{if(displayPaused())schedule();else void read(false)},retry?30_000:180_000);
   };
   void read(revision>0);
   return()=>{active=false;clearTimeout(timer)};

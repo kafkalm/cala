@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import { useEffect, useRef, useState } from 'react';
 import { offlineScope, readWorkspace, saveWorkspace } from '../../api/offline';
 import { ownerOf, offlineOwner } from '../../api/mesh';
@@ -129,7 +130,7 @@ export function useConversation(visible: boolean) {
       dirty = false;
     let timer: ReturnType<typeof setTimeout>;
     function schedule(delay = 0) {
-      if (!alive || document.hidden) return;
+      if (!alive || displayPaused()) return;
       clearTimeout(timer);
       if (fetching) dirty = true;
       else timer = setTimeout(update, delay);
@@ -143,7 +144,7 @@ export function useConversation(visible: boolean) {
       if (waiting.has(source)) return;
       waiting.add(source);
       try {
-        while (alive && !document.hidden && source in versions) {
+        while (alive && !displayPaused() && source in versions) {
           const after = versions[source];
           const stream = cursors.get(source) ?? 0;
           const signal = await api<Signal>('botUpdates', {
@@ -184,7 +185,7 @@ export function useConversation(visible: boolean) {
       if (missing.size || !Object.keys(versions).length) timer = setTimeout(update, 2400);
     }
     async function update() {
-      if (!alive || document.hidden) return;
+      if (!alive || displayPaused()) return;
       fetching = true;
       dirty = false;
       try {

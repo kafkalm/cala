@@ -169,7 +169,11 @@ test('a superseded failure is ignored and an actual failure can be retried', asy
   assert.deepEqual(published, [2, 4]);
 });
 test('background polling pauses, resumes immediately and stops on unmount', async (t) => {
-  const doc = Object.assign(new EventTarget(), { hidden: true });
+  let locked = true;
+  const doc = Object.assign(new EventTarget(), {
+    hidden: true,
+    documentElement: { hasAttribute: (name: string) => name === 'data-display-paused' && locked },
+  });
   const win = new EventTarget();
   Object.assign(globalThis, { document: doc, window: win });
   let calls = 0;
@@ -184,6 +188,10 @@ test('background polling pauses, resumes immediately and stops on unmount', asyn
   win.dispatchEvent(new Event('online'));
   assert.equal(calls, 0);
   doc.hidden = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  win.dispatchEvent(new Event('online'));
+  assert.equal(calls, 0);
+  locked = false;
   doc.dispatchEvent(new Event('visibilitychange'));
   await Promise.resolve();
   assert.equal(calls, 1);

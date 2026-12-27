@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import {Menu} from '@base-ui/react/menu';
 import type {Space,WorkspaceApi} from '../../api/workspace';
@@ -52,7 +53,7 @@ export function RadarPage({feedbackOnly=false,api,hostId,project,openTopic,space
  const [archived,setArchived]=useState<Finding|null>(null);
  const q=useDebounced(query),ref=useRef(api);ref.current=api;
  useEffect(()=>{setSelected(null)},[q,filter]);
- useEffect(()=>{let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(timer)}},[hostId,project.id,revision]);
+ useEffect(()=>{let active=true;async function load(){try{const r=await ref.current<Radar>('radar',{hostId,project:project.id});if(active){setRadar(r);setError('')}}catch(e){if(active)setError(String(e))}}void load();const timer=setInterval(()=>{if(!displayPaused())void load()},15000);return()=>{active=false;clearInterval(timer)}},[hostId,project.id,revision]);
  async function action(op:string,args:Record<string,unknown>,retry=false){
    setPendingOp(op);setWriteError('');setRetrySetting(undefined);
    const target={hostId,project:project.id};

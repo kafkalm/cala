@@ -1,5 +1,5 @@
 const {uiText,selectLocale}=require('./src/i18n/catalog.cjs');
-const {app, BrowserWindow, Menu, dialog, ipcMain, globalShortcut, systemPreferences} = require('electron');
+const {app, BrowserWindow, Menu, dialog, ipcMain, globalShortcut, powerMonitor, systemPreferences} = require('electron');
 const path = require('node:path');
 
 const fs = require('node:fs');
@@ -24,6 +24,13 @@ ipcMain.handle('cala:terminal-path', async (_, file) => {
   return shell.openPath(file);
 });
 let currentWorkspace;
+let locked = false;
+let screensAsleep = false;
+function updateDisplay() {
+  if (currentWorkspace && !currentWorkspace.isDestroyed())
+    currentWorkspace.webContents.send('cala:display-paused', locked || screensAsleep);
+}
+
 let closeKey;
 let toolKeys = [];
 const nativeClose = process.platform === 'darwin' ? 'Meta+W' : 'Control+W';
@@ -76,12 +83,25 @@ function openWorkspace() {
       return {action:'deny'};
     });
   });
+  window.webContents.on('dom-ready', updateDisplay);
   window.loadFile(path.join(__dirname, 'dist/index.html'));
   currentWorkspace=window;
   return window;
 }
 app.whenReady().then(() => {
   if (process.platform === 'darwin') {
+    // A dev restart can happen after the screen has already locked.
+    locked = powerMonitor.getSystemIdleState(1) === 'locked';
+    powerMonitor.on('lock-screen', () => { locked = true; updateDisplay(); });
+    powerMonitor.on('unlock-screen', () => { locked = false; updateDisplay(); });
+    systemPreferences.subscribeWorkspaceNotification('NSWorkspaceScreensDidSleepNotification', () => {
+      screensAsleep = true;
+      updateDisplay();
+    });
+    systemPreferences.subscribeWorkspaceNotification('NSWorkspaceScreensDidWakeNotification', () => {
+      screensAsleep = false;
+      updateDisplay();
+    });
     const speech = path.join(__dirname, 'dist/cala-speech');
     ipcMain.handle('cala:apple-speech', (_event, locale, samples) => {
       if (!fs.existsSync(speech)) return [];
