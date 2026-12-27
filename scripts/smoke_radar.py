@@ -163,19 +163,16 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         assert api(p+'/start', {}) == {'running':True}
     feed(a, 'held', 'hold analysis')
     wait_for(lambda: trace.exists() and 'hold analysis' in trace.read_text())
-    held_at = time.monotonic()
     feed(a, '1', 'Login failed')
     feed(a, '1', 'Login failed')
     feed(b, '1', 'Cannot sign in')
     feed(b, '2', 'Thanks!')
-    f = wait_for(lambda: finding('Login fails', 2), seconds=75)
-    assert time.monotonic()-held_at >= 55
     assert trace.read_text().count('hold analysis')==1
-    print('PASS: slow batch overtaken without cancelling or duplicating its reports')
     api(p+'/stop', {})
     Path(str(trace)+'.release').touch()
     api(p+'/start', {})
     wait_for(lambda: trace.read_text().count('hold analysis')==2)
+    f = wait_for(lambda: finding('Login fails', 2))
     path = p+'/findings/'+f['id']
     assert len(api(p)['findings']) == 1 and f['status']=='pending'
     assert len(api(path+'/evidence')['evidence']) == 2
@@ -232,7 +229,7 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                 db.executemany("INSERT INTO radar_evidence(source,external_id,body) VALUES(?,?,?)",
                                [(a if i%2 else b, prefix+str(i), text) for i,text in enumerate(texts)])
                 if failed is not None:
-                    db.execute("UPDATE radar_evidence SET retry_at=unixepoch()-1,error='Missing Radar decision' "
+                    db.execute("UPDATE radar_evidence SET retry_at=unixepoch()-1,error='Missing Radar decision',attempts=1,retry_size=1 "
                                "WHERE external_id=?", [prefix+str(failed)])
         def settled(prefix):
             return db.execute("SELECT e.external_id,e.analyzed,e.error,f.title FROM radar_evidence e "
@@ -243,11 +240,11 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         burst('batch-',texts)
         wait_for(lambda: all(row[1] for row in settled('batch-')))
         batches = calls()[start_call:]
-        assert [len(c['reports']) for c in batches] == [20]*5, batches
-        assert len({c['pid'] for c in batches})==5
+        assert len(batches)<5 and len(batches[0]['reports'])>20, batches
+        assert len({c['pid'] for c in batches})==len(batches)
         assert sorted(r for c in batches for r in c['reports'])==sorted(texts)
         assert [row[3] for row in settled('batch-')]==[['Login fails','Export as PDF',None][i%3] for i in range(100)]
-        print('PASS: 100 reports, 5 Agent sessions, correct grouping across sources')
+        print('PASS: 100 reports,',len(batches),'Agent sessions, correct grouping across sources')
         start_call=len(calls())
         burst('partial-', ['Thanks!', 'incomplete', 'Add PDF export'])
         wait_for(lambda: settled('partial-')[1][2])
@@ -269,10 +266,27 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             wait_for(lambda: all(row[1] for row in settled(prefix)), seconds=25)
             batches = calls()[start_call:]
             assert [r for c in batches for r in c['reports']] == texts
-            assert [len(c['reports']) for c in batches] == [20]*(len(texts)//20)
+            if failed is not None:
+                assert batches[1]['reports'] == [texts[failed]]
             titles = {row[3] for row in settled(prefix)}
             assert len(titles) == expected and None not in titles, titles
             print('PASS:', prefix, len(texts), 'reports,', len(batches), 'sessions, findings:', len(titles))
+        # Corrupt responses split in half. Unrelated feedback keeps moving.
+        start_call=len(calls())
+        burst('damaged-', ['broken output','Thanks!','Add PDF export','Login fails'])
+        wait_for(lambda: all(row[2] for row in settled('damaged-')))
+        feed(a,'healthy','Login fails')
+        wait_for(lambda: settled('healthy')[0][1])
+        for size in (2,1):
+            with db:
+                db.execute("UPDATE radar_evidence SET retry_at=unixepoch() WHERE external_id LIKE 'damaged-%' AND analyzed=0")
+            if size==2:
+                wait_for(lambda: settled('damaged-')[2][1] and db.execute(
+                    "SELECT attempts FROM radar_evidence WHERE external_id='damaged-0'").fetchone()[0]==2)
+            else:
+                wait_for(lambda: all(row[1] for row in settled('damaged-')))
+        assert [len(c['reports']) for c in calls()[start_call:]] == [4,1,2,2,1,1]
+        print('PASS: malformed replies split 4 -> 2 -> 1 without blocking healthy reports')
         # Use the selected native model's advertised window once discovery has run.
         connection = db.execute("SELECT provider_id FROM project_provider WHERE id='inspiration'").fetchone()[0]
         catalog = api('/v1/agents/codex/models?provider_id='+connection)

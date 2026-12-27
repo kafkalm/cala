@@ -186,7 +186,7 @@ def radar_decision(prompt, context, model, provider):
     assert model == 'radar-'+provider, (model, provider)
     assert 'report' not in context and 'reports' not in context
     reports = json.loads(prompt)
-    assert 1 <= len(reports) <= 20
+    assert reports
     assert [r['id'] for r in reports] == list(range(1, len(reports)+1))
     assert all(set(r)=={'id','text'} and len(r['text'])<=12000 for r in reports)
     texts = [r['text'] for r in reports]
@@ -194,8 +194,10 @@ def radar_decision(prompt, context, model, provider):
     if trace:
         with open(trace, 'a') as calls:
             print(json.dumps({'reports':texts,'count':len(context['existing']),'pid':os.getpid()}), file=calls)
+    if 'broken output' in texts and len(texts) > 1:
+        return '[truncated'
     if texts[0].startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
-        time.sleep(1.8)  # Cross a queue tick, but not the slow-batch threshold.
+        time.sleep(1.8)  # Cross a queue tick.
     groups = {}
     for report in reports:
         text = report['text']
@@ -210,7 +212,10 @@ def radar_decision(prompt, context, model, provider):
             title = '保存草稿后闪退'
         if text.startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
             title = text
-        match = next((f for f in context['existing'] if f['title'] == title.replace('Unresponsive ', 'Freeze ')), None)
+        equivalent = title.replace('Unresponsive ', 'Freeze ')
+        if equivalent in texts:
+            title = equivalent
+        match = next((f for f in context['existing'] if f['title'] == equivalent), None)
         if text.startswith('Thanks!'):
             decision = {'action':'ignore'}
         elif match:

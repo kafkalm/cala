@@ -252,6 +252,17 @@ impl Db {
                 tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))?;
             }
         }
+        for (table, column) in [
+            ("radar_evidence", "attempts"),
+            ("radar_evidence", "retry_size"),
+            ("project_radars", "analysis_retry_at"),
+        ] {
+            if !tx.column_exists(None, table, column)? {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                ))?;
+            }
+        }
         tx.commit()?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(

@@ -1,12 +1,12 @@
 mod batch;
 mod prompt;
+mod recovery;
 
 use super::{values, App};
 use crate::agents::{Agent, AgentKind};
 use anyhow::{ensure, Context, Result};
 pub(super) use batch::run;
 use batch::{Batch, Report};
-use prompt::Finding;
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::Value;
@@ -26,11 +26,7 @@ struct Group<'a> {
     reports: Vec<&'a Report>,
 }
 
-async fn classify_batch<'a>(
-    app: &Arc<App>,
-    batch: &'a Batch,
-    existing: &[Finding],
-) -> Result<Vec<Group<'a>>> {
+async fn classify_batch(app: &Arc<App>, batch: &mut Batch) -> Result<Option<String>> {
     let (provider, model, account, connection, catalog) = app.db.0.lock().unwrap().query_row(
         "SELECT p.default_provider,p.default_model,
                 COALESCE(a.account,(SELECT id FROM subscription_accounts WHERE source='chatgpt' ORDER BY priority,id LIMIT 1)),
@@ -67,7 +63,10 @@ async fn classify_batch<'a>(
         .model_catalogs
         .context_window(app, kind, &catalog, model.as_deref())
         .await;
-    let (instructions, prompt) = prompt::prepare(batch, existing, window)?;
+    let capacity = (window.unwrap_or(prompt::FALLBACK) / prompt::OUTPUT_PER_REPORT).max(1);
+    batch.load(&app.db.0.lock().unwrap(), capacity)?;
+    let existing = prompt::candidates(app, batch)?;
+    let (instructions, prompt) = prompt::prepare(batch, &existing, window)?;
     let mut agent = Agent::spawn(
         kind,
         kind.permission_modes()[0],
@@ -82,11 +81,22 @@ async fn classify_batch<'a>(
         },
     )
     .await?;
-    let result = agent.ask(model.as_deref(), &prompt).await;
-    agent.terminate().await?;
-    let answer = result?;
-    agent.record_api_success(app, service.as_ref(), model.as_deref());
-    parse_decisions(&answer, batch.reports())
+    let mut progress = recovery::Progress::default();
+    let signal = progress.signal.clone();
+    let answer = recovery::monitor(
+        agent.ask_observed(model.as_deref(), &prompt, |frame| progress.observe(frame)),
+        &signal,
+        batch.backoff(),
+    )
+    .await?;
+    if answer.is_some() {
+        agent.record_api_success(app, service.as_ref(), model.as_deref());
+    }
+    // A teardown error must not discard an already completed answer.
+    if let Err(error) = agent.terminate().await {
+        eprintln!("Radar classifier cleanup: {error}");
+    }
+    Ok(answer)
 }
 
 fn parse_decision(value: &Value) -> Result<Decision> {
@@ -159,65 +169,71 @@ fn parse_decisions<'a>(answer: &str, reports: &'a [Report]) -> Result<Vec<Group<
     Ok(groups)
 }
 
-async fn analyze(app: &Arc<App>, batch: &Batch) -> Result<()> {
-    let existing = prompt::candidates(app, batch)?;
-    let Some(result) = super::during_run(
-        app,
-        &batch.project,
-        batch.generation,
-        classify_batch(app, batch, &existing),
-    )
-    .await?
+async fn analyze(app: &Arc<App>, batch: &mut Batch) -> Result<()> {
+    let project = batch.project.clone();
+    let Some(result) =
+        super::during_run(app, &project, batch.generation, classify_batch(app, batch)).await?
     else {
         return Ok(());
     };
-    persist(&mut app.db.0.lock().unwrap(), batch, &existing, result)
+    let mut conn = app.db.0.lock().unwrap();
+    if batch.reports.is_empty() {
+        // A model or account lookup failed before we could size a prompt.
+        batch.load(&conn, 1)?;
+    }
+    persist(&mut conn, batch, result)
 }
 
 fn persist(
     conn: &mut rusqlite::Connection,
     batch: &Batch,
-    existing: &[Finding],
-    result: Result<Vec<Group<'_>>>,
+    result: Result<Option<String>>,
 ) -> Result<()> {
+    let service_failed = result.is_err();
+    let decisions = result.and_then(|answer| {
+        let answer = answer.context("Radar analysis stopped making progress")?;
+        parse_decisions(&answer, &batch.reports)
+    });
     let mut tx = conn.transaction()?;
     if !super::current(&tx, &batch.project, batch.generation)? {
         return Ok(());
     }
-    let groups = result.unwrap_or_else(|err| {
+    let delay = batch.backoff().as_secs();
+    if service_failed {
+        // A failed launch or disconnected provider affects the project. Do not
+        // spend its entire backlog launching more sessions against a down service.
+        tx.execute(
+            "INSERT INTO project_radars(project,analysis_retry_at) VALUES(?,unixepoch()+?)
+             ON CONFLICT(project) DO UPDATE SET analysis_retry_at=excluded.analysis_retry_at",
+            params![batch.project, delay],
+        )?;
+    }
+    let groups = decisions.unwrap_or_else(|err| {
         vec![Group {
             decision: Err(err),
-            reports: batch.reports().iter().collect(),
+            reports: batch.reports.iter().collect(),
         }]
     });
-    // Check once, before inserting anything from this batch.
-    let newest: Option<String> = tx
-        .query_row(
-            "SELECT id FROM radar_findings WHERE project=? ORDER BY rowid DESC LIMIT 1",
-            [&batch.project],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let changed = newest.as_deref() != existing.first().map(|f| f.id.as_str());
+    let mut failures = Vec::new();
+    let mut failed_count: usize = 0;
     for group in groups {
         let rows = serde_json::to_string(&group.reports.iter().map(|r| r.row).collect::<Vec<_>>())?;
-        let result = group.decision.and_then(|decision| {
-            apply(
-                &mut tx,
-                &batch.project,
-                decision,
-                &group.reports,
-                &rows,
-                changed,
-            )
-        });
+        let result = group
+            .decision
+            .and_then(|decision| apply(&mut tx, &batch.project, decision, &group.reports, &rows));
         if let Err(err) = result {
-            tx.execute(
-                "UPDATE radar_evidence SET retry_at=unixepoch()+120,error=?
-                 WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?))",
-                params![err.to_string(), rows],
-            )?;
+            failed_count += group.reports.len();
+            failures.push((rows, err.to_string()));
         }
+    }
+    // Split the failed subset as a whole. An empty array has one missing ID
+    // per report, but should not produce a separate session for each one.
+    for (rows, error) in failures {
+        tx.execute(
+            "UPDATE radar_evidence SET retry_at=unixepoch()+?,error=?,attempts=attempts+1,retry_size=?
+             WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?))",
+            params![delay,error,failed_count.div_ceil(2),rows],
+        )?;
     }
     tx.commit()?;
     Ok(())
@@ -229,7 +245,6 @@ fn apply(
     decision: Decision,
     reports: &[&Report],
     rows: &str,
-    changed: bool,
 ) -> Result<()> {
     let tx = conn.savepoint()?;
     let finding = match decision {
@@ -255,15 +270,6 @@ fn apply(
                 .optional()?;
             if existing.is_some() {
                 existing
-            } else if changed && !reports.iter().any(|r| r.rechecking) {
-                // Only overlapping batches can hit this. A due row with no
-                // error marks a single recheck, distinct from a failed turn.
-                tx.execute(
-                    "UPDATE radar_evidence SET retry_at=unixepoch(),error=NULL
-                     WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?))",
-                    [rows],
-                )?;
-                return Ok(tx.commit()?);
             } else {
                 let id = Uuid::new_v4().to_string();
                 tx.execute(
@@ -276,7 +282,7 @@ fn apply(
         }
     };
     let updated = tx.execute(
-        "UPDATE radar_evidence SET analyzed=1,finding=?,error=NULL,retry_at=0
+        "UPDATE radar_evidence SET analyzed=1,finding=?,error=NULL,retry_at=0,attempts=0,retry_size=0
          WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?))",
         params![finding, rows],
     )?;

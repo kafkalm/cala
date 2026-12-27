@@ -37,19 +37,20 @@ pub(super) fn candidates(app: &App, batch: &Batch) -> Result<Vec<Finding>> {
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
     };
-    Ok(rank(findings, batch.reports()))
+    Ok(rank(findings, &batch.reports))
 }
+
+pub(super) const FALLBACK: usize = 16_384;
+pub(super) const OUTPUT_PER_REPORT: usize = 128;
 
 // Count the JSON we actually send, including escapes. Unknown windows use a
 // conservative estimate, never a larger assumed capacity based on a model name.
 pub(super) fn prepare(
-    batch: &Batch,
+    batch: &mut Batch,
     existing: &[Finding],
     window: Option<usize>,
 ) -> Result<(Instructions, String)> {
-    const FALLBACK: usize = 16_384;
     const FRAMING: usize = 512;
-    const OUTPUT_PER_REPORT: usize = 128;
     let tokenizer = bpe_openai::o200k_base();
     let data = |items: &[Finding]| json!({"project":batch.name,"existing":items});
     let fixed = FRAMING + tokenizer.count(SYSTEM) + tokenizer.count(&data(&[]).to_string()) + 2;
@@ -67,7 +68,7 @@ pub(super) fn prepare(
         available -= n;
     }
     let mut inputs = Vec::new();
-    for (index, report) in batch.reports().iter().enumerate() {
+    for (index, report) in batch.reports.iter().enumerate() {
         let render = |text: &str| json!({"id":index+1,"text":text}).to_string();
         let input = render(&report.body);
         let n = tokenizer.count(&input) + OUTPUT_PER_REPORT + 1;
@@ -95,7 +96,7 @@ pub(super) fn prepare(
         }
         break;
     }
-    batch.reserve(inputs.len());
+    batch.reports.truncate(inputs.len());
     Ok((
         Instructions::new(SYSTEM, data(&existing[..selected])),
         format!("[{}]", inputs.join(",")),

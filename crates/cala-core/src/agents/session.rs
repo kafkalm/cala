@@ -242,6 +242,15 @@ impl Agent {
 impl Agent {
     // Standalone calls (Radar, side chat and reply review) have no worker bridge or Task lifecycle.
     pub(crate) async fn ask(&mut self, model: Option<&str>, prompt: &str) -> Result<String> {
+        self.ask_observed(model, prompt, |_| {}).await
+    }
+
+    pub(crate) async fn ask_observed(
+        &mut self,
+        model: Option<&str>,
+        prompt: &str,
+        mut observe: impl FnMut(&Value),
+    ) -> Result<String> {
         self.request("initialize",json!({"clientInfo":{"name":"cala","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
         self.send(json!({"method":"initialized"})).await?;
         let mut options = json!({"cwd":self.cwd,"sandbox":"read-only","approvalPolicy":"on-request","approvalsReviewer":"user","ephemeral":true});
@@ -263,6 +272,9 @@ impl Agent {
             let p = &frame["params"];
             if p["threadId"] != thread {
                 continue;
+            }
+            if p["turnId"].as_str().is_none_or(|id| id == turn) {
+                observe(&frame);
             }
             match frame["method"].as_str() {
                 Some("item/completed")
