@@ -20,7 +20,7 @@ import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type Sess
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 
-import {MoreHorizontal,ListChecks,ListTree,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
+import {MoreHorizontal,ListChecks,ListTree,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Maximize2,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
 import {TaskPreviewLine} from './TaskPreviewLine';
 import {formatTaskPreview,previewState,type TaskPreview} from './taskPreview';
@@ -78,7 +78,7 @@ function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:bool
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void,canReview:boolean)=>React.ReactNode}){
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,onOpenFullscreen,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;onOpenFullscreen?:(trigger:HTMLElement)=>void;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void,canReview:boolean)=>React.ReactNode}){
   const [anchor,setAnchor]=useState<TopicMenuAnchor>();
   function openTopicMenu(event:React.MouseEvent<HTMLElement>){
     const {currentTarget:card,target,clientX,clientY}=event;
@@ -231,7 +231,8 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
-  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
+  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined} data-has-fullscreen={onOpenFullscreen?'true':undefined}>
+    {onOpenFullscreen&&<button type="button" className="execution-fullscreen" aria-label={uiText('openTopicFullscreen')} title={uiText('openTopicFullscreen')} onClick={e=>onOpenFullscreen(e.currentTarget)}><Maximize2 size={14}/></button>}
     <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
     {actions(anchor,()=>setAnchor(undefined),shared.length>0)}
     <details open={initiallyOpen} onToggle={event=>{

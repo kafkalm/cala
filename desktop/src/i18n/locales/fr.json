@@ -1367,5 +1367,10 @@
   "unbind": "Dissocier",
   "showMoreGroups": "Afficher {count} autres groupes",
   "noProjectBotsAdded": "Aucun bot de projet ajouté",
-  "addProjectBot": "Ajouter un bot"
+  "addProjectBot": "Ajouter un bot",
+  "openTopicFullscreen": "Ouvrir en plein écran",
+  "collapseTopicSidebar": "Masquer la barre latérale du Topic",
+  "expandTopicSidebar": "Afficher la barre latérale du Topic",
+  "resizeTopicSidebar": "Redimensionner la barre latérale du Topic",
+  "switchTopicSession": "Changer de session"
 }

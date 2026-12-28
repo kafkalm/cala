@@ -26,7 +26,7 @@ export function SessionDelegations({tasks,current,openTask}:{
   </details>;
 }
 
-export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void};
+export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void;onAdd?:()=>void};
 
 export function ChildSessions({ids,tasks,openTask,selected}:RelatedSessions&{ids:string[];selected?:string}){
   const rows=tasks.filter(t=>ids.includes(workspaceRef(t.id).id));

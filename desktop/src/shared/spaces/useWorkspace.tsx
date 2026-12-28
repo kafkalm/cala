@@ -2,7 +2,7 @@ import { replyChange } from '../session/replyReview';
 import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
-import { pendingRaces, raceBoard } from '../topics/raceBoard';
+import { pendingRaces, pickTopicSession, raceBoard } from '../topics/raceBoard';
 import { hasOpenTopicRace } from '../topics/raceDraft';
 import { useWorkspaceScroll } from './useWorkspaceScroll';
 import type { useWorkspaceRoute } from './useWorkspaceRoute';
@@ -49,6 +49,7 @@ import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 type Navigation = {
   Discussion: React.ComponentType<import('../topics/Criteria').DiscussionProps>;
   fullscreenClick?: (event: React.MouseEvent) => boolean;
+  topicFullscreen?: boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
   branchSheet?: boolean;
@@ -106,15 +107,24 @@ export function useWorkspace(
   const relatedHistory = useRef<string[]>([]);
   const sessionReading = useMemo(() => new RecentMap<ReadingPosition>(200), []);
   const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
+  const [emptyFullscreen, setEmptyFullscreen] = useState(false);
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
   const [focus, setAttention] =
-    useState<{ visit: number; match?: SearchHit; request?: string; compare?: boolean; checks?:boolean; expanded?: boolean }>({ visit: 0 });
+    useState<{ visit: number; match?: SearchHit; request?: string; compare?: boolean; chatOnly?: boolean; checks?:boolean; expanded?: boolean }>({ visit: 0 });
   const { visit: attentionVisit, request: attentionRequest, compare } = focus;
-  function focusSession(attention: boolean | 'compare' | 'checks', request?: string, expanded?: boolean, match?: SearchHit) {
+  function focusSession(
+    attention: boolean | 'compare' | 'checks',
+    request?: string,
+    expanded?: boolean,
+    match?: SearchHit,
+    chatOnly?: boolean,
+  ) {
     setAttention(({ visit }) => ({
       visit: attention === true ? visit + 1 : 0,
       match,
-      compare: attention === 'compare', checks: attention==='checks',
+      compare: attention === 'compare',
+      chatOnly,
+      checks: attention === 'checks',
       expanded,
       request,
     }));
@@ -143,7 +153,8 @@ export function useWorkspace(
           ],
         },
     );
-    focusSession(false);
+    setEmptyFullscreen(false);
+    setAttention((prev) => ({ visit: 0, expanded: prev.expanded || emptyFullscreen || undefined }));
     setActiveTask(createdKey);
     try {
       await host('run', { id: created.id, hostId: executionHost });
@@ -199,11 +210,11 @@ export function useWorkspace(
             hostId={executionHost} api={host} refresh={refresh} onAdopted={adopted} />
         ),
         raceView: round.groups[index][0].id === selectedTask.id ? {
-          round, index, adopted, compare, checks: focus.checks,
+          round, index, adopted, compare, chatOnly: focus.chatOnly, checks: focus.checks,
           select(target, attention = false) {
             relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
               ? [] : [activeTask, target.id];
-            focusSession(attention, attention ? target.attention?.request_id : undefined);
+            focusSession(attention, attention ? target.attention?.request_id : undefined, focus.expanded, undefined, focus.chatOnly);
             setActiveTask(target.id);
           },
         } : undefined,
@@ -217,18 +228,46 @@ export function useWorkspace(
     attention: boolean | 'compare' | 'checks' = false,
     requestId?: string,
     trigger?: HTMLElement,
-    { event, match }: { event?: React.MouseEvent; match?: SearchHit } = {},
+    { event, match, expanded: forceExpanded, chatOnly }: { event?: React.MouseEvent; match?: SearchHit; expanded?: boolean; chatOnly?: boolean } = {},
   ) {
-    const expanded = event && nav.fullscreenClick?.(event);
+    const expanded = forceExpanded ?? (event && nav.fullscreenClick?.(event));
     relatedHistory.current = [];
     setAdoption(undefined);
+    setEmptyFullscreen(false);
     rememberWorkspaceScroll();
     returnFocus.current = { trigger, task: taskId };
     sessionMotion(() => {
       setTopic(topicId);
       setExecutionHost(workspaceRef(topicId).hostId);
       setActiveTask(taskId);
-      focusSession(attention, requestId, expanded, match);
+      focusSession(attention, requestId, expanded, match, chatOnly);
+    }, 'open');
+  }
+  function openTopicFullscreen(topicId: string, trigger?: HTMLElement) {
+    const item = topicsById.get(topicId);
+    if (!item) return;
+    const { cardTasks } = cardProgress(item, tasksByTopic.get(topicId) || [], progress);
+    const target = pickTopicSession(cardTasks, item.entry_task_id);
+    if (target) {
+      const needsAttention = ['needs_input', 'waiting_for_approval', 'failed', 'interrupted'].includes(
+        target.attention?.manual ? 'needs_input' : target.status,
+      );
+      openTask(topicId, target.id, needsAttention, target.attention?.request_id, trigger, {
+        expanded: true,
+        chatOnly: true,
+      });
+      return;
+    }
+    relatedHistory.current = [];
+    setAdoption(undefined);
+    rememberWorkspaceScroll();
+    returnFocus.current = { trigger };
+    sessionMotion(() => {
+      setTopic(topicId);
+      setExecutionHost(workspaceRef(topicId).hostId);
+      setActiveTask('');
+      setEmptyFullscreen(true);
+      focusSession(false, undefined, true);
     }, 'open');
   }
   function finishTopicCreation(result: CreatedTopic, hostId: string) {
@@ -298,6 +337,7 @@ export function useWorkspace(
     setScope(id);
     setTopic('');
     setActiveTask('');
+    setEmptyFullscreen(false);
     setView((current) => (current === 'ARCHIVED' || current === 'TOKEN_STATISTICS' ? current : 'KANBAN'));
   }
   async function addProject(p: NewProject) {
@@ -693,6 +733,7 @@ export function useWorkspace(
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);
               }}
+              onOpenFullscreen={nav.topicFullscreen ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
               onSources={() => setSourceTopic(item.id)}
               topic={item}
               api={host}
@@ -717,6 +758,7 @@ export function useWorkspace(
             openTask(card.id, task.id, true, task.attention?.request_id, trigger, { event })
           }
           onTask={(task, trigger, event, checks) => openTask(card.id, task.id, checks ? 'checks' : false, undefined, trigger, { event })}
+          onOpenFullscreen={nav.topicFullscreen ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
           onAdd={(source) => {
             setForkSource(source);
             setExecutionHost(workspaceRef(card.id).hostId);
@@ -803,8 +845,14 @@ export function useWorkspace(
               const path = relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
               const index = path.indexOf(id);
               relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
-              focusSession(false);
+              focusSession(false, undefined, focus.expanded, undefined, focus.chatOnly);
               setActiveTask(id);
+            },
+            onAdd: () => {
+              setForkSource(undefined);
+              setExecutionHost(workspaceRef(selected.id).hostId);
+              setTopic(selected.id);
+              edit('task');
             },
           },
           close: () => {
@@ -814,6 +862,8 @@ export function useWorkspace(
               setActiveTask(path.at(-1)!);
             } else {
               relatedHistory.current = [];
+              setEmptyFullscreen(false);
+              focusSession(false);
               sessionMotion(() => {
                 nav.returnToTopic?.(selected);
                 void poll();
@@ -823,6 +873,77 @@ export function useWorkspace(
           },
         } satisfies SessionProps)
       : undefined;
+  useEffect(() => {
+    if (!focus.expanded || activeTask || !selected) return;
+    const existing = tasksByTopic.get(selected.id) || [];
+    const next = pickTopicSession(existing, selected.entry_task_id);
+    if (next) {
+      setEmptyFullscreen(false);
+      setActiveTask(next.id);
+    } else if (!emptyFullscreen) {
+      setEmptyFullscreen(true);
+    }
+  }, [focus.expanded, activeTask, emptyFullscreen, selected, tasksByTopic]);
+  useEffect(() => {
+    if (emptyFullscreen && !selected) setEmptyFullscreen(false);
+  }, [emptyFullscreen, selected]);
+  const topicRail = useMemo(() => {
+    if (!selected || (!selectedTask && !emptyFullscreen)) return undefined;
+    const { item, cardTasks } = cardProgress(selected, tasksByTopic.get(selected.id) || [], progress);
+    const project = projectsById.get(item.project_id);
+    const races = item.races || [];
+    const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
+    const boardCard = visibleBoardRows.find((row) => row.id === item.id);
+    return {
+      topic: item,
+      title: boardCard?.titleKey ? t(boardCard.titleKey) : item.title,
+      project: project ? { name: project.name, icon: project.icon } : undefined,
+      tasks: cardTasks,
+      rounds,
+      activeTask,
+      snapshotAt: item.snapshot_at ?? snapshot?.snapshot_at,
+      expansion: cardExpansion,
+      api: host,
+      refresh: syncAfterWrite,
+      emptyFullscreen,
+      closeEmpty: () => {
+        setEmptyFullscreen(false);
+        focusSession(false);
+        setTopic('');
+        setActiveTask('');
+      },
+      onSelectTask: (
+        target: import('../topics/TopicExecutionCard').ExecutionTask,
+        opts?: { attention?: boolean; compare?: boolean; checks?: boolean; chatOnly?: boolean },
+      ) => {
+        const mode = opts?.compare ? 'compare' : opts?.checks ? 'checks' : Boolean(opts?.attention);
+        openTask(
+          item.id,
+          target.id,
+          mode,
+          opts?.attention ? target.attention?.request_id : undefined,
+          undefined,
+          { expanded: true, chatOnly: opts?.chatOnly },
+        );
+      },
+      onAdd: (source?: import('../topics/TopicExecutionCard').ExecutionTask) => {
+        setForkSource(source);
+        setExecutionHost(workspaceRef(item.id).hostId);
+        setTopic(item.id);
+        edit('task');
+      },
+      onSources: () => setSourceTopic(item.id),
+      onArchived: () => {
+        if (boardCard) {
+          const position = visibleBoardRows.indexOf(boardCard);
+          setUndoCards((rows) => [...rows.filter((row) => row.id !== boardCard.id), { ...boardCard, position }]);
+        }
+        setEmptyFullscreen(false);
+        focusSession(false);
+        setActiveTask('');
+      },
+    };
+  }, [selected, selectedTask, emptyFullscreen, tasksByTopic, progress, projectsById, visibleBoardRows, activeTask, snapshot?.snapshot_at, cardExpansion]);
   function body({
     obscured,
     statisticsPage,
@@ -1005,6 +1126,7 @@ export function useWorkspace(
     settings,
     statistics,
     session,
+    topicRail,
     dialogs,
     openRadar,
     openStatistics,

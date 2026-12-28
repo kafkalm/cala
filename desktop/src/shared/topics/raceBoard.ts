@@ -152,6 +152,39 @@ export function sessionRank(task:ExecutionTask){
   return state==='working'?(task.status==='running'?3:4):5;
 }
 
+export function pickTopicSession(tasks:ExecutionTask[],entryTaskId?:string|null){
+  const candidates=tasks.filter(t=>t.race_state!=='inactive');
+  const pool=candidates.length?candidates:tasks;
+  if(!pool.length)return undefined;
+  let best=pool[0],bestRank=sessionRank(best);
+  for(let i=1;i<pool.length;i++){
+    const task=pool[i],rank=sessionRank(task);
+    if(rank<bestRank){best=task;bestRank=rank;continue}
+    if(rank>bestRank)continue;
+    if(rank===0){
+      if((task.attention?.since??Infinity)<(best.attention?.since??Infinity))best=task;
+    }else if(rank>=5){
+      const taskEntry=entryTaskId&&workspaceRef(task.id).id===entryTaskId;
+      const bestEntry=entryTaskId&&workspaceRef(best.id).id===entryTaskId;
+      if(taskEntry&&!bestEntry)best=task;
+      else if(!bestEntry&&(task.timing?.finished_at??0)>(best.timing?.finished_at??0))best=task;
+    }else if((task.preview?.event_id??0)>(best.preview?.event_id??0)){
+      best=task;
+    }
+  }
+  return best;
+}
+
+export function siblingRailStatus(tasks:ExecutionTask[],activeTaskId:string):'attention'|'unread'|undefined{
+  let unread=false;
+  for(const task of tasks){
+    if(task.id===activeTaskId||task.race_state==='inactive')continue;
+    if(sessionState(task)==='attention')return 'attention';
+    if(isUnread(task))unread=true;
+  }
+  return unread?'unread':undefined;
+}
+
 export const nodeKey=(node:SessionNode)=>'task' in node?node.task.id:node.round.race.id;
 
 // A team inherits its most urgent child's position. Keep live race controls in view.

@@ -1367,5 +1367,10 @@
   "unbind": "해제",
   "showMoreGroups": "그룹 {count}개 더 보기",
   "noProjectBotsAdded": "추가된 프로젝트 봇 없음",
-  "addProjectBot": "봇 추가"
+  "addProjectBot": "봇 추가",
+  "openTopicFullscreen": "전체 화면으로 열기",
+  "collapseTopicSidebar": "Topic 사이드바 숨기기",
+  "expandTopicSidebar": "Topic 사이드바 보기",
+  "resizeTopicSidebar": "Topic 사이드바 너비 조정",
+  "switchTopicSession": "세션 전환"
 }

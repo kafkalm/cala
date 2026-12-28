@@ -2,7 +2,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {Archive,FileDiff,LoaderCircle,MoreHorizontal,Pencil,Play,Plus,X,ChartNoAxesColumn,Radar,Link2} from 'lucide-react';
+import {Archive,FileDiff,LoaderCircle,Maximize2,MoreHorizontal,Pencil,Play,Plus,X,ChartNoAxesColumn,Radar,Link2} from 'lucide-react';
 import {GitChanges} from './GitActions';
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
@@ -11,7 +11,7 @@ import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 type Topic={id:string;project_id:string;title:string;status:string;archived_at?:number|null};
 export type TopicMenuAnchor={getBoundingClientRect:()=>DOMRect;contextElement:HTMLElement};
-export function TopicActions({anchor,closeContext,canReview,topic,api,refresh,startable,onSources,onArchived}:{anchor?:TopicMenuAnchor;closeContext:()=>void;canReview:boolean;topic:Topic;api:WorkspaceApi;refresh:()=>Promise<void>;startable:boolean;onSources?:()=>void;onArchived:()=>void}){
+export function TopicActions({anchor,closeContext,canReview,topic,api,refresh,startable,onSources,onArchived,onOpenFullscreen}:{anchor?:TopicMenuAnchor;closeContext:()=>void;canReview:boolean;topic:Topic;api:WorkspaceApi;refresh:()=>Promise<void>;startable:boolean;onSources?:()=>void;onArchived:()=>void;onOpenFullscreen?:(trigger:HTMLElement)=>void}){
  const [rename,setRename]=useState(false),[title,setTitle]=useState(topic.title),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [open,setOpen]=useState(false);
  const [view,setView]=useState(false);
@@ -43,6 +43,7 @@ export function TopicActions({anchor,closeContext,canReview,topic,api,refresh,st
      <Menu.Portal container={document.querySelector('.workspace-app')}>
        <Menu.Positioner className="base-positioner" anchor={anchor} sideOffset={anchor?2:6} align={anchor?"start":"end"}>
          <Menu.Popup className="agent-picker-menu base-popup" finalFocus={trigger}>
+           {onOpenFullscreen&&<Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{if(trigger.current)onOpenFullscreen(trigger.current)}}><Maximize2 size={15}/>{uiText('openTopicFullscreen')}</Menu.Item>}
            {canReview&&<Menu.Item nativeButton render={<button type="button"/>} onClick={()=>setView(true)}><FileDiff size={15}/>{uiText('gitViewChanges')}</Menu.Item>}
            {onSources&&<Menu.Item nativeButton render={<button type="button"/>} onClick={onSources}><Link2 size={15}/>{uiText('linkedSources')}</Menu.Item>}
            <Menu.Item nativeButton render={<button type="button"/>} onClick={()=>{setTitle(topic.title);setError('');setRename(true)}}><Pencil size={15}/>{uiText('rename')}</Menu.Item>

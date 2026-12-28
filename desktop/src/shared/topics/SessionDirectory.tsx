@@ -33,7 +33,7 @@ export function SessionDirectory(props:Props){
   </>;
 }
 
-function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
+export function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
   const parents=new Map(tasks.map(t=>[workspaceRef(t.id).id,t.title]));
   const contestants=new Map<string,{path:string;index?:number}>();
   for(const {race,groups} of races){

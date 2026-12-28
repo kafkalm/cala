@@ -5,9 +5,12 @@ import { WorkspaceEditor } from './WorkspaceEditor';
 import { dictate } from '../session/dictation';
 import { clickMatches, matches } from '../../shared/shortcuts';
 import { dictation } from '../bot/ShortcutSetting';
-import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
+import { useState, useLayoutEffect, useEffect, useEffectEvent, useRef, useCallback } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Settings2 } from 'lucide-react';
+import { uiText } from '../../i18n';
+import { siblingRailStatus } from '../../shared/topics/raceBoard';
+import { EmptyTopicPane, TopicSessionRail } from '../session/TopicSessionRail';
 import { useWorkspaceRoute } from '../../shared/spaces/useWorkspaceRoute';
 import { ResourceMonitor } from '../monitor/ResourceMonitor';
 import { ProjectNavigation } from '../projects/ProjectNavigation';
@@ -29,6 +32,16 @@ import { TokenStatistics } from '../monitor/TokenStatistics';
 import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
 const boardScroll = { selector: '.stage-cards,.stage-grid', fallback: '.board-overflow-trigger' };
+const RAIL_DEFAULT = 216;
+const RAIL_MIN = 188;
+const RAIL_MAX = 300;
+const RAIL_KEY = 'cala.topicRailWidth';
+function readRailWidth() {
+  const saved = localStorage.getItem(RAIL_KEY);
+  if (!saved) return RAIL_DEFAULT;
+  const raw = Number(saved);
+  return Number.isFinite(raw) ? Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.round(raw))) : RAIL_DEFAULT;
+}
 
 export function DesktopWorkspace(props: WorkspaceProps) {
   const appearance = useAppearance();
@@ -63,6 +76,15 @@ function DesktopSpace(
   const [toolsTask, setToolsTask] = useState('');
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [expanded, setExpanded] = useState(true);
+  const [sessionExpanded, setSessionExpanded] = useState(false);
+  const [raceComparing, setRaceComparing] = useState(false);
+  const [railOpen, setRailOpen] = useState(true);
+  const [autoCollapsedRail, setAutoCollapsedRail] = useState(false);
+  const [railWidth, setRailWidth] = useState(readRailWidth);
+  const [draggingRail, setDraggingRail] = useState(false);
+  const [bodyWidth, setBodyWidth] = useState(1440);
+  const navBeforeFullscreen = useRef<boolean | null>(null);
+  const railDragStart = useRef({ x: 0, width: RAIL_DEFAULT });
   const {
     workspace,
     view,
@@ -88,6 +110,7 @@ function DesktopSpace(
     settings,
     statistics,
     session,
+    topicRail,
     dialogs,
     openRadar,
     openStatistics,
@@ -105,6 +128,7 @@ function DesktopSpace(
     route,
     receiveTasks: filePanels.receive,
     fullscreenClick: event => clickMatches('fullscreen', event),
+    topicFullscreen: true,
     scroll: boardScroll,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
     clientSettings: { bot_dictation: dictation },
@@ -129,8 +153,87 @@ function DesktopSpace(
     return () => window.removeEventListener('cala-connect-current', connect);
   }, [space.feishu_account]);
   useLayoutEffect(showWorkspace, [scope, activeTask]);
-  const inSession = Boolean(selectedTask && view === 'KANBAN');
+  const inSession = Boolean((selectedTask || topicRail?.emptyFullscreen) && view === 'KANBAN');
   const obscured = tools.open || botMode === 'full';
+  const topicFullscreen = Boolean(
+    view === 'KANBAN' && topicRail && (topicRail.emptyFullscreen || sessionExpanded),
+  );
+  const toolsActiveInSession = Boolean(toolsTask && toolsTask === activeTask && view === 'KANBAN');
+  useLayoutEffect(() => {
+    if (!selectedTask && !topicRail?.emptyFullscreen) {
+      setSessionExpanded(false);
+      setRaceComparing(false);
+    } else if (topicRail?.emptyFullscreen) {
+      setSessionExpanded(true);
+    }
+  }, [selectedTask, topicRail?.emptyFullscreen]);
+  useLayoutEffect(() => {
+    if (topicFullscreen) {
+      if (navBeforeFullscreen.current === null) {
+        navBeforeFullscreen.current = expanded;
+        if (expanded) setExpanded(false);
+      }
+    } else if (navBeforeFullscreen.current !== null) {
+      const restore = navBeforeFullscreen.current;
+      navBeforeFullscreen.current = null;
+      setExpanded(restore);
+    }
+  }, [topicFullscreen]);
+  useEffect(() => {
+    const root = workspace.current;
+    const node = root?.querySelector<HTMLElement>('.workspace-body');
+    if (!node) return;
+    const measure = () => setBodyWidth(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ready]);
+  const tightForTools = (toolsActiveInSession || paired) && bodyWidth < 1140;
+  useLayoutEffect(() => {
+    if (tightForTools) {
+      if (railOpen) setAutoCollapsedRail(true);
+    } else if (autoCollapsedRail) {
+      setAutoCollapsedRail(false);
+    }
+  }, [tightForTools]);
+  const railVisible = topicFullscreen && !raceComparing && railOpen && !autoCollapsedRail;
+  const railBadge = topicRail ? siblingRailStatus(topicRail.tasks, activeTask) : undefined;
+  const toggleTopicRail = useCallback(() => {
+    if (railVisible) {
+      setRailOpen(false);
+      setAutoCollapsedRail(false);
+    } else {
+      setAutoCollapsedRail(false);
+      setRailOpen(true);
+    }
+  }, [railVisible]);
+  const updateRailWidth = useCallback((next: number) => {
+    const clamped = Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.round(next)));
+    setRailWidth(clamped);
+    try {
+      localStorage.setItem(RAIL_KEY, String(clamped));
+    } catch {}
+  }, []);
+  const closeTopicFullscreen = useCallback(() => {
+    if (session) session.close();
+    else topicRail?.closeEmpty();
+  }, [session, topicRail]);
+  useEffect(() => {
+    if (!topicRail?.emptyFullscreen || view !== 'KANBAN') return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !document.querySelector('.base-dialog,.base-popup[data-open],dialog[open],[aria-modal=true]')
+      ) {
+        e.stopPropagation();
+        topicRail.closeEmpty();
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [topicRail, view]);
   function changeBot(mode: BotMode | undefined) {
     if (mode) tools.hide();
     setBot(mode);
@@ -156,6 +259,7 @@ function DesktopSpace(
     }
     if (botMode) return changeBot(undefined);
     if (session?.visible) session.close();
+    else if (topicRail?.emptyFullscreen && view === 'KANBAN') topicRail.closeEmpty();
   });
   useEffect(() => {
     function speak() {
@@ -295,7 +399,10 @@ function DesktopSpace(
         activeView={tools.open ? 'TOOLS' : view}
         setActiveView={setView}
         iconRail={!expanded}
-        onCollapse={() => setExpanded((value) => !value)}
+        onCollapse={() => {
+          if (topicFullscreen) navBeforeFullscreen.current = !expanded;
+          setExpanded((value) => !value);
+        }}
         openUserSettings={openSettings}
         inspirationIcon={projectsById.get(space.inspiration_id)?.icon}
         openStatistics={openStatistics}
@@ -334,17 +441,97 @@ function DesktopSpace(
         settingsPage: <WorkspaceSettings {...settings} />,
         children: content,
         sessionPage: (
-          <div className="session-layer">
-            {session && (
-              <SessionPage
-                {...session}
-                files={filePanels.get(activeTask)}
-                key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
-                paired={paired}
-                onTools={setToolsTask}
-                closeBot={() => setBot(undefined)}
-                obscured={obscured}
-              />
+          <div className="session-layer" data-topic-fullscreen={topicFullscreen || undefined}>
+            {(session || (topicFullscreen && topicRail)) && (
+              <div
+                className="topic-fullscreen-shell"
+                data-fullscreen={topicFullscreen || undefined}
+                data-rail-open={railVisible || undefined}
+                data-dragging={draggingRail || undefined}
+                style={topicFullscreen ? ({ '--topic-rail-width': railWidth + 'px' } as React.CSSProperties) : undefined}
+              >
+                {railVisible && topicRail && (
+                  <>
+                    <TopicSessionRail
+                      key={topicRail.topic.id}
+                      topic={topicRail.topic}
+                      title={topicRail.title}
+                      project={topicRail.project}
+                      tasks={topicRail.tasks}
+                      rounds={topicRail.rounds}
+                      activeTask={topicRail.activeTask}
+                      snapshotAt={topicRail.snapshotAt}
+                      expansion={topicRail.expansion}
+                      api={topicRail.api}
+                      refresh={topicRail.refresh}
+                      onSelectTask={topicRail.onSelectTask}
+                      onAdd={topicRail.onAdd}
+                      onBack={closeTopicFullscreen}
+                      onSources={topicRail.onSources}
+                      onArchived={topicRail.onArchived}
+                    />
+                    <div
+                      className="topic-rail-divider"
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={uiText('resizeTopicSidebar')}
+                      aria-valuemin={RAIL_MIN}
+                      aria-valuemax={RAIL_MAX}
+                      aria-valuenow={railWidth}
+                      tabIndex={0}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        railDragStart.current = { x: e.clientX, width: railWidth };
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        setDraggingRail(true);
+                      }}
+                      onPointerMove={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          updateRailWidth(railDragStart.current.width + (e.clientX - railDragStart.current.x));
+                        }
+                      }}
+                      onPointerUp={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                      }}
+                      onLostPointerCapture={() => setDraggingRail(false)}
+                      onDoubleClick={() => updateRailWidth(RAIL_DEFAULT)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                          e.preventDefault();
+                          updateRailWidth(railWidth + (e.key === 'ArrowRight' ? 12 : -12));
+                        } else if (e.key === 'Home' || e.key === 'End') {
+                          e.preventDefault();
+                          updateRailWidth(e.key === 'Home' ? RAIL_MIN : RAIL_MAX);
+                        }
+                      }}
+                    />
+                  </>
+                )}
+                <div className="topic-fullscreen-main">
+                  {session ? (
+                    <SessionPage
+                      {...session}
+                      files={filePanels.get(activeTask)}
+                      key={session.searchHit ? JSON.stringify(session.searchHit) : session.raceView?.round.race.id ?? activeTask}
+                      paired={paired}
+                      onTools={setToolsTask}
+                      closeBot={() => setBot(undefined)}
+                      obscured={obscured}
+                      topicRail={{
+                        open: railVisible,
+                        badge: railBadge,
+                        toggle: toggleTopicRail,
+                        onExpandedChange: setSessionExpanded,
+                        onComparingChange: setRaceComparing,
+                      }}
+                    />
+                  ) : (
+                    topicRail && <EmptyTopicPane title={topicRail.title} onAdd={() => topicRail.onAdd()} />
+                  )}
+                </div>
+              </div>
             )}
           </div>
         ),

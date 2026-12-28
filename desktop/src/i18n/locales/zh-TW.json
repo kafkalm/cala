@@ -1367,5 +1367,10 @@
   "unbind": "解綁",
   "showMoreGroups": "展開其餘 {count} 個群",
   "noProjectBotsAdded": "尚未新增專案 Bot",
-  "addProjectBot": "新增 Bot"
+  "addProjectBot": "新增 Bot",
+  "openTopicFullscreen": "全螢幕開啟",
+  "collapseTopicSidebar": "收合 Topic 側欄",
+  "expandTopicSidebar": "展開 Topic 側欄",
+  "resizeTopicSidebar": "調整 Topic 側欄寬度",
+  "switchTopicSession": "切換工作階段"
 }

@@ -1,6 +1,6 @@
 import { displayPaused } from '../../shared/spaces/workspacePolling';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Diamond, LoaderCircle, X, Maximize2, Minimize2, PanelRight, PanelRightClose } from 'lucide-react';
+import { Diamond, LoaderCircle, X, Maximize2, Minimize2, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose } from 'lucide-react';
 import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { useSession, SessionFrame, type SessionProps } from '../../shared/session/SessionFrame';
 import { shortcutLabel, useShortcuts } from '../../shared/shortcuts';
@@ -13,17 +13,31 @@ import { useSessionFind } from './SessionFind';
 import { skipFile, type FilePanel } from '../../shared/session/filePanels';
 import { DesktopRace } from './DesktopRace';
 
-type Props = SessionProps & { files: FilePanel; paired: boolean; onTools: (task: string) => void; closeBot: () => void };
+export type TopicRailControls = {
+  open: boolean;
+  badge?: 'attention' | 'unread';
+  toggle: () => void;
+  onExpandedChange: (expanded: boolean) => void;
+  onComparingChange: (comparing: boolean) => void;
+};
+
+type Props = SessionProps & {
+  files: FilePanel;
+  paired: boolean;
+  onTools: (task: string) => void;
+  closeBot: () => void;
+  topicRail?: TopicRailControls;
+};
 
 export function SessionPage(props: Props) {
   return props.raceView ? (
-    <DesktopRace session={props} view={props.raceView}>
+    <DesktopRace session={props} view={props.raceView} onComparingChange={props.topicRail?.onComparingChange}>
       {(tabs) => <ChatPage key={props.task.id} {...props} tabs={tabs} />}
     </DesktopRace>
   ) : <ChatPage {...props} />;
 }
 
-function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & { tabs?: React.ReactNode }) {
+function ChatPage({ files, paired, onTools, closeBot, tabs, topicRail, ...props }: Props & { tabs?: React.ReactNode }) {
   const {
     appearance: { t },
     task,
@@ -73,6 +87,9 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
     if (paired) setExpanded(true);
     else if (!props.raceView && props.openLayout?.expanded !== undefined) setExpanded(props.openLayout.expanded);
   }, [paired, props.openLayout]);
+  useLayoutEffect(() => {
+    topicRail?.onExpandedChange(expanded);
+  }, [expanded, topicRail?.onExpandedChange]);
   useLayoutEffect(() => {
     if (panel) panel.open = expanded && toolsOpen;
   }, [panel, expanded, toolsOpen]);
@@ -127,7 +144,82 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
     };
   }, [expanded, visible]);
 
-  const header = (
+  const railToggleLabel = uiText(topicRail?.open ? 'collapseTopicSidebar' : 'expandTopicSidebar');
+  const inFullscreenWithRail = Boolean(expanded && topicRail);
+
+  const header = inFullscreenWithRail ? (
+    <>
+      <div className="session-toolbar">
+        <button
+          className="session-action-btn session-rail-toggle"
+          aria-label={railToggleLabel}
+          title={railToggleLabel}
+          aria-pressed={topicRail!.open}
+          data-badge={!topicRail!.open ? topicRail!.badge : undefined}
+          onClick={topicRail!.toggle}
+        >
+          {topicRail!.open ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
+        </button>
+        {!topicRail!.open && context && (
+          <>
+            <span className="session-context" title={context}>
+              {context}
+            </span>
+            <span className="session-context-sep" aria-hidden="true">/</span>
+          </>
+        )}
+        <h1 className="session-topic-title session-title">{heading}</h1>
+        <div className="session-view-actions">
+          {sessionMeta}
+          {session.toggleReview && (
+            <button
+              className="session-action-btn session-reminder"
+              title={reminder}
+              aria-label={reminder}
+              aria-pressed={session.needsReply}
+              disabled={session.changingReview}
+              onClick={session.toggleReview}
+            >
+              {session.changingReview ? <LoaderCircle className="spin" size={16} /> :
+                <Diamond size={16} fill={session.needsReply ? 'currentColor' : 'none'} />}
+            </button>
+          )}
+          <button
+            className="session-action-btn session-tools-toggle"
+            aria-label={toolsLabel}
+            aria-keyshortcuts={toolsKey || undefined}
+            title={toolsKey ? toolsLabel + ' (' + shortcutLabel(toolsKey) + ')' : toolsLabel}
+            aria-pressed={toolsOpen}
+            onClick={() => showTool('tools')}
+          >
+            {toolsOpen ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
+          </button>
+          <button
+            className="session-expand session-action-btn"
+            aria-label={t('chatCollapse')}
+            title={t('chatCollapse')}
+            onClick={() =>
+              resizeSession(() => {
+                if (paired) closeBot();
+                setExpanded(false);
+              })
+            }
+          >
+            <Minimize2 size={15} />
+          </button>
+        </div>
+        <button
+          className="session-back"
+          aria-label={t('chatClose')}
+          title={t('chatClose')}
+          onClick={() => void leave()}
+        >
+          <X size={18} strokeWidth={1.7} />
+        </button>
+      </div>
+      {tabs}
+    </>
+  ) : (
     <>
       <div className="session-toolbar">
         <button

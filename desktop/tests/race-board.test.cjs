@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {pendingRaces,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,racePreview,raceStatus,rosterLayout}=loaded.exports;
+const {pendingRaces,pickTopicSession,siblingRailStatus,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,racePreview,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
@@ -164,4 +164,25 @@ test('a collapsed parent inherits a nested request ahead of unread and running s
    {...task('child',null,'needs_input'),parent_task_id:'parent'}];
  const {top,branches}=sessionTree(tasks,[]);
  assert.deepEqual(orderSessions(top,branches,true).map(n=>n.task.title),['parent','news','work']);
+});
+
+test('topic fullscreen picks highest-priority session and tracks collapsed sibling rail badge',()=>{
+ const doneOld={...task('old'),timing:{finished_at:10}};
+ const doneNew={...task('latest'),timing:{finished_at:20}};
+ const running=task('work',null,'running');
+ const unread={...task('news'),unread_event:5};
+ const approvalLate={...task('late',null,'waiting_for_approval'),attention:{since:50}};
+ const approvalEarly={...task('early',null,'waiting_for_approval'),attention:{since:10}};
+ const inactive={...task('eliminated',null,'waiting_for_approval'),race_state:'inactive'};
+ assert.equal(pickTopicSession([doneOld,doneNew,running,unread,approvalLate,approvalEarly,inactive])?.title,'early');
+ assert.equal(pickTopicSession([doneOld,doneNew,running,unread])?.title,'news');
+ assert.equal(pickTopicSession([doneOld,doneNew,running])?.title,'work');
+ assert.equal(pickTopicSession([doneOld,doneNew],'old')?.title,'old');
+ assert.equal(pickTopicSession([doneOld,doneNew])?.title,'latest');
+ assert.equal(pickTopicSession([]),undefined);
+
+ assert.equal(siblingRailStatus([approvalEarly,unread,doneOld],unread.id),'attention');
+ assert.equal(siblingRailStatus([approvalEarly,unread,doneOld],approvalEarly.id),'unread');
+ assert.equal(siblingRailStatus([unread,doneOld],unread.id),undefined);
+ assert.equal(siblingRailStatus([inactive,doneOld],doneOld.id),undefined);
 });

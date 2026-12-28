@@ -19,6 +19,7 @@ import type { ExecutionTask } from './TopicExecutionCard';
 export type RaceView = {
   round: BoardRace;
   compare?: boolean;
+  chatOnly?: boolean;
   checks?: boolean;
   index: number;
   select: (task: ExecutionTask, attention?: boolean) => void;
@@ -33,7 +34,9 @@ export type RacePageProps = {
 export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
   const { round, index, select } = view;
   const { groups } = round;
-  const [comparing, setComparing] = useState(view.compare || (!view.checks && startInComparison && !session.attentionVisit));
+  const [comparing, setComparing] = useState(
+    Boolean(view.compare) || (!view.chatOnly && !view.checks && startInComparison && !session.attentionVisit),
+  );
   const [directory, showDirectory] = useState(!!view.checks);
   const [condition,setCondition]=useState(view.checks&&round.race.acceptance&&round.race.roots.some(root=>checkState(round.race.acceptance!,root)!=='passed')?'pending':'all');
   const scroll=useRef(0);

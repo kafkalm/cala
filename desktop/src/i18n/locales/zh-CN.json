@@ -1367,5 +1367,10 @@
   "unbind": "解绑",
   "showMoreGroups": "展开其余 {count} 个群",
   "noProjectBotsAdded": "尚未添加项目 Bot",
-  "addProjectBot": "添加 Bot"
+  "addProjectBot": "添加 Bot",
+  "openTopicFullscreen": "全屏打开",
+  "collapseTopicSidebar": "收起 Topic 侧栏",
+  "expandTopicSidebar": "展开 Topic 侧栏",
+  "resizeTopicSidebar": "调整 Topic 侧栏宽度",
+  "switchTopicSession": "切换会话"
 }

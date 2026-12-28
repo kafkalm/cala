@@ -1367,5 +1367,10 @@
   "unbind": "解除",
   "showMoreGroups": "他 {count} 件のグループを表示",
   "noProjectBotsAdded": "プロジェクト Bot は未追加です",
-  "addProjectBot": "Bot を追加"
+  "addProjectBot": "Bot を追加",
+  "openTopicFullscreen": "全画面で開く",
+  "collapseTopicSidebar": "Topic サイドバーを閉じる",
+  "expandTopicSidebar": "Topic サイドバーを開く",
+  "resizeTopicSidebar": "Topic サイドバーの幅を調整",
+  "switchTopicSession": "セッションを切り替え"
 }
