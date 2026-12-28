@@ -25,6 +25,7 @@
   --status-amber:color-mix(in srgb,var(--ios-orange) 54%,var(--text-main));
   --status-amber-soft:color-mix(in srgb,var(--ios-orange) 12%,var(--card));
   --status-green:color-mix(in srgb,var(--ios-green) 52%,var(--text-main));
+  --unread-accent:var(--ios-blue);
   --accent-tint:color-mix(in srgb,var(--action-fill) 12%,var(--card));
   --accent-ink:color-mix(in srgb,var(--action-fill) 62%,var(--text-main));
   --mobile-glass:var(--card);
@@ -84,6 +85,29 @@
   .stage-column[data-stage] .content-card.execution-card,
   .mobile-card,.settings-list,.settings-theme,.token-panel,.connection-panel,.project-editor.topic-create-dialog {
     background:var(--card);border-color:transparent;box-shadow:none;
+  }
+  .stage-column[data-stage=SHIPPED] .content-card.execution-card:not([data-unread]) {
+    background:color-mix(in srgb,var(--card) 70%,var(--canvas));
+  }
+  &[data-theme=dark] .stage-column[data-stage=SHIPPED] .content-card.execution-card:not([data-unread]) {
+    background:color-mix(in srgb,var(--card) 66%,var(--canvas));
+  }
+  .stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+  .content-card.execution-card[data-unread]:has(> details:not([open])) {
+    background:color-mix(in srgb,var(--unread-accent) 2.5%,var(--card));
+    border-color:transparent;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb,var(--unread-accent) 34%,transparent),
+      0 0 0 1px color-mix(in srgb,var(--unread-accent) 10%,transparent),
+      0 0 7px color-mix(in srgb,var(--unread-accent) 16%,transparent);
+  }
+  &[data-theme=dark] .stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+  &[data-theme=dark] .content-card.execution-card[data-unread]:has(> details:not([open])) {
+    background:color-mix(in srgb,var(--unread-accent) 6.5%,var(--card));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb,var(--unread-accent) 42%,transparent),
+      0 0 0 1px color-mix(in srgb,var(--unread-accent) 14%,transparent),
+      0 0 7px color-mix(in srgb,var(--unread-accent) 22%,transparent);
   }
   .settings-navigation {background:transparent}
   .topic-switch[aria-checked=true] {background:var(--ios-green)}

@@ -49,6 +49,7 @@
   --status-green:#84d2a5;
   --status-amber:#f4b768;
   --status-amber-soft:#3d2d1d;
+  --unread-accent:#4c95ff;
   --wordmark:var(--text-main);
   --status-purple:var(--status-cyan);
   --glass-tint:var(--selected);
@@ -68,6 +69,7 @@
   --usage-fill:#62769d;
   --quota-low:#b27324;
   --unread-dot:#4879cb;
+  --unread-accent:#2574f4;
 
   .am-plan:is([data-tier=pro],[data-tier=max]) {--tone:#8269b0}
   .am-plan[data-tier=plus] {--tone:#527cb1}
@@ -118,7 +120,7 @@
       box-shadow:inset 2px 0 var(--status-cyan),inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 20%,transparent);
     }
   }
-  .stage-column[data-stage=EXECUTING] .execution-card:not([data-shared-title]) .execution-task[data-state=done] {
+  .stage-column[data-stage=EXECUTING] .execution-card:not([data-shared-title]) .execution-task[data-state=done]:not([data-unread]) {
     background:color-mix(in srgb,var(--status-cyan) 2.8%,var(--card));
     &.session-team:has(.execution-task[data-state=working]) {
       background:color-mix(in srgb,var(--status-cyan) 4%,var(--card));

@@ -4,6 +4,7 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| Unread Topic 卡片 | [桌面浅色](proposals/unread-card/desktop-light.png) · [桌面深色](proposals/unread-card/desktop-dark.png) · [iOS 浅色](proposals/unread-card/ios-light.png) · [iOS 深色](proposals/unread-card/ios-dark.png) | 去掉标题与任务名前置小蓝点及「未读」文字标签，未读与已读标题严格左对齐。已完成列未读卡（及折叠态未读卡）采用轻冷蓝底、四边对称蓝光描边与标题后置 `8px` 光晕蓝珠，已读卡微沉退后；单任务未读块浅蓝底+细蓝描边，多任务未读行加 `2.5px` 左蓝边、加粗标题与后置蓝点。标记已读平滑过渡且零高度/位置抖动。 |
 | 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |
 | 桌面 Agent 安装 | [可安装列表](proposals/agent-install/available.png) · [本地 Agent 实测](proposals/agent-install/local-agent.png) · [图标浅色](proposals/agent-install/icons-light.png) · [图标深色](proposals/agent-install/icons-dark.png) | 设置 → Agent。搜索和安装都在「可安装」列表内完成。添加本地 Agent 时填写名称和命令，启动参数和环境变量复用已安装 Agent 的「…」表单。 |

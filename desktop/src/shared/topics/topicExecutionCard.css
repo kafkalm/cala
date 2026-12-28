@@ -14,7 +14,54 @@
   border-color:rgb(255 255 255 / 4%);
   box-shadow:0 1px 2px rgb(0 0 0 / 14%);
 }
+.stage-column[data-stage=SHIPPED] .content-card.execution-card:not([data-unread]) {
+  background:color-mix(in srgb,var(--card) 58%,transparent);
+  border-color:color-mix(in srgb,var(--seam) 52%,transparent);
+  box-shadow:none;
+}
+[data-theme=dark] .stage-column[data-stage=SHIPPED] .content-card.execution-card:not([data-unread]) {
+  background:color-mix(in srgb,var(--card) 58%,var(--canvas));
+  border-color:rgb(255 255 255 / 3%);
+  box-shadow:none;
+}
+.stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+.content-card.execution-card[data-unread]:has(> details:not([open])) {
+  background:color-mix(in srgb,var(--unread-accent,#2574f4) 2.5%,#ffffff);
+  border-color:color-mix(in srgb,var(--unread-accent,#2574f4) 36%,transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb,var(--unread-accent,#2574f4) 10%,transparent),
+    0 0 7px color-mix(in srgb,var(--unread-accent,#2574f4) 16%,transparent);
+}
+[data-theme=dark] .stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+[data-theme=dark] .content-card.execution-card[data-unread]:has(> details:not([open])) {
+  background:color-mix(in srgb,var(--unread-accent,#4c95ff) 5%,var(--card));
+  border-color:color-mix(in srgb,var(--unread-accent,#4c95ff) 42%,transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb,var(--unread-accent,#4c95ff) 14%,transparent),
+    0 0 7px color-mix(in srgb,var(--unread-accent,#4c95ff) 22%,transparent);
+}
 .execution-card:focus-within {border-color:var(--seam)}
+.stage-column[data-stage=SHIPPED] .execution-card[data-unread]:focus-within,
+.execution-card[data-unread]:has(> details:not([open])):focus-within {
+  border-color:color-mix(in srgb,var(--unread-accent,#2574f4) 55%,transparent);
+}
+.execution-unread-beacon {
+  display:inline-block;
+  flex:none;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--unread-accent,#2574f4);
+  box-shadow:0 0 0 3.5px color-mix(in srgb,var(--unread-accent,#2574f4) 18%,transparent);
+  align-self:center;
+  margin-inline-start:2px;
+}
+[data-theme=dark] .execution-unread-beacon {
+  box-shadow:0 0 0 3.5px color-mix(in srgb,var(--unread-accent,#4c95ff) 24%,transparent);
+}
+.stage-column:not([data-stage=SHIPPED]) .execution-card:has(> details[open]) .execution-unread-beacon {
+  display:none;
+}
 .execution-heading {
   display:block;
   padding:12px var(--card-inset) 8px;
@@ -181,6 +228,35 @@
 }
 .execution-card:not([data-shared-title]) .execution-task[data-state=attention] {background:color-mix(in srgb,var(--status-amber) 9%,var(--card))}
 .execution-card:not([data-shared-title]) .execution-task[data-state=issue] {background:color-mix(in srgb,var(--text-danger) 6%,var(--card))}
+.execution-card:not([data-shared-title]) .execution-task[data-unread] {
+  background:color-mix(in srgb,var(--unread-accent,#2574f4) 6%,var(--card));
+  box-shadow:
+    inset 2.5px 0 0 var(--unread-accent,#2574f4),
+    inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#2574f4) 22%,transparent);
+}
+[data-theme=dark] .execution-card:not([data-shared-title]) .execution-task[data-unread] {
+  background:color-mix(in srgb,var(--unread-accent,#4c95ff) 10%,var(--card));
+  box-shadow:
+    inset 2.5px 0 0 var(--unread-accent,#4c95ff),
+    inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#4c95ff) 26%,transparent);
+}
+.execution-card:not([data-shared-title]) .execution-task[data-unread]>.execution-task-head>.execution-task-link:not([data-dragging]) {
+  &:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--unread-accent,#2574f4) 5%,transparent)}
+  &:active,&[aria-current=true] {background:color-mix(in srgb,var(--unread-accent,#2574f4) 8%,transparent)}
+}
+[data-theme=dark] .execution-card:not([data-shared-title]) .execution-task[data-unread]>.execution-task-head>.execution-task-link:not([data-dragging]) {
+  &:is(:hover,:focus-visible) {background:color-mix(in srgb,var(--unread-accent,#4c95ff) 7%,transparent)}
+  &:active,&[aria-current=true] {background:color-mix(in srgb,var(--unread-accent,#4c95ff) 11%,transparent)}
+}
+.execution-card:not([data-shared-title]) .execution-task[data-unread] .execution-task-name {
+  font-weight:600;
+  color:var(--text-main);
+}
+.execution-card:not([data-shared-title]) .execution-task[data-unread] .execution-task-title>.activity-dot {
+  width:6.5px;
+  height:6.5px;
+  background:var(--unread-accent,#2574f4);
+}
 .execution-request {
   display:flex;align-items:center;gap:4px;color:var(--status-amber);
   font-size:var(--type-control);line-height:1.45;
@@ -322,6 +398,32 @@
 .topic-group .board-task-link.execution-task-link[data-direct][data-has-preview]:is(:hover,:focus-visible) {
   background:var(--selected);
 }
+.execution-card[data-shared-title] .execution-task[data-unread] .execution-task-link[data-direct]:not([data-dragging]) {
+  background:color-mix(in srgb,var(--unread-accent,#2574f4) 6%,var(--card));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#2574f4) 22%,transparent);
+  &:is(:hover,:focus-visible) {
+    background:color-mix(in srgb,var(--unread-accent,#2574f4) 9%,var(--card));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#2574f4) 30%,transparent);
+  }
+  &:active {background:color-mix(in srgb,var(--unread-accent,#2574f4) 11%,var(--card))}
+  &[aria-current=true] {
+    background:color-mix(in srgb,var(--unread-accent,#2574f4) 9%,var(--card));
+    box-shadow:inset 2px 0 var(--unread-accent,#2574f4),inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#2574f4) 30%,transparent);
+  }
+}
+[data-theme=dark] .execution-card[data-shared-title] .execution-task[data-unread] .execution-task-link[data-direct]:not([data-dragging]) {
+  background:color-mix(in srgb,var(--unread-accent,#4c95ff) 10%,var(--card));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#4c95ff) 26%,transparent);
+  &:is(:hover,:focus-visible) {
+    background:color-mix(in srgb,var(--unread-accent,#4c95ff) 14%,var(--card));
+    box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#4c95ff) 34%,transparent);
+  }
+  &:active {background:color-mix(in srgb,var(--unread-accent,#4c95ff) 17%,var(--card))}
+  &[aria-current=true] {
+    background:color-mix(in srgb,var(--unread-accent,#4c95ff) 14%,var(--card));
+    box-shadow:inset 2px 0 var(--unread-accent,#4c95ff),inset 0 0 0 1px color-mix(in srgb,var(--unread-accent,#4c95ff) 34%,transparent);
+  }
+}
 .execution-direct-head {
   display:flex;
   align-items:center;
@@ -359,11 +461,29 @@
   .execution-direct-head>svg {transition:translate 200ms var(--qt-spring),color 150ms ease}
   .execution-task-link[data-direct]:is(:hover,:focus-visible) .execution-direct-head>svg {translate:2px}
   .execution-card button {transition:background-color 120ms ease,color 120ms ease}
+  .content-card.execution-card {transition:background-color 220ms var(--qt-ease),border-color 220ms var(--qt-ease),box-shadow 220ms var(--qt-ease)}
+  .execution-task {transition:background-color 200ms var(--qt-ease),box-shadow 200ms var(--qt-ease)}
   .execution-card :is(.execution-add,.topic-more):active {transform:scale(.94)}
   .execution-task[data-state=working]:not(.session-team)>.execution-task-head .execution-task-title>svg:first-child {animation:running-orbit 8s linear infinite}
 }
+@media(prefers-contrast:more) {
+  .stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+  .content-card.execution-card[data-unread]:has(> details:not([open])) {
+    border-color:var(--unread-accent,#2574f4);
+  }
+}
 @media(forced-colors:active) {
   .execution-task-link[aria-current=true] {outline:1px solid Highlight}
+  .stage-column[data-stage=SHIPPED] .content-card.execution-card[data-unread],
+  .content-card.execution-card[data-unread]:has(> details:not([open])) {
+    border-color:Highlight;
+    outline:1px solid Highlight;
+  }
+  .execution-unread-beacon {background:Highlight;border:1px solid CanvasText}
+  .execution-card:not([data-shared-title]) .execution-task[data-unread],
+  .execution-card[data-shared-title] .execution-task[data-unread] .execution-task-link[data-direct] {
+    border:1px solid Highlight;
+  }
 }
 
 .execution-task-head>.session-git-more {

@@ -103,6 +103,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   // mount so a render between them cannot write back an older preference.
   const [initiallyOpen]=useState(()=>expansion.get(topic.id)??true);
   const visible=rounds?[...rounds.ordinary,...rounds.current.flatMap(r=>r.groups.flat())]:tasks;
+  const hasUnread=visible.some(isUnread);
   const progress=visible.length>1&&!(rounds?.current.length===1&&!rounds.ordinary.length)?visible.filter(task=>boardTaskStatus(task)==='completed').length+'/'+visible.length:null;
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
@@ -118,6 +119,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   function row(task:ExecutionTask,{action,history=false,entry,child,adopted}:RowOptions):React.ReactNode{
     const agent=raceAgentDescription(task);
     const status=boardTaskStatus(task);
+    const unread=isUnread(task);
     const state=previewState(status);
     const StateIcon=state==='done'?CheckCircle2:state==='working'?CircleDashed:state==='attention'||state==='issue'?Diamond:Circle;
     const waiting=task.attention?.since!=null&&snapshotAt!=null?Math.max(0,snapshotAt-task.attention.since):task.timing?.waiting_ms;
@@ -177,8 +179,8 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {!canMenu&&<ChevronRight size={14} aria-hidden="true"/>}
       </span>:<span className="execution-task-title">
         {entry!=null&&!adopted?<RaceBadge index={entry} status={status}/>:needsAction?<ActionIcon size={14} aria-label={label}/>:team?<UsersRound size={15} aria-label={uiText('collaborate')+' · '+label}/>:<StateIcon size={14} aria-label={label}/>}
-        {visible.length>1&&isUnread(task)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         <span className="execution-task-name">{name}</span>
+        {visible.length>1&&unread&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}
         {agentLabel}
         {!canMenu&&!action&&<ChevronRight className="session-open" size={14} aria-hidden="true"/>}
       </span>}
@@ -196,7 +198,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </span>
       {preview&&<TaskPreviewLine preview={preview} compact={state==='attention'} className="execution-attention-detail"/>}
     </button>;
-    if(!team||!team.length)return <div className="execution-task" onContextMenu={contextMenu} key={task.id} data-state={state} data-child={child||undefined} data-entry={entry!=null&&!adopted||undefined}>
+    if(!team||!team.length)return <div className="execution-task" onContextMenu={contextMenu} key={task.id} data-state={state} data-unread={unread||undefined} data-child={child||undefined} data-entry={entry!=null&&!adopted||undefined}>
       {!attention&&<div className="execution-task-head">{link}{more}{action}</div>}
       {attention}
     </div>;
@@ -206,7 +208,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     const teamState=pending?(boardTaskStatus(pending)==='failed'||boardTaskStatus(pending)==='interrupted'?'issue':'attention'):
       workers.some(t=>['running','queued'].includes(boardTaskStatus(t)))?'working':
       workers.length>0&&completed===workers.length?'done':'idle';
-    return <Collapsible.Root onContextMenu={contextMenu} className="execution-task session-team" data-entry={entry!=null&&!adopted||undefined} key={task.id} data-state={state}
+    return <Collapsible.Root onContextMenu={contextMenu} className="execution-task session-team" data-entry={entry!=null&&!adopted||undefined} key={task.id} data-state={state} data-unread={unread||undefined}
       defaultOpen={expansion.get(task.id)??false} onOpenChange={open=>{if(open)expansion.set(task.id,true);else expansion.delete(task.id)}}>
       <div className="execution-task-head">{link}{more}{action}</div>
       <Collapsible.Trigger className="session-toggle" data-team-state={teamState} aria-label={uiText('subSessions')+' · '+titleText}>
@@ -223,7 +225,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
-  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
+  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
     {actions(anchor,()=>setAnchor(undefined),shared.length>0)}
     <details open={initiallyOpen} onToggle={event=>{
@@ -236,7 +238,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
           <ListChecks size={14} aria-hidden="true"/>{progress}
         </span>}
         {projectHeading}
-        <span className="execution-title"><ChevronDown size={14}/>{visible.some(isUnread)&&<span className="activity-dot" role="img" aria-label={uiText('unread')}/>}<strong title={title}>{title}</strong></span>
+        <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong>{hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}</span>
       </summary>
       <CardExtensions onGit={onGit} topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
         {large?<SessionList nodes={top} {...{branches,overflow,setOverflow}} render={node=>renderNode(node)}/>:

@@ -164,7 +164,7 @@
   display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--unread-dot,#3988ff);
 }
 .activity-dot[data-attention=true] {background:var(--status-amber)}
-.execution-title .activity-dot,.execution-task-title .activity-dot {align-self:center}
+.execution-task-title .activity-dot {align-self:center}
 .notification-trigger .activity-dot,.mobile-tabs .activity-dot {position:absolute;top:0;right:0}
 .mobile-tabs .activity-dot {right:-4px}
 .mobile-project .activity-dot {margin-inline-start:8px;vertical-align:middle}
