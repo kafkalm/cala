@@ -57,10 +57,12 @@ On desktop, go to **Settings → Agent**. Search available agents and install on
 
 Built-in logos ship with Cala. Agents installed from the ACP directory use its icons. Local commands and entries with unavailable icons use the terminal symbol.
 
-From a terminal on the host, choose either an entry from the [ACP Registry](https://agentclientprotocol.com/get-started/registry) or your own executable. Pass the version displayed by the registry. For local commands, the last argument is one quoted string of arguments, parsed without a shell.
+From a terminal on the host, choose either an entry from the [ACP Registry](https://agentclientprotocol.com/get-started/registry) or your own executable. Omit the version to install the latest registry release. Specify a version to require an exact match. For local commands, the last argument is one quoted string of arguments, parsed without a shell.
 
 ```sh
 cala agent registry
+cala agent install ID
+# To require the version shown in the registry
 cala agent install ID VERSION
 # Alternatively, for an executable that exposes an acp subcommand
 cala agent register "My Agent" /absolute/path/to/my-agent "acp"

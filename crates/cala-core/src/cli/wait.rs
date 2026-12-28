@@ -12,7 +12,13 @@ fn finished(result: &Value) -> Result<bool> {
             || entries.iter().all(|e| {
                 matches!(
                     e["status"].as_str(),
-                    Some("completed" | "failed" | "interrupted")
+                    Some(
+                        "completed"
+                            | "failed"
+                            | "interrupted"
+                            | "needs_input"
+                            | "waiting_for_approval"
+                    )
                 )
             }));
     }
@@ -74,6 +80,49 @@ pub async fn result(
         None => future.await,
     };
     result.with_context(|| format!("Unable to wait. Check with {command}"))
+}
+
+pub async fn compact(
+    client: &CoreClient,
+    path: &str,
+    receipt: &Value,
+    seconds: Option<u64>,
+) -> Result<Value> {
+    let path = path
+        .strip_suffix("/reply")
+        .map(|task| format!("{task}/session/compact"))
+        .unwrap_or_else(|| path.to_owned());
+    let id = receipt.get("operation").unwrap_or(receipt)["id"]
+        .as_str()
+        .context("Missing compaction receipt")?;
+    let poll = async {
+        loop {
+            let state: Value = client
+                .request(Method::GET, &path, None, None)
+                .await?
+                .json()
+                .await?;
+            let mut op = state["operation"].clone();
+            if op["id"] != id {
+                bail!("Compaction {id} was superseded")
+            }
+            if op["status"] != "running" {
+                if let Some(task) = receipt.get("task_id") {
+                    op["task_id"] = task.clone();
+                }
+                return Ok(op);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    match seconds {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), poll)
+            .await
+            .with_context(|| {
+                format!("Timed out after {s}s. Check compaction {id} with cala task compact-status")
+            })?,
+        None => poll.await,
+    }
 }
 
 // Follow the operation that was accepted, even when another turn starts before the next poll.
@@ -155,6 +204,8 @@ mod tests {
     fn wait_includes_user_input_but_an_existing_decision_is_final() {
         assert!(!finished(&json!({"status":"running"})).unwrap());
         let mut race = json!({"entries":[{"status":"needs_input"},{"status":"completed"}]});
+        assert!(finished(&race).unwrap());
+        race["entries"][1]["status"] = json!("running");
         assert!(!finished(&race).unwrap());
         race["decision"] = json!("original");
         assert!(finished(&race).unwrap());

@@ -259,6 +259,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::DELETE => matches!(
             parts.as_slice(),
             ["race-criteria", _]
+                | ["tasks", _]
                 | ["extensions", "feishu" | "slack"]
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["subscriptions", _, "accounts", _]
@@ -286,7 +287,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
-            ["subscriptions", _, "accounts", _]
+            ["tasks", _, "session", "config"]
+                | ["subscriptions", _, "accounts", _]
                 | ["providers", _]
                 | ["radar", "scanners", _]
                 | ["topics", _]
@@ -302,7 +304,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["providers"]
                 | ["projects"]
                 | ["tasks", "read"]
-                | ["tasks", _, "reply-review"]
+                | ["tasks", _, "reply-review" | "read"]
                 | ["tasks", _, "session", "compact" | "prediction"]
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["providers", _, "login"]

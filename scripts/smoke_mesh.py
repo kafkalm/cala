@@ -45,8 +45,13 @@ def run_bot(thread,prompt,*args):
     text=prompt.strip()
     if text.startswith("新增会话 "):
         _, host, topic = text.split()
-        task = subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","task","create",topic,"Extra session"],text=True)
-        assert json.loads(task)["id"]
+        def task(*args):
+            return json.loads(subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","task",*args],text=True))
+        parent = task("create",topic,"Extra session")
+        child = task("create",topic,"Temporary","--parent",parent["id"])
+        assert task("delete",child["session"]["id"])["deleted"]
+        selected = task("config",parent["session"]["id"],"--model","fixture-lead","--effort","high")
+        assert selected["selected"]["reasoning_effort"]=="high"
         return "已新建会话。"
     if text=="让 Mac mini 跑回归测试":
         board=json.loads(subprocess.check_output(["cala","--json","api","GET","/v1/workspace/spaces/personal/snapshot"],text=True))
@@ -309,7 +314,12 @@ def main():
         extra = wait(operation)["tasks"][0]
         assert extra["host"] == host and extra["topic"] == first["topic"]["id"]
         assert b.request("/v1/tasks/" + extra["id"])["title"] == "Extra session"
-        print("existing remote Topic + linked session ok", flush=True)
+        def configured():
+            operation()
+            return b.request("/v1/tasks/"+extra["id"]+"/session/config")["selected"]["reasoning_effort"]=="high"
+        wait(configured)
+        assert not any(t["title"]=="Temporary" for t in b.request("/v1/snapshot")["tasks"])
+        print("existing remote Topic + linked session + Bot configuration and child deletion ok", flush=True)
 
         # Linux joins Book only. Mini discovers it via Book and keeps all IDs native on the wire.
         def join(i):

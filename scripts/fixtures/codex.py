@@ -98,7 +98,7 @@ for line in sys.stdin:
         listed_models = True
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
-        item = {'model':model,'displayName':model}
+        item = {'model':model,'displayName':model,'isDefault':more}
         if more and os.environ.get('CALA_TEST_RADAR_TRACE'):
             item.update(model='radar-codex', contextWindow=4096)
         if more:
@@ -107,6 +107,8 @@ for line in sys.stdin:
                     print('model/list', file=log)
         if more or os.getenv('CALA_TEST_CODEX_ROOT'):
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
+        if more and os.getenv('CALA_CLI_TEST_BINARY'):
+            item['serviceTiers']=[{'id':'priority','name':'Fast'}]
         if not more and os.getenv('CALA_TEST_CODEX_ROOT'):
             item['defaultReasoningEffort']='xhigh'
             item['serviceTiers']=[{'id':'priority','name':'Fast'},{'id':'ultrafast','name':'Ultrafast'}]
@@ -437,6 +439,14 @@ for line in sys.stdin:
             assert 'entries' in cli('task','changes',sid)
             assert '403' in cli('bot','wait',str(uuid.uuid4()),reject=True)
             assert '404' in cli('task','list','missing',reject=True)
+            original=cli('task','config',sid)
+            cli('task','config',sid,'--model','fixture-lead')
+            changed=cli('session','config',sibling['id'],'--effort','high')
+            assert changed['pending'] and changed['effective']==original['effective']
+            assert changed['selected']==dict(original['selected'],model='fixture-lead',reasoning_effort='high')
+            assert '400' in cli('task','config',sid,'--effort','unsupported',reject=True)
+            assert '422' in cli('api','PATCH',f'/v1/tasks/{sid}/session/config','-',body={'permission_mode':'full_access'},reject=True)
+            assert cli('task','config',sid)==changed
             second=cli('task','send',sid,'--if-idle','--wait','--timeout','6','next')
             assert second['start']>result['start'] and second['prompt']=='next'
             assert cli('task','wait',sid,'--start',str(result['start']))==result
@@ -444,6 +454,17 @@ for line in sys.stdin:
             assert page['next']==second['event_id']
             earlier=cli('task','search','Fixture completed','--topic',ctx['topic_id'],'--before',str(page['next']))
             assert earlier['items'][0]['event_id']==result['event_id']
+            assert cli('task','get',sid)['session']['reasoning_effort']=='high'
+            assert cli('task','config',sid)['effective']['model']=='fixture-lead'
+            assert cli('task','config',sid,'--model','fixture-worker')['selected']['reasoning_effort'] is None
+            assert '409' in cli('task','delete',ctx['task_id'],reject=True)
+            child=cli('task','create','--child',ctx['topic_id'],'Temporary','--prompt','cleanup-test')
+            cid=child['session']['id']
+            assert cli('task','run',cid,'--wait','--timeout','6')['status']=='completed'
+            assert cli('task','delete',cid)=={'deleted':True,'task_id':child['id']}
+            assert '404' in cli('task','get',child['id'],reject=True)
+            assert len(cli('task','list'))==2
+            assert not cli('task','search','cleanup-test')['items']
             key=str(uuid.uuid4())
             job=cli('bot','ask','--key',key,'--wait','--timeout','15','fixture-collaboration-bot')
             assert job['ready'] and job['reply']=='verified draft',job

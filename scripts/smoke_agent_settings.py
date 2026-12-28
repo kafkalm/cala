@@ -39,6 +39,10 @@ echo "NVM prefix verified"
     (bins/'package.json').write_text(json.dumps({'name':'@openma/pi-acp','version':'0.1.9'}))
     for kind in ['CODEX','CLAUDE','DSH','AGY']:env[f'CALA_{kind}_BIN']=str(bins/'missing')
     env.pop('CALA_OPENCODE_BIN',None)
+    def agent_cli(*args):
+        terminal={k:v for k,v in env.items() if not k.startswith('CALA_')}
+        terminal.update(CALA_TOKEN=token,CALA_URL=base)
+        return json.loads(subprocess.check_output([ROOT/'target/debug/cala','--json','agent',*args],env=terminal,timeout=15))
     def req(path,body=None,method=None,status=200):
         q=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
         try:r=urllib.request.urlopen(q,timeout=15)
@@ -51,7 +55,7 @@ echo "NVM prefix verified"
             try:req('/health');break
             except Exception:time.sleep(.1)
         from fixtures.acp_clients import CLIENTS, AUTO
-        first=req('/v1/agents/installations')['agents'];assert len(first)==6+len(CLIENTS)
+        first=agent_cli('installations')['agents'];assert len(first)==6+len(CLIENTS)
         by_id={row['id']:row for row in first}
         for agent in CLIENTS:
             modes=by_id[agent]['launch']['permission_modes']
@@ -71,13 +75,13 @@ echo "NVM prefix verified"
             assert set(by_id[agent]['api_sources'])=={'openai','anthropic','openrouter','deepseek'}
         assert by_id['pi']['installed'] and by_id['pi']['version']=='1.10.0',by_id['pi']
         assert by_id['pi']['components']['openma-pi-acp']['version']=='0.1.9'
-        assert req('/v1/agents/pi/update',{'component':'pi'})['status']=='running'
+        assert agent_cli('update','pi','--component','pi')['status']=='running'
         for _ in range(40):
             row=next(a for a in req('/v1/agents/installations')['agents'] if a['id']=='pi')
             if row['operation']['status']!='running':break
             time.sleep(.1)
         assert row['operation']['status']=='complete',row
-        assert 'NVM prefix verified' in req('/v1/agents/pi/install/log')['log']
+        assert 'NVM prefix verified' in agent_cli('install-log','pi')['log']
         print('PASS: Pi detection and component update with NVM missing from PATH')
         assert set(by_id['claude']['api_sources'])=={'anthropic','openrouter'}
         assert set(by_id['codex']['api_sources'])=={'openai','openrouter'}
@@ -91,7 +95,10 @@ echo "NVM prefix verified"
         assert Path(row['path'])==bins/'opencode',row
         assert 'Installing fixture CLI' in req('/v1/agents/opencode/install/log')['log']
         req('/v1/agents/opencode/executable',{'path':'relative'},'PUT',400)
-        assert req('/v1/agents/opencode/executable',{'path':row['path']},'PUT')['installed']
+        assert agent_cli('executable','opencode',row['path'])['installed']
+        launch=dict(arguments='--verbose',environment={},permission_mode=by_id['codex']['launch']['permission_mode'])
+        agent_cli('launch','codex',json.dumps(launch))
+        assert next(a for a in agent_cli('installations')['agents'] if a['id']=='codex')['launch']['arguments']=='--verbose'
         req('/v1/providers/chatgpt/policy',{'auto_switch':True},'PUT')
         assert req('/v1/providers/chatgpt/policy')['auto_switch']
         req('/v1/agents/pi/defaults',{'provider_id':'chatgpt-pool'},'PUT',400)

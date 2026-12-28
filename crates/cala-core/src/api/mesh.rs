@@ -12,6 +12,22 @@ use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 const PREFIX: &str = "/v1/workspace/v2/hosts/";
+
+#[test]
+fn delegated_session_changes_follow_bot_permissions() {
+    for (method, tail) in [
+        (Method::PATCH, "tasks/a/session/config"),
+        (Method::DELETE, "tasks/a"),
+    ] {
+        assert_eq!(
+            bot_path(&method, &format!("{PREFIX}host/{tail}")),
+            Some(format!("/v1/{tail}"))
+        );
+    }
+    assert!(!allowed(&Method::PATCH, "tasks/a", true));
+    assert!(!allowed(&Method::DELETE, "tasks/a/session/config", true));
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct Mode {
     #[serde(default)]
@@ -427,6 +443,8 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["tasks", _, "requests", _, "respond"]
         ),
+        Method::PATCH => matches!(p.as_slice(), ["tasks", _, "session", "config"]),
+        Method::DELETE => matches!(p.as_slice(), ["tasks", _]),
         _ => false,
     };
     if bot {
@@ -469,12 +487,15 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
                 | ["tasks", "read"]
-                | ["tasks", _, "reply-review"]
+                | ["tasks", _, "reply-review" | "read"]
                 | ["races", _, "adopt"]
                 | ["race-criteria"]
                 | ["topics", _, "races" | "archive"]
         ),
-        Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"] | ["tasks", _, "files"]),
+        Method::PUT => matches!(
+            p.as_slice(),
+            ["bot", "memory" | "agent"] | ["tasks", _, "files"]
+        ),
         Method::DELETE => matches!(
             p.as_slice(),
             ["race-criteria", _]

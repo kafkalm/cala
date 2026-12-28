@@ -183,8 +183,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "connector install" => body = get("EXTRA").map(data).transpose()?,
         "agent install" => {
-            body =
-                Some(json!({"source":"registry","id":required("ID"),"version":required("VERSION")}))
+            let mut package = json!({"source":"registry","id":required("ID")});
+            if let Some(version) = get("VERSION") {
+                package["version"] = version.into();
+            }
+            body = Some(package);
         }
         "agent register" => {
             body = Some(
@@ -255,7 +258,12 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 }),
             );
             param("limit", number("limit").map(|n| n.to_string()).as_deref());
-            param("before", number("before").map(|n| n.to_string()).as_deref());
+            param(
+                "before",
+                args.get_one::<i64>("before")
+                    .map(|n| n.to_string())
+                    .as_deref(),
+            );
         }
         "task wait" => param(
             "start",
@@ -263,11 +271,58 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 .map(|n| n.to_string())
                 .as_deref(),
         ),
-        "task changes" => param("path", get("path")),
+        "task changes" | "topic changes" => {
+            param("path", get("path"));
+            param("scope", get("scope"));
+            if args.get_flag("head") {
+                param("head", Some("true"))
+            }
+        }
+        "task handled" => {
+            body = Some(
+                json!({"current":get("review").is_none(),"review":get("review"),"dismissed":!args.get_flag("undo")}),
+            )
+        }
+        "task account" => {
+            body = Some(
+                json!({"account":get("ACCOUNT"),"auto_switch":args.get_one::<bool>("auto-switch").copied().unwrap_or(false)}),
+            )
+        }
+        "task stop-process" => {
+            body = Some(
+                json!({"pid":args.get_one::<u32>("PID"),"target":required("TARGET"),"tree":args.get_flag("tree"),"force":get("force")}),
+            )
+        }
+        "task file" => {
+            param("path", get("PATH"));
+            param("event", number("event").map(|n| n.to_string()).as_deref());
+        }
+        "topic rename" => body = Some(json!({"title":required("TITLE")})),
+        "topic sources" => {
+            param("offset", number("offset").map(|n| n.to_string()).as_deref());
+            param("target", get("target"));
+        }
+        "topic add-source" => body = Some(json!({"url":required("URL"),"label":get("LABEL")})),
+        "agent set-defaults" => {
+            body = Some(
+                json!({"provider_id":required("PROVIDER"),"model":get("model"),"reasoning_effort":get("effort"),"service_tier":get("service-tier")}),
+            )
+        }
+        "agent executable" => body = Some(json!({"path":required("PATH")})),
+        "agent update" => body = Some(json!({"component":get("component")})),
+        "agent installations" | "agent versions" | "provider accounts" => {
+            if args.get_flag("refresh") {
+                param("refresh", Some("true"))
+            }
+        }
         "task files" => {
             param("path", get("path"));
             if let Some(q) = get("query") {
                 param("mode", Some("name"));
+                param("q", Some(q));
+            }
+            if let Some(q) = get("content") {
+                param("mode", Some("content"));
                 param("q", Some(q));
             }
             param("cursor", get("cursor"));
@@ -332,7 +387,34 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     .context("Expected a task object")?
                     .insert("child".into(), true.into());
             }
+            if let Some(parent) = get("parent") {
+                task.as_object_mut()
+                    .context("Expected a task object")?
+                    .insert("parent_task_id".into(), parent.into());
+            }
             body = Some(task);
+        }
+        "task config" => {
+            let mut patch = json!({});
+            if let Some(provider) = get("provider") {
+                patch["provider_id"] = provider.into()
+            }
+            for (flag, field) in [
+                ("model", "model"),
+                ("effort", "reasoning_effort"),
+                ("service-tier", "service_tier"),
+            ] {
+                if let Some(value) = get(flag) {
+                    patch[field] = json!((value != "auto").then_some(value));
+                }
+            }
+            if patch != json!({}) {
+                return Ok(Request {
+                    method: Method::PATCH,
+                    path,
+                    body: Some(patch),
+                });
+            }
         }
         "task send" => {
             let mut message = json!({"prompt":input(required("TEXT"))?});
@@ -367,6 +449,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
             if name == "race start" {
                 let mut agents = Vec::new();
                 for value in args.get_many::<String>("agent").unwrap() {
+                    if value == "-" || value.trim_start().starts_with('{') {
+                        let entry = data(value)?;
+                        ensure!(
+                            entry["agent"].is_string(),
+                            "Expected an agent in each entry"
+                        );
+                        agents.push(entry);
+                        continue;
+                    }
                     let (kind, model) = value
                         .split_once(':')
                         .map_or((value.as_str(), None), |(k, m)| (k, Some(m)));

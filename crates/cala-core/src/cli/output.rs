@@ -90,6 +90,41 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 );
             }
         }
+        "task context" if data.is_null() => println!("No context measurement yet"),
+        "task mark-read" => println!("Marked {} as read", text(data, "task_id")),
+        "task handled" => println!(
+            "{}",
+            if data["dismissed"] == true {
+                "Marked as handled"
+            } else {
+                "Reminder restored"
+            }
+        ),
+        "agent install-log" => println!("{}", text(data, "log")),
+        "task config" => {
+            let selected = &data["selected"];
+            println!(
+                "{}  {}",
+                text(selected, "agent"),
+                text(selected, "provider_id")
+            );
+            println!(
+                "Next turn  {}  effort {}  tier {}",
+                selected["model"].as_str().unwrap_or("auto"),
+                selected["reasoning_effort"].as_str().unwrap_or("auto"),
+                selected["service_tier"].as_str().unwrap_or("auto")
+            );
+            let effective = &data["effective"];
+            if !effective.is_null() {
+                println!(
+                    "Effective  {}  effort {}  tier {}",
+                    effective["model"].as_str().unwrap_or("unknown"),
+                    effective["reasoning_effort"].as_str().unwrap_or("unknown"),
+                    effective["service_tier"].as_str().unwrap_or("unknown")
+                );
+            }
+        }
+        "task delete" => println!("Deleted session {}", text(data, "task_id")),
         "task search" => {
             for item in rows(data, "items") {
                 println!(

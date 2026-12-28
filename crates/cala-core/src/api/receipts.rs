@@ -126,13 +126,16 @@ pub(super) async fn record(
 ) -> Result<Response, ApiError> {
     let turn = req.extensions().get::<bot::BotTurn>().cloned();
     let path = req.uri().path();
-    let schedule_write = req.method() == axum::http::Method::POST
-        && (path == "/v1/bot/schedules"
-            || (path.starts_with("/v1/bot/schedules/") && path.ends_with("/run")));
+    let bot_write = matches!(
+        path,
+        "/v1/bot/schedules" | "/v1/bot/watches" | "/v1/bot/memory" | "/v1/bot/ask"
+    ) || path.starts_with("/v1/bot/schedules/")
+        || path.starts_with("/v1/bot/memory/")
+        || (path.starts_with("/v1/bot/jobs/") && path.ends_with("/stop"));
     if req.method() == axum::http::Method::GET
         || (turn.is_none()
             && (!req.headers().contains_key("idempotency-key")
-                || (!schedule_write
+                || (!bot_write
                     && !peers::supported(
                         req.method(),
                         req.uri().path().strip_prefix("/v1/").unwrap_or(""),

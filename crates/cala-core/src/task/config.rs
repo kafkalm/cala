@@ -30,6 +30,30 @@ impl Config {
             permission_mode: t.permission_mode.clone(),
         }
     }
+    // Older sessions store a pending account separately from the composer selection.
+    fn pending(t: &Task) -> Result<Option<Self>> {
+        if let Some(value) = &t.session.next_config {
+            return Ok(Some(serde_json::from_value(value.clone())?));
+        }
+        let Some(account) = &t.session.next_account else {
+            return Ok(None);
+        };
+        let source = crate::subscriptions::legacy_source(&t.session.agent).filter(|_| {
+            t.status == "completed"
+                && t.session
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(crate::model_providers::native)
+        });
+        Ok(source.map(|s| Self {
+            provider_id: Some(s.account_connection(account)),
+            ..Self::current(t)
+        }))
+    }
+
+    pub fn selected(t: &Task) -> Result<Self> {
+        Ok(Self::pending(t)?.unwrap_or_else(|| Self::current(t)))
+    }
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.model
@@ -40,12 +64,10 @@ impl Config {
         AgentKind::parse(&self.agent)?.validate_mode(&self.permission_mode)
     }
 }
-fn state(t: &Task, pending_switch: bool) -> Value {
-    let selected = t
-        .session
-        .next_config
-        .clone()
-        .unwrap_or_else(|| json!(Config::current(t)));
+fn state(t: &Task, pending_switch: bool) -> Result<Value> {
+    let next = Config::pending(t)?;
+    let pending = next.is_some() || t.session.effective_config.is_none();
+    let selected = json!(next.unwrap_or_else(|| Config::current(t)));
     let provider = selected["provider_id"].as_str();
     let account_fallback = provider.and_then(crate::subscriptions::pool).is_some()
         || selected["agent"]
@@ -56,12 +78,23 @@ fn state(t: &Task, pending_switch: bool) -> Value {
                     crate::subscriptions::pinned(id).is_some_and(|(source, _)| source.id == s.id)
                 })
             });
-    json!({"selected":selected,"account_fallback":account_fallback,
-        "effective":t.session.effective_config,"can_update":!pending_switch,
-        "activation":"next_turn","pending":t.session.next_config.is_some() || t.session.effective_config.is_none()})
+    Ok(
+        json!({"selected":selected,"account_fallback":account_fallback,
+        "effective":t.session.effective_config,"can_update":!pending_switch && t.race_state.as_deref()!=Some("inactive"),
+        "activation":"next_turn","pending":pending}),
+    )
 }
 impl Repository<'_> {
     pub fn configuration(&self, id: &str, selection: Option<Config>) -> Result<Value> {
+        self.configuration_if(id, selection, None)
+    }
+
+    pub fn configuration_if(
+        &self,
+        id: &str,
+        selection: Option<Config>,
+        expected: Option<&Config>,
+    ) -> Result<Value> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
         let task = Self::task_on(&tx, id)?;
@@ -71,14 +104,19 @@ impl Repository<'_> {
             |r| r.get(0),
         )?;
         if let Some(mut config) = selection {
+            ensure!(
+                task.race_state.as_deref() != Some("inactive"),
+                "This race entry is read-only"
+            );
+            // Model discovery can yield while the composer saves another selection.
+            if let Some(expected) = expected {
+                ensure!(
+                    &Config::selected(&task)? == expected,
+                    "Session settings changed. Retry the edit."
+                );
+            }
             if config.provider_id.is_none() {
-                let previous = task
-                    .session
-                    .next_config
-                    .as_ref()
-                    .map(|v| serde_json::from_value::<Config>(v.clone()))
-                    .transpose()?
-                    .unwrap_or_else(|| Config::current(&task));
+                let previous = Config::selected(&task)?;
                 if previous.agent == config.agent {
                     config.provider_id = previous.provider_id;
                 } else {
@@ -109,7 +147,13 @@ impl Repository<'_> {
             ensure!(!switching, "Agent switch already pending");
             config.validate()?;
             let next = (config != Config::current(&task)).then(|| json!(config));
-            if next != task.session.next_config {
+            if task.session.next_account.is_some() {
+                tx.execute(
+                    "UPDATE task_accounts SET next_account=NULL WHERE task_id=?",
+                    [id],
+                )?;
+            }
+            if next != task.session.next_config || task.session.next_account.is_some() {
                 tx.execute(
                     "UPDATE sessions SET next_config=? WHERE task_id=?",
                     params![next.as_ref().map(Value::to_string), id],
@@ -117,7 +161,7 @@ impl Repository<'_> {
                 tx.execute("INSERT INTO events(task_id,kind,payload) VALUES(?,'session.config_selected',?)",params![id,json!(config).to_string()])?;
             }
         }
-        let result = state(&Self::task_on(&tx, id)?, switching);
+        let result = state(&Self::task_on(&tx, id)?, switching)?;
         tx.commit()?;
         Ok(result)
     }
@@ -128,26 +172,7 @@ impl Repository<'_> {
     ) -> Result<(String, Option<String>)> {
         let t = Self::task_on(tx, id)?;
         let current = Config::current(&t);
-        let selected = if let Some(value) = t.session.next_config.as_ref() {
-            serde_json::from_value(value.clone())?
-        } else if let Some((account, source)) = t
-            .session
-            .next_account
-            .as_ref()
-            .zip(crate::subscriptions::legacy_source(&current.agent))
-            .filter(|_| {
-                t.status == "completed"
-                    && current
-                        .provider_id
-                        .as_deref()
-                        .is_some_and(crate::model_providers::native)
-            })
-        {
-            Config {
-                provider_id: Some(source.account_connection(account)),
-                ..current.clone()
-            }
-        } else {
+        let Some(selected) = Config::pending(&t)? else {
             return Ok((t.permission_mode, t.session.native_session_id));
         };
         let provider = selected.provider_id.as_deref().unwrap_or("");

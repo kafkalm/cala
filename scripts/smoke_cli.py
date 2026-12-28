@@ -25,6 +25,13 @@ def cli(*args, **kwargs):
     return json.loads(run('--json', *args, **kwargs))
 
 
+def failed_wait(*args):
+    p=subprocess.run([BIN/'cala','--json',*args,'--timeout','6'],env=env,cwd=work,
+                     text=True,capture_output=True,timeout=10)
+    assert p.returncode==1 and 'error' in json.loads(p.stderr), (args,p.stdout,p.stderr)
+    return json.loads(p.stdout)
+
+
 def start():
     core = subprocess.Popen([BIN/'cala-core'], env=env, cwd=work, stderr=subprocess.PIPE, text=True)
     line = core.stderr.readline()
@@ -64,7 +71,16 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         env['CALA_'+agent.upper()+'_BIN']=str(link)
 
     assert 'dispatch' in run('task','--help')
+    bot_help=run('bot','--help')
+    assert all(verb not in bot_help for verb in ('delegate','deliver ','forward','progress'))
     assert 'task dispatch' in run('help','api')
+    bot_env=dict(env,CALA_ROLE='bot')
+    bot_routes=run('help','api',environ=bot_env)
+    assert 'bot deliver' in bot_routes and 'agent install' in bot_routes
+    assert not any(cmd in bot_routes for cmd in ('peer ssh','cloud connect','provider add','task dispatch'))
+    assert 'peer' not in run('--help',environ=bot_env)
+    task_routes=run('help','api',environ=dict(env,CALA_ROLE='task'))
+    assert 'task config' in task_routes and 'bot ask' in task_routes and 'task dispatch' not in task_routes
     assert 'agent models' in run('help','api')
     assert cli('context') == {}
     assert cli('skill')['content'] == (ROOT/'skills/cala/SKILL.md').read_text()
@@ -92,6 +108,43 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert cli('project','list',*flags) == expected
         assert cli('api','GET','/v1/tasks/'+task['id'])==cli('task','get',task['id'])
         assert cli('agent','models','codex')==cli('models','codex')
+        sid=task['session']['id']
+        topic=draft['id']
+        assert cli('task','search','check code')['items'][0]['task_id']==task['id']
+        assert '--parent' in cli('task','create','--child',topic,'Child',fail=True)['error']
+        child=cli('task','create',topic,'Child','--parent',sid)
+        assert child['parent_task_id']==task['id']
+        assert cli('task','delete',child['session']['id'])['deleted']
+        assert cli('task','config',sid,'--model','nonexistent-model',fail=True)['status']==400
+        assert cli('task','config',sid,'--provider','native-codex')['selected']['provider_id']=='native-codex'
+        assert cli('task','mark-read',sid)['read']
+        assert cli('task','processes',sid)['processes']==[]
+        assert cli('task','context',sid) is None
+        cli('task','account',sid,'--auto-switch','false')
+        assert not cli('task','get',sid)['session']['auto_switch']
+        assert cli('topic','rename',topic,'New title')['title']=='New title'
+        assert cli('topic','add-source',topic,'https://example.com/manual','Manual')['ok']
+        link=cli('topic','sources',topic)['items'][0]['manual_id']
+        assert cli('topic','remove-source',topic,link)['ok']
+        cli('topic','archive',topic)
+        assert 'archived' in cli('task','run',sid,fail=True)['error']
+        cli('topic','restore',topic)
+        saved=cli('agent','set-defaults','codex','native-codex','--model','fixture-lead','--effort','high')
+        assert saved==cli('agent','defaults','codex')
+        assert cli('agent','reset-defaults','codex')['selection'] is None
+        assert cli('bot','progress','Title','Step',fail=True)['status']==403
+        selection=cli('task','config',sid,'--effort','high')['selected']
+        assert selection['model']=='fixture-lead' and selection['reasoning_effort']=='high'
+        assert 'effort high' in run('session','config',sid)
+        assert cli('task','config',sid,'--service-tier','unknown',fail=True)['status']==400
+        fast=cli('task','config',sid,'--service-tier','priority')['selected']
+        assert fast['service_tier']=='priority' and fast['reasoning_effort']=='high'
+        assert not cli('task','config',sid,'--service-tier','auto')['selected'].get('service_tier')
+        cli('task','config',sid,'--service-tier','priority')
+        changed=cli('task','config',sid,'--model','fixture-worker')['selected']
+        assert not changed.get('service_tier') and not changed.get('reasoning_effort')
+        assert cli('task','config',sid,'--effort','auto')['selected']['reasoning_effort'] is None
+        assert cli('task','config',sid,'--model','auto')['selected']['model'] is None
         assert cli('peer','list')==cli('peers')
         missing=cli('task','get','absent',fail=True)
         assert missing['status']==404 and missing['body']['error']
@@ -101,6 +154,11 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         rejected=cli('--key',op,'task','create',draft['id'],'Different',fail=True)
         assert rejected['status']==409 and rejected['operation_id']==op
         assert cli('operation','get',op)['state']=='finished'
+        op=str(uuid.uuid4())
+        memory=('--key',op,'memory','set','receipt','same')
+        written=cli(*memory)
+        assert cli(*memory)==written==cli('operation','get',op)['result']
+        assert cli(*memory[:-1],'changed',fail=True)['status']==409
         groups=cli('bot','capabilities')['groups']
         group_help=run('bot','capabilities','--help')
         assert 'tasks' in groups and all(group in group_help for group in groups)
@@ -190,11 +248,18 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         topic=next(t for t in cli('api','GET','/v1/snapshot')['topics'] if t['id']==checked['topic_id'])
         race=topic['races'][0]['id']
         assert cli('race','choose',race,'original')['decision']=='original'
+        inactive=cli('race','get',race)['entries'][0]['id']
+        assert cli('task','delete',inactive,fail=True)['status']==409
+        assert not cli('task','config',inactive)['can_update']
+        assert cli('task','config',inactive,'--effort','auto',fail=True)['status']==409
         target=checked['task_id']
         timeout=cli('task','send',target,'--wait','--timeout','1','hold',fail=True)
         active=cli('task','read',target,'--last')
         assert active['status']=='running' and 'summary' not in active
         assert f"task wait {target} --start {active['start']}" in timeout['error'],timeout
+        changed=cli('task','config',target,'--model','fixture-lead','--effort','low')
+        assert changed['pending'] and changed['selected']['reasoning_effort']=='low'
+        assert cli('task','read',target,'--last')['start']==active['start']
         steered=cli('task','send',target,'More context','--wait','--timeout','5')
         assert steered['start']==active['start'] and steered['summary']=='Steered: More context'
         cli('task','send',target,'hold')
@@ -202,10 +267,74 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             if cli('task','get',target)['session']['active_turn_id']:
                 break
             time.sleep(.05)
+        assert cli('task','get',target)['session']['reasoning_effort']=='low'
         cli('task','interrupt',target)
-        assert cli('task','wait',target,'--timeout','5')['status']=='interrupted'
+        assert failed_wait('task','wait',target)['status']=='interrupted'
         assert cli('task','wait',target,'--start',str(checked['start']))==checked
         print('PASS: user race decision, wait timeout, steering and interruption without stale results')
+
+        failed=failed_wait('topic','start','inspiration','Review title','--prompt','failed','--wait')
+        assert failed['status']=='failed'
+        sid=failed['session_id']
+        assert cli('task','handled',sid)['dismissed']
+        assert not cli('task','handled',sid,'--undo')['dismissed']
+        cli('task','send',sid,'question','--wait','--timeout','6')
+        q=cli('task','requests',sid)['requests'][0]
+        answer={'response':{'kind':'question','answers':[{'question_id':'q0','text':'fixture'}]}}
+        cli('task','respond',sid,q['id'],json.dumps(answer))
+        assert cli('task','wait',sid,'--timeout','6')['summary']=='Answered question'
+        assert cli('task','compact',sid,'--wait','--timeout','6')['status']=='succeeded'
+        cli('task','send',sid,'fail compact','--wait','--timeout','6')
+        assert failed_wait('task','send',sid,'/compact','--wait')['status']=='failed'
+        cli('task','send',sid,'hold compact','--wait','--timeout','6')
+        with subprocess.Popen([BIN/'cala','--json','task','compact',sid,'--wait','--timeout','6'],
+                              env=env,cwd=work,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as compact:
+            for _ in range(100):
+                if cli('task','compact-status',sid)['operation']['status']=='running':
+                    break
+                time.sleep(.03)
+            assert cli('task','interrupt',sid)['status']=='stopping'
+            out,err=compact.communicate(timeout=8)
+            assert compact.returncode==1 and json.loads(out)['status']=='cancelled',(out,err)
+        assert len(cli('task','search','Review title')['items'])==1
+        print('PASS: failed exits, handled reminders, Session ID replies, compaction and search')
+
+        topic=failed['topic_id']
+        team=json.dumps(dict(agent='codex',model='fixture-lead',provider_id='native-codex',
+                             reasoning_effort='high',worker=dict(agent='claude')))
+        args=('race','start','--topic',topic,'--agent',team,'--agent',team,'--request','teams','--wait','--timeout','8','Compare')
+        teams=cli(*args)
+        assert teams==cli(*args)
+        root=cli('task','get',teams['entries'][0]['id'])
+        assert root['worker_config']['agent']=='claude' and root['session']['reasoning_effort']=='high'
+        cli('race','choose',teams['race_id'],'original')
+        race=cli('race','start','--topic',topic,'--agent','codex','--agent','codex','--wait','--timeout','8','question')
+        assert [e['status'] for e in race['entries']]==['needs_input','needs_input']
+        print('PASS: team entries, request replay and waiting for user input')
+        checkout=Path(cli('task','files',sid)['root']['path'])
+        (checkout/'file name.txt').write_text('CLI content')
+        assert cli('task','file',sid,'file name.txt')=={'text':'CLI content'}
+        assert run('task','file',sid,'file name.txt')=='CLI content'
+        hits=cli('task','files',sid,'--content','CLI content')
+        while not hits['entries'] and hits.get('cursor'):
+            hits=cli('task','files',sid,'--cursor',hits['cursor'])
+        assert hits['entries'][0]['path']=='file name.txt'
+        assert any(e['path']=='file name.txt' for e in cli('topic','changes',topic)['entries'])
+        assert cli('task','account',sid,'default')['selected']['provider_id']=='native-codex'
+        schedule=cli('bot','schedule',json.dumps(dict(name='test',time='06:30',zone='UTC',prompt='hello',agent='codex')))
+        assert cli('bot','run-schedule',schedule['id'])['flow']
+        assert cli('bot','delete-schedule',schedule['id'])['removed']
+        print('PASS: file contents, Topic changes, account pinning and scheduled jobs')
+        first=cli('topic','start','inspiration','Keep Topic','--prompt','hello','--wait','--timeout','8')
+        keep=first['topic_id']
+        other=cli('task','create',keep,'Other')
+        assert cli('task','delete',first['session_id'])['deleted']
+        assert [t['id'] for t in cli('task','list',keep)]==[other['id']]
+        assert cli('task','delete',other['id'])['deleted']
+        assert cli('task','list',keep)==[]
+        again=cli('topic','run',keep,'--wait','--timeout','8')
+        assert again['topic_id']==keep and again['task_id']!=first['task_id']
+        print('PASS: deleting the entry and last session preserves a runnable Topic')
     finally:
         if core.poll() is None:
             core.terminate()

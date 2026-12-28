@@ -44,6 +44,7 @@ mod pairing;
 mod remote_routes;
 pub(crate) use pairing::enable_lan as restore_pairing_access;
 mod collaboration;
+mod file_actions;
 mod mesh;
 pub(crate) mod mesh_memory;
 mod peers;
@@ -54,7 +55,6 @@ pub(crate) mod races;
 mod radar;
 pub(crate) mod receipts;
 mod session_changes;
-mod file_actions;
 mod session_files;
 mod session_suggestions;
 pub(crate) mod side_chat;
@@ -256,13 +256,14 @@ pub fn router(app: Arc<App>) -> Router {
             get(accounts::project).post(accounts::save_project),
         )
         .route("/v1/tasks/read", post(workspace::mark_read))
+        .route("/v1/tasks/{id}/read", post(workspace::read_task))
         .route("/v1/tasks/{id}/account", post(accounts::save_task))
         .route("/v1/tasks/{id}/session/context", get(context::breakdown))
         .route("/v1/tasks/{id}/session/processes", get(tasks::processes))
         .route("/v1/tasks/{id}/session/processes/stop",post(tasks::stop_process))
         .route(
             "/v1/tasks/{id}/session/config",
-            get(tasks::config).put(tasks::set_config),
+            get(tasks::config).put(tasks::set_config).patch(tasks::patch_config),
         )
         .route(
             "/v1/tasks/{id}/session/compact",
@@ -352,7 +353,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", get(collaboration::tasks).post(task))
         .route("/v1/tasks/{id}/result", get(collaboration::result))
-        .route("/v1/tasks/{id}", get(get_task))
+        .route("/v1/tasks/{id}", get(get_task).delete(tasks::delete_session))
         .route(
             "/v1/tasks/{id}/switch-agent",
             get(tasks::switch_status).post(tasks::switch_agent),
@@ -467,6 +468,20 @@ async fn auth(
             Ok(false) => return unauthorized(),
             Err(err) => return err.into_response(),
         }
+    }
+    if req.method() == "POST"
+        && req.extensions().get::<bot::BotTurn>().is_none()
+        && (matches!(
+            req.uri().path(),
+            "/v1/bot/delegate" | "/v1/bot/progress" | "/v1/bot/files"
+        ) || (req.uri().path().starts_with("/v1/bot/jobs/")
+            && req.uri().path().ends_with("/forward")))
+    {
+        return ApiError(
+            StatusCode::FORBIDDEN,
+            "Requires a running Cala Bot job".into(),
+        )
+        .into_response();
     }
     if let Err(e) = mesh::authenticate(&app, &mut req) {
         return e.into_response();

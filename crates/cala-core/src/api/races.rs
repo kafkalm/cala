@@ -599,13 +599,14 @@ pub(super) struct Assignment {
 #[serde(deny_unknown_fields)]
 struct Worker {
     prompt: Option<String>,
-    agent: String,
-    model: Option<String>,
+    #[serde(flatten)]
+    choice: AgentChoice,
+    worker: Option<AgentChoice>,
 }
 
 pub(super) async fn dispatch(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    super::collaboration::TaskPath(task): super::collaboration::TaskPath,
     Json(args): Json<Assignment>,
 ) -> ApiResult {
     let parent = app.db.tasks().get_task(&task)?;
@@ -623,6 +624,23 @@ async fn start_assignment(
 ) -> ApiResult {
     required(&args.request_id)?;
     let commander = parent.map(|p| p.id.as_str());
+    let team = args.agents.iter().any(|entry| entry.worker.is_some());
+    if team && (parent.is_some() || args.agents.iter().any(|entry| entry.worker.is_none())) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Provide a worker for every team in a Topic race".into(),
+        ));
+    }
+    for entry in &args.agents {
+        for choice in std::iter::once(&entry.choice).chain(&entry.worker) {
+            if choice.agent.is_none() || choice.permission_mode.is_some() {
+                return Err(ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Specify an agent and leave permissions to Cala".into(),
+                ));
+            }
+        }
+    }
     let receipt = |id: &str| Json(json!({"race_id":id,"request_id":args.request_id}));
     if let Some(id) = previous_assignment(app, topic, commander, &args)? {
         return Ok(receipt(&id));
@@ -642,6 +660,8 @@ async fn start_assignment(
         caller,
         kind: if parent.is_some() {
             "worker"
+        } else if team {
+            "team"
         } else {
             "individual"
         }
@@ -654,12 +674,8 @@ async fn start_assignment(
             .into_iter()
             .map(|w| Contestant {
                 prompt: w.prompt,
-                agent: AgentChoice {
-                    agent: Some(w.agent),
-                    model: w.model.map(Some),
-                    ..Default::default()
-                },
-                worker: None,
+                agent: w.choice,
+                worker: w.worker,
             })
             .collect(),
     };
@@ -682,24 +698,32 @@ fn previous_assignment(
         )
         .optional()?;
     if let Some(id) = previous {
-        let mut stmt = db.prepare(
-            "SELECT t.prompt, s.provider_name, e.model, (SELECT parent FROM session_forks WHERE task=x.task) FROM racers x
-                 JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
-                 JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
-        )?;
-        let mut rows = stmt.query([&id])?;
-        for worker in &args.agents {
-            let row = rows.next()?.context("Request already used")?;
-            let model = match worker.model.clone() {
-                Some(model) => Some(model),
-                None => crate::model_providers::default_choice(&db, topic, &worker.agent)?.1,
+        let default = db.query_row("SELECT p.default_provider,p.default_model FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",[topic],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let matches =
+            |choice: &AgentChoice, config: &crate::task::config::Config| -> Result<bool> {
+                let spec = choice.spec(&default, topic, "", "", None)?;
+                let (provider, model, effort, tier) = spec.resolved(&db)?;
+                Ok(spec.agent == config.agent
+                    && Some(&provider) == config.provider_id.as_ref()
+                    && model == config.model
+                    && effort == config.reasoning_effort
+                    && tier == config.service_tier)
             };
+        let mut stmt = db.prepare("SELECT task FROM racers WHERE race=? ORDER BY rowid")?;
+        let mut rows = stmt.query([&id])?;
+        for entry in &args.agents {
+            let row = rows.next()?.context("Request already used")?;
+            let task =
+                crate::task::repository::Repository::task_on(&db, &row.get::<_, String>(0)?)?;
             ensure!(
-                row.get::<_, String>(0)?
-                    == instructions(&args.instructions, worker.prompt.as_deref())
-                    && row.get::<_, Option<String>>(3)? == args.fork_from
-                    && row.get::<_, String>(1)? == worker.agent
-                    && row.get::<_, Option<String>>(2)? == model,
+                task.prompt == instructions(&args.instructions, entry.prompt.as_deref())
+                    && task.fork_from == args.fork_from
+                    && matches(&entry.choice, &crate::task::config::Config::current(&task))?
+                    && match (&entry.worker, &task.worker_config) {
+                        (None, None) => true,
+                        (Some(worker), Some(config)) => matches(worker, config)?,
+                        _ => false,
+                    },
                 "Request already used"
             );
         }

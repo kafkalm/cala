@@ -13,7 +13,8 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
             | ["spaces", _, "snapshot"]
             | ["agents", _, "models"]
             | ["tasks" | "orchestrations" | "races", _]
-            | ["tasks", _, "requests" | "changes" | "files" | "result"]
+            | ["topics", _, "changes"]
+            | ["tasks", _, "requests" | "changes" | "files" | "file" | "result"]
             | ["tasks", _, "session", "context" | "history" | "compact" | "config"]
             | ["bot", "jobs", _, "wait"]
             | ["connection-catalog"]
@@ -25,6 +26,7 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
             | ["topics", "start"]
             | ["topics", _, "run" | "races"]
             | ["tasks", _, "run" | "reply" | "steer" | "interrupt" | "resume"]
+            | ["tasks", _, "session", "compact"]
             | ["bot", "ask"],
         ) => true,
         (
@@ -32,6 +34,9 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
             ["tasks", task, "dispatches" | "races"] | ["tasks", task, "dispatches", "rework"],
         )
         | (&Method::GET, ["tasks", task, "delegations", _]) => commander && *task == own,
+        (&Method::PATCH, ["tasks", _, "session", "config"]) | (&Method::DELETE, ["tasks", _]) => {
+            true
+        }
         (&Method::POST, ["races", _, "adopt"]) => commander,
         (&Method::GET | &Method::POST, ["connectors", "feishu" | "slack", "setup"]) => true,
         _ => false,

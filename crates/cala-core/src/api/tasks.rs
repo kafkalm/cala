@@ -1,5 +1,6 @@
 use super::collaboration::TaskPath;
 use super::*;
+use crate::task::{agent_choice::optional_selection, config::Config};
 #[derive(Deserialize)]
 // The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct NewTask {
@@ -9,6 +10,7 @@ pub(super) struct NewTask {
     collaborate: bool,
     #[serde(default)]
     child: bool,
+    parent_task_id: Option<String>,
     base_branch: Option<String>,
     fork_from: Option<String>,
     fork_at: Option<i64>,
@@ -39,6 +41,28 @@ pub(super) async fn task(
     }
     let default = app.db.topic_agent(&body.topic_id)?;
     let caller = session.as_ref().map(|s| s.0.task.as_str());
+    let parent = if body.child || body.parent_task_id.is_some() {
+        let reference = body.parent_task_id.as_deref().or(caller).ok_or_else(|| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                "Outside a session, specify --parent TASK".into(),
+            )
+        })?;
+        let parent = super::collaboration::resolve(&app, reference)?;
+        if body.collaborate
+            || caller.is_some_and(|id| id != parent)
+            || body.fork_from.as_ref().is_some_and(|id| *id != parent)
+            || app.db.tasks().get_task(&parent)?.topic_id != body.topic_id
+        {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Use a single parent in the same Topic for a child session".into(),
+            ));
+        }
+        Some(parent)
+    } else {
+        None
+    };
     let point = body
         .fork_from
         .as_deref()
@@ -109,7 +133,7 @@ pub(super) async fn task(
         &spec,
         key,
         body.collaborate.then_some(&body.choice),
-        caller.filter(|_| body.child),
+        parent.as_deref(),
         point.as_ref().zip(forks.as_ref().map(|f| f.base.as_str())),
     )?;
     if let Some(f) = &mut forks {
@@ -174,7 +198,21 @@ pub(super) async fn stop_resource(
     Ok(Json(json!({"force":force})))
 }
 
-pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn delete_session(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+) -> ApiResult {
+    // Serialize with turn claims and drop the idle runtime's command sender.
+    let mut sessions = app.sessions.lock().unwrap();
+    app.db
+        .tasks()
+        .delete_session(&id)
+        .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
+    sessions.remove(&id);
+    Ok(Json(json!({"deleted":true,"task_id":id})))
+}
+
+pub(super) async fn processes(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
     Ok(Json(
         json!({"processes":app.processes.list(&id).await?,"retirement":app.processes.retirement(&id)}),
@@ -183,7 +221,7 @@ pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String
 
 pub(super) async fn stop_process(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(request): Json<crate::processes::Stop>,
 ) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
@@ -195,33 +233,133 @@ pub(super) async fn stop_process(
     Ok(Json(json!({"force":force})))
 }
 
-pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn config(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))
 }
 pub(super) async fn set_config(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(config): Json<crate::task::config::Config>,
+    Json(config): Json<Config>,
+) -> ApiResult {
+    save_config(&app, &id, config, None).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ModelPatch {
+    provider_id: Option<String>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    reasoning_effort: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    service_tier: Option<Option<String>>,
+}
+
+pub(super) async fn patch_config(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+    Json(patch): Json<ModelPatch>,
+) -> ApiResult {
+    if patch.provider_id.is_none()
+        && patch.model.is_none()
+        && patch.reasoning_effort.is_none()
+        && patch.service_tier.is_none()
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Specify a provider, model, reasoning effort or service tier".into(),
+        ));
+    }
+    let task = app.db.tasks().get_task(&id)?;
+    let previous = Config::selected(&task)?;
+    let mut config = previous.clone();
+    if let Some(provider) = patch.provider_id {
+        if config.provider_id.as_ref() != Some(&provider) {
+            config.provider_id = Some(provider);
+            config.model = None;
+            config.reasoning_effort = None;
+            config.service_tier = None;
+        }
+    }
+    if let Some(model) = patch.model {
+        if model != config.model {
+            config.reasoning_effort = None;
+            config.service_tier = None;
+        }
+        config.model = model;
+    } else if config.provider_id == previous.provider_id
+        && config.model.is_none()
+        && task.session.next_config.is_none()
+        && matches!(patch.reasoning_effort, Some(Some(_)))
+    {
+        config.model = task
+            .session
+            .effective_config
+            .as_ref()
+            .and_then(|v| v["model"].as_str())
+            .map(str::to_owned);
+    }
+    if let Some(tier) = patch.service_tier {
+        config.service_tier = tier;
+    }
+    if let Some(effort) = patch.reasoning_effort {
+        config.reasoning_effort = effort;
+    }
+    if config.reasoning_effort.is_some() && config.model.is_none() {
+        let Json(catalog) = models(
+            State(app.clone()),
+            Path(config.agent.clone()),
+            Query(ModelQuery {
+                provider_id: config.provider_id.clone(),
+            }),
+        )
+        .await?;
+        config.model = catalog["models"]
+            .as_array()
+            .and_then(|entries| entries.iter().find(|entry| entry["is_default"] == true))
+            .and_then(|entry| entry["id"].as_str())
+            .map(str::to_owned);
+        if config.model.is_none() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "No default model found. Specify --model with --effort.".into(),
+            ));
+        }
+    }
+    save_config(&app, &id, config, Some(&previous)).await
+}
+
+pub(super) async fn save_config(
+    app: &Arc<App>,
+    id: &str,
+    config: Config,
+    expected: Option<&Config>,
 ) -> ApiResult {
     config.validate()?;
-    validate_model_options(
-        &app,
+    verify_account(app, config.provider_id.as_deref(), &config.agent)?;
+    validate_selection(
+        app,
         &config.agent,
         config.provider_id.as_deref(),
         config.model.as_deref(),
         config.reasoning_effort.as_deref(),
         config.service_tier.as_deref(),
+        expected.is_some(),
     )
     .await?;
-    verify_account(&app, config.provider_id.as_deref(), &config.agent)?;
     Ok(Json(
         app.db
             .tasks()
-            .configuration(&id, Some(config))
+            .configuration_if(id, Some(config), expected)
             .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
     ))
 }
-fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), ApiError> {
+pub(super) fn verify_account(
+    app: &App,
+    provider: Option<&str>,
+    agent: &str,
+) -> Result<(), ApiError> {
     let Some((source, account)) = provider
         .and_then(crate::subscriptions::pinned)
         .filter(|(s, _)| s.native.name() == agent)
@@ -510,6 +648,7 @@ pub(super) async fn respond(
     actor: Option<axum::Extension<mesh::Actor>>,
     Json(body): Json<Respond>,
 ) -> ApiResult {
+    let id = super::collaboration::resolve(&app, &id)?;
     let flow = bot
         .map(|v| v.0.flow)
         .or_else(|| actor.and_then(|v| v.0.flow));
@@ -641,8 +780,39 @@ pub(super) async fn validate_model_options(
     effort: Option<&str>,
     tier: Option<&str>,
 ) -> Result<(), ApiError> {
+    validate_selection(app, agent, provider_id, model, effort, tier, false).await
+}
+
+pub(super) async fn validate_selection(
+    app: &Arc<App>,
+    agent: &str,
+    provider_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    tier: Option<&str>,
+    check_model: bool,
+) -> Result<(), ApiError> {
     if effort.is_none() && tier.is_none() {
-        return Ok(());
+        if !check_model || model.is_none() {
+            return Ok(());
+        }
+        // Custom endpoints can accept manually entered IDs outside their catalog.
+        if let Some(id) = provider_id.filter(|id| !crate::model_providers::native(id)) {
+            let adapter: String = app
+                .db
+                .0
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT adapter FROM model_connections WHERE id=?",
+                    [id],
+                    |r| r.get(0),
+                )
+                .map_err(anyhow::Error::from)?;
+            if crate::model_providers::custom_protocol(&adapter).is_some() {
+                return Ok(());
+            }
+        }
     }
     let Json(catalog) = models(
         State(app.clone()),
@@ -652,16 +822,31 @@ pub(super) async fn validate_model_options(
         }),
     )
     .await?;
-    let supported = catalog["models"]
-        .as_array()
-        .and_then(|models| {
-            models.iter().find(|entry| {
-                (model.is_none() && entry["is_default"] == true)
-                    || entry["id"].as_str() == model
-                    || (model.is_some() && entry["resolved_model"].as_str() == model)
-            })
+    let entry = catalog["models"].as_array().and_then(|models| {
+        models.iter().find(|entry| {
+            (model.is_none() && entry["is_default"] == true)
+                || entry["id"].as_str() == model
+                || (model.is_some() && entry["resolved_model"].as_str() == model)
         })
-        .is_some_and(|entry| crate::agents::accounts::supports_options(entry, effort, tier));
+    });
+    if check_model
+        && model.is_some()
+        && entry.is_none()
+        && catalog["models"].as_array().is_some_and(|m| !m.is_empty())
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Unknown model for {agent}. Check cala agent models {agent} --provider {}",
+                provider_id.unwrap_or_default()
+            ),
+        ));
+    }
+    if effort.is_none() && tier.is_none() {
+        return Ok(());
+    }
+    let supported =
+        entry.is_some_and(|entry| crate::agents::accounts::supports_options(entry, effort, tier));
     if !supported {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,

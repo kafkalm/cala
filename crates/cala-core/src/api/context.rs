@@ -6,7 +6,10 @@ use std::{
     io::{BufRead, BufReader},
 };
 
-pub(super) async fn breakdown(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn breakdown(
+    State(app): State<Arc<App>>,
+    super::collaboration::TaskPath(id): super::collaboration::TaskPath,
+) -> ApiResult {
     let session = app.db.tasks().get_task(&id)?.session;
     let Some(thread) = session.native_session_id else {
         return Ok(Json(Value::Null));

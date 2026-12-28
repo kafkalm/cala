@@ -78,6 +78,15 @@ impl Repository<'_> {
     ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        anyhow::ensure!(
+            tx.query_row(
+                "SELECT archived_at IS NULL FROM topics WHERE id=?",
+                [spec.topic],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Topic archived. Restore with cala topic restore {}",
+            spec.topic
+        );
         let id = spec.insert_session(&tx, team)?;
         if let Some((point, base)) = fork {
             point.save(&tx, &id, base)?;
@@ -86,11 +95,13 @@ impl Repository<'_> {
             .map(|(f, _)| f.source.id.as_str())
             .or(caller.filter(|_| team.is_none()))
         {
-            tx.execute(
+            // The parent can disappear during model discovery or checkout preparation.
+            let linked = tx.execute(
                 "INSERT INTO events(task_id,kind,payload)
                  SELECT id,'session.child',json_object('task_id',?) FROM tasks WHERE id=? AND topic_id=?",
                 params![id, parent, spec.topic],
             )?;
+            anyhow::ensure!(linked == 1, "Parent session no longer exists in this Topic");
         }
         let task = Self::task_on(&tx, &id)?;
         if let Some(key) = key {
@@ -110,6 +121,77 @@ impl Repository<'_> {
         )?;
         Ok(())
     }
+    pub fn delete_session(&self, id: &str) -> Result<()> {
+        let mut c = self.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let task = Self::task_on(&tx, id)?;
+        anyhow::ensure!(
+            task.orchestration_id.is_none(),
+            "Commander and worker sessions cannot be deleted separately"
+        );
+        anyhow::ensure!(
+            task.race_state.is_none()
+                && !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM racers WHERE task=?)",
+                    [id],
+                    |r| r.get::<_, bool>(0)
+                )?,
+            "Race entries cannot be deleted separately"
+        );
+        anyhow::ensure!(
+            matches!(
+                task.status.as_str(),
+                "queued" | "completed" | "failed" | "interrupted"
+            ),
+            "Stop the session before deleting it"
+        );
+        super::compact::ensure_idle(&tx, id)?;
+        let busy: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=?1 AND state='pending')",
+            [id],
+            |r| r.get(0),
+        )?;
+        anyhow::ensure!(!busy, "Agent switch pending");
+        let has_children: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND kind='session.child')
+             OR EXISTS(SELECT 1 FROM session_forks WHERE parent=?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        anyhow::ensure!(!has_children, "Delete child sessions and forks first");
+        // Keep the Topic (including its original prompt) available for a fresh run.
+        tx.execute(
+            "UPDATE topics SET entry_task_id=NULL WHERE id=? AND entry_task_id=?",
+            params![task.topic_id, id],
+        )?;
+        // The parent owns the link. Only the child owns the transcript.
+        tx.execute(
+            "DELETE FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=?",
+            [id],
+        )?;
+        tx.execute("DELETE FROM session_forks WHERE task=?", [id])?;
+        tx.execute(
+            "DELETE FROM bot_items WHERE id IN (SELECT 'session-'||id FROM events WHERE task_id=?)",
+            [id],
+        )?;
+        tx.execute("UPDATE bot_items SET task=NULL WHERE task=?", [id])?;
+        for table in [
+            "requests",
+            "events",
+            "quota_wait",
+            "session_switches",
+            "task_execution",
+            "task_accounts",
+            "sessions",
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE task_id=?"), [id])?;
+        }
+        tx.execute("DELETE FROM tasks WHERE id=?", [id])?;
+        tx.execute("UPDATE bot_watches SET status=(SELECT status FROM topic_states WHERE id=topic) WHERE topic=?", [&task.topic_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn get_task(&self, id: &str) -> Result<super::Task> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
@@ -335,12 +417,10 @@ impl Repository<'_> {
         tx.commit()?;
         Ok(work)
     }
-    pub(crate) fn claim_on(
-        tx: &rusqlite::Transaction<'_>,
-        id: &str,
-        reply: Option<&str>,
-        dispatch: bool,
-    ) -> Result<super::handoff::Work> {
+    pub(crate) fn ensure_runnable(tx: &Connection, id: &str) -> Result<()> {
+        if let Some(topic) = tx.query_row("SELECT o.id FROM topics o JOIN tasks t ON o.id=t.topic_id WHERE t.id=? AND o.archived_at IS NOT NULL",[id],|r|r.get::<_,String>(0)).optional()? {
+            anyhow::bail!("Topic archived. Restore with cala topic restore {topic}");
+        }
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM inactive_racers WHERE id=?)",
@@ -349,6 +429,15 @@ impl Repository<'_> {
             )?,
             "This race entry is read-only"
         );
+        Ok(())
+    }
+    pub(crate) fn claim_on(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        reply: Option<&str>,
+        dispatch: bool,
+    ) -> Result<super::handoff::Work> {
+        Self::ensure_runnable(tx, id)?;
         super::compact::ensure_idle(tx, id)?;
         let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(
@@ -608,10 +697,7 @@ impl NewTask<'_> {
         Ok(task)
     }
 
-    pub fn resolved(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-    ) -> Result<crate::model_providers::ResolvedChoice> {
+    pub fn resolved(&self, tx: &Connection) -> Result<crate::model_providers::ResolvedChoice> {
         let (default_connection, default_model, default_effort, default_tier) =
             crate::model_providers::default_choice(tx, self.topic, self.agent)?;
         let connection = self.provider_id.unwrap_or(&default_connection);

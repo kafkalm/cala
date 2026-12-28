@@ -64,6 +64,19 @@ async fn project_list(app: Arc<App>, space: Option<String>) -> ApiResult {
     .await?;
     Ok(Json(data))
 }
+pub(super) async fn read_task(
+    State(app): State<Arc<App>>,
+    super::collaboration::TaskPath(id): super::collaboration::TaskPath,
+) -> ApiResult {
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute("UPDATE tasks SET unread_event=NULL WHERE id=?", [&id])
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"task_id":id,"read":true})))
+}
+
 // A delayed acknowledgement must never clear a newer turn.
 pub(super) async fn mark_read(
     State(app): State<Arc<App>>,
@@ -450,8 +463,8 @@ pub(super) async fn set_archived(
 
 #[derive(Deserialize)]
 pub(super) struct Rename {
-    project_id: String,
-    previous: String,
+    project_id: Option<String>,
+    previous: Option<String>,
     title: String,
 }
 pub(super) async fn rename(
@@ -460,10 +473,30 @@ pub(super) async fn rename(
     Json(body): Json<Rename>,
 ) -> ApiResult {
     required(&body.title)?;
+    let (project, previous) = match (body.project_id, body.previous) {
+        (Some(project), Some(previous)) => (project, previous),
+        (None, None) => app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT project_id,title FROM topics WHERE id=?",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(anyhow::Error::from)?,
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Specify both project_id and previous".into(),
+            ))
+        }
+    };
     if !app
         .db
         .topics()
-        .rename(&body.project_id, &id, &body.previous, &body.title)?
+        .rename(&project, &id, &previous, &body.title)?
     {
         return Err(ApiError(
             StatusCode::CONFLICT,

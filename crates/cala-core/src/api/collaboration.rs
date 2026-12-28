@@ -11,17 +11,21 @@ impl FromRequestParts<Arc<App>> for TaskPath {
         let Path(reference) = Path::<String>::from_request_parts(parts, app)
             .await
             .map_err(|e| ApiError(e.status(), e.body_text()))?;
-        app.db
-            .0
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT task_id FROM sessions WHERE id=?1 OR task_id=?1",
-                [reference],
-                |row| row.get(0).map(Self),
-            )
-            .map_err(|e| tasks::task_query_error(e.into()))
+        resolve(app, &reference).map(Self)
     }
+}
+
+pub(super) fn resolve(app: &App, reference: &str) -> Result<String, ApiError> {
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT task_id FROM sessions WHERE id=?1 OR task_id=?1",
+            [reference],
+            |row| row.get(0),
+        )
+        .map_err(|e| tasks::task_query_error(e.into()))
 }
 
 #[derive(Deserialize)]
@@ -87,8 +91,9 @@ fn search(c: &Connection, q: &Filter, text: &str) -> Result<Value> {
            SELECT e.id,e.task_id,e.created_at,e.kind,
              CASE WHEN e.kind='completed' THEN e.payload->>'$.summary' ELSE e.payload->>'$.prompt' END AS body
            FROM events e WHERE e.id<?1
-             AND e.kind IN ('completed','started','message.steered','session.agent_switched','request.answered')
-             AND e.kind<>'request.answered'
+             AND e.kind IN ('completed','started','message.steered','session.agent_switched')
+           UNION ALL
+           SELECT -rowid,id,NULL,'queued',prompt FROM tasks WHERE status='queued' AND -rowid<?1
          )
          SELECT m.id,t.id,o.id,p.id,p.name,o.title,t.title,t.status,s.provider_name,m.kind,m.created_at,
            substr(m.body,max(1,instr(lower(m.body),lower(?2))-80),300)
@@ -97,7 +102,8 @@ fn search(c: &Connection, q: &Filter, text: &str) -> Result<Value> {
          JOIN space_projects sp ON sp.project_id=p.id
          WHERE (?3 IS NULL OR p.id=?3) AND (?4 IS NULL OR sp.space_id=?4)
            AND (?5 IS NULL OR o.id=?5)
-           AND (instr(lower(m.body),lower(?2)) OR (m.kind='started' AND instr(lower(t.title||' '||o.title),lower(?2))))
+           AND (instr(lower(m.body),lower(?2)) OR (instr(lower(t.title||' '||o.title),lower(?2))
+             AND (m.kind='queued' OR (m.kind='started' AND m.id=(SELECT min(id) FROM events WHERE task_id=t.id AND kind='started')))))
          ORDER BY m.id DESC LIMIT ?6")?;
     let mut rows = stmt.query(params![
         q.before.unwrap_or(i64::MAX),
@@ -109,15 +115,17 @@ fn search(c: &Connection, q: &Filter, text: &str) -> Result<Value> {
     ])?;
     let mut items: Vec<Value> = vec![];
     let mut next = None;
+    let mut cursor = None;
     while let Some(r) = rows.next()? {
         if items.len() == limit {
-            next = Some(items[limit - 1]["event_id"].clone());
+            next = cursor;
             break;
         }
         let s = |n| r.get::<_, String>(n);
-        items.push(json!({"event_id":r.get::<_,i64>(0)?,"task_id":s(1)?,"topic_id":s(2)?,"project_id":s(3)?,
+        cursor = Some(r.get::<_, i64>(0)?);
+        items.push(json!({"event_id":cursor.filter(|n|*n>0),"task_id":s(1)?,"topic_id":s(2)?,"project_id":s(3)?,
             "project":s(4)?,"topic":s(5)?,"title":s(6)?,"status":s(7)?,"agent":s(8)?,
-            "role":if s(9)?=="completed" {"assistant"} else {"user"},"at":s(10)?,"text":r.get::<_,Option<String>>(11)?}));
+            "role":if s(9)?=="completed" {"assistant"} else {"user"},"at":r.get::<_,Option<String>>(10)?,"text":r.get::<_,Option<String>>(11)?}));
     }
     Ok(json!({"items":items,"next":next}))
 }

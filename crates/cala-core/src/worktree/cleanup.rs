@@ -710,7 +710,10 @@ mod tests {
         tokio::pin!(cleanup);
         tokio::select! {biased; r=&mut cleanup=>panic!("unexpected early collection: {r:?}"),_=tokio::task::yield_now()=>{}}
         db.tasks().bind_native_session(&task.id, "thread")?;
+        assert!(db.tasks().claim(&task.id, Some("continue"), false).is_err());
+        db.topics().set_archived(&topic.id, false)?;
         db.tasks().claim(&task.id, Some("continue"), false)?;
+        db.topics().set_archived(&topic.id, true)?;
         drop(lock);
         assert!(!cleanup.await?);
         for status in ["queued", "needs_input", "waiting_for_approval"] {

@@ -20,7 +20,7 @@ pub(super) struct PreviewQuery {
 
 pub(super) async fn file(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    super::collaboration::TaskPath(task): super::collaboration::TaskPath,
     Query(input): Query<PreviewQuery>,
 ) -> Result<Response, ApiError> {
     let path = std::path::Path::new(&input.path);

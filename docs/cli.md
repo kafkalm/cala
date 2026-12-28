@@ -22,6 +22,18 @@ flowchart LR
 | 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
 | 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
 | 查找和比较会话 | `cala task search 关键词` → `cala task read ID --last` → `cala task changes ID` |
+| 查看或切换模型、推理强度和速度档位 | `cala task config ID`，按需加 `--provider ID`、`--model MODEL`、`--effort high`、`--service-tier ID` |
+| 查看与切换账号 | `cala provider accounts chatgpt` → `cala task account ID ACCOUNT`，自动切换用 `--auto-switch true` |
+| 设定 Agent 默认值 | `cala agent set-defaults codex PROVIDER --model MODEL --effort high`，可用 `agent defaults` 查看或 `agent reset-defaults` 清除 |
+| 在终端创建子会话 | `cala task create TOPIC TITLE --parent TASK`，在会话内可用 `--child` 挂到当前会话下 |
+| 标记已读或已处理 | `cala task mark-read ID`、`cala task handled ID`。用 `handled ID --undo` 恢复提醒 |
+| 查看上下文和进程 | `cala task context ID`、`cala task processes ID`，停止进程用 `cala task stop-process ID PID TARGET` |
+| 查找并读取文件 | `cala task files ID --content TEXT` → `cala task file ID PATH`。原始内容可重定向，JSON 返回 `text` 或 `base64` |
+| 修改 Topic 与查看变更 | `cala topic rename TOPIC TITLE`、`cala topic changes TOPIC --path FILE` |
+| 管理关联来源 | `cala topic add-source TOPIC URL [LABEL]` → `cala topic sources TOPIC` → `cala topic remove-source TOPIC MANUAL_ID` |
+| 运行或删除定时任务 | `cala bot run-schedule ID`、`cala bot delete-schedule ID`，删除后保留历史 |
+| 管理本机 Agent | `cala agent installations`、`versions AGENT`、`update AGENT`、`install-log AGENT`、`executable AGENT PATH`、`launch AGENT JSON` |
+| 删除普通会话或子会话 | `cala task delete ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
 | 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
@@ -64,7 +76,7 @@ JSON
 | 操作 | 命令 |
 | --- | --- |
 | 浏览执行机可安装的条目 | `cala agent registry` |
-| 安装上一步列出的版本 | `cala agent install ID VERSION` |
+| 安装注册表中的最新版或指定版本 | `cala agent install ID`、`cala agent install ID VERSION` |
 | 注册已有的可执行文件 | `cala agent register "My Agent" /path/to/my-agent "acp"` |
 | 检查模型 | `cala agent models acp-local-my-agent` |
 | 移除注册 | `cala agent remove acp-local-my-agent` |
@@ -73,9 +85,13 @@ JSON
 
 ## 会话协作
 
+`task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
+
+`task delete ID` 会从 SQLite 中直接删除普通顶层会话或子会话及其消息事件，无法撤销。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。运行中的会话需先停止，有下级的会话需从最下层开始删除。竞赛选手、指挥和执行会话不支持单独删除。
+
 普通会话里，`topic list` 默认查当前项目，`task list` 默认查当前 Topic。搜索会匹配标题、提问和最终答复，可用 `--project ID` 或 `--topic ID` 缩小范围。查看历史、取结果、追问时可以用 Task ID 或 Cala Session ID。原生客户端的会话 ID 另见 `project sessions`。
 
-`task read ID --last` 返回最新一轮的状态和答复。新一轮还在运行时不会带出上一轮答复。`task wait ID --start EVENT` 可以继续等指定轮次。需要输入、审批或执行结束时返回。`task send` 默认可补充正在执行的指令，加 `--if-idle` 可以避免打断当前轮。
+`task read ID --last` 返回最新一轮的状态和答复。新一轮还在运行时不会带出上一轮答复。`task wait ID --start EVENT` 可以继续等指定轮次。需要输入、审批或执行结束时返回。任务失败或中断时退出码为 1，标准输出仍保留结果。`task compact ID --wait` 和 `task send ID /compact --wait` 等待本次压缩完成。用 `task interrupt ID` 取消压缩后，等待命令返回 1。已归档的 Topic 先用 `topic restore TOPIC` 恢复再启动新一轮。`task send` 默认可补充正在执行的指令，加 `--if-idle` 可以避免打断当前轮。
 
 `bot ask` 会附上来源会话和 Topic。`bot wait FLOW --until done` 等 Bot 回复，Bot 启动的任务另用 `task wait ID` 等结果。
 
@@ -95,9 +111,10 @@ cala race choose RACE WORKER
 - `--fork-from` 使用同一 Topic 的父任务 ID。终端调用另传 `--topic TOPIC`。省略 `--branch` 时各路执行同一要求，提供时按 Agent 顺序每路一项。当前会话可以在运行中 Fork 自己，尚未写入会话的结论应放在共用要求里。通过 `cala race get RACE`、`cala task read CHILD --last` 和 `cala task changes CHILD` 对比回复和代码，采用操作留给用户。
 - `cala task read PARENT --before EVENT --limit 20` 只返回截止事件之前的原文。分叉时以历史提示中给出的命令为准，翻页时保留 `--before`。
 - `task create` 创建普通任务。Commander 用 `task dispatch` 按执行配置派工，`task rework` 继续同一个 Worker 和 Session。竞赛用多个 `--agent AGENT[:MODEL]`，候选各有独立工作区。指挥只能为自己的自动评选竞赛选结果。保留原方案用 `race choose RACE original`。
+- 也可以用 JSON 指定每位选手。例如 `--agent '{"agent":"codex","provider_id":"native-codex","model":"MODEL","reasoning_effort":"high","worker":{"agent":"claude"}}'`。团队竞赛需传 `--topic TOPIC` 或使用当前 Topic，每组选手都要指定 `worker`，外层 Agent 负责指挥。所有未结束选手都在等用户操作时，`--wait` 返回当前进度。
 - 默认提交后返回回执。加 `--wait` 等到结束，`--timeout 30` 限制本次等待。超时、关终端都不会取消已提交的任务。按报错中的命令查询原回执，或用 `task result REQUEST --wait`、`race get RACE --wait` 继续等待。审批和私密问题留在原会话。
 - `--request ID` 标识一次派工、返工或竞赛。同一指挥重试时复用原编号和内容，下一次独立委派用新编号。未提供时 CLI 取 `--key` 的值或生成 UUID。
-- `--key UUID` 是一个 HTTP 写操作的幂等键。Bot 的每步写入应附带稳定的键和 `--reason '操作依据'`。结果不明时查 `cala operation get UUID`。HTTP 428 表示等待用户确认，只有批准后才能重发原请求。受理和执行完成分开判断。
+- `--key UUID` 是一个 HTTP 写操作的幂等键。本机 Cloud 连接管理和 `peer ssh` 不支持此选项。Bot 的每步写入应附带稳定的键和 `--reason '操作依据'`。结果不明时查 `cala operation get UUID`。HTTP 428 表示等待用户确认，只有批准后才能重发原请求。受理和执行完成分开判断。
 
 ## 自动注入
 

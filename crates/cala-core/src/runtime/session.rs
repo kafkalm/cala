@@ -550,7 +550,10 @@ async fn serve(
                 session.frame(frame).await?;
             },
             control=async {if queued.is_some() {queued.take()} else {rx.recv().await}}=> {
-                let mut control=control.context("Session command channel closed")?;
+                let Some(mut control) = control else {
+                    session.rpc.retire().await;
+                    return Ok(None);
+                };
                 if matches!(control.action, Action::Predict(_) | Action::ContextUsage) {
                     if idle.expired() || checking.is_some() {
                         if let Some(reply) = control.reply { let _ = reply.send(Ok(Value::Null)); }

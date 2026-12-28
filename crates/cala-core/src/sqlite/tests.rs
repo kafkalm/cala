@@ -608,8 +608,17 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
     let create = |caller| db.tasks().create(&spec, None, None, caller);
     let child = create(Some(&parent.id))?;
     assert_eq!(child.parent_task_id.as_ref(), Some(&parent.id));
-    assert!(create(None)?.parent_task_id.is_none());
-    assert!(create(Some(&other))?.parent_task_id.is_none());
+    let peer = create(None)?;
+    assert!(peer.parent_task_id.is_none());
+    assert!(create(Some(&other)).is_err());
+    db.tasks().delete_session(&peer.id)?;
+    assert!(create(Some(&peer.id)).is_err());
+    let count: i64 = db.0.lock().unwrap().query_row(
+        "SELECT count(*) FROM tasks WHERE topic_id=?",
+        [&parent.topic_id],
+        |r| r.get(0),
+    )?;
+    assert_eq!(count, 2);
     let payload: String = db.0.lock().unwrap().query_row(
         "SELECT payload FROM events WHERE task_id=? AND kind='session.child'",
         [&parent.id],
@@ -674,5 +683,69 @@ fn feishu_upgrade_keeps_group_owners_project_routes_and_slack_constraints() -> R
         )
         .is_err());
     assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check")?, 0);
+    Ok(())
+}
+
+#[test]
+fn deleting_the_entry_preserves_the_topic_across_restart() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("db");
+    let db = Db::open(&path, tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Keep")?;
+    let entry = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    db.tasks().delete_session(&entry.id)?;
+    drop(db);
+    let db = Db::open(&path, tmp.path())?;
+    assert!(db.tasks().get_task(&entry.id).is_err());
+    let fresh = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    assert_ne!(fresh.id, entry.id);
+    assert_eq!(fresh.title, "Keep");
+    assert_eq!(fresh.topic_id, topic.id);
+    Ok(())
+}
+
+#[test]
+fn deleting_a_child_preserves_its_family() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let tasks = db.tasks();
+    let parent = tasks.get_task(&task(&db, "inspiration"))?;
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&parent.topic_id)?;
+    let spec = choice.spec(&defaults, &parent.topic_id, "review", "check", None)?;
+    let create = |caller| tasks.create(&spec, None, None, Some(caller));
+    let child = create(&parent.id)?;
+    let sibling = create(&parent.id)?;
+    let nested = create(&child.id)?;
+    assert!(tasks.delete_session(&parent.id).is_err());
+    assert!(tasks.delete_session(&child.id).is_err());
+    tasks.delete_session(&nested.id)?;
+    tasks.claim(&child.id, None, false)?;
+    assert!(tasks.delete_session(&child.id).is_err());
+    tasks.finish(&child.id, "completed", json!({"summary":"done"}))?;
+    tasks.delete_session(&child.id)?;
+    assert!(tasks.get_task(&child.id).is_err());
+    assert_eq!(
+        tasks.get_task(&sibling.id)?.parent_task_id.as_ref(),
+        Some(&parent.id)
+    );
+    assert_eq!(tasks.get_task(&parent.id)?.status, parent.status);
+    let c = db.0.lock().unwrap();
+    let links: Vec<String> = c
+        .prepare(
+            "SELECT payload->>'$.task_id' FROM events WHERE task_id=? AND kind='session.child'",
+        )?
+        .query_map([&parent.id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    assert_eq!(links, vec![sibling.id]);
+    assert!(!c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bot_items WHERE task=?)",
+        [&child.id],
+        |r| r.get::<_, bool>(0)
+    )?);
     Ok(())
 }
