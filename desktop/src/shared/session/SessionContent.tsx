@@ -14,6 +14,7 @@ import {copyText} from './SessionFiles';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,isPicture,linkChatPaths,renderFileLinks} from './fileLinks';
 import {messageBlocks} from './messageBlocks';
+import {revealReply,type ReplyReveal} from './replyReveal';
 import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
 import {Collapsible} from '@base-ui/react/collapsible';
@@ -63,7 +64,7 @@ function LinkActions({link,open,close,keep,leave}:{
   </Popover.Root>;
 }
 
-function MarkdownProse({text,...props}:ContentProps&{text:string}){
+function MarkdownProse({text,reveal,...props}:ContentProps&{text:string;reveal?:boolean}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
     const renderer=new Renderer();
@@ -74,9 +75,23 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     renderFileLinks(renderer,props.imageEvent!=null);
     return {__html:DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']})};
   },[text,props.documentPath,props.imageEvent,currentLocale()]);
+  const motion=useRef<ReplyReveal>(undefined);
+  useLayoutEffect(()=>{
+    if(reveal)motion.current=revealReply(container.current!,motion.current);
+  },[html.__html,reveal]);
   useEffect(()=>{
-    if(container.current && props.fileExists && props.imageEvent!==null)
-      return linkChatPaths(container.current,props.fileExists);
+    const root=container.current,exists=props.fileExists;
+    if(!root||!exists||props.imageEvent===null)return;
+    const settled=motion.current?.settled;
+    if(!settled)return linkChatPaths(root,exists);
+    let active=true,cleanup:(()=>void)|undefined;
+    settled.then(()=>{
+      if(!active)return;
+      // A single file path may have arrived in several animated batches.
+      root.normalize();
+      cleanup=linkChatPaths(root,exists);
+    });
+    return()=>{active=false;cleanup?.()};
   },[html,props.fileExists,props.imageEvent]);
   const hasSessionBrowser='calaBrowser' in window&&!props.externalLinks;
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
@@ -153,12 +168,12 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     </Tooltip.Portal>
   </Tooltip.Root>}</>;
 }
-export function Markdown({text,assistant,...props}:ContentProps&{text:string;assistant?:boolean}){
+export function Markdown({text,assistant,reveal,...props}:ContentProps&{text:string;assistant?:boolean;reveal?:boolean}){
  const blocks=useMemo(()=>messageBlocks(text,assistant),[text,assistant]);
  return <div className="markdown-content">{blocks.map((block,i)=>{
    if(block.type==='visual')return <Visualization key={i+('path' in block?block.path:'')} block={block} loadFile={props.loadFile}/>;
    if(block.type==='code')return <RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>;
-   return <MarkdownProse key={i} text={block.text} {...props}/>;
+   return <MarkdownProse key={i} text={block.text} reveal={reveal} {...props}/>;
  })}</div>
 }
 function FileRow({path,patches,full}:{path:string;patches:string[];full:boolean}){
@@ -471,7 +486,7 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
     data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
-    <Markdown assistant={!user} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
+    <Markdown assistant={!user} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
