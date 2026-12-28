@@ -187,10 +187,10 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
       localStorage.setItem(discussionKey,JSON.stringify({discussion,prompt,kind,entries,automatic,branch,files,project,hostId,parent:parent?.id}));
     }
   },[discussion,review]);
-  async function submit(action:'create'|'discuss'|'send'|'confirm',agent=planner){
+  async function submit(action:'create'|'discuss'|'send'|'confirm',criteriaAgent=planner){
     if(blocked||drafting.current||action==='confirm'&&!ready)return;
     const discuss=action==='discuss'||action==='send';
-    if(discuss&&!agent)return;
+    if(discuss&&!criteriaAgent)return;
     if(action==='create'&&planner)return;
     setBusy(true);setError('');
     const request_id=discuss?newId():'';
@@ -204,13 +204,13 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
     const topicId=source?.id??destination?.id;
     const branches=parent?entries.map(e=>e.prompt??''):[];
     const context=JSON.stringify([hostId,project,topicId,base_branch,fork,prompt,branches,uploaded]);
-    if(discuss&&agent){
-      const current:Discussion=discussion?.context===context?discussion:{context,agent,history:[],feedback:''};
+    if(discuss&&criteriaAgent){
+      const current:Discussion=discussion?.context===context?discussion:{context,agent:criteriaAgent,history:[],feedback:''};
       setFiles(uploaded);setDiscussion(current);setReview(true);
       if(action==='discuss'&&current.history.length&&current.base)return;
       const user=current.feedback.trim();
       const answer=await api<Proposal>('draftCriteria',{hostId,request_id,project_id:project,topic_id:topicId,
-        base_branch,commander:source?.commander,...fork,prompt,agent,
+        base_branch,commander:source?.commander,...fork,prompt,agent:criteriaAgent,
         branches,attachments:uploaded,history:current.history,feedback:user});
       if(drafting.current===request_id){
         const {base,criteria,message}=answer;
