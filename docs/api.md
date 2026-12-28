@@ -25,6 +25,11 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_reasoning_effort?, default_service_tier?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
 | PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_reasoning_effort`, `default_service_tier`, `default_provider_id`. All appear in Project snapshots. |
 | GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
+| GET | `/v1/project-sessions?project_id=…&history=linked` | Search Cala sessions using optional `search` and `cursor`. Returns `{items,next}`. Pass an item's `ready` for paginated read-only history. |
+| GET | `/v1/project-sessions?project_id=…&history=codex` | Search the current account on this executor in the project and its Git worktrees. Pass `thread` and `account` together for `{messages,next,files}`. Only completed replies have a selectable `turn`. |
+| GET | `/v1/project-sessions?project_id=…&history=local` | Search installed Claude, OpenCode, Pi, DeepSeek Harness and Antigravity profiles on the executor. Optional `search` and `cursor`. Returns `{items,next,unavailable}` with up to 20 items, excluding already linked sessions. |
+| GET | `/v1/project-sessions?project_id=…&history=AGENT&thread=…&account=…` | Pass the item's `agent` as `history` (`claude`, `opencode`, `pi`, `dsh` or `agy`). Returns `{messages,next,files}`. Use `next` as `cursor` for earlier messages. Only completed answers have a selectable opaque `turn`. |
+| POST | `/v1/topics/start` | Use `from_session: {agent?,thread,account,turn,cursor?,commit}` from the selected reply and file preview with `project_id`, `title` and `prompt`. Core rechecks the account, project, selected reply and commit. Codex (default) forks natively. The other five start a fresh session with the visible conversation through that answer, bounded to 48,000 characters. All use a separate checkout at the displayed commit. Uncommitted changes stay in the original directory. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
 | POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander. With `auto_title: true`, the supplied title is provisional. Core asks the entry Agent to name the Topic from the original prompt in the background and keeps any manual rename. Returns `{topic, task}`. |
@@ -135,6 +140,10 @@ Agent 选择中的 `service_tier` 保存档位 ID，适用于任务、会话配�
 
 新建 Topic 通过 `POST /v1/topics/start` 加上 `race`，已有 Topic 向 `POST /v1/topics/{id}/races` 提交 `{prompt, attachments?, race}`。两者都返回 `{topic, task, race}`，其中 `race` 为本轮 ID。表单开关只改变本次提交内容。
 
+- 可选 `POST /v1/race-criteria` 提交 `{request_id,project_id,agent,prompt,branches,attachments?,topic_id?,base_branch?,fork_from?,fork_at?,commander?,history?,feedback?}`。当前支持独立只读调用的 Codex。后续轮次携带之前的 `history:[{user,message,criteria}]` 和本轮 `feedback`。每轮返回 `{base,message,criteria:[{title,description}]}`。空数组表示仍在澄清，有内容时为完整的新版本。讨论不创建参赛任务。用 `DELETE /v1/race-criteria/{request_id}` 取消当前轮。
+- 直接开赛省略 `race.acceptance`。确认开赛时传 `race.acceptance:{base,agent,criteria}`，使用最新回复的起点和非空标准。起点变化时需重新核对。验收标准随会话上下文交给各参赛方，用户原文保持不变。
+- 竞赛摘要中的 `acceptance` 包含 `{total,checks:{[root]:{passed,state,version}}}`。`GET /v1/races/{id}/checks/{root}` 返回 `{criteria,version?,state?,results}`。状态为 `checking`、`passed`、`failed` 或 `review`。每条结果为 `{index,state,evidence}`，序号从 1 开始。整次中断或无法验收时返回 `{reason,evidence?}`。续跑只重验对应候选。
+- 采用前重新核对候选工作区。响应带有 `acceptance` 原因时，用户可审阅后显式确认。执行者竞赛中，指挥只能从全部通过且仍有效的候选中自动选择。没有合格候选时交回用户。
 - `race.kind` 为 `individual` 时，`contestants` 至少包含两项 `{agent}`。选 `team` 时每项是 `{agent, worker}`，分别指定指挥和执行配置。
 - `worker` 仅适用于已有 Topic。每项是 `{agent}`，另在 `race` 上传指挥任务 ID `commander` 和布尔值 `automatic`，后者表示由指挥选择。
 - 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
@@ -165,6 +174,12 @@ Every assignment creates a peer Task directly in the commander's Topic, sharing 
 | `GET /v1/tasks/{id}/delegations/{request_id}` | Receipt with `request_id, commander_task_id, task_id, session_id, status, result` |
 
 HTTP and the [CLI](cli.md) return a receipt immediately. Add `--wait` to wait for a terminal result. A local timeout stops waiting and leaves the assignment running. Resume with `cala task result REQUEST --wait`. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable.
+
+### Recovering a pending send
+
+For a reply, steering message or queued send with an unknown outcome, read `GET /v1/operations/{operation_id}` on the original executor using the original idempotency key. Check for a finished receipt with a matching Task or turn before clearing the submitted draft. A pending, missing or unreachable receipt leaves the send unresolved. Clients never automatically resubmit it.
+
+For ordinary `POST /v1/tasks/{id}/reply` and `/steer` requests, the executor retains the result and idempotency key for seven days after a final 2xx (except 202) or 4xx response. Expiration runs at startup and hourly. A missing receipt can mean the key has expired. Reposting an expired key may execute the action again. This policy excludes Bot flows, pending or uncertain outcomes, server errors, undated legacy records and other operations. See the [retention policy](design/proposals/workspace-continuity/07-retention.md).
 
 ### Worker races
 
@@ -201,6 +216,8 @@ The excerpt does not change stored history. Use `cala task read --limit 20` and 
 `GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. The raw event stream remains available for UI rendering and diagnostics.
 
 ## Cala Bot
+
+Bot memory selection ranks exact keys first, then matching words, identifiers, numbers and adjacent Han characters in visible preference text. Scope, manual search and the limits of 16 entries and 4,096 serialized bytes are unchanged.
 
 See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接口) for memory, operations, attention, watches and activity. Window operations and human decisions use separate lifecycles.
 
@@ -368,11 +385,13 @@ Events contain `id`, `task_id`, `kind`, `payload`, `created_at`. Useful kinds:
 - `completed`, `failed`, `interrupted`: terminal state; successful completion includes the agent turn and last completed assistant message as `summary`.
 - `request.unsupported`: unsupported agent callback was rejected.
 
+Event pages always include the complete original payload, even when a page starts partway through a stream. [Local storage optimizations](design/proposals/workspace-continuity/07-retention.md) preserve event IDs, timestamps, ordering and cursors across archival and restore. No client decompression is required.
+
 On reconnect, load `/v1/snapshot`, then replay after the last cursor and deduplicate by event ID. Continue until the page is empty. There is no atomic snapshot/cursor handshake or SSE/WebSocket endpoint yet. Authentication is required for both sending and reading.
 
 401 = missing/invalid token; 404 = missing task read; 400 = invalid input; 409 = stale turn, pending/request conflict, agent rejection, closed runtime or a duplicate Task start. 504 means control delivery is unknown: refresh state and do not automatically retry. Lifecycle timeouts count active execution time between human waits; waiting for a human is not timed out. RPC acknowledgements have a separate 30-second deadline.
 
-Creation requests and steering do not yet have client idempotency keys. A transport failure may occur after provider receipt; never automatically resend a timed-out message.
+Use a distinct `Idempotency-Key` for each write. A transport failure may occur after provider receipt. [Check the receipt](#recovering-a-pending-send) before taking any further action.
 
 ## Space icons
 
@@ -501,7 +520,10 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 | `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |
-| `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问 |
+| `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问。macOS 的列表响应另含本机 `keep_awake: {enabled, failed}` |
+| `PUT /v1/device/keep-awake` | Host | 仅 macOS 支持。提交 `{"enabled":true}` 或 `{"enabled":false}`，立即应用并持久化，返回 `{enabled, failed}` |
+
+**保持电脑唤醒** 默认开启。`enabled` 表示本机偏好，`failed` 仅在需要防休眠却未能向系统申请时为真，重新提交同一值即可重试。执行机 Core 在本机有工作运行时，或配置了 HTTPS / Relay 且接通电源时，阻止系统因闲置休眠。等待审批、仅局域网配对不单独触发。关闭后立即释放，不改变屏幕熄灭策略。
 
 **Mac mini** 首次设置时提交下面的 JSON 到 `PUT /v1/pairing/endpoints`。`local_url` 是手机可访问的地址。示例中的局域网 IP 需换成实际值。`remote_url` 要求 HTTPS，省略或传 null 会清除保存的值，恢复使用 `CALA_REMOTE_URL`（若有）。该接口只保存地址，监听接口和 Tunnel 由部署方配置。
 
@@ -560,9 +582,9 @@ App 用本机管理 token 访问以下接口。每个方向单独签发凭据。
 | `GET /v1/hosts/{host_id}/…` | 支持 snapshot、agents、providers、providers/usage、agents/{id}/models、spaces、spaces/{id}/snapshot、tasks/{id}、tasks/{id}/requests、tasks/{id}/session/history、operations/{operation_id}。 |
 | `POST /v1/hosts/{host_id}/…` | 支持 topics、topics/start、topics/{id}/run、tasks、tasks/{id}/run、reply、steer、stop、interrupt、resume，以及 tasks/{id}/requests/{request_id}/respond。请求体与执行机的原 API 相同，必须带 UUID 格式的 Idempotency-Key。创建 Task 使用执行机的 topic_id。 |
 
-**写入回执**　每次用户操作生成一个 UUID。重试沿用它。同一键和同一 JSON 返回原结果，同一键用于不同路径或请求体返回 409。创建 Task 和成功回执一并提交。执行机调用 CLI 期间中断可能得到 delivery_unknown；查看历史或审批状态后再决定下一步。
+**写入回执**　每次用户操作生成一个 UUID。回执保留期间，同一键和同一请求返回原结果，同一键用于不同路径或请求体返回 409。创建 Task 和成功回执一并提交。投递中断可能得到 delivery_unknown，查看历史或审批状态后再决定下一步。
 
-转发写请求时丢失响应，本机返回 502 和 `{"state":"delivery_unknown","operation_id":"…"}`。通过同一主机的 operations 接口查询。finished 包含原 status 和 result，pending 表示执行中，delivery_unknown 表示执行机重启后结果仍待核对，404 表示查询时尚无记录。可以使用原键重试，目标只接收一次。执行机尚不可连接时返回 503。
+转发写请求时丢失响应，本机返回 502 和 `{"state":"delivery_unknown","operation_id":"…"}`。通过同一主机的 operations 接口查询。finished 包含原 status 和 result，pending 表示执行中，delivery_unknown 表示结果仍待核对。执行机尚不可连接时返回 503。普通回复和插话的最终回执保留 7 天，404 可能表示已过期，不能据此补发。详见[保留规则](#recovering-a-pending-send)。
 
 **选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的远程线路。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
 
@@ -949,6 +971,7 @@ A workspace client can use `?cards=true` to fetch compact headings. A task on an
 For polling, keep the last full snapshot and pass its optional opaque cursor back to the same host, space and projection. Discard the cursor after a local mutation or if the client no longer has the matching base. A full response replaces the previous snapshot and both cursors.
 
 - An idle board can supply `revision`. Pass `?revision=...` to accept `{"unchanged":true}`. Direct owner reads support multiple idle hosts when all are available. Scoped and relayed reads must recheck permissions.
+- Only complete card snapshots with `cards=true` negotiate gzip from 16 KiB. Other compressed routes retain the 128 KiB threshold.
 - A local board with up to 128 running or waiting topics can supply `progress_key`. Pass `?progress_key=...` to accept `{"progress":{"snapshot_at":...,"tasks":{...},"topics":{...}}}`. Both maps use IDs as keys. Replace only the specified timing, usage and task `preview` fields (`{kind, action?, text, at?, event_id?}`). Within a race, compare `preview.event_id` to find the latest visible activity. Usage updates do not advance it. A change beyond agent frames, a different active set, or an invalid cursor triggers a full response.
 - Cursors are optional. A host with externally updated card data may need a fresh projection. Clients must also accept a normal snapshot on every poll.
 - Clients advertising gzip can receive compressed responses on local and workspace snapshot, event and token calendar reads at or above 128 KiB. The decompressed JSON has the same schema.

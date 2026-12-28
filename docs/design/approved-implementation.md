@@ -7,6 +7,12 @@
 | 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |
 | 桌面 Agent 安装 | [可安装列表](proposals/agent-install/available.png) · [本地 Agent 实测](proposals/agent-install/local-agent.png) · [图标浅色](proposals/agent-install/icons-light.png) · [图标深色](proposals/agent-install/icons-dark.png) | 设置 → Agent。搜索和安装都在「可安装」列表内完成。添加本地 Agent 时填写名称和命令，启动参数和环境变量复用已安装 Agent 的「…」表单。 |
+| 设备 → 高级 → 保持电脑唤醒 | [定稿](proposals/workspace-continuity/03-awake.md) · [浅色实拍](proposals/workspace-continuity/implementation/awake-info.png) · [深色实拍](proposals/workspace-continuity/implementation/awake-dark.png) | macOS 本机默认开启。Agent 工作时，或开启外网访问且接通电源时防止自动休眠。点 ⓘ 查看条件，屏幕仍可熄灭。 |
+| 竞赛 → 验收标准 | [定稿](proposals/workspace-continuity/01-race.md) · [桌面](proposals/workspace-continuity/implementation/discussion.png) · [iOS](proposals/workspace-continuity/implementation/ios-light-standards.png) | 默认直接开赛。选「先讨论验收」后，与独立 Agent 多轮定标准，确认才开赛。逐路查看依据，沿用原决定者。 |
+| 会话 → 发送回执 | [定稿](proposals/workspace-continuity/02-delivery.md) | 仅恢复未决回复、插话和排队消息。结果未知时不自动重发，新草稿保留。 |
+| 看板同步 | [定稿](proposals/workspace-continuity/04-board.md) | 完整卡片快照从 16 KiB 起协商 gzip，小响应和进度沿用现有逻辑。 |
+| Cala Bot → 记忆 | [定稿](proposals/workspace-continuity/05-memory.md) | 中英文按正文匹配排序，保留完整键优先级、作用域和原预算。 |
+| 新建话题 → 已有会话 | [定稿](proposals/workspace-continuity/06-sessions.md) · [实拍](proposals/workspace-continuity/implementation/history-sources.png) | 打开已关联会话，回看历史。六个 Agent 的本机项目对话支持预览及从已完成回复新开。 |
 | 桌面终端补全 | [局部设计](proposals/session-tools/terminal-completion.png) | zsh 历史预测用灰字，右方向键接受。候选随光标上下避让，最多显示六行，方向键选择，Tab 或点击补齐，Esc 关闭。 |
 | 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
 | 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
