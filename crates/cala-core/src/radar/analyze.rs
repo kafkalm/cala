@@ -239,6 +239,7 @@ fn apply(
     rows: &str,
 ) -> Result<()> {
     let tx = conn.savepoint()?;
+    let manual: Vec<_> = reports.iter().filter(|r| r.manual).map(|r| r.row).collect();
     let finding = match decision {
         Decision::Ignore => None,
         Decision::Match { finding_id } => {
@@ -267,16 +268,21 @@ fn apply(
                 tx.execute(
                     "INSERT INTO radar_findings(id,project,title,kind,auto_start)
                      VALUES (?1,?2,?3,?4,?5 AND COALESCE((SELECT auto_start FROM project_radars WHERE project=?2),0))",
-                    params![id,project,title,kind,!reports.iter().any(|r| r.manual)],
+                    params![id,project,title,kind,manual.is_empty()],
                 )?;
                 Some(id)
             }
         }
     };
     let updated = tx.execute(
-        "UPDATE radar_evidence SET analyzed=1,finding=?,error=NULL,retry_at=0,attempts=0,retry_size=0
-         WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?))",
-        params![finding, rows],
+        "UPDATE radar_evidence SET analyzed=1,finding=?1,error=NULL,retry_at=0,attempts=0,retry_size=0,
+            pending_followup=EXISTS(
+                SELECT 1 FROM radar_findings f JOIN topics t ON t.id=f.topic_id
+                JOIN project_radars r ON r.project=f.project
+                WHERE f.id=?1 AND r.auto_start AND NOT f.archived AND t.archived_at IS NULL)
+                AND rowid NOT IN (SELECT value FROM json_each(?3))
+         WHERE analyzed=0 AND rowid IN (SELECT value FROM json_each(?2))",
+        params![finding, rows, serde_json::to_string(&manual)?],
     )?;
     ensure!(updated == reports.len(), "Evidence already analyzed");
     if let Some(id) = finding {
@@ -293,7 +299,19 @@ fn apply(
 }
 
 pub(super) fn dispatch(app: &Arc<App>) -> Result<()> {
-    let pending=values(&app.db.0.lock().unwrap(),"SELECT json_object('p',f.project,'id',id,'generation',COALESCE(r.generation,0)) FROM radar_findings f LEFT JOIN project_radars r ON r.project=f.project WHERE COALESCE(r.running,1) AND f.auto_start AND NOT archived AND topic_id IS NULL AND retry_at<=unixepoch() ORDER BY f.rowid LIMIT 32",[])?;
+    let pending = values(
+        &app.db.0.lock().unwrap(),
+        "SELECT json_object('p',f.project,'id',f.id,'generation',r.generation)
+         FROM radar_findings f JOIN project_radars r ON r.project=f.project
+         LEFT JOIN topics t ON t.id=f.topic_id LEFT JOIN tasks a ON a.id=t.entry_task_id
+         WHERE f.id IN (
+             SELECT id FROM radar_findings WHERE auto_start=1 AND retry_at<=unixepoch()
+             UNION SELECT finding FROM radar_evidence WHERE pending_followup=1)
+           AND r.running AND r.auto_start AND NOT f.archived AND f.retry_at<=unixepoch()
+           AND (f.topic_id IS NULL OR (t.archived_at IS NULL AND a.status='completed'))
+         ORDER BY f.rowid LIMIT 32",
+        [],
+    )?;
     for row in pending {
         let id = row["id"].as_str().unwrap();
         if let Err(e) = crate::commands::start_finding(
@@ -302,7 +320,10 @@ pub(super) fn dispatch(app: &Arc<App>) -> Result<()> {
             id,
             row["generation"].as_i64(),
         ) {
-            app.db.0.lock().unwrap().execute("UPDATE radar_findings SET retry_at=unixepoch()+120,start_error=? WHERE id=? AND topic_id IS NULL",params![format!("{e:?}"),id])?;
+            app.db.0.lock().unwrap().execute(
+                "UPDATE radar_findings SET retry_at=unixepoch()+120,start_error=? WHERE id=?",
+                params![format!("{e:?}"), id],
+            )?;
         }
     }
     Ok(())

@@ -59,7 +59,7 @@ Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigrav
   <td width="50%" valign="middle">
     <h3>雷达 · 从用户反馈到任务</h3>
     <p><a href="docs/api.md#project-radar">雷达</a>持续收集 GitHub、邮件、飞书群和 Reddit 等渠道的反馈，按问题归类，保留每条原文和来源。</p>
-    <p>看完原文，点「启动 Topic」让 Agent 排查问题。也可以开启「自动启动 Topic」，让 Agent 主动跟进新发现的问题。</p>
+    <p>看完原文，点「启动 Topic」让 Agent 排查问题。也可以开启「自动处理」，新问题自动开 Topic，后续反馈交回原会话。</p>
   </td>
   <td width="50%" align="center" valign="middle">
     <picture>

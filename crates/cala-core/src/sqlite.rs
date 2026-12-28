@@ -77,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 19, "Unsupported Cala database schema");
+        ensure!(version <= 20, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -274,6 +274,7 @@ impl Db {
         for (table, column) in [
             ("radar_evidence", "attempts"),
             ("radar_evidence", "retry_size"),
+            ("radar_evidence", "pending_followup"),
             ("project_radars", "analysis_retry_at"),
         ] {
             if !tx.column_exists(None, table, column)? {
@@ -281,6 +282,9 @@ impl Db {
                     "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
                 ))?;
             }
+        }
+        if version < 20 {
+            tx.execute_batch(include_str!("radar/followup.sql"))?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

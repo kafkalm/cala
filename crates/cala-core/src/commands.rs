@@ -90,15 +90,26 @@ pub(crate) fn start_finding(
             return Ok(serde_json::Value::Null);
         }
     }
-    let (title, archived, existing): (String, bool, Option<String>) = tx
+    let (title, archived, existing, queued): (String, bool, Option<String>, bool) = tx
         .query_row(
-            "SELECT title,archived,topic_id FROM radar_findings WHERE project=? AND id=?",
+            "SELECT title,archived,topic_id,auto_start FROM radar_findings WHERE project=? AND id=?",
             [project, finding],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .map_err(anyhow::Error::from)?;
     if let Some(id) = existing {
+        // Opening an existing finding by hand remains an idempotent navigation.
+        if generation.is_some() {
+            if let Some((task, work)) = crate::radar::follow_up(&tx, finding, &title)? {
+                tx.commit().map_err(anyhow::Error::from)?;
+                drop(conn);
+                enqueue_start(app, &mut sessions, &task, work)?;
+            }
+        }
         return Ok(json!({"topic_id":id}));
+    }
+    if generation.is_some() && !queued {
+        return Ok(Value::Null);
     }
     if archived {
         return Err(conflict("Restore the finding before starting it"));
@@ -119,7 +130,7 @@ pub(crate) fn start_finding(
     )?;
     let topic = response["topic"]["id"].as_str().unwrap();
     tx.execute(
-        "UPDATE radar_findings SET topic_id=?,auto_start=0,start_error=NULL WHERE id=?",
+        "UPDATE radar_findings SET topic_id=?,auto_start=0,start_error=NULL,retry_at=0 WHERE id=?",
         [topic, finding],
     )
     .map_err(anyhow::Error::from)?;

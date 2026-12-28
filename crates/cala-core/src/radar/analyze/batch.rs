@@ -12,6 +12,7 @@ pub(super) struct Report {
     pub row: i64,
     pub body: String,
     pub manual: bool,
+    pub same_thread: Option<String>,
 }
 
 pub(super) struct Batch {
@@ -29,7 +30,13 @@ impl Batch {
     pub fn load(&mut self, db: &Connection, limit: usize) -> Result<()> {
         let mut stmt = db.prepare(
             "SELECT e.rowid,e.body,e.attempts,e.retry_size,
-                    s.kind IN ('email','gmail') AND COALESCE(e.url LIKE 'https://x.com/i/web/status/%',0)
+                    s.kind IN ('email','gmail') AND COALESCE(e.url LIKE 'https://x.com/i/web/status/%',0),
+                    CASE WHEN s.kind='github' AND instr(e.url,'#')>0 THEN (
+                        SELECT prev.finding FROM radar_evidence prev
+                        WHERE prev.source=e.source AND prev.url IS NOT NULL AND prev.finding IS NOT NULL
+                          AND substr(prev.url,1,instr(prev.url||'#','#')-1)=substr(e.url,1,instr(e.url,'#')-1)
+                        ORDER BY prev.rowid LIMIT 1
+                    ) END
              FROM radar_evidence e JOIN radar_sources s ON s.id=e.source
              WHERE s.project=? AND e.analyzed=0 AND e.retry_at<=unixepoch()
              ORDER BY max(COALESCE(e.received_at,0),e.retry_at*1000),e.rowid LIMIT ?",
@@ -52,6 +59,7 @@ impl Batch {
                 row: row.get(0)?,
                 body,
                 manual: row.get(4)?,
+                same_thread: row.get(5)?,
             });
             // Bound read-ahead for long reports before ranking and tokenizing
             // outside the shared database lock. The prompt decides the final fit.
@@ -448,6 +456,99 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn followups_keep_the_github_thread_and_only_consume_claimed_reports() -> Result<()> {
+        use crate::{radar, sqlite::Db};
+        use serde_json::json;
+
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "Login")?;
+        let task = db
+            .topics()
+            .entry(&topic.id, &Default::default(), dir.path())?;
+        db.tasks().claim(&task.id, None, false)?;
+        db.tasks().bind_native_session(&task.id, "original")?;
+        let mut c = db.0.lock().unwrap();
+        c.execute_batch(
+            "INSERT INTO project_radars(project,auto_start) VALUES('inspiration',1);
+             INSERT INTO radar_sources(id,project,kind,target) VALUES
+                ('gh','inspiration','github','owner/repo'),('mail','inspiration','gmail','@x-notifications');",
+        )?;
+        c.execute(
+            "INSERT INTO radar_findings(id,project,title,kind,auto_start,topic_id)
+                   VALUES('login','inspiration','Login','issue',0,?)",
+            [&topic.id],
+        )?;
+        c.execute_batch(
+            "INSERT INTO radar_evidence(source,external_id,body,url,finding,analyzed)
+             VALUES('gh','issue','Login','https://github.com/owner/repo/issues/42','login',1);
+             INSERT INTO radar_evidence(source,external_id,body,url,received_at) VALUES
+                ('mail','manual','Manual','https://x.com/i/web/status/42',0),
+                ('gh','log-1','log-1','https://github.com/owner/repo/issues/42#issuecomment-90',0);",
+        )?;
+        for i in 2..=6 {
+            add(&c, "gh", i, &format!("log-{i}"));
+        }
+        let mut batch = next_batch(&c)?;
+        let mut options: Vec<_> = (0..40).map(|i| finding(i, "Other")).collect();
+        options.push(Finding {
+            id: "login".into(),
+            ..finding(40, "Login")
+        });
+        let options = rank(options, &batch.reports);
+        assert_eq!(options.len(), 32);
+        assert_eq!(options[0].id, "login");
+        let (_, prompt) = prepare(&mut batch, &options, None)?;
+        let inputs: Value = serde_json::from_str(&prompt)?;
+        assert_eq!(inputs[1]["same_thread"], "login");
+        assert!(inputs[0].get("same_thread").is_none());
+        save(
+            &mut c,
+            &batch,
+            r#"[{"ids":[1,2,3,4,5,6,7],"action":"match","finding_id":"login"}]"#,
+        )?;
+        let pending = |c: &rusqlite::Connection| {
+            c.query_row(
+                "SELECT count(*) FROM radar_evidence WHERE pending_followup=1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        };
+        assert_eq!(pending(&c)?, 6);
+        assert!(radar::follow_up(&c.transaction()?, "login", "Login")?.is_none());
+        drop(c);
+        db.tasks().finish(&task.id, "completed", json!({}))?;
+        let mut c = db.0.lock().unwrap();
+        let tx = c.transaction()?;
+        let (id, work) = radar::follow_up(&tx, "login", "Login")?.unwrap();
+        assert_eq!(id, task.id);
+        assert_eq!(work.3.as_deref(), Some("original"));
+        assert!(!work.1.contains("Manual"));
+        assert!(work.1.contains("log-5") && !work.1.contains("log-6"));
+        assert_eq!(pending(&tx)?, 1);
+        tx.rollback()?;
+        assert_eq!(pending(&c)?, 6);
+        c.execute_batch(
+            "UPDATE project_radars SET auto_start=0; UPDATE project_radars SET auto_start=1;",
+        )?;
+        assert_eq!(pending(&c)?, 0);
+        add(&c, "gh", 7, "fresh");
+        let batch = next_batch(&c)?;
+        save(
+            &mut c,
+            &batch,
+            r#"[{"ids":[1],"action":"match","finding_id":"login"}]"#,
+        )?;
+        assert_eq!(pending(&c)?, 1);
+        c.execute(
+            "UPDATE topics SET archived_at=unixepoch() WHERE id=?",
+            [&topic.id],
+        )?;
+        assert_eq!(pending(&c)?, 0);
         Ok(())
     }
 

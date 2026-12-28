@@ -210,16 +210,57 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     feed(b, '4', 'Login fails again')
     assert wait_for(lambda: finding('Login fails', 4))['topic_id'] == ids[0]
     assert len(api('/v1/snapshot')['topics']) == 2
+    task = next(t['id'] for t in api('/v1/snapshot')['tasks'] if t['topic_id'] == ids[0])
+    route = '/v1/tasks/' + task
+    def turns():
+        return [e['payload'] for e in api('/v1/events?task_id='+task)['events'] if e['kind']=='started']
+    wait_for(lambda: len(turns()) == 2 and api(route)['status'] == 'completed')
+    session = api(route)['session']['id']
+    assert turns()[1]['resumed'] and 'Login fails again' in turns()[1]['prompt']
+    assert 'Login still broken' not in turns()[1]['prompt']
+    feed(b, '4', 'Login fails again')
     stop()
-    start()
+    stop = start()
     assert api(path+'/start', {})['topic_id'] == ids[0]
     assert len(api('/v1/snapshot')['tasks']) == 2
     assert any(e['kind']=='radar.feedback' for e in api('/v1/events')['events'])
+    assert len(turns()) == 2
+
+    # Hold the original Task at an approval. Follow-ups must not answer it,
+    # steer the current turn or turn into separate Topics.
+    api(route+'/reply', {'prompt':'approve'})
+    request = wait_for(lambda: api(route+'/requests')['requests'])[0]
+    feed(a, 'details', 'Login fails on iOS')
+    feed(b, 'logs', 'Login timeout logs')
+    wait_for(lambda: finding('Login fails', 6))
+    api(p+'/stop', {})
+    assert api(route)['status'] == 'waiting_for_approval' and len(turns()) == 3
+    api(route+'/requests/'+request['id']+'/respond', {'response':{'kind':'approval','action_id':'accept'}})
+    wait_for(lambda: api(route)['status']=='completed')
+    stop()
+    start()
+    assert len(turns()) == 3
+    api(p+'/start', {})
+    wait_for(lambda: len(turns()) == 4 and api(route)['status']=='completed')
+    assert api(route)['session']['id'] == session
+    assert turns()[-1]['resumed'] and all(s in turns()[-1]['prompt'] for s in ('Login fails on iOS','Login timeout logs'))
+
+    api(p, {'auto_start':False}, 'PATCH')
+    feed(a, 'manual', 'Login manual-only report')
+    wait_for(lambda: finding('Login fails', 7))
+    api(p, {'auto_start':True}, 'PATCH')
+    archive = '/v1/topics/'+ids[0]+'/archive'
+    api(archive, {})
+    feed(a, 'archive', 'Login archive-only report')
+    wait_for(lambda: finding('Login fails', 8))
+    api(archive, method='DELETE')
     for provider in ['claude','opencode','agy']:
         api('/v1/projects/inspiration', {'default_agent':provider,'default_model':'radar-'+provider}, 'PATCH')
-        previous = finding('Login fails', 4 + ['claude','opencode','agy'].index(provider))
+        previous = finding('Login fails', 8 + ['claude','opencode','agy'].index(provider))
         feed(a, provider, 'Login failed')
         wait_for(lambda: finding('Login fails', previous['evidence_count']+1))
+    wait_for(lambda: 'Login failed' in turns()[-1]['prompt'])
+    assert not any('only report' in t['prompt'] for t in turns())
     # Put both matching findings beyond the recent window. A differently
     # worded new title must not recover it by hitting the title UNIQUE constraint.
     with closing(sqlite3.connect(Path(directory)/'cala.sqlite')) as db:
@@ -230,7 +271,7 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                        [(a,f'bulk-{i}',f'Report {i}',f['id']) for i in range(110)])
         db.commit()
     feed(a,'historical','Historical login regression')
-    wait_for(lambda: finding('Login fails',118))
+    wait_for(lambda: finding('Login fails',122))
     feed(b,'old-cjk','每次保存草稿都会直接闪退')
     wait_for(lambda: finding('保存草稿后闪退',1))
     def calls():
@@ -238,8 +279,8 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     for report in ['Historical login regression','每次保存草稿都会直接闪退']:
         assert [c['count'] for c in calls() if report in c['reports']] == [32]
     evidence = radar('evidence','inspiration',f['id'])['evidence']
-    assert len(evidence) == 118 and evidence[-1]['external_id'] == 'historical'
-    assert len({(e['source_id'], e['external_id']) for e in evidence}) == 118
+    assert len(evidence) == 122 and evidence[-1]['external_id'] == 'historical'
+    assert len({(e['source_id'], e['external_id']) for e in evidence}) == 122
     # Stage a single burst atomically so a slow HTTP client cannot split it.
     api(p, {'auto_start':False}, 'PATCH')
     api('/v1/projects/inspiration', {'default_agent':'codex','default_model':'radar-codex'}, 'PATCH')
@@ -365,4 +406,4 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     third.close()
     time.sleep(.3)
     assert next(s for s in api(p)['sources'] if s['id']==source_ids[2])['error'] is None
-    print('PASS: Project Radar, cross-source evidence, duplicate delivery, archive/restore, concurrent and automatic start, same Topic after restart')
+    print('PASS: Radar starts and follows up in one session, including duplicate delivery, approval, pause, restart, manual mode and archive')

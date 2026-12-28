@@ -618,7 +618,11 @@ Core 可以同时使用局域网、自建 Relay 和自建 HTTPS。持续连接�
 
 Each project in a board snapshot includes `radar_pending`, the unfiltered Radar Review count for that project. Each finding with no linked Topic and no archive flag counts once, regardless of how many reports it contains.
 
-Each Project has one Radar. All its sources share one analysis queue. The default is manual review. Enabling automatic starts applies to newly classified findings. Existing pending or archived findings keep their disposition.
+Each Project has one Radar. All its sources share one analysis queue. Manual review is the default. **Auto Mode** uses the same `auto_start` setting for new findings and later feedback.
+
+- A new finding starts one Topic. Existing unstarted findings stay in Review. Archived findings and archived Topics receive no automatic work.
+- A new report matched to an existing Topic goes to its original entry Task, including when someone started the Topic manually. Core waits for that Task to reach `completed`. It never interrupts an active turn or answers a pending approval. Reports are delivered oldest first, up to five per turn with up to 2,000 characters each. Full reports remain available in Radar.
+- Pausing Radar or restarting Core preserves queued reports. Disabling `auto_start` cancels queued starts and follow-ups. Archiving a Topic cancels its queued follow-ups. Existing turns continue. Re-enabling automation or restoring a Topic does not replay historical reports.
 
 | Method | Path under `/v1/projects/{project}/radar` | Input or result |
 | --- | --- | --- |
@@ -749,9 +753,9 @@ Core commits valid groups immediately. Missing, duplicate or invalid decisions r
 
 The first retry runs two minutes after a failure. The delay doubles on each successive failure up to one hour. Pending evidence, errors, retry sizes, attempt counts and the next retry time survive a Core restart. A successful decision clears the retry state for that report. Retries continue automatically while Radar is enabled. An explicit stop cancels active work and invalidates late results.
 
-Each prompt includes up to 32 findings from the same Project, including archived and started findings. Core prioritizes the eight newest findings. Reports take turns selecting the remaining candidates by word and CJK character overlap with the title, with recency breaking ties. Older paraphrases without shared terms can be missed.
+Each prompt includes up to 32 findings from the same Project, including archived and started findings. For GitHub comments, Core prioritizes findings from the same issue or PR. Recent findings fill the rest of the first eight slots. Reports take turns selecting the remaining candidates by word and CJK character overlap with the title, with recency breaking ties. Older paraphrases without shared terms can be missed.
 
-Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
+Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback` even in manual mode. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
 
 ### Topic and Task cards in snapshots
 
