@@ -10,6 +10,15 @@ test('archive, rename and account settings retain executor and payload',async()=
 test('agent installation and default edits retain target host without copying credentials',async()=>{const {run,calls}=bridge();await run('agentInstallations',{hostId:'mini'});await run('installAgent',{hostId:'mini',agent:'pi'});await run('saveAgentDefault',{hostId:'mini',agent:'claude',provider_id:'chatgpt-pool',model:'gpt-test'});await run('saveSubscriptionPolicy',{hostId:'mini',auto_switch:true});assert.ok(calls.every(c=>c.url.includes('/v1/hosts/mini/')));assert.ok(calls[1].url.endsWith('/agents/pi/install'));assert.deepEqual(JSON.parse(calls[2].body),{provider_id:'chatgpt-pool',model:'gpt-test'});assert.deepEqual(JSON.parse(calls[3].body),{auto_switch:true})});
 test('subscription account operations keep both source and execution device',async()=>{const {run,calls}=bridge();await run('subscriptionAccounts',{hostId:'mini',source:'claude'});await run('addSubscriptionAccount',{hostId:'mini',source:'claude',name:'Work'});await run('loginSubscriptionAccount',{hostId:'mini',source:'claude',id:'work'});await run('reorderSubscriptionAccounts',{hostId:'mini',source:'claude',ids:['work','claude-default']});await run('saveSubscriptionPolicy',{hostId:'mini',source:'claude',auto_switch:true});assert.ok(calls.every(c=>c.url.includes('/hosts/mini/subscriptions/claude/')));assert.deepEqual(JSON.parse(calls[1].body),{name:'Work'});assert.ok(calls[2].url.endsWith('/accounts/work/login'));assert.deepEqual(JSON.parse(calls[3].body),{ids:['work','claude-default']});assert.deepEqual(JSON.parse(calls[4].body),{auto_switch:true})});
 
+test('deleting one session targets only its own executor and task', async () => {
+  const {run,calls}=bridge();
+  await run('deleteSession',{id:'child'});
+  await run('deleteSession',{hostId:'mini',id:'other'});
+  assert.deepEqual(calls.map(c=>[new URL(c.url).pathname,c.method]),[
+    ['/v1/tasks/child','DELETE'],['/v1/hosts/mini/tasks/other','DELETE']
+  ]);
+});
+
 test('Pi component actions keep the selected host and package', async () => {
   const {run,calls}=bridge();
   await run('installAgent',{hostId:'mini',agent:'pi',component:'openma-pi-acp'});

@@ -110,6 +110,12 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   const races=rounds?[...rounds.current,...rounds.history]:[];
   const [overflow,setOverflow]=useState(false);
   const {top,branches,large}=sessionTree(tasks,races);
+  const selectedId=selected&&workspaceRef(selected.id).id;
+  const canDelete=!!selected&&!!selectedId&&!selection?.whole&&topic.device?.state!=='offline'
+    &&!selected.orchestration_id&&!selected.orchestrate&&!selected.race_state
+    &&['queued','completed','failed','interrupted'].includes(selected.status)
+    &&!races.some(({race})=>race.roots.includes(selectedId))
+    &&!branches.has(selectedId)&&!tasks.some(task=>task.fork_from===selectedId);
   function renderNode(node:SessionNode,child=false,history=false):React.ReactNode{
     if('task' in node)return row(node.task,{history,child});
     const {round}=node;
@@ -246,7 +252,7 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>
     </details>
-    {selection&&selected&&<GitActions onFork={canFork?()=>{select(undefined);onAdd(selected)}:undefined} session={selected} selection={selection} name={taskHeading(selected,undefined,topic)} git={finishedIds.has(selected.id)?topic.git:undefined} api={api} refresh={refresh}
+    {selection&&selected&&<GitActions key={selected.id} canDelete={canDelete} onFork={canFork?()=>{select(undefined);onAdd(selected)}:undefined} session={selected} selection={selection} name={taskHeading(selected,undefined,topic)} git={finishedIds.has(selected.id)?topic.git:undefined} api={api} refresh={refresh}
       enabled={finishedIds.has(selected.id)&&topic.device?.state!=='offline'}
       running={checkout.filter(t=>t.status==='running').length} close={()=>select(undefined)}/>}
   </article>;

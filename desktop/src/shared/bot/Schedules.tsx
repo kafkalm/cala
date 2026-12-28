@@ -264,7 +264,7 @@ export function ScheduleDetail({ id, controls, back }: { id: string; controls: C
           onClick={() => (confirm ? remove() : ask(true))}
         >
           <Trash2 size={15} />
-          {confirm ? t('botConfirmDelete') : t('delete')}
+          {confirm ? t('confirmDelete') : t('delete')}
         </button>
       </div>
     </>

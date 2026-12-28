@@ -498,7 +498,7 @@
 .git-scope b {flex:none;font-weight:500;color:var(--text-main)}
 .git-scope span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .git-actions [role=separator] {height:1px;margin:4px 6px;background:var(--seam)}
-.git-actions p[role=alert] {color:var(--text-danger)}
+.git-actions .session-delete,.git-actions p[role=alert] {color:var(--text-danger)}
 .git-actions button {overflow-wrap:anywhere}
 .git-actions button svg {flex:none}
 .git-actions button[aria-disabled=true] {opacity:.45;cursor:default;background:transparent}

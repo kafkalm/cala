@@ -196,6 +196,7 @@ const operations={
     projectFiles:({id,...query})=>['/v1/projects/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionSkills:({id})=>['/v1/tasks/'+segment(id)+'/skills'],
     markRead:({events})=>['/v1/tasks/read','POST',events],
+    deleteSession:({id})=>['/v1/tasks/'+segment(id),'DELETE'],
     replyReview:({id,review,dismissed,completed_event})=>['/v1/tasks/'+segment(id)+'/reply-review','POST',{review,dismissed,completed_event}],
     sessionPrediction:({id,turn})=>['/v1/tasks/'+segment(id)+'/session/prediction','POST',{turn}],
     sideAsk:({id,request,prompt,history})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',{prompt,history}],

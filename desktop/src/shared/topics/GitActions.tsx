@@ -1,7 +1,7 @@
 import {replyAction,replyChange} from '../session/replyReview';
 import React, {useCallback, useState} from 'react';
 import {Menu} from '@base-ui/react/menu';
-import {Diamond, GitFork, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
+import {Diamond, GitFork, Trash2, ArrowRight, ArrowUpFromLine, FileDiff, GitCommitHorizontal, GitMerge, LoaderCircle, X} from 'lucide-react';
 import {workspaceError, type WorkspaceApi} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {uiText as t} from '../../i18n';
@@ -42,15 +42,19 @@ export function GitChanges({api, id, topic, close}: {api: WorkspaceApi; id: stri
   </Modal>;
 }
 
-export function GitActions({onFork,session,selection, name, git, running, api, refresh, close, enabled}: {
-  onFork?:()=>void; session: ExecutionTask; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
+export function GitActions({canDelete,onFork,session,selection, name, git, running, api, refresh, close, enabled}: {
+  canDelete: boolean; onFork?:()=>void; session: ExecutionTask; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
   refresh: () => Promise<void>; close: () => void; enabled: boolean;
 }) {
   const {anchor, whole} = selection;
   const isolated = session.race_state === 'candidate' || (session.fork_from && session.parent_task_id);
   const [view, setView] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const focusTarget = busy === 'delete'
+    ? anchor.closest('.execution-card')?.querySelector<HTMLElement>('.execution-heading')
+    : anchor;
   const branch = git?.target || t('gitDefaultBranch');
   const dirty = git?.state === 'dirty';
   const scope = t(whole ? 'gitTopicScope' : 'gitSessionScope');
@@ -83,7 +87,7 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
   return <Menu.Root open onOpenChange={open => { if (!open && !busy) close() }}>
     <Menu.Portal container={document.querySelector('.workspace-app')}>
       <Menu.Positioner className="base-positioner" anchor={anchor} align={whole?'start':'end'} sideOffset={5} collisionPadding={8}>
-        <Menu.Popup className="agent-picker-menu base-popup git-actions" finalFocus={() => anchor}>
+        <Menu.Popup className="agent-picker-menu base-popup git-actions" finalFocus={() => focusTarget ?? anchor}>
           <div className="git-scope" title={name}>
             <b>{t(whole?'gitWholeTopic':'gitThisSession')}</b>
             {whole && <ArrowRight size={12}/>}<span>{name}</span>
@@ -102,6 +106,17 @@ export function GitActions({onFork,session,selection, name, git, running, api, r
             {dirty && command(GitCommitHorizontal,t('gitCommit'))}
             {!git.local && command(ArrowUpFromLine,t(dirty?'gitCommitBranch':'gitPushBranch'))}
             {command(GitMerge,t(git.local?'gitMergeLocal':dirty?'gitCommitTarget':'gitPushTarget',{branch}), true)}
+          </>}
+          {canDelete && <>
+            <Menu.Separator/>
+            <Menu.Item nativeButton render={<button type="button"/>} className="session-delete" closeOnClick={false}
+              disabled={!!busy} onClick={() => {
+                if (!confirmDelete) return setConfirmDelete(true);
+                void perform('delete', () => api('deleteSession', workspaceRef(session.id)));
+              }}>
+              {busy === 'delete' ? <LoaderCircle className="spin" size={15}/> : <Trash2 size={15}/>}
+              {t(confirmDelete ? 'confirmDelete' : 'deleteSession')}
+            </Menu.Item>
           </>}
           {error && <p role="alert">{error}</p>}
         </Menu.Popup>
