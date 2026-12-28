@@ -115,7 +115,8 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
   try{
     const register=async opts=>{
       calls++;
-      assert.equal(opts.createOnly,true);
+      assert.ok(!opts.createOnly);
+      assert.equal(opts.appId,undefined);
       manifest=opts.addons;
       opts.onQRCodeReady({url:'https://accounts.feishu.cn/mock',expireIn:300});
       const status=JSON.parse(await readFile(join(dir,'feishu-status.json')));
@@ -188,6 +189,7 @@ test('Lark grant and additional permissions stay on Lark after restart',async()=
   let manifest;
   const register=async opts=>{
     assert.equal(opts.domain,'accounts.larksuite.com');
+    assert.ok(!opts.createOnly);
     manifest=opts.addons;
     opts.onStatusChange({status:'domain_switched'});
     return {client_id:'cli_lark',client_secret:'test',user_info:{open_id:'ou_owner',tenant_brand:'lark'}};

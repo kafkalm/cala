@@ -35,7 +35,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     const result=await register({source:'cala',addons,
       domain:lark?'accounts.larksuite.com':'accounts.feishu.cn',
       onStatusChange:({status})=>{if(status==='domain_switched')switched=true},
-      ...(existing?{appId:existing}:{createOnly:true,appPreset:{name:'Cala',desc:lark?'Manage Cala projects and agent tasks in Lark':'在飞书中管理 Cala 项目和 Agent 任务'}}),
+      ...(existing?{appId:existing}:{appPreset:{name:'Cala',desc:lark?'Manage Cala projects and agent tasks in Lark':'在飞书中管理 Cala 项目和 Agent 任务'}}),
       onQRCodeReady:({url,expireIn})=>{
         const modules=QRCode.create(url,{errorCorrectionLevel:'M'}).modules;
         progress(data,{phase:'scan',qr:Array.from(modules.data).join(''),size:modules.size,expires:Date.now()+expireIn*1000});
@@ -54,7 +54,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     if(env.CALA_FEISHU_DRAFT==='1'){
       const {cala}=clients({...env,...account},data);
       const feishu=apiFor({...env,...account});
-      // Keep the created app recoverable even if tenant approval is still pending.
+      // Keep the app recoverable even if tenant approval is still pending.
       void botProfile(data,account.FEISHU_APP_ID,feishu).refresh();
       await cala('/v1/connectors/feishu/accounts',{draft:env.CALA_FEISHU_ACCOUNT,name:'Cala'});
     }
@@ -78,7 +78,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     const eventIds=new Set(app.event?.subscribed_events||[]);
     const callbackIds=new Set(callback?.subscribed_callbacks||[]);
     if(subscriptions.some(id=>!eventIds.has(id))||!callbackIds.has('card.action.trigger')){
-      // Repair missing entries on the dedicated Cala app, retaining existing subscriptions.
+      // Repair missing entries while retaining existing subscriptions.
       await api('/application/v6/applications/'+id+'?lang=zh_cn',{
         event:{subscription_type:'websocket',subscribed_events:[...new Set([...eventIds,...subscriptions])]},
         callback:{callback_type:'websocket',subscribed_callbacks:[...new Set([...callbackIds,'card.action.trigger'])]}
@@ -90,7 +90,7 @@ export async function configure(data,env,register=registerApp,apiFor=e=>clients(
     }
     let ready=false;
     for(let i=0;i<8&&!ready;i++){await wait(1500);ready=Boolean(subscribed(await readApp()))}
-    if(!ready)throw Error(name+'尚未确认已发布的长连接订阅。请稍后重试，将继续使用本次创建的应用。');
+    if(!ready)throw Error(name+'尚未确认已发布的长连接订阅。请稍后重试，将继续使用同一应用。');
   }
   const tenant=(await api('/tenant/v2/tenant/query')).tenant?.tenant_key;
   if(!tenant)throw Error(name+'未返回租户身份');
