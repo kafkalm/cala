@@ -1,21 +1,31 @@
 import { sessionDrag } from '../session/replyReview';
 import React, { useRef, useState } from 'react';
 import { useTopicWindow } from './useTopicWindow';
+import { Toggle } from '@base-ui/react/toggle';
 import { CircleDashed, Diamond, CheckCircle2 } from 'lucide-react';
+import { UnmergedIcon } from '../monitor/MergeQueue';
 import { boardStage, type Topic } from './topic';
 import type { Appearance } from '../../useAppearance';
+import { capturePosition, restorePosition, type ReadingPosition } from '../../ui/readingPosition';
 import { RollingCount } from '../../ui/RollingCount';
 
 export interface BoardProps {
+  projectId: string;
   moveSession?: (id: string, done: boolean) => Promise<void>;
   appearance: Appearance;
   receipts?: Map<string, React.ReactNode>;
-  located?: string;
+  locationVisit?: { id: string };
   selected?: string;
   renderCard: (card: Topic) => React.ReactNode;
   cards: Topic[];
 }
+type DoneFilter = Pick<BoardProps, 'projectId' | 'locationVisit'> & {
+  active: boolean;
+  previous: ReadingPosition;
+};
+
 type StackProps = {
+  filtered: boolean;
   cards: Topic[];
   receipts: BoardProps['receipts'];
   list: React.RefObject<HTMLDivElement | null>;
@@ -42,7 +52,8 @@ export function focusBoardTask(board: Element | null, taskId: string) {
 class StageCards extends React.Component<StackProps> {
   getSnapshotBeforeUpdate(previous: StackProps) {
     const { cards, receipts } = this.props;
-    if (previous.cards === cards && previous.receipts === receipts) return null;
+    // A filter switch restores its own scroll anchor. A reorder animation would move it again.
+    if (previous.filtered !== this.props.filtered || (previous.cards === cards && previous.receipts === receipts)) return null;
     const start = previous.cards.findIndex(
       ({ id }, i) => cards[i]?.id !== id || previous.receipts?.has(id) !== receipts?.has(id),
     );
@@ -122,12 +133,19 @@ export function useBoardColumns({ appearance: { t, locale }, cards, receipts }: 
       { id: 'HITL', label: t('boardNeedsYou'), Icon: Diamond },
       { id: 'EXECUTING', label: t('boardWorking'), Icon: CircleDashed },
       { id: 'SHIPPED', label: t('boardDone'), Icon: CheckCircle2 },
-    ].map((column) => ({ ...column, cards: [] as Topic[], count: 0 }));
+    ].map((column) => ({
+      ...column,
+      cards: [] as Topic[],
+      count: 0,
+      unmerged: 0,
+    }));
     const byStage = new Map(columns.map((column) => [column.id, column]));
     for (const card of cards) {
       const column = byStage.get(boardStage(card.column))!;
       column.cards.push(card);
-      if (!receipts?.has(card.id)) column.count++;
+      if (receipts?.has(card.id)) continue;
+      column.count++;
+      if (card.unmerged) column.unmerged++;
     }
 
     return columns;
@@ -145,12 +163,34 @@ export function BoardColumn({
   active?: boolean;
   empty?: React.ReactNode;
 }) {
-  const { id, label, Icon, cards, count } = column;
-  const { receipts, renderCard, located, selected } = board;
+  const { id, label, Icon, count, unmerged } = column;
+  const { receipts, renderCard, projectId, locationVisit, selected } = board;
+  const located = locationVisit?.id;
   const list = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
   const done = id === 'SHIPPED';
+  const [filter, setFilter] = useState<DoneFilter>();
+  const unmergedOnly = !!filter?.active;
+  const cards = React.useMemo(
+    () => unmergedOnly ? column.cards.filter(card => card.unmerged) : column.cards,
+    [column.cards, unmergedOnly],
+  );
+  // A new search (even for the same Topic) must be able to reveal a filtered-out destination.
+  if (filter && (filter.projectId !== projectId || filter.locationVisit !== locationVisit)) {
+    setFilter(undefined);
+  } else if (filter?.active && !cards.length) {
+    setFilter({ ...filter, active: false });
+  }
+
+  function setUnmergedOnly(pressed: boolean) {
+    if (pressed) {
+      setFilter({ projectId, locationVisit, active: true, previous: capturePosition(list.current!, false) });
+    } else if (filter) {
+      setFilter({ ...filter, active: false });
+    }
+  }
+
   const type = sessionDrag(done);
   const { moveSession } = board;
   const drop = (id === 'HITL' || done) && moveSession ? {
@@ -173,19 +213,36 @@ export function BoardColumn({
     },
   } : undefined;
   const [interacting, setInteracting] = useState('');
+  const anchor = unmergedOnly ? undefined : filter?.previous.id;
   // Keep keyboard focus, a menu or a search target mounted even across a
   // distant scroll. Other rows can be recycled once they leave the overscan.
   const pinned = React.useMemo(() => {
     const indices: number[] = [];
-    if (located || selected || interacting || receipts?.size) {
+    if (located || selected || interacting || anchor || receipts?.size) {
       for (let i = 0; i < cards.length - 1; i++) {
         const { id } = cards[i];
-        if (id === located || id === selected || id === interacting || receipts?.has(id)) indices.push(i);
+        if (id === located || id === selected || id === interacting || id === anchor || receipts?.has(id)) indices.push(i);
       }
     }
     return indices;
-  }, [cards, receipts, located, selected, interacting]);
+  }, [cards, receipts, located, selected, interacting, anchor]);
   const renderRows = useTopicWindow({ list, items: cards, pinned, estimate: 150, gap: 12 });
+  // Filtering can disable virtualization. Restore the visible Topic after the virtualizer reattaches.
+  React.useLayoutEffect(() => {
+    const node = list.current;
+    if (!node || !filter) return;
+    if (filter.active) {
+      node.scrollTop = 0;
+      return;
+    }
+    restorePosition(node, filter.previous);
+    // Once nearby rows replace their estimated heights, the end of the list may have moved.
+    const frame = requestAnimationFrame(() => {
+      restorePosition(node, filter.previous);
+      setFilter(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [filter]);
   return (
     <section
       {...drop}
@@ -198,9 +255,27 @@ export function BoardColumn({
       <header className="stage-heading">
         <Icon size={19} />
         <h2>{label}</h2>
+        {(unmerged > 0 || unmergedOnly) && (
+          <div className="done-filter" role="group" aria-label={label}>
+            <button type="button" className="done-all" aria-pressed={!unmergedOnly} onClick={() => setUnmergedOnly(false)}>
+              {board.appearance.t('all')}
+            </button>
+            <Toggle
+              className="unmerged-filter"
+              pressed={unmergedOnly}
+              aria-label={board.appearance.t('gitUnmerged') + ' ' + unmerged}
+              title={board.appearance.t('gitUnmerged')}
+              onPressedChange={setUnmergedOnly}
+            >
+              <UnmergedIcon size={14} />
+              <span>{board.appearance.t('gitUnmerged')}</span>
+              {unmerged}
+            </Toggle>
+          </div>
+        )}
         <RollingCount className="stage-count" value={count} />
       </header>
-      <StageCards list={list} cards={cards} receipts={receipts}>
+      <StageCards list={list} cards={cards} receipts={receipts} filtered={unmergedOnly}>
         {!cards.length && empty}
         {renderRows((card, _, layout) => {
           const receipt = receipts?.get(card.id);

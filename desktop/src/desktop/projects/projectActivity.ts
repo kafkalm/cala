@@ -2,22 +2,14 @@ import { uiText } from '../../i18n/catalog.cjs';
 import {
   boardTaskStatus,
   isUnread,
-  needsMerge,
+  isUnmerged,
   type BoardProgress,
   type Snapshot,
-  type TopicGit,
   type indexBoard,
 } from '../../shared/spaces/boardModel';
 import type { ExecutionTask } from '../../shared/topics/TopicExecutionCard';
 import { formatTaskPreview, previewPlainText } from '../../shared/topics/taskPreview';
-
-function mergeDetail(git: TopicGit): string {
-  const branch = git.local ? uiText('localBranch', { branch: git.target ?? '' }) : (git.target ?? '');
-  if (git.state === 'dirty') return uiText('gitDirty');
-  if (git.state === 'pending') return uiText('gitAwaitingMerge', { branch });
-  if (git.state === 'unpushed') return uiText('gitUnpushed', { branch });
-  return uiText('pendingMerge');
-}
+import { gitPresentation } from '../../shared/monitor/MergeQueue';
 
 export type BoardIndex = ReturnType<typeof indexBoard>;
 
@@ -49,9 +41,9 @@ export function formatBadgeCount(value: number): string {
 export function railIndicatorTone(
   counts?: Partial<ProjectActivityCounts>,
 ): 'attention' | 'working' | 'unread' | null {
-  if ((counts?.attention ?? 0) > 0 || (counts?.merge ?? 0) > 0) return 'attention';
-  if ((counts?.working ?? 0) > 0) return 'working';
-  if ((counts?.unread ?? 0) > 0) return 'unread';
+  if (counts?.attention) return 'attention';
+  if (counts?.unread) return 'unread';
+  if (counts?.working) return 'working';
   return null;
 }
 
@@ -76,9 +68,9 @@ export function projectStatusSummary(counts?: Partial<ProjectActivityCounts>): s
   if (!counts) return [];
   const parts: string[] = [];
   if (counts.attention) parts.push(`${uiText('boardNeedsYou')} ${counts.attention}`);
-  if (counts.working) parts.push(`${uiText('boardWorking')} ${counts.working}`);
-  if (counts.merge) parts.push(`${uiText('pendingMerge')} ${counts.merge}`);
   if (counts.unread) parts.push(`${uiText('unread')} ${counts.unread}`);
+  if (counts.working) parts.push(`${uiText('boardWorking')} ${counts.working}`);
+  if (counts.merge) parts.push(`${uiText('gitUnmerged')} ${counts.merge}`);
   return parts;
 }
 
@@ -143,28 +135,22 @@ export function projectPeekItems(
     }
 
     if (topic.status === 'done') {
-      if (topic.git && needsMerge(topic.git)) {
-        merge.push({
-          id: topic.id,
-          kind: 'merge',
-          title: topic.title,
-          detail: mergeDetail(topic.git) + (topic.git.stale ? ` · ${uiText('cached')}` : ''),
-        });
-        continue;
-      }
+      const detail = isUnmerged(topic.git) ? gitPresentation(topic.git)?.text : undefined;
       const unreadTask = tasks.find(isUnread);
       if (unreadTask) {
         unread.push({
           id: unreadTask.id,
           kind: 'unread',
           title: unreadTask.title || topic.title,
-          detail: uiText('unread'),
+          detail: detail ?? uiText('unread'),
         });
+      } else if (detail) {
+        merge.push({ id: topic.id, kind: 'merge', title: topic.title, detail });
       }
     }
   }
 
-  const all = [...attention, ...working, ...merge, ...unread];
+  const all = [...attention, ...unread, ...working, ...merge];
   return {
     items: all.slice(0, limit),
     overflow: Math.max(0, all.length - limit),

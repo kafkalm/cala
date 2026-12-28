@@ -54,10 +54,34 @@ pre, code, kbd, samp, .font-mono, .session-patch {font-family:ui-monospace,"SF M
 [data-stage=HITL] {--stage-color:var(--status-amber)}
 [data-stage=SHIPPED] {--stage-color:var(--status-green)}
 .stage-heading {display:flex;align-items:center;gap:8px;min-height:36px;margin:0 4px 12px}
-.stage-heading>svg {color:var(--stage-color);width:19px;height:19px;stroke-width:2}
-.stage-heading h2 {flex:1;font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
+.stage-heading>svg {flex:none;color:var(--stage-color);width:19px;height:19px;stroke-width:2}
+.stage-heading h2 {flex:none;font-size:var(--type-section);font-weight:600;letter-spacing:normal;line-height:var(--leading-section)}
 .space-workspace .stage-heading h2 {border:0;padding:0}
 .stage-count {min-width:24px;text-align:center;padding:4px 8px;border-radius:7px;background:color-mix(in srgb,var(--stage-color) 9%,transparent);font-size:var(--type-meta);line-height:var(--leading-meta);font-weight:500;font-variant-numeric:tabular-nums}
+.stage-heading .stage-count {margin-inline-start:auto;flex:none}
+.done-filter {display:flex;gap:6px;margin-inline-start:auto;min-width:0}
+.done-filter + .stage-count {margin-inline-start:0}
+.done-filter button {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:0;
+  min-height:26px;padding:4px 8px;border-radius:7px;
+  border:1px solid transparent;background:transparent;color:var(--text-secondary);
+  font-size:var(--type-control);line-height:var(--leading-control);font-weight:500;
+  font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;
+}
+.done-filter .done-all {display:none}
+.unmerged-filter svg {flex:none}
+.unmerged-filter span {overflow:hidden;text-overflow:ellipsis}
+.done-filter button:hover {background:var(--nav-hover);color:var(--text-main)}
+.done-filter button[aria-pressed=true] {
+  color:var(--text-main);border-color:var(--seam);background:var(--selected);
+}
+.done-filter:has(.unmerged-filter[aria-pressed=true]) + .stage-count {opacity:.65}
+.done-filter button:focus-visible {outline:2px solid var(--status-cyan);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference) {
+  .done-filter button {transition:background 160ms ease,border-color 160ms ease,color 160ms ease,scale 120ms ease}
+  .done-filter button:active {scale:.96}
+  .stage-heading .stage-count {transition:opacity 160ms ease}
+}
 .rolling-count {position:relative;overflow:clip}
 .rolling-count>span {display:block}
 @media(prefers-reduced-motion:no-preference) {

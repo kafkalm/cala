@@ -15,7 +15,7 @@
 | 新建话题 → 已有会话 | [定稿](proposals/workspace-continuity/06-sessions.md) · [实拍](proposals/workspace-continuity/implementation/history-sources.png) | 打开已关联会话，回看历史。六个 Agent 的本机项目对话支持预览及从已完成回复新开。 |
 | 桌面终端补全 | [局部设计](proposals/session-tools/terminal-completion.png) | zsh 历史预测用灰字，右方向键接受。候选随光标上下避让，最多显示六行，方向键选择，Tab 或点击补齐，Esc 关闭。 |
 | 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
-| 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
+| 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 未读 / 未合入」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你 → 未读 → 工作中」优先级展示单个状态点。「全部项目」保持单行。 |
 | 工作树清理与磁盘占用 | [桌面设置](proposals/worktree-cleanup/desktop.png) | 设置 → 设备 → 工作树。收起显示目录数量和总占用，展开按 Topic 汇总，可搜索、归档或撤销。 |
 | 看板子会话卡片 | [桌面深色（收起与展开）](proposals/topic-arena/subsession-card/desktop-dark.jpg) · [桌面浅色与 iOS 深色](proposals/topic-arena/subsession-card/desktop-light-ios.jpg) | 带子会话的任务卡采用上下双区形态：上区保留主会话标题、模型与推理强度、菜单、进展与自身耗时/用量，下区以 1px 细线附着占满卡宽的「子会话」展开条（分支图标、语义进度胶囊与右侧上下箭头，iOS 保持 44pt 触控高度）。展开区递归展示子会话树，尚无子会话时不显示空展开条。 |
 | 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
@@ -47,7 +47,7 @@
 | 扩展安装与预览 | [确认稿](proposals/card-extensions/extension-preview.png) · [桌面实测](proposals/card-extensions/install.png) | 支持 GitHub、ZIP 与本地目录。按行显示效果示例，组合预览随开关与排序变化。 |
 | 桌面扩展列表 | [设计稿](proposals/card-extensions/extension-catalog.png) · [列表](proposals/card-extensions/settings.png) · [筛选](proposals/card-extensions/filters.png) | 桌面按来源分组、名称排序，支持搜索与状态筛选。单独调整卡片展示顺序。手机展示卡片结果与详情，布局由桌面配置。 |
 | 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |
-| 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
+| 未合入 | [桌面实测](proposals/delivery/unmerged.png) · [交互与 iOS](proposals/delivery/README.md) | 三列总数固定在最右侧。「未合入」紧靠已完成总数左侧，选中时用中性底色。看板、动态和项目栏共用分支图标，按 Topic 统计。 |
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
 | 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
@@ -66,7 +66,7 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
-| 动态与看板指标 | [桌面与 iOS 实测](proposals/monitor-notifications/README.md) | 铃铛汇总当前 Space，按需要你、待合入、未读、已合入分组。每个会话只出现一次，角标只统计前两组。看板指标跟随项目筛选。 |
+| 动态与看板指标 | [桌面与 iOS 实测](proposals/monitor-notifications/README.md) | 铃铛汇总当前 Space，角标只统计需要你和未读的会话。未合入、待核实、已合入按 Topic 独立展示。看板指标跟随项目筛选。 |
 | 分组／表情 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索 |
 
 ## Radar（2026-12-01 确认并实现）

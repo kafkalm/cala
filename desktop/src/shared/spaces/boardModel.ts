@@ -148,8 +148,8 @@ export function indexBoard(snapshot?: Snapshot) {
     count.total++;
     if (item.status === 'working') count.working++;
     if (item.status === 'needs_you') count.attention++;
-    if (item.status === 'done' && item.git && needsMerge(item.git))
-      count.merge = (count.merge ?? 0) + 1;
+    const unmerged = item.status === 'done' && isUnmerged(item.git);
+    if (unmerged) count.merge = (count.merge ?? 0) + 1;
     for (const task of tasksByTopic.get(item.id) ?? []) {
       if (!isUnread(task)) continue;
       count.unread = (count.unread ?? 0) + 1;
@@ -164,6 +164,7 @@ export function indexBoard(snapshot?: Snapshot) {
       title: item.title,
       project,
       column: boardLane[item.status],
+      unmerged,
       type: 'TOPIC',
       summaryKey: 'spaceQueued',
       timestampKey: 'timestamp5',
@@ -350,8 +351,8 @@ export type TopicGit = {
   stale?: boolean;
 };
 
-export function needsMerge(git: TopicGit) {
-  return git.state === 'dirty' || git.state === 'pending' || git.state === 'unpushed';
+export function isUnmerged(git?: TopicGit) {
+  return git?.state === 'dirty' || git?.state === 'pending' || git?.state === 'unpushed';
 }
 
 // Use the same checkout as Core, even when an older branch finished later.
@@ -368,9 +369,9 @@ export function latestSession(tasks: ExecutionTask[]) {
     undefined);
 }
 
-// Activity has one destination per session. Keep the full request list for the session and Bot.
+// Deduplicate notifications per session. Git lists track Topics independently of read state.
 export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
-  const queue = mergeQueue(index);
+  const { pending: merges, uncertain, merged, checking } = mergeQueue(index);
   const seen = new Set<string>();
   function claim(id: string) {
     if (seen.has(id)) return false;
@@ -378,19 +379,18 @@ export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
     return true;
   }
   const needsYou = requests.filter(item => claim(item.id));
-  const merges = queue.pending.filter(item => claim(item.taskId));
   const unread = index.unread.filter(item => claim(item.taskId));
-  const merged = queue.merged.filter(item => claim(item.taskId));
-  const count = needsYou.length + merges.length + unread.length;
+  const count = needsYou.length + unread.length;
   return {
-    needsYou, merges, unread, merged, count, checking: queue.checking,
-    empty: !count && !merged.length && !queue.checking,
+    needsYou, unread, merges, uncertain, merged, count, checking,
+    empty: !count && !merges.length && !uncertain.length && !merged.length && !checking,
     hasUnread: (id: string) => !!index.tasksById.get(id)?.unread_event,
   };
 }
 
 export function mergeQueue(index: BoardIndex) {
   const pending = [],
+    uncertain = [],
     merged = [];
   let checking = false;
   for (const topic of index.topics) {
@@ -405,17 +405,18 @@ export function mergeQueue(index: BoardIndex) {
     const item = {
       topicId: topic.id,
       taskId: last.id,
-      title: last.title,
-      topic: last.title === topic.title ? undefined : topic.title,
+      title: topic.title,
       git,
       project: index.projectsById.get(topic.project_id)?.name,
       device: topic.device,
       finished: last.timing?.finished_at ?? 0,
     };
-    if (git.state === 'merged') merged.push(item);
-    else if (needsMerge(git)) pending.push(item);
+    if (git.state === 'unknown') uncertain.push(item);
+    else if (git.state === 'merged') merged.push(item);
+    else if (isUnmerged(git)) pending.push(item);
   }
   pending.sort((a, b) => b.finished - a.finished);
+  uncertain.sort((a, b) => b.finished - a.finished);
   merged.sort((a, b) => b.finished - a.finished);
-  return { pending, merged, checking };
+  return { pending, uncertain, merged, checking };
 }

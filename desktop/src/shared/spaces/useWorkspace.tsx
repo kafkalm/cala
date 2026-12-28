@@ -649,6 +649,7 @@ export function useWorkspace(
     [receipts, refresh],
   );
   const board = {
+    projectId,
     async moveSession(id: string, done: boolean) {
       const task = index.tasksById.get(id);
       const change = task && replyChange(task);
@@ -660,7 +661,7 @@ export function useWorkspace(
         setError(workspaceError(e));
       }
     },
-    located,
+    locationVisit,
     selected: topic,
     appearance,
     cards: visibleBoardRows,

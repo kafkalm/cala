@@ -161,6 +161,69 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const bell = win.locator('.notification-trigger');
     await bell.waitFor();
     await win.locator('.board-context .wm-monitor').waitFor();
+    await phone.locator('[data-tab=board]').tap();
+    await phone.locator('.mobile-stages [data-stage=SHIPPED]').tap();
+    const checkHeadings = async name => {
+      const headings = win.locator('.stage-grid .stage-heading');
+      const gaps = await headings.evaluateAll(nodes => nodes.map(node =>
+        node.getBoundingClientRect().right - node.querySelector('.stage-count').getBoundingClientRect().right));
+      assert.deepEqual(gaps, [0, 0, 0]);
+      const bounds = await win.locator('.stage-grid').boundingBox();
+      await win.screenshot({ path: path.join(dir, name + '.png'), clip: { ...bounds, height: 60 }, animations: 'disabled' });
+    };
+    for (const page of [win, phone]) {
+      const done = page.locator('.stage-column[data-stage=SHIPPED]');
+      const filter = done.getByRole('button', { name: '未合入 2' });
+      const rows = done.locator('.stage-cards > [data-reading-id]');
+      await filter.waitFor();
+      assert.equal(await rows.count(), 4);
+      // Measure layout independently of the touch press animation and the lane swipe.
+      const filterLayout = () => filter.evaluate(el => [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight]);
+      const before = await filterLayout();
+      if (page === win) {
+        await checkHeadings('headings');
+        const total = await done.locator('.stage-count').boundingBox();
+        const toggle = await filter.boundingBox();
+        assert.equal(total.x - toggle.x - toggle.width, 8);
+        assert.equal(await filter.locator('span').innerText(), '未合入');
+      } else {
+        assert.equal(await done.locator('.done-all').getAttribute('aria-pressed'), 'true');
+      }
+      if (page === phone) await filter.tap();
+      else await filter.press('Enter');
+      assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+      assert.equal(await rows.count(), 2);
+      assert.equal(await done.locator('.stage-count').innerText(), '4');
+      assert.equal(await done.locator('.stage-heading').evaluate(el => el.scrollWidth > el.clientWidth), false);
+      if (page === phone) await page.waitForFunction(() =>
+        document.querySelector('.unmerged-filter[aria-pressed=true]')?.getAnimations().length === 0);
+      await page.screenshot({ path: path.join(dir, page === win ? 'done.png' : 'done-mobile.png'), animations: 'disabled' });
+      if (page === win) await checkHeadings('headings-filtered');
+      assert.deepEqual(await filterLayout(), before);
+      if (page === phone) await done.getByRole('button', { name: '全部', exact: true }).tap();
+      else await filter.click();
+      assert.equal(await rows.count(), 4);
+      if (page === win) await checkHeadings('headings-reset');
+    }
+    await phone.locator('[data-tab=attention]').tap();
+    const gitFilter = win.locator('.unmerged-filter');
+    const navProject = win.locator('#project-nav .project-row').filter({ hasText: 'Cala Test · Mac mini' });
+    assert.equal(await navProject.locator('[data-tone=merge]').innerText(), '2');
+    const branch = await gitFilter.locator('svg').innerHTML();
+    assert.equal(await navProject.locator('[data-tone=merge] svg').innerHTML(), branch);
+    assert.equal(await navProject.locator('[data-tone=unread]').innerText(), '5');
+    await gitFilter.click();
+    await navProject.click();
+    assert.equal(await gitFilter.getAttribute('aria-pressed'), 'false');
+    for (let i = 0; i < 2; i++) {
+      await gitFilter.click();
+      await win.locator('.goto-command input').fill('整理设计方案');
+      await win.locator('.goto-result').filter({ has: win.getByText('Topic', { exact: true }) })
+        .filter({ hasText: '整理设计方案' }).first().click();
+      await win.locator('.goto-located').filter({ hasText: '整理设计方案' }).waitFor();
+      assert.equal(await gitFilter.getAttribute('aria-pressed'), 'false');
+    }
+    await win.locator('#project-scopes [title="全部项目"]').click();
     assert.equal(await win.locator('.workspace-header .wm-monitor').count(), 0);
     await sleep(400);
     await win.screenshot({
@@ -227,19 +290,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await win.locator('.wm-pending-pop').waitFor({ state: 'hidden' });
     await bell.press('Enter');
     await win.locator('.wm-pending-item:focus-visible').waitFor();
-    // The merged session stays under Unread until its completion is read.
+    // Git and notifications describe the same work independently.
     await win.locator('.unread-result').filter({hasText: '远程设备邀请'}).waitFor();
-    assert.equal(await win.locator('.activity-merged').count(), 0);
+    assert.equal(await win.locator('.activity-merged').count(), 1);
     const mergedTask = tasks[2];
     await api(base, '/v1/tasks/read', { [mergedTask.id]: mergedTask.unread_event });
     for (const page of [win, phone]) {
-      await page.locator('.activity-merged summary').waitFor();
+      await page.locator('.unread-result').filter({ hasText: '远程设备邀请' }).waitFor({state:'detached'});
       assert.deepEqual(await page.locator('.activity-section .activity-heading strong').allTextContents(),
-        ['需要你 · 1', '待合入 · 2', '未读 · 2', '已合入 · 1']);
-      assert.equal(await page.locator('.merge-list .activity-dot').count(), 2);
+        ['需要你 · 1', '未读 · 4', '未合入 · 2', '已合入 · 1']);
+      assert.equal(await page.locator('.merge-list .activity-dot').count(), 0);
+      assert.deepEqual(await page.locator('.merge-list .activity-icon svg').evaluateAll(
+        icons => icons.map(icon => icon.innerHTML)), [branch, branch]);
       assert.equal(await page.locator('.activity-merged .merge-row:visible').count(), 0);
       assert.equal(await page.locator('.activity-section + .activity-section').evaluateAll(groups =>
         groups.every(group => getComputedStyle(group).borderTopWidth === '1px')), true);
+      await page.locator('.merge-list summary').click();
+      assert.equal(await page.locator('.merge-list .merge-row:visible').count(), 0);
+      await page.locator('.merge-list summary').click();
       await page.locator('.activity-merged summary').click();
       assert.equal(await page.locator('.merge-row:visible').count(), 3);
       assert.equal(await page.locator('.merge-list').evaluate((e) => e.scrollWidth > e.clientWidth), false);
@@ -273,14 +341,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await web.mouse.move(400, 200);
     await sleep(350);
     assert.deepEqual(await web.locator('.activity-heading strong').allTextContents(),
-      ['Needs You · 1', 'Pending Merge · 2', 'Unread · 2', 'Merged · 1']);
+      ['Needs You · 1', 'Unread · 4', 'Unmerged · 2', 'Merged · 1']);
     await web.locator('.wm-pending-pop').screenshot({path:path.join(dir,'activity-dark.png')});
     await web.close();
-    // Mark all belongs to Unread. Other groups keep both their row and their dot.
+    // Reading all completions clears every blue dot, leaving the two Git rows.
     await win.locator('.activity-heading button').click();
     await win.locator('.unread-result').first().waitFor({state:'detached'});
-    assert.equal(await win.locator('.merge-list .activity-dot').count(), 2);
-    assert.equal(await bell.locator('strong').innerText(), '3');
+    assert.equal(await win.locator('.merge-list .merge-row').count(), 2);
+    assert.equal(await bell.locator('strong').innerText(), '1');
     for (const p of [win, phone]) {
       await p.locator('.merge-list .merge-row').filter({ hasText: '会话终端' }).click();
       await p.locator('.session-header [data-git=pending]').waitFor({ timeout: 5000 });
@@ -320,12 +388,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     assert.equal(await phone.locator('.session-meta .topic-git>span').evaluate(el => el.scrollWidth > el.clientWidth), false);
     await phone.screenshot({path: path.join(dir, 'mobile-session-small.png'), animations:'disabled'});
     await phone.setViewportSize({ width: 390, height: 844 });
-    // Two more projects bring the total to 20 sessions. Read the new completions before testing Git state changes.
+    // Cross the virtual list threshold before toggling the Done filter again.
     for (const name of ['Website', 'SDK']) {
       const workdir = path.join(dir, name);
       fs.mkdirSync(workdir);
       const project = await api(base, '/v1/projects', { name: 'Cala Test ' + name, workdir, space_id: 'personal' });
-      for (let i = 0; i < 7; i++)
+      for (let i = 0; i < 25; i++)
         await api(base, '/v1/topics/start', {
           project_id: project.id,
           title: name + ' 无代码变更的方案讨论 ' + i,
@@ -335,30 +403,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     let board;
     for (let i = 0; i < 100; i++) {
       board = await snapshot();
-      if (board.tasks.filter((t) => t.status === 'completed').length === 19) break;
+      if (board.tasks.filter((t) => t.status === 'completed').length === 55) break;
       await sleep(200);
     }
-    assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 19);
-    await win.getByRole('button', { name: '动态 · 17', exact: true }).waitFor();
+    assert.equal(board.tasks.filter((t) => t.status === 'completed').length, 55);
+    await win.getByRole('button', { name: '动态 · 51', exact: true }).waitFor();
     const newResults = board.tasks.filter(t => t.title.includes('无代码变更的方案讨论'));
-    assert.equal(newResults.length, 14);
+    assert.equal(newResults.length, 50);
     await api(base, '/v1/tasks/read', Object.fromEntries(newResults.map(t => [t.id, t.unread_event])));
-    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 1', exact: true }).waitFor();
     git(repo, 'merge', '-q', '--ff-only', 'origin/main');
     git(repo, 'merge', '-q', '--no-edit', git(a, 'rev-parse', 'HEAD'));
     await expectState(['unpushed', 'dirty', 'merged']);
     await win.locator('.session-header [data-git=unpushed]').waitFor();
     git(repo, 'push', '-q', 'origin', 'main');
     await expectState(['merged', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '动态 · 2', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 1', exact: true }).waitFor();
     await phone.locator('.session-header [data-git=merged]').waitFor();
     fs.writeFileSync(path.join(a, 'terminal.txt'), 'another change');
     await expectState(['dirty', 'dirty', 'merged']);
-    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor();
+    await win.getByRole('button', { name: '动态 · 1', exact: true }).waitFor();
     const other = board.tasks.find((t) => t.title.startsWith('SDK '));
     fs.writeFileSync(path.join(other.worktree, 'new.txt'), 'pending');
-    await win.getByRole('button', { name: '动态 · 4', exact: true }).click({ timeout: 25000 });
-    await win.locator('.merge-list .merge-row').filter({ hasText: other.title }).click();
+    await win.getByRole('button', { name: '动态 · 1', exact: true }).click();
+    await win.locator('.merge-list .merge-row').filter({ hasText: other.title }).click({ timeout: 25000 });
     await win.locator('.session-header [data-git=dirty]').waitFor();
     await win.locator('.session-context').filter({ hasText: other.title }).waitFor();
     await win.getByRole('heading', { name: 'hello', exact: true }).waitFor();
@@ -385,11 +453,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await bell.click();
     await win.locator('.wm-pending-item').click();
     await win.locator('.session-request .chat-review-actions button').first().click();
-    await win.getByRole('button', { name: '动态 · 3', exact: true }).waitFor({ timeout: 15000 });
+    await bell.locator('strong').waitFor({ state: 'detached', timeout: 15000 });
     await win.emulateMedia({ reducedMotion: 'reduce' });
     await win.evaluate(() => localStorage.setItem('cala.workspace.theme', 'dark'));
     await win.reload();
-    await win.getByRole('button', { name: '动态 · 3', exact: true }).click();
+    await win.getByRole('button', { name: '动态', exact: true }).click();
     await win.locator('.merge-list').waitFor();
     assert.equal(await win.locator('.wm-pending-item').count(), 0);
     await win.screenshot({
@@ -397,6 +465,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       clip: { x: 0, y: 0, width: 1440, height: 340 },
     });
     await win.keyboard.press('Escape');
+    const doneList = win.locator('.stage-column[data-stage=SHIPPED] .stage-cards');
+    const visibleTopic = () => doneList.evaluate(list => {
+      const top = list.getBoundingClientRect().top;
+      return [...list.children].find(row => row.getBoundingClientRect().bottom > top)?.dataset.readingId;
+    });
+    await doneList.evaluate(list => list.scrollTop = list.scrollHeight / 2);
+    await sleep(400);
+    const previous = await visibleTopic();
+    assert.ok(previous);
+    await gitFilter.click();
+    assert.equal(await doneList.locator(':scope > [data-reading-id]').count(), 3);
+    assert.equal(await doneList.evaluate(list => list.scrollTop), 0);
+    await gitFilter.click();
+    await sleep(400);
+    assert.equal(await visibleTopic(), previous);
+    await win.mouse.move(400, 200);
+    await checkHeadings('dark-reset');
+    await gitFilter.click();
+    await win.mouse.move(400, 200);
+    await checkHeadings('dark-filtered');
+    await gitFilter.click();
     await win.locator('.wm-config-btn').click();
     await win.locator('.wm-config-pop').waitFor();
     await win.screenshot({
@@ -409,7 +498,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await phone.locator('.session-page .session-back').first().tap();
     await phone.locator('.mobile-attention .merge-list .merge-row:first-of-type').waitFor();
     assert.equal(await phone.locator('.mobile-request').count(), 0);
-    await phone.screenshot({ path: path.join(dir, 'phone-light.png') });
+    await sleep(400);
+    await phone.screenshot({ path: path.join(dir, 'phone-light.png'), animations: 'disabled' });
+    await phone.locator('[data-tab=projects]').tap();
+    await phone.locator('.mobile-project-stats').first().waitFor();
+    assert.equal(await phone.locator('.mobile-project .activity-dot').count(), 0);
+    await phone.screenshot({ path: path.join(dir, 'phone-projects.png'), animations: 'disabled' });
     console.log('PASS');
   } catch (e) {
     if (win) await win.screenshot({ path: path.join(dir, 'failure.png') });

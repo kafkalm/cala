@@ -279,6 +279,14 @@ test('merge queue counts shared checkouts once, across projects, after execution
   tasks.unshift({ id: 'newest', topic_id: '0', timing: { finished_at: 42 } });
   const index = indexBoard({ projects: fixture().projects, topics, tasks } as Snapshot);
   const queue = mergeQueue(index);
+  assert.deepEqual(index.cards.filter(card => card.unmerged).map(card => card.id), ['0', '1', '2']);
+  assert.equal(index.counts.get('a')?.merge, 1);
+  assert.equal(index.counts.get('b')?.merge, 2);
+  const activity = activityGroups(index, []);
+  assert.equal(activity.count, 0);
+  assert.equal(activity.empty, false);
+  assert.deepEqual(activity.merges, queue.pending);
+  assert.deepEqual(activity.uncertain, queue.uncertain);
   assert.deepEqual(
     queue.pending.map((item) => [item.taskId, item.project]),
     [
@@ -291,11 +299,7 @@ test('merge queue counts shared checkouts once, across projects, after execution
     queue.merged.map((item) => item.topicId),
     ['3'],
   );
-  assert.deepEqual(
-    activityGroups(index, []).merges.map((item) => item.topicId),
-    ['0', '2', '1'],
-  );
-  assert.equal(index.counts.get('b')?.merge, 2);
+  assert.deepEqual(queue.uncertain.map(item => item.topicId), ['4']);
   assert.equal(queue.checking, true);
 });
 
@@ -457,7 +461,7 @@ test('activity groups completed results per task and skips archived or internal 
   assert.equal(index.counts.get('a')?.unread, 2);
 });
 
-test('Activity keeps a completion in only its highest priority group across merge and read', () => {
+test('Activity counts unread sessions independently of Git and keeps read Topics discoverable', () => {
   const snapshot = {
     projects: [{ id: 'a', name: 'Alpha' }],
     topics: [{ id: 'one', project_id: 'a', title: 'Topic', status: 'done', git: { state: 'pending' } }],
@@ -471,14 +475,22 @@ test('Activity keeps a completion in only its highest priority group across merg
   assert.equal(pending.count, 2);
   assert.equal(pending.needsYou.length, 0);
   assert.equal(pending.merges[0].taskId, 'new');
-  assert.equal(pending.merges[0].title, 'Changes');
-  assert.equal(pending.merges[0].topic, 'Topic');
+  assert.equal(pending.merges[0].title, 'Topic');
   assert.ok(pending.hasUnread('new'));
-  assert.deepEqual(pending.unread.map(item => item.taskId), ['older']);
+  assert.deepEqual(pending.unread.map(item => item.taskId), ['older', 'new']);
+  delete snapshot.tasks[0].unread_event;
+  delete snapshot.tasks[1].unread_event;
+  const cleared = groups();
+  assert.equal(cleared.count, 0);
+  assert.equal(cleared.empty, false);
+  assert.deepEqual(cleared.merges, pending.merges);
+  snapshot.tasks[0].unread_event = 10;
+  snapshot.tasks[1].unread_event = 20;
   snapshot.topics[0].git = { state: 'merged' };
   const merged = groups();
   assert.equal(merged.count, 2);
-  assert.equal(merged.merged.length, 0);
+  assert.equal(merged.merged.length, 1);
+  assert.equal(merged.merges.length, 0);
   assert.equal(merged.unread.length, 2);
   delete snapshot.tasks[1].unread_event;
   const read = groups();

@@ -1,8 +1,9 @@
 import { useState, type ComponentProps, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { uiText as t } from '../../i18n';
+import { isUnmerged } from '../spaces/boardModel';
 import type { useWorkspace } from '../spaces/useWorkspace';
-import { gitPresentation, NotificationContext } from './MergeQueue';
+import { gitPresentation, NotificationContext, UnmergedIcon } from './MergeQueue';
 
 export type Activity = ReturnType<typeof useWorkspace>['activity'];
 
@@ -60,12 +61,12 @@ export function ActivityResults({
   open: (item: { topicId: string; taskId: string }, trigger: HTMLElement) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const { merges, merged, unread, checking } = activity;
+  const { merges, uncertain, merged, unread, checking } = activity;
   function gitRow(item: Activity['merges'][number]) {
     const presentation = gitPresentation(item.git);
     if (!presentation) return null;
-    const { Icon, text, branch } = presentation;
-    const status = item.git.state === 'pending' ? t('activityMerge', { branch }) + presentation.suffix : text;
+    const { text } = presentation;
+    const Icon = isUnmerged(item.git) ? UnmergedIcon : presentation.Icon;
     return (
       <ActivityRow
         key={item.taskId}
@@ -73,30 +74,29 @@ export function ActivityResults({
         readingId={item.topicId}
         title={item.title}
         project={item.project}
-        topic={item.topic}
         device={item.device}
         icon={<Icon size={16} />}
-        unread={activity.hasUnread(item.taskId)}
-        status={status}
+        status={text}
         open={(trigger) => open(item, trigger)}
       />
     );
   }
 
+  function gitGroup(title: string, items: Activity['merges'], className: string, expanded: boolean) {
+    if (!items.length) return null;
+    return (
+      <details className={'activity-section ' + className} open={expanded}>
+        <summary className="activity-heading">
+          <strong>{title} · {items.length}</strong>
+          <ChevronDown size={15} aria-hidden="true" />
+        </summary>
+        {items.map(gitRow)}
+      </details>
+    );
+  }
+
   return (
     <>
-      {(merges.length > 0 || checking) && (
-        <section className="activity-section merge-list">
-          <div className="activity-heading">
-            <strong>
-              {t('pendingMerge')}
-              {merges.length > 0 && ' · ' + merges.length}
-            </strong>
-          </div>
-          {merges.map(gitRow)}
-          {checking && <p role="status">{t('gitChecking')}</p>}
-        </section>
-      )}
       {unread.length > 0 && (
         <section className="activity-section">
           <div className="activity-heading">
@@ -131,17 +131,10 @@ export function ActivityResults({
           ))}
         </section>
       )}
-      {merged.length > 0 && (
-        <details className="activity-section activity-merged">
-          <summary className="activity-heading">
-            <strong>
-              {t('gitMerged')} · {merged.length}
-            </strong>
-            <ChevronDown size={15} aria-hidden="true" />
-          </summary>
-          {merged.map(gitRow)}
-        </details>
-      )}
+      {gitGroup(t('gitUnmerged'), merges, 'merge-list', true)}
+      {gitGroup(t('gitUnknown'), uncertain, 'activity-unknown', true)}
+      {checking && <p className="activity-section git-checking" role="status">{t('gitChecking')}</p>}
+      {gitGroup(t('gitMerged'), merged, 'activity-merged', false)}
     </>
   );
 }
