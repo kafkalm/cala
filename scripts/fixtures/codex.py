@@ -393,13 +393,22 @@ for line in sys.stdin:
         assert all(k.startswith('cala_') and v['kind']=='untrusted' and v['name']==k for k,v in entries.items())
         data={k.removeprefix('cala_'):json.loads(v['value']) for k,v in entries.items()}
         if 'recovery' in data:
-            responses = data['recovery']['responses']
-            if prompt == 'multi':
+            recovery = data['recovery']
+            messages, responses = recovery['messages'], recovery['responses']
+            assert recovery['hostRestarted'] and prompt not in messages
+            assert 'Later corrections take precedence' in prompt and 'Do not repeat completed actions' in prompt
+            if messages[0] == 'multi':
                 assert {r['method'] for r in responses} == {'item/commandExecution/requestApproval','item/fileChange/requestApproval'}
                 assert {r['answer']['decision'] for r in responses} == {'decline','accept'}
-            if prompt == 'question':
+            if messages[0] == 'question':
                 assert responses[0]['method']=='item/tool/requestUserInput' and 'Blue' in str(responses)
+            if messages[0] == 'fixture-recovery':
+                assert all(message not in prompt for message in messages)
+                complete(turn, text=json.dumps(messages))
+                continue
             complete(turn)
+            continue
+        if prompt == 'fixture-recovery':
             continue
         if guide.startswith('Answer only the side question'):
             assert standalone and 'question' not in data
@@ -702,6 +711,12 @@ for line in sys.stdin:
             complete(turn, text='Burst complete')
             continue
         respond(req, {'turnId':turn})
+        if prompt == 'fixture-recovery':
+            # Only the first accepted steer reached the native transcript.
+            if params['input'][0]['text'] == 'frontend allowed':
+                event('item/started', {'threadId':thread,'turnId':turn,'item':{
+                    'id':'echo','type':'userMessage','content':params['input']}})
+            continue
         if '把 Tide 本周的改动整理成一页周报。' in prompt:
             assert '单独列出来' in params['input'][0]['text']
             cli('bot','progress','Tide 周报','已整理改动','--completed','9','--total','9')

@@ -250,12 +250,12 @@ for line in sys.stdin:
             if limited and (reset is None or reset>time.time()):
                 send({'type':'rate_limit_event','session_id':session,'rate_limit_info':{'status':'rejected','resetsAt':reset,'rateLimitType':'five_hour'}})
                 finish(failed=True,text='Fixture usage limit');continue
-        if prompt=='approve' and '\nCala data: ' in guide:
+        if prompt.startswith('Resume the interrupted task after a Cala host restart.'):
             data=json.loads(guide.split('\nCala data: ',1)[1])
-            if 'recovery' in data:
-                assert data['recovery']['responses'][0]['answer']
-                finish()
-                continue
+            assert data['recovery']['messages']==['approve']
+            assert data['recovery']['responses'][0]['answer']
+            finish()
+            continue
         if prompt=='hold compact':
             hold_compact=True
         if prompt=='/compact':

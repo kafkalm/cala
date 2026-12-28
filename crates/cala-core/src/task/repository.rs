@@ -392,16 +392,19 @@ impl Repository<'_> {
             "UPDATE tasks SET status='running',reply_review=NULL,unread_event=NULL WHERE id=?1",
             [id],
         )?;
+        let message = reply.unwrap_or(&prompt);
+        let mut started = json!({"prompt":message,"resumed":provider.is_some()});
+        if let Some(input) = &first_reply {
+            // Keep the displayed reply separate from the full input needed on restart.
+            started["input"] = json!(input);
+        }
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
-            params![
-                id,
-                json!({"prompt":reply.unwrap_or(&prompt),"resumed":provider.is_some()}).to_string()
-            ],
+            params![id, started.to_string()],
         )?;
         Ok((
             workdir,
-            first_reply.unwrap_or_else(|| reply.unwrap_or(&prompt).to_owned()),
+            first_reply.unwrap_or_else(|| message.to_owned()),
             access,
             provider,
         ))

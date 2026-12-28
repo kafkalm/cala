@@ -355,6 +355,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         running=start_task('hold')
         active(running)
         saved=request('/v1/tasks/'+running)['session']
+        steered=start_task('fixture-recovery')
+        active(steered)
+        updates=['frontend allowed','backend still blocked']
+        for update in updates:
+            request('/v1/tasks/'+steered+'/reply',{'prompt':update})
         question=start_task('question')
         wait(question,'needs_input')
         question_id=pending(question)[0]['id']
@@ -372,6 +377,21 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert pending(interrupted)[0]['id']==stale
         resumed=wait(running)['session']
         assert (resumed['id'],resumed['native_session_id'])==(saved['id'],saved['native_session_id'])
+        wait(steered)
+        history=request('/v1/events?task_id='+steered)['events']
+        assert [e['kind'] for e in history if e['kind'] in ('started','message.steered')]==[
+            'started','message.steered','message.steered']
+        echoes=[e['payload']['params']['item']['content'][0]['text'] for e in history
+                if e['payload'].get('method')=='item/started'
+                and e['payload']['params']['item']['type']=='userMessage']
+        assert echoes==updates[:1]
+        result=next(e['payload']['summary'] for e in history if e['kind']=='completed')
+        assert json.loads(result)==['fixture-recovery',*updates]
+        request('/v1/tasks/'+steered+'/reply',{'prompt':'fresh turn'})
+        wait(steered)
+        history=request('/v1/events?task_id='+steered)['events']
+        assert [e['payload']['summary'] for e in history if e['kind']=='completed']==[result,'Fixture completed']
+        print('PASS: recovery preserves echoed and unconsumed steers as ordered context')
         assert request('/v1/tasks/'+question)['status']=='needs_input'
         answer(multi,multi_ids[0],{'kind':'approval','action_id':'decline'})
         assert [r['id'] for r in pending(multi)]==multi_ids[1:]

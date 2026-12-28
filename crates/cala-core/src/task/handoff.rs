@@ -16,6 +16,7 @@ pub(crate) struct Switch {
 }
 
 pub(crate) type Work = (String, String, String, Option<String>);
+pub(super) const SWITCH_PROMPT: &str = "Continue the original task from the recorded progress. Verify any interrupted operation before repeating it.";
 
 impl Repository<'_> {
     pub fn switch_status(&self, id: &str, request_id: &str) -> rusqlite::Result<Option<Value>> {
@@ -95,7 +96,7 @@ impl Repository<'_> {
         } else {
             AgentKind::parse(&change.agent)?.default_mode()
         };
-        let prompt=change.prompt.as_deref().unwrap_or("Continue the original task from the recorded progress. Verify any interrupted operation before repeating it.");
+        let prompt = change.prompt.as_deref().unwrap_or(SWITCH_PROMPT);
         tx.execute(
             "UPDATE session_switches SET state='superseded' WHERE task_id=? AND state IN ('prepared','injected')",
             [id],
@@ -638,6 +639,8 @@ mod tests {
         let (_, prompt, _, provider) = db.tasks().claim(id, Some("Use blue"), false).unwrap();
         assert_eq!(prompt, "Original goal\n\nUse blue");
         assert!(provider.is_none());
+        let (work, _) = db.tasks().recovery_work(id).unwrap();
+        assert_eq!(work.1, prompt);
     }
 
     #[test]
