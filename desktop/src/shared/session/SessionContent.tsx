@@ -1,3 +1,4 @@
+import {NativeAgents,type SubagentViewOptions} from './NativeAgents';
 import {speedLabel} from '../topics/ModelSpeed';
 import {WorkingTime} from '../WorkingTime';
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
@@ -13,7 +14,7 @@ import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,isPicture,linkChatPaths,renderFileLinks} from './fileLinks';
-import {messageBlocks} from './messageBlocks';
+import {copyAnswer,messageBlocks,type AutomationTitles} from './messageBlocks';
 import {revealReply,type ReplyReveal} from './replyReveal';
 import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
@@ -23,10 +24,10 @@ import {Popover} from '@base-ui/react/popover';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {CalendarClock,Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function LinkActions({link,open,close,keep,leave}:{
   link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
@@ -168,9 +169,10 @@ function MarkdownProse({text,reveal,...props}:ContentProps&{text:string;reveal?:
     </Tooltip.Portal>
   </Tooltip.Root>}</>;
 }
-export function Markdown({text,assistant,reveal,...props}:ContentProps&{text:string;assistant?:boolean;reveal?:boolean}){
- const blocks=useMemo(()=>messageBlocks(text,assistant),[text,assistant]);
+export function Markdown({text,assistant,reveal,automationTitles,...props}:ContentProps&{text:string;assistant?:boolean;reveal?:boolean;automationTitles?:AutomationTitles}){
+ const blocks=useMemo(()=>messageBlocks(text,assistant,automationTitles),[text,assistant,automationTitles,currentLocale()]);
  return <div className="markdown-content">{blocks.map((block,i)=>{
+   if(block.type==='automation')return <div key={i} className="session-receipt automation-receipt"><CalendarClock size={16}/><span>{block.title}</span></div>;
    if(block.type==='visual')return <Visualization key={i+('path' in block?block.path:'')} block={block} loadFile={props.loadFile}/>;
    if(block.type==='code')return <RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>;
    return <MarkdownProse key={i} text={block.text} reveal={reveal} {...props}/>;
@@ -410,7 +412,7 @@ function TurnExecution({execution,children,earlierBefore,loadEarlier,...props}:C
       {startedAt&&finishedAt&&<div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>}
       {steps.map(step=>{
         if(step.kind==='activity'||step.kind==='diff')return <ActivityStep key={step.id} entry={step}/>;
-        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
+        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant automationTitles={step.automationTitles} imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
         if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
         const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
           step.title||step.text;
@@ -480,13 +482,13 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
   async function copy(){
     if(state==='pending')return;
     setState('pending');
-    try{await copyText(text);setState('copied')}catch{setState('copyFailed')}
+    try{await copyText(user?text:copyAnswer(text,entry.automationTitles));setState('copied')}catch{setState('copyFailed')}
   }
   const message=<article tabIndex={user&&!holdToCopy?-1:undefined}
     data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
-    <Markdown assistant={!user} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
+    <Markdown assistant={!user} automationTitles={entry.automationTitles} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
@@ -549,7 +551,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='subagents'?<NativeAgents entryId={entry.id} rows={entry.subagents!} settled={entry.subagentsSettled} working={working} options={props.subagents} renderMarkdown={(text)=><Markdown assistant text={text} {...props}/>}/>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}

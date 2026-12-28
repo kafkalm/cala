@@ -308,3 +308,35 @@
 .discussion-roster strong {margin-right:auto;font-weight:550}
 .ios-app .discussion-sheet .discussion-start {font-size:var(--type-title);margin-top:12px;min-height:50px;border-radius:14px;flex:none}
 .discussion-sheet .discussion-standards strong {display:none}
+
+.ios-app .native-agents {background:var(--card);border-color:var(--nav-edge)}
+.ios-app .native-agents-toolbar {background:transparent}
+.ios-app .native-agents-filters {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.ios-app .native-agents-list[data-large=true] {max-height:44dvh}
+.ios-app .native-agents-search {background:var(--ios-fill);border-color:transparent}
+.ios-app .native-agent-sheet {
+  width:min(100%,520px);max-height:88dvh;display:flex;flex-direction:column;pointer-events:auto;
+  background:var(--card);color:var(--text-main);border:none;border-radius:26px 26px 0 0;
+  padding:0 20px calc(16px + env(safe-area-inset-bottom));outline:none;
+}
+.ios-app .native-agent-sheet .usage-grabber {margin-bottom:10px}
+.ios-app .native-agent-sheet-head {
+  display:flex;align-items:center;gap:8px;min-height:44px;margin-bottom:10px;
+}
+.ios-app .native-agent-sheet-title {
+  margin:0;flex:1;min-width:0;font-size:18px;line-height:24px;font-weight:600;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.ios-app .native-agent-sheet-controls {display:flex;align-items:center;gap:6px;flex:none}
+.ios-app .native-agent-sheet-controls button {
+  display:grid;place-items:center;width:36px;height:36px;border-radius:50%;
+  background:var(--ios-fill);color:var(--text-main);
+}
+.ios-app .native-agent-sheet-controls button:disabled {opacity:.35}
+.ios-app .native-agent-sheet-scroll {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px}
+.ios-app .native-agent-sheet-footer {flex:none;padding-top:10px;border-top:1px solid var(--seam)}
+.ios-app .native-agent-sheet .native-agent-disclosure {background:var(--canvas);border-color:transparent}
+.ios-app .native-agent-sheet .native-agent-disclosure summary {min-height:44px}
+.ios-app .native-agent-sheet .native-agent-pane-result-head .native-agent-icon-btn {display:none}
+.ios-app .native-agent-sheet .native-agent-copy-full {background:var(--ios-fill)}
+.ios-app .native-agents button.native-agent-row .native-agent-model {display:none}

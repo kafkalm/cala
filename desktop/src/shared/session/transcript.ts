@@ -15,10 +15,40 @@ export type TaskAttention = {
 export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;fork_from?:string;fork_at?:number;completed_event?:number;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
+export interface NativeAgentTurn {
+  round:number;
+  prompt?:string;
+  message?:string;
+  status:NativeAgent['status'];
+  startedAt?:string;
+  finishedAt?:string;
+  durationMs?:number;
+}
+export interface NativeAgent {
+  id:string;
+  agent:string;
+  name?:string;
+  role?:string;
+  model?:string;
+  prompt?:string;
+  liveNote?:string;
+  message?:string;
+  status:'running'|'completed'|'failed'|'interrupted'|'unknown';
+  startedAt?:string;
+  finishedAt?:string;
+  durationMs?:number;
+  continued?:boolean;
+  round?:number;
+  previous?:NativeAgentTurn[];
+  sourceEvents?:number[];
+}
 export interface ChatEntry {
+  subagents?:NativeAgent[];
+  subagentsSettled?:boolean;
   agent?:string;
   workingSince?:number;
   generated?:boolean;
+  automationTitles?:ReadonlyMap<string,string>;
   children?:string[];
   interruptedMs?:number;
   pendingReply?:boolean;
@@ -31,7 +61,7 @@ export interface ChatEntry {
   execution?:{steps:ChatEntry[];workedMs?:number;startedAt?:string;finishedAt?:string};
   attachments?:{path:string;name:string}[];
   imageEvent?:number|null;
-  completionEvent?:number;sourceEvent?:number;id:string;kind:'children'|'user'|'assistant'|'change'|'context'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
+  completionEvent?:number;sourceEvent?:number;id:string;kind:'subagents'|'children'|'user'|'assistant'|'change'|'context'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
 }
 
@@ -175,6 +205,23 @@ export function needsReplyStart(events:SessionEvent[]){
   return false;
 }
 
+function claudeStepNote(block:any){
+  if(block.type==='tool_use'){
+    const input=block.input||{};
+    if(input.command)return toolTitle(input.command);
+    if(input.file_path){
+      const file=String(input.file_path).split(/[/\\]/).at(-1)||input.file_path;
+      const prefix=['Edit','Write','MultiEdit'].includes(block.name)?uiText('changes'):uiText('toolRead');
+      return prefix+' '+file;
+    }
+    if(input.pattern||input.query)return uiText('search')+' '+(input.pattern||input.query);
+    return block.name;
+  }
+  if(block.type==='text'&&typeof block.text==='string'){
+    return block.text.split(/\r?\n/).map((line:string)=>line.trim()).find(Boolean);
+  }
+}
+
 // Provider events update stable entries rather than appending every streaming chunk.
 export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=false):ChatEntry[]{
   // Updating an existing key preserves the row's position during streaming.
@@ -194,6 +241,68 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
   let question:ChatEntry|undefined;
   let piTool:string|undefined,legacySummary:string|undefined;
   let applied:SessionChoice|undefined;
+  const nativeAgents=new Map<string,NativeAgent>();
+  const backgroundAgents=new Map<string,NativeAgent>();
+  const claudeAgentIds=new Map<string,string>();
+  let nativeGroup:NativeAgent[]|undefined;
+  let nativeEntry:ChatEntry|undefined;
+  function touchAgent(row:NativeAgent){
+    row.startedAt??=source.created_at;
+    if(!row.sourceEvents)row.sourceEvents=[source.id];
+    else if(row.sourceEvents.at(-1)!==source.id)row.sourceEvents.push(source.id);
+  }
+  function settleAgent(row:NativeAgent,status:NativeAgent['status'],durationMs?:number){
+    row.status=status;
+    if(status!=='running'){
+      delete row.liveNote;
+      row.finishedAt??=source.created_at;
+      if(durationMs!==undefined&&Number.isFinite(durationMs))row.durationMs=durationMs;
+      backgroundAgents.delete(row.id);
+    }else{
+      delete row.finishedAt;
+      delete row.durationMs;
+    }
+  }
+  function subagent(id:string,options?:{resume?:string;backgroundUpdate?:boolean}){
+    const bg=options?.backgroundUpdate?backgroundAgents.get(id):undefined;
+    if(bg&&!nativeGroup?.includes(bg)){
+      touchAgent(bg);
+      return bg;
+    }
+    const resumeId=options?.resume?claudeAgentIds.get(options.resume)??options.resume:undefined;
+    const previous=nativeAgents.get(id)??(resumeId?nativeAgents.get(resumeId):undefined);
+    if(previous&&nativeGroup?.includes(previous)){
+      touchAgent(previous);
+      return previous;
+    }
+    // A follow-up reuses identity and model without inheriting the previous turn's prompt or reply.
+    const priorHistory:NativeAgentTurn[]|undefined=previous?[
+      ...(previous.previous??[]),
+      {
+        round:previous.round??1,
+        prompt:previous.prompt,
+        message:previous.message,
+        status:previous.status,
+        startedAt:previous.startedAt,
+        finishedAt:previous.finishedAt,
+        durationMs:previous.durationMs,
+      },
+    ]:undefined;
+    const row:NativeAgent=previous
+      ?{id,agent,name:previous.name,role:previous.role,model:previous.model,status:'unknown',continued:true,round:(previous.round??1)+1,previous:priorHistory}
+      :{id,agent,status:'unknown',round:1};
+    touchAgent(row);
+    nativeAgents.set(id,row);
+    if(options?.resume)claudeAgentIds.set(options.resume,id);
+    if(!nativeGroup){
+      nativeGroup=[];
+      put({id:'subagents-'+source.id,kind:'subagents',text:'',subagents:nativeGroup});
+      nativeEntry=entries.get('subagents-'+source.id);
+    }
+    nativeGroup.push(row);
+    return row;
+  }
+  const automationTitles=new Map<string,string>();
   const browserDeltas=new Map<string,string>();
   let browserMessage='';
   function put(entry:ChatEntry,streaming=false){
@@ -207,6 +316,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     }
     if(entry.kind==='assistant'){
       entry.agent=agent;
+      if(entry.text.includes('\uE200genui'))entry.automationTitles=new Map(automationTitles);
       entry.imageEvent=streaming?null:source.id;
     }
     if(entry.kind==='user'||entry.kind==='assistant')entry.sentAt=source.created_at;
@@ -343,6 +453,46 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
               }))}};
           }
         }
+        else if(item.type==='subAgentActivity'){
+          if(item.agentPath==='/root'||!item.agentThreadId)continue;
+          const backgroundUpdate=item.kind==='completed'||item.kind==='interrupted';
+          const row=subagent(item.agentThreadId,{backgroundUpdate});
+          const cleanName=item.agentPath?.replace(/^\/root\//,'');
+          if(cleanName)row.name=cleanName;
+          if(item.model)row.model=[item.model,item.reasoningEffort].filter(Boolean).join(' · ');
+          if(item.kind==='started'||item.kind==='interacted'){
+            if(row.status!=='running')delete row.message;
+            settleAgent(row,'running');
+          }
+          else if(item.kind==='completed'||item.kind==='interrupted')settleAgent(row,item.kind);
+        }
+        else if(item.type==='collabAgentToolCall'){
+          // A completed spawn or wait is not a completed child. Only its own state settles it.
+          const states=item.agentsStates??{};
+          const targets=new Set<string>([...(item.receiverThreadIds??[]),...Object.keys(states)]);
+          if(!targets.size&&item.tool==='spawnAgent'&&item.status==='failed'){
+            put({id:'tool-'+key,kind:'activity',title:uiText('subagent'),text:item.prompt||'',status:'failed'});
+          }
+          const startsWork=item.tool==='spawnAgent'||item.tool==='followupTask'||item.tool==='sendInput';
+          for(const target of targets){
+            if(target===params.threadId)continue;
+            const row=subagent(target,{backgroundUpdate:!startsWork}),state=states[target];
+            if(item.model)row.model=[item.model,item.reasoningEffort].filter(Boolean).join(' · ');
+            if(startsWork){
+              if(item.prompt)row.prompt=item.prompt;
+              delete row.message;
+              settleAgent(row,item.status==='failed'?'failed':item.status==='interrupted'?'interrupted':'running');
+            }
+            if(state?.message)row.message=state.message;
+            switch(state?.status){
+              case 'running':case 'pendingInit':settleAgent(row,'running');break;
+              case 'completed':settleAgent(row,'completed');break;
+              case 'errored':case 'notFound':settleAgent(row,'failed');break;
+              case 'shutdown':case 'interrupted':if(row.status!=='completed')settleAgent(row,'interrupted');break;
+            }
+            if(item.tool==='closeAgent'&&item.status==='completed'&&row.status==='running')settleAgent(row,'interrupted');
+          }
+        }
         else if(item.type==='fileChange'&&!entries.has('diff-'+turn))put({id:'tool-'+key,kind:'diff',text:'',files:(item.changes||[]).map((c:any)=>({path:c.path,diff:c.diff||''}))});
         else if(item.type==='imageGeneration'){
           const id='image-'+key,path=item.path||item.outputPath;
@@ -352,6 +502,13 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
             sentAt:entries.get(id)?.sentAt??event.created_at});
         }
         else if(!['userMessage','fileChange'].includes(item.type)){
+          if(item.type==='mcpToolCall'&&item.tool?.startsWith('automations.')){
+            const result=item.result?.structuredContent;
+            const data=result?.structuredContent??result;
+            for(const card of data?.automations??[data?.automation]){
+              if(card?.id&&typeof card.title==='string')automationTitles.set(card.id,card.title);
+            }
+          }
           const previous=entries.get('tool-'+key);
           put({id:'tool-'+key,kind:'activity',title:item.command?toolTitle(item.command,item.commandActions?.[0]):item.tool||item.query||previous?.title||item.type,
             action:item.commandActions?.[0]?.type??previous?.action,command:item.command||previous?.command,text:item.aggregatedOutput??item.result?.content?.filter((b:any)=>b.type==='text').map((b:any)=>b.text).join('\n')??previous?.text??'',status:item.status==='failed'||item.exitCode>0?'failed':done?'completed':'running'});
@@ -359,7 +516,29 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
         }
       }else if(method==='claude/event'){
         const frame=params.event||{},blocks=frame.message?.content||[],message='claude-'+turn+'-'+(frame.message?.id||'message');
-        if(frame.type==='stream_event'){
+        // Nested messages belong to Claude's Agent tool, never to the parent reply.
+        if(frame.parent_tool_use_id){
+          const row=subagent(frame.parent_tool_use_id,{backgroundUpdate:true});
+          if(frame.type==='assistant'){
+            const part=blocks.findLast((b:any)=>b.type==='tool_use'||b.type==='text');
+            const note=part&&claudeStepNote(part);
+            if(note)row.liveNote=note;
+          }
+          if(row.status==='unknown')settleAgent(row,'running');
+          continue;
+        }
+        if(frame.type==='system'&&frame.tool_use_id&&(nativeAgents.has(frame.tool_use_id)||backgroundAgents.has(frame.tool_use_id)||frame.task_type==='local_agent')&&['task_started','task_progress','task_notification'].includes(frame.subtype)){
+          const row=subagent(frame.tool_use_id,{backgroundUpdate:true});
+          if(frame.description&&!row.name)row.name=frame.description;
+          if(frame.subtype!=='task_notification'){
+            const note=frame.summary||frame.last_tool_name;
+            if(note)row.liveNote=note;
+            settleAgent(row,'running');
+          }else{
+            if(frame.summary)row.message=frame.summary;
+            settleAgent(row,frame.status==='completed'?'completed':frame.status==='failed'?'failed':'interrupted',frame.usage?.duration_ms);
+          }
+        }else if(frame.type==='stream_event'){
           const e=frame.event||{};if(e.delta?.type==='text_delta')append('claude-stream-'+turn,e.delta.text);
         }else if(frame.type==='assistant'){
           const stream='claude-stream-'+turn;
@@ -369,13 +548,34 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
           content(blocks,message);
           for(const b of blocks.filter((b:any)=>b.type==='tool_use')){
             const input=b.input||{};
-            if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
+            if(b.name==='Agent'||b.name==='Task'){
+              const row=subagent(b.id,{resume:input.resume});
+              if(input.description)row.name=input.description;
+              else if(input.subagent_type&&!row.name)row.name=input.subagent_type;
+              if(input.subagent_type&&input.subagent_type!==row.name)row.role=input.subagent_type;
+              if(input.prompt)row.prompt=input.prompt;
+              if(input.model)row.model=input.model;
+              settleAgent(row,'running');
+            }else if(b.name==='TodoWrite')put({id:'plan-'+turn,kind:'plan',text:'',steps:(input.todos||[]).map((s:any)=>({step:s.content,status:s.status}))});
             else if(['Edit','Write','MultiEdit'].includes(b.name)){
               const edits=input.edits||[input];put({id:b.id,kind:'diff',text:'',files:[{path:input.file_path||'',diff:edits.map((e:any)=>(e.old_string?e.old_string.split('\n').map((l:string)=>'-'+l).join('\n')+'\n':'')+(e.new_string??e.content??'').split('\n').map((l:string)=>'+'+l).join('\n')).join('\n')}]});
             }else put({id:b.id,kind:'activity',action:b.name==='Read'?'read':undefined,title:input.command?toolTitle(input.command):input.file_path?uiText('toolRead')+' '+input.file_path.split('/').at(-1):input.query||b.name,command:input.command,text:'',status:'running'});
           }
         }else if(frame.type==='user')for(const b of blocks.filter((b:any)=>b.type==='tool_result')){
-          const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text:typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n'),status:b.is_error?'failed':'completed'});
+          const text=typeof b.content==='string'?b.content:(b.content||[]).filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('\n');
+          if(nativeAgents.has(b.tool_use_id)||backgroundAgents.has(b.tool_use_id)){
+            const child=subagent(b.tool_use_id,{backgroundUpdate:true});
+            const agentId=frame.tool_use_result?.agentId??frame.tool_use_result?.agent_id;
+            if(agentId)claudeAgentIds.set(agentId,child.id);
+            if(frame.tool_use_result?.status!=='async_launched'){
+              if(text)child.message=text;
+              settleAgent(child,b.is_error?'failed':'completed',frame.tool_use_result?.totalDurationMs);
+            }else{
+              backgroundAgents.set(child.id,child);
+            }
+            continue;
+          }
+          const old=entries.get(b.tool_use_id);if(old?.kind==='activity')put({...old,text,status:b.is_error?'failed':'completed'});
           if(Array.isArray(b.content))content(b.content,b.tool_use_id);
         }
       }else if(method==='acp/event'){
@@ -465,6 +665,14 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
       question=undefined;
       partialTurn=false;
       turnRows.clear();
+      if(nativeEntry)nativeEntry.subagentsSettled=true;
+      if(event.kind==='completed'){
+        for(const child of nativeGroup??[])if(child.status==='running')backgroundAgents.set(child.id,child);
+      }else{
+        for(const child of nativeGroup??[])if(child.status==='running')settleAgent(child,event.kind==='interrupted'?'interrupted':'unknown');
+      }
+      nativeGroup=undefined;
+      nativeEntry=undefined;
       steers.length=0;
       pendingPrompt=undefined;
       startedAt=undefined;

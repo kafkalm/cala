@@ -33,6 +33,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
   const interaction = mobileInteraction(props);
   const session = useSession(props, {
     ...interaction,
+    subagentSheet: true,
     initialPosition,
     savePosition(node, stick) {
       readingAnchor.current = rememberPosition(node, key, stick);

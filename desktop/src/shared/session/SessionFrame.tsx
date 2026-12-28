@@ -7,6 +7,7 @@ import { Tooltip } from '@base-ui/react/tooltip';
 import { replyAction, replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
+import { NativeAgentInspector } from './NativeAgents';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import type { SearchHit } from '../navigation/useGoTo';
 import { renderedMatches } from '../../ui/textMatches';
@@ -51,7 +52,7 @@ import {
   LoaderCircle,
 } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
+import { Markdown, SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
 import type { SessionArtifact } from './transcript';
 import { absolute, batchFileChecks, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
@@ -143,6 +144,7 @@ type Interaction = {
   holdToCopy?: boolean;
   readOnlyFiles?: boolean;
   sideBySide?: boolean;
+  subagentSheet?: boolean;
   filePanel?: FilePanel;
   snapshotOnly?: boolean;
   multiline?: boolean;
@@ -332,8 +334,8 @@ export function useSession(
   const switches = side !== 'closed' && !toolsOpen;
   const showingSide = side === 'side' && !toolsOpen;
   const [childId,setChildId]=useState<string>();
+  const [inspecting,setInspecting]=useState<{entryId:string;agentId:string;order?:string[]}>();
   const child=expanded&&!toolsOpen&&side==='closed'&&childId?related?.tasks.find(t=>t.id===childId):undefined;
-  const parallel = !!child;
   const attachmentInput = useRef<HTMLInputElement>(null);
   const deliveryName = 'delivery.' + (hostId ? JSON.stringify([hostId, task.id]) : task.id);
   const deliveryKey = scopedKey(deliveryName);
@@ -384,6 +386,7 @@ export function useSession(
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(true);
+      setInspecting(undefined);
       setRestoredPanel(false);
       if (action !== 'tools') setToolRequest({ action });
     });
@@ -856,6 +859,7 @@ export function useSession(
     task.status !== 'queued';
   function showSide() {
     setChildId(undefined);
+    setInspecting(undefined);
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(!!sideBySide);
@@ -1199,6 +1203,17 @@ export function useSession(
     });
     return { receipts, messages };
   }, [requestRows, entries, asyncQuestion]);
+  const inspectedGroup = expanded && !toolsOpen && side === 'closed' && !child && inspecting
+    ? entries.find((row) => row.id === inspecting.entryId && row.kind === 'subagents')?.subagents
+    : undefined;
+  const inspected = inspectedGroup?.find((row) => row.id === inspecting!.agentId);
+  const parallel = !!child || !!inspected;
+  const loadEventDetails = useCallback((ids: number[]) => {
+    for (const id of ids) {
+      const row = events.find((e) => e.id === id);
+      if (row?.cacheDetail) void detail.current(row.id).catch((err) => setError(workspaceError(err)));
+    }
+  }, [events]);
   const displayStatus = boardTaskStatus(task);
   const status = displayStatus === 'completed'
       ? uiText(task.status === 'failed' ? 'taskFailed' : task.status === 'interrupted' ? 'interrupted' : 'sessionCompleted')
@@ -1257,10 +1272,12 @@ export function useSession(
               if (!target.closest('summary,button')) return;
               const step = target.closest<HTMLDetailsElement>('details[data-event-entry]');
               const duration = target.closest('.chat-duration');
-              if (duration || step) {
+              const nativeToggle = target.closest('.native-agents-header, .native-agent-row');
+              if (duration || step || nativeToggle) {
                 // Pause bottom-follow before a refresh can race the disclosure's layout.
                 const node = scroller.current!;
                 stick.current = false;
+                if (nativeToggle) return;
                 if (step?.open || duration?.getAttribute('aria-expanded') === 'true') {
                   requestAnimationFrame(() => {
                     stick.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 2 && !hasLater;
@@ -1300,8 +1317,22 @@ export function useSession(
               renderChildren={related && ((ids) => <ChildSessions ids={ids} tasks={related.tasks} selected={child?.id}
                 openTask={id=>{
                   if(!sideBySide||!expanded||side!=='closed'||(page.current?.clientWidth??0)<720)return related.openTask(id);
-                  resizeSession(()=>{setToolsOpen(false);setChildId(id)});
+                  resizeSession(()=>{setToolsOpen(false);setInspecting(undefined);setChildId(id)});
                 }}/>)}
+              subagents={{
+                sheet: interaction.subagentSheet,
+                sideBySide: Boolean(sideBySide && expanded && side === 'closed'),
+                selected: inspected && inspecting ? { entryId: inspecting.entryId, agentId: inspected.id } : undefined,
+                onInspect: sideBySide ? (entryId, agentId, order) => {
+                  resizeSession(() => {
+                    setToolsOpen(false);
+                    setChildId(undefined);
+                    setExpanded(true);
+                    setInspecting({ entryId, agentId, order });
+                  });
+                } : undefined,
+                onLoadDetail: loadEventDetails,
+              }}
               retryImage={!running&&!busy&&verified&&!snapshotOnly&&!inactive&&task.status!=='queued'?async()=>{
                 await api('reply',{id:task.id,topic:topic.id,prompt:uiText('retryImagePrompt'),expected_idle:true});
                 await refresh();
@@ -1708,12 +1739,23 @@ export function useSession(
     parallel,
     showSide,
     returnToMain,
-    closeChild: child ? ()=>resizeSession(()=>setChildId(undefined)) : undefined,
+    closeChild: child ? ()=>resizeSession(()=>setChildId(undefined)) : inspected ? ()=>resizeSession(()=>setInspecting(undefined)) : undefined,
     sideChat: child && related ? (
       <ChildPane key={child.id} visible={visible} task={{...child,id:workspaceRef(child.id).id,topic_id:topic.id}}
         appearance={appearance} topic={topic} project={project} api={api} hostId={hostId}
         refresh={refresh} readingPositions={readingPositions} openVoiceSettings={openVoiceSettings}
         related={related} close={()=>resizeSession(()=>setChildId(undefined))} />
+    ) : inspected && inspectedGroup ? (
+      <NativeAgentInspector
+        rows={inspectedGroup}
+        order={inspecting?.order}
+        agentId={inspected.id}
+        working={!hasLater && working}
+        onSelect={(agentId) => setInspecting((prev) => prev ? { ...prev, agentId } : undefined)}
+        onClose={() => resizeSession(() => setInspecting(undefined))}
+        onLoadDetail={loadEventDetails}
+        renderMarkdown={(text) => <Markdown assistant text={text} {...contentProps} open={openFromChat} />}
+      />
     ) : side !== 'closed' && (
       <SideChat
         multiline={interaction.multiline}
