@@ -115,7 +115,7 @@ impl Db {
         let events = if let Some(task) = cursor.task_id.as_deref().filter(|_| cursor.latest_prompt)
         {
             c.prepare_cached(
-                "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?
+                "SELECT id,task_id,kind,payload,created_at FROM expanded_events WHERE task_id=?
                  AND kind IN ('started','message.steered','session.agent_switched')
                  AND payload->>'$.prompt' <> '' ORDER BY id DESC LIMIT 1",
             )?
@@ -164,9 +164,9 @@ impl Db {
         backwards: bool,
     ) -> Result<Vec<Event>> {
         let sql = if backwards {
-            "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?1 AND id<?2 ORDER BY id DESC LIMIT 100"
+            "SELECT id,task_id,kind,payload,created_at FROM expanded_events WHERE task_id=?1 AND id<?2 ORDER BY id DESC LIMIT 100"
         } else {
-            "SELECT id,task_id,kind,payload,created_at FROM events WHERE task_id=?1 AND id>?2 ORDER BY id LIMIT 100"
+            "SELECT id,task_id,kind,payload,created_at FROM expanded_events WHERE task_id=?1 AND id>?2 ORDER BY id LIMIT 100"
         };
         let mut stmt = c.prepare_cached(sql)?;
         let boundary = if backwards {
@@ -194,7 +194,7 @@ impl Db {
     }
 
     fn events(c: &Connection, after: i64) -> Result<Vec<Event>> {
-        let mut stmt = c.prepare_cached("SELECT id,task_id,kind,payload,created_at FROM events WHERE id>?1 ORDER BY id LIMIT 500")?;
+        let mut stmt = c.prepare_cached("SELECT id,task_id,kind,payload,created_at FROM expanded_events WHERE id>?1 ORDER BY id LIMIT 500")?;
         let rows = stmt
             .query_map([after], Self::event_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?;

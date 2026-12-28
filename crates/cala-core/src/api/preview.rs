@@ -96,7 +96,7 @@ pub(super) async fn file(
 fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
     let (kind, payload): (String, String) = app.db.read_session(|db, _| {
         Ok(db.query_row(
-            "SELECT kind,payload FROM events WHERE task_id=? AND id=?
+            "SELECT kind,payload FROM expanded_events WHERE task_id=? AND id=?
              AND (kind IN ('agent.frame','completed') OR
                   (kind='session.external' AND payload->>'$.role'='assistant'))",
             rusqlite::params![task, event],

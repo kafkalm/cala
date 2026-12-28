@@ -8,8 +8,11 @@ use axum::{
 };
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 
 const DELIVERY_UNKNOWN: u16 = 0;
+const MESSAGE_TTL: i64 = 7 * 24 * 60 * 60;
+const BATCH: usize = 128;
 
 impl Db {
     pub(crate) fn recover_peer_operations(&self) -> rusqlite::Result<()> {
@@ -27,6 +30,36 @@ impl Db {
             [DELIVERY_UNKNOWN],
         )?;
         tx.commit()
+    }
+
+    fn prune_message_receipts(&self) -> rusqlite::Result<usize> {
+        self.0.lock().unwrap().execute(
+            "DELETE FROM peer_operations WHERE rowid IN (
+                SELECT rowid FROM peer_operations
+                WHERE message_finished_at <= unixepoch() - ?1
+                ORDER BY message_finished_at LIMIT ?2
+            )",
+            params![MESSAGE_TTL, BATCH],
+        )
+    }
+}
+
+// Run once on launch and hourly thereafter. Release the writer between batches.
+pub(crate) async fn cleanup(app: Arc<App>) {
+    let mut shutdown = app.shutdown.subscribe();
+    loop {
+        let delay = match app.db.prune_message_receipts() {
+            Ok(BATCH) => Duration::from_millis(100),
+            Ok(_) => Duration::from_secs(3600),
+            Err(e) => {
+                eprintln!("Message receipt cleanup: {e}");
+                Duration::from_secs(3600)
+            }
+        };
+        tokio::select! {
+            _ = shutdown.wait_for(|done| *done) => return,
+            _ = tokio::time::sleep(delay) => {}
+        }
     }
 }
 
@@ -108,6 +141,15 @@ pub(super) async fn record(
         return Ok(next.run(req).await);
     }
     let id = key(req.headers())?;
+    // A forwarded Bot operation has a mesh flow but no local BotTurn.
+    let actor = req.extensions().get::<mesh::Actor>();
+    let route = req.extensions().get::<axum::extract::MatchedPath>();
+    let message = turn.is_none()
+        && actor.is_none_or(|a| a.flow.is_none())
+        && matches!(
+            route.map(|p| p.as_str()),
+            Some("/v1/tasks/{id}/reply" | "/v1/tasks/{id}/steer")
+        );
     let (mut parts, body) = req.into_parts();
     let creates_bot_object = turn.is_some()
         && (parts.uri.path().ends_with("/run")
@@ -225,13 +267,18 @@ pub(super) async fn record(
         let bytes: Bytes = to_bytes(body, 4 * 1024 * 1024)
             .await
             .map_err(peers::internal)?;
+        // Only a final acknowledgement or an explicit rejection starts the clock.
+        let finished = message
+            && ((parts.status.is_success() && parts.status != StatusCode::ACCEPTED)
+                || parts.status.is_client_error());
         app.db
             .0
             .lock()
             .unwrap()
             .execute(
-                "UPDATE peer_operations SET status=?,result=? WHERE id=?",
-                params![parts.status.as_u16(), bytes.as_ref(), id],
+                "UPDATE peer_operations SET status=?,result=?,
+                     message_finished_at=CASE WHEN ? THEN unixepoch() END WHERE id=?",
+                params![parts.status.as_u16(), bytes.as_ref(), finished, id],
             )
             .map_err(peers::internal)?;
         if creates_bot_object {
@@ -241,6 +288,49 @@ pub(super) async fn record(
     })
     .await
     .map_err(peers::internal)?
+}
+
+#[cfg(test)]
+#[test]
+fn message_retention_is_bounded_and_leaves_unclassified_receipts_alone() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("cala.sqlite");
+    // Simulate an existing database with a successful but undated operation.
+    {
+        let db = Db::open(&path, dir.path())?;
+        db.0.lock().unwrap().execute_batch(
+            "DROP INDEX message_receipt_age;
+             ALTER TABLE peer_operations DROP COLUMN message_finished_at;
+             INSERT INTO peer_operations(id, fingerprint, creates_task, status, result)
+             VALUES('legacy', x'01', 0, 200, x'02');",
+        )?;
+    }
+    let db = Db::open(&path, dir.path())?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute_batch(
+            "INSERT INTO peer_operations(id, fingerprint, creates_task, status, message_finished_at)
+             VALUES ('pending',x'01',0,NULL,NULL),('unknown',x'01',0,0,NULL),
+                    ('bot',x'01',0,200,NULL),('create',x'01',1,200,NULL),
+                    ('recent',x'01',0,409,unixepoch()-6*86400),
+                    ('expired',x'01',0,409,unixepoch()-7*86400);",
+        )?;
+        c.execute(
+            "WITH RECURSIVE batch(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM batch WHERE n<?)
+             INSERT INTO peer_operations(id, fingerprint, creates_task, status, message_finished_at)
+             SELECT n,x'01',0,200,unixepoch()-8*86400 FROM batch",
+            [BATCH],
+        )?;
+    }
+    assert_eq!(db.prune_message_receipts()?, BATCH);
+    assert_eq!(db.prune_message_receipts()?, 1);
+    assert_eq!(db.prune_message_receipts()?, 0);
+    let c = db.0.lock().unwrap();
+    for id in ["legacy", "pending", "unknown", "bot", "create", "recent"] {
+        assert!(read(&c, id)?.is_some(), "{id}");
+    }
+    assert!(read(&c, "expired")?.is_none());
+    Ok(())
 }
 
 #[cfg(test)]

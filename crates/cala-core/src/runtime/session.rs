@@ -95,6 +95,7 @@ struct Session {
     turn: Option<String>,
     pending: HashMap<String, Pending>,
     summary: String,
+    deltas: crate::task::repository::DeltaStream,
     rate_meter: Option<crate::agents::output_rate::Meter>,
     output_watermark: Option<u64>,
     thread_config: Value,
@@ -412,6 +413,7 @@ async fn serve(
         turn: None,
         pending: HashMap::new(),
         summary: String::new(),
+        deltas: Default::default(),
         rate_meter: None,
         output_watermark: None,
         thread_config: effective,
@@ -1159,6 +1161,8 @@ impl Session {
                     .finish_with_frame(&self.task, status, payload, Some(&frame))?;
             if let Some(review) = review {
                 tokio::spawn(review.run(self.app.clone()));
+            } else if status == "completed" {
+                self.app.compress_if_archived(&self.task);
             }
             if self.rpc.kind == AgentKind::Codex && status == "completed" {
                 self.prediction = self
@@ -1173,7 +1177,7 @@ impl Session {
         self.app
             .db
             .tasks()
-            .event(&self.task, "agent.frame", &frame)?;
+            .frame(&self.task, &frame, &mut self.deltas)?;
         if method == "serverRequest/resolved" {
             let request = self
                 .pending

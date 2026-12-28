@@ -396,6 +396,7 @@ pub(super) async fn set_archived(
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))?;
     if archive {
         app.request_worktree_cleanup();
+        app.compress_sessions.notify_one();
     }
     Ok(Json(result))
 }

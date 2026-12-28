@@ -51,7 +51,7 @@ pub(crate) mod ports;
 mod preview;
 pub(crate) mod races;
 mod radar;
-mod receipts;
+pub(crate) mod receipts;
 mod session_changes;
 mod session_files;
 mod session_suggestions;

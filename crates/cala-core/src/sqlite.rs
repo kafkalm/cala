@@ -1,3 +1,4 @@
+pub(crate) mod frames;
 #[cfg(test)]
 mod tests;
 
@@ -24,10 +25,9 @@ pub(crate) fn read_connection(path: &Path) -> Result<Option<Connection>> {
     if path == Path::new(":memory:") {
         return Ok(None);
     }
-    Ok(Some(Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?))
+    let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    frames::reader(&c)?;
+    Ok(Some(c))
 }
 
 impl Db {
@@ -77,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 18, "Unsupported Cala database schema");
+        ensure!(version <= 19, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -108,6 +108,14 @@ impl Db {
                 CREATE TABLE worktree_settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), root TEXT, fetch_before_create INTEGER NOT NULL);
                 INSERT INTO worktree_settings VALUES(1,NULL,0);
                 PRAGMA user_version=9;")?;
+        }
+        // Old receipts have neither a request path nor a reliable timestamp.
+        if !tx.column_exists(None, "peer_operations", "message_finished_at")? {
+            tx.execute_batch(
+                "ALTER TABLE peer_operations ADD COLUMN message_finished_at INTEGER;
+                 CREATE INDEX message_receipt_age ON peer_operations(message_finished_at)
+                 WHERE message_finished_at IS NOT NULL;",
+            )?;
         }
         if !tx.column_exists(None, "worktree_settings", "cleanup_minutes")? {
             tx.execute_batch("ALTER TABLE worktree_settings ADD COLUMN cleanup_minutes INTEGER;")?;
@@ -239,6 +247,12 @@ impl Db {
         if version < 18 {
             tx.execute_batch(include_str!("api/bot/unread.sql"))?;
         }
+        if version < 19 {
+            if !tx.column_exists(None, "events", "frame_base")? {
+                tx.execute_batch(include_str!("sqlite/frames.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=19;")?;
+        }
         for (table, column) in [
             ("projects", "default_reasoning_effort"),
             ("projects", "default_service_tier"),
@@ -264,6 +278,7 @@ impl Db {
             }
         }
         tx.commit()?;
+        frames::reader(&conn)?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(
             Mutex::new(conn),

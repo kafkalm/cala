@@ -127,9 +127,49 @@ def check(tmp, rounds):
         assert (tree/'new').read_bytes()==b'\x00other'
         print('PASS cold send restored native ID, staged, unstaged and binary data exactly once')
 
+        # Age a committed reply without waiting a week. A recent steering
+        # rejection is still recoverable and the transcript must survive both.
+        rejected = str(uuid4())
+        api(path+'/steer', dict(prompt='late', expected_turn_id='previous'), rejected, expected=409)
         host.stop()
+        with sqlite3.connect(tmp/'host'/'cala.sqlite') as db:
+            assert db.execute("""UPDATE peer_operations
+                SET message_finished_at=message_finished_at-8*86400
+                WHERE id=? AND message_finished_at IS NOT NULL""", (key,)).rowcount == 1
+            assert db.execute('SELECT message_finished_at FROM peer_operations WHERE id=?',
+                              (rejected,)).fetchone()[0]
         host.env['CALA_SESSION_IDLE_SECS']='0'
         host.start()
+        eventually(lambda: api('/v1/operations/'+key, expected=(200,404)).get('error'))
+        assert api('/v1/operations/'+rejected)['status'] == 409
+        with sqlite3.connect(tmp/'host'/'cala.sqlite') as db:
+            assert db.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='started'",
+                              (path.split('/')[-1],)).fetchone()[0] == total
+        print('PASS expired message receipt removed, recent rejection and conversation preserved')
+
+        path = task('fixture-long-handoff')
+        session = api(path)
+        events = '/v1/events?task_id='+session['id']
+        before = api(events)
+        assert any(len(e['payload'].get('params', {}).get('item', {}).get('aggregatedOutput', '')) == 120000
+                   for e in before['events'])
+        archive(path)
+
+        def packed():
+            with sqlite3.connect(tmp/'host'/'cala.sqlite') as db:
+                return db.execute("SELECT count(*) FROM events WHERE task_id=? AND frame_gzip IS NOT NULL",
+                                  (session['id'],)).fetchone()[0]
+
+        assert eventually(packed) == 1
+        assert api(events) == before
+        api('/v1/topics/'+session['topic_id']+'/archive', method='DELETE')
+        assert api(events) == before
+        api(path+'/reply', dict(prompt='continue', expected_idle=True))
+        eventually(lambda: api(path)['status']=='completed')
+        assert api(path)['session']['native_session_id']==session['session']['native_session_id']
+        assert packed()==1
+        print('PASS archived command round-trips, restores and continues on the original thread')
+
         api('/v1/git/worktrees',dict(cleanup_minutes=0),method='PATCH')
         path = task('both disabled')
         tree = Path(api(path)['worktree'])

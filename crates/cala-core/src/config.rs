@@ -63,6 +63,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         pairing_lan: std::sync::Mutex::new(None),
         peers: peers::Peers::open(&data)?,
         remote: remote::Remote::load(&data)?,
+        compress_sessions: Default::default(),
         db,
         ports: Default::default(),
         terminals: Default::default(),

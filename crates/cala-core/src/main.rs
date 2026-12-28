@@ -75,6 +75,7 @@ pub struct App {
     bot_streams: api::bot::Streams,
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
+    compress_sessions: tokio::sync::Notify,
     default_cleanup_minutes: i64,
     disk_scan: api::DiskScan,
 }
@@ -156,6 +157,8 @@ async fn serve() -> Result<()> {
     );
     commands::resume_running(&app)?;
     tokio::spawn(connectors::supervise(app.clone()));
+    tokio::spawn(api::receipts::cleanup(app.clone()));
+    tokio::spawn(sqlite::frames::run(app.clone()));
     tokio::spawn(worktree::run_cleanup(app.clone()));
     tokio::spawn(radar::run(app.clone()));
     tokio::spawn(pricing::run(app.clone()));

@@ -89,8 +89,9 @@ impl LiveState {
     // indexed tail only. A final summary or new turn supersedes older frames.
     pub(super) fn read(&mut self, c: &Connection, task: &str) -> rusqlite::Result<Option<Preview>> {
         let mut query = c.prepare_cached(
-            "SELECT id,kind,CASE WHEN kind!='agent.frame' OR octet_length(payload)<=262144 THEN payload END
-             FROM events WHERE task_id=? AND id>? ORDER BY id DESC LIMIT 65",
+            "SELECT id,kind,CASE WHEN kind!='agent.frame' OR coalesce(original_bytes,octet_length(payload))<=262144
+             THEN payload END
+             FROM expanded_events WHERE task_id=? AND id>? ORDER BY id DESC LIMIT 65",
         )?;
         let mut rows = query.query((task, self.event_id))?;
         let mut batch = Vec::new();
@@ -948,15 +949,18 @@ mod tests {
 
     #[test]
     fn reads_only_new_deltas_and_never_joins_separate_turns() {
-        let c = Connection::open_in_memory().unwrap();
-        c.execute_batch(
-            "CREATE TABLE events(id INTEGER PRIMARY KEY, task_id TEXT, kind TEXT, payload TEXT)",
-        )
-        .unwrap();
+        let db = crate::sqlite::Db::open(":memory:".as_ref(), ".".as_ref()).unwrap();
+        let topic = db.topics().topic("inspiration", "topic").unwrap();
+        let task = db
+            .tasks()
+            .task(&topic.id, "task", "goal", "ask_for_approval")
+            .unwrap()
+            .id;
+        let c = db.0.lock().unwrap();
         let write = |kind: &str, payload: Value| {
             c.execute(
-                "INSERT INTO events(task_id,kind,payload) VALUES ('task',?,?)",
-                (kind, payload.to_string()),
+                "INSERT INTO events(task_id,kind,payload) VALUES (?,?,?)",
+                (&task, kind, payload.to_string()),
             )
             .unwrap();
         };
@@ -968,19 +972,19 @@ mod tests {
         };
         let mut state = LiveState::default();
         delta("第一段");
-        assert_eq!(state.read(&c, "task").unwrap().unwrap().text, "第一段");
+        assert_eq!(state.read(&c, &task).unwrap().unwrap().text, "第一段");
         delta("继续");
         write(
             "agent.frame",
             json!({"method":"turn/diff/updated","params":{"diff":"+++ b/main.rs"}}),
         );
         write("agent.frame", json!({"method":"thread/tokenUsage/updated"}));
-        assert_eq!(state.read(&c, "task").unwrap().unwrap().text, "第一段继续");
+        assert_eq!(state.read(&c, &task).unwrap().unwrap().text, "第一段继续");
         assert_eq!((state.preview_id, state.event_id), (2, 4));
         let mut cold = LiveState::default();
-        assert_eq!(cold.read(&c, "task").unwrap(), state.current);
+        assert_eq!(cold.read(&c, &task).unwrap(), state.current);
         assert_eq!(cold.preview_id, state.preview_id);
-        let mut read = || state.read(&c, "task").unwrap().unwrap().text;
+        let mut read = || state.read(&c, &task).unwrap().unwrap().text;
         write("started", json!({}));
         for _ in 0..65 {
             delta("新");
@@ -993,6 +997,15 @@ mod tests {
         assert!(text.chars().count() <= MAX_SNIPPET_CHARS);
         write("started", json!({}));
         assert_eq!(read(), "");
+        // An invalid blob would fail if the preview tried to inflate a skipped log.
+        c.execute(
+            "INSERT INTO events(task_id,kind,payload,frame_gzip)
+            VALUES (?,'agent.frame',json_object('size',262145),x'00')",
+            [&task],
+        )
+        .unwrap();
+        delta("继续");
+        assert_eq!(read(), "继续");
     }
 
     #[test]

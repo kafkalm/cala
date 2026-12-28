@@ -5,6 +5,15 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::sqlite::Db;
+
+// Keep only the last stream's identity, never its output. A new session
+// (including one restored after a crash) starts with a complete frame.
+#[derive(Default)]
+pub(crate) struct DeltaStream {
+    base: i64,
+    ids: [String; 3],
+}
+
 pub(crate) struct Repository<'a>(
     pub(super) &'a std::sync::Mutex<rusqlite::Connection>,
     pub(super) &'a tokio::sync::Notify,
@@ -208,17 +217,54 @@ impl Repository<'_> {
     }
     pub fn event(&self, id: &str, kind: &str, payload: impl serde::Serialize) -> Result<()> {
         let payload = serde_json::to_string(&payload)?;
+        self.insert_event(id, kind, &payload, None)?;
+        Ok(())
+    }
+
+    pub(crate) fn frame(&self, task: &str, frame: &Value, stream: &mut DeltaStream) -> Result<()> {
+        let params = &frame["params"];
+        if !matches!(
+            frame["method"].as_str(),
+            Some("item/agentMessage/delta" | "item/commandExecution/outputDelta")
+        ) || !params["delta"].is_string()
+            || !params.as_object().is_some_and(|p| p.len() == 4)
+        {
+            return self.event(task, "agent.frame", frame);
+        }
+        let names = ["itemId", "threadId", "turnId"];
+        let [Some(item), Some(thread), Some(turn)] = names.map(|k| params[k].as_str()) else {
+            return self.event(task, "agent.frame", frame);
+        };
+        let ids = [item, thread, turn];
+        if stream.base != 0 && stream.ids == ids {
+            let mut compact = frame.clone();
+            let fields = compact["params"].as_object_mut().unwrap();
+            for k in names {
+                fields.remove(k);
+            }
+            self.insert_event(task, "agent.frame", &compact.to_string(), Some(stream.base))?;
+        } else {
+            let base = self.insert_event(task, "agent.frame", &frame.to_string(), None)?;
+            stream.base = base;
+            stream.ids = ids.map(str::to_owned);
+        }
+        Ok(())
+    }
+
+    fn insert_event(&self, id: &str, kind: &str, payload: &str, base: Option<i64>) -> Result<i64> {
         let conn = self.0.lock().unwrap();
         let inserted = conn
-            .prepare_cached("INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)")?
-            .execute(params![id, kind, payload])?;
+            .prepare_cached(
+                "INSERT INTO events(task_id,kind,payload,frame_base) VALUES (?1,?2,?3,?4)",
+            )?
+            .execute(params![id, kind, payload, base])?;
         if kind == "agent.frame" && inserted == 1 {
             self.2.frame_written();
         } else if kind == "file.opened" {
             self.2
-                .file_requested(id, conn.last_insert_rowid(), &payload)?;
+                .file_requested(id, conn.last_insert_rowid(), payload)?;
         }
-        Ok(())
+        Ok(conn.last_insert_rowid())
     }
     pub fn turn_start(&self, id: &str) -> Result<i64> {
         Self::turn_start_on(&self.0.lock().unwrap(), id)?.context("No session turn")

@@ -475,9 +475,9 @@ fn limit_history(mut records: Vec<Value>, notice: &str, mut omitted: bool) -> Ve
 const COLUMNS: &str = "SELECT id,kind,payload,
     (SELECT json_extract(ready.payload,'$.agent') FROM events ready
      WHERE ready.task_id=e.task_id AND ready.kind='session.ready' AND ready.id<=e.id ORDER BY ready.id DESC LIMIT 1)
-    FROM events e WHERE task_id=?1";
+    FROM expanded_events e WHERE task_id=?1";
 const MESSAGES: &str = "'started','message.steered','session.external','session.agent_switched','task.delegated','request.pending','request.expired','request.answered','failed','interrupted'";
-const FRAMES: &str = "kind='agent.frame' AND json_extract(payload,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')";
+const FRAMES: &str = "kind='agent.frame' AND json_extract(stored,'$.method') IN ('item/completed','item/agentMessage/delta','claude/event','acp/event')";
 
 fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let id: i64 = row.get(0)?;

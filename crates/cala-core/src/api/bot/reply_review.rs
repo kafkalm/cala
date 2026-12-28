@@ -259,7 +259,10 @@ impl Review {
         let result = self.evaluate(&app, "checking").await;
         let updated = self.finish(&app.db.0.lock().unwrap(), result);
         match updated {
-            Ok(true) => jobs::changed(&app),
+            Ok(true) => {
+                jobs::changed(&app);
+                app.compress_if_archived(&self.task);
+            }
             Ok(false) => (),
             Err(e) => eprintln!("Saving reply review: {e}"),
         }
