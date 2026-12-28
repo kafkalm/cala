@@ -613,7 +613,6 @@
   "notes": "Notes",
   "addNote": "Ajouter une note",
   "preview": "Aperçu",
-  "filePreviewHint": "Prévisualiser le rendu Markdown",
   "fileDiffHint": "Comparer au dernier commit",
   "sourceCode": "Source",
   "editNote": "Modifier la note",

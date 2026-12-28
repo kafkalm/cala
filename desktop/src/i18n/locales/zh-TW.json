@@ -613,7 +613,6 @@
   "notes": "批注",
   "addNote": "新增批注",
   "preview": "預覽",
-  "filePreviewHint": "預覽 Markdown 排版",
   "fileDiffHint": "與上次提交比較，檢視尚未提交的變更",
   "sourceCode": "源碼",
   "editNote": "編輯批注",

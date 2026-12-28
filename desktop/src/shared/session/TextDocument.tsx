@@ -50,7 +50,7 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
   }),[draftKey,version,text]);
   const {value:body,status,error}=useSyncExternalStore(buffer.subscribe,buffer.snapshot);
   const [success,setSuccess]=useState(false);
-  const [mode,setMode]=useState<Mode>(()=>markdown&&!writable&&!location?'preview':'source');
+  const [mode,setMode]=useState<Mode>(()=>markdown&&!location?'preview':'source');
   const [diffError,setDiffError]=useState('');
   const [head,setHead]=useState<string>();
   const [loading,setLoading]=useState(false);
@@ -139,7 +139,7 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
       <span className="diff-add-count">+{plus}</span><span className="diff-remove-count">−{minus}</span>
     </div>}
     <div className="file-modes">
-      {markdown&&toggle('preview',uiText('preview'),Eye,uiText('filePreviewHint'))}
+      {markdown&&toggle('preview',uiText('preview'),Eye)}
       {toggle('source',uiText('sourceCode'),Code)}
       {workspaceFile&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare,uiText('fileDiffHint'))}
     </div>
