@@ -1,6 +1,7 @@
 //! Board projections are reconstructed from the execution host's durable events.
 //! Space and device snapshots share the projection.
 mod billing;
+mod codex;
 pub(crate) use billing::empty_provider_usage;
 pub(crate) mod history;
 mod monitor;
@@ -185,6 +186,7 @@ const MAX_EVENTS: usize = 16_384;
 
 #[derive(Default)]
 pub(crate) struct CardCache {
+    codex: codex::Children,
     cards: hashlink::LinkedHashMap<String, Card>,
     previews: hashlink::LinkedHashMap<String, preview::LiveState>,
     events: usize,
@@ -241,6 +243,7 @@ pub(super) fn project(
     }
     let mut groups: HashMap<String, Group> = HashMap::new();
     let tasks = board["tasks"].as_array_mut().unwrap();
+    let children = cache.codex.totals(c, tasks)?;
     let cold = tasks.len().saturating_sub(MAX_CARDS);
     for t in tasks.iter() {
         let topic = t["topic_id"].as_str().unwrap();
@@ -311,7 +314,10 @@ pub(super) fn project(
         }
         group.open |= !done;
         group.time.merge(&card.timeline);
-        let tokens = card.usage.summary();
+        let mut tokens = card.usage.summary();
+        if let Some(extra) = children.get(id) {
+            tokens.add(*extra);
+        }
         group.tokens.add(tokens);
         let timing = card.timeline.view(now, done);
         // Streaming a large Done column through the LRU would displace the
