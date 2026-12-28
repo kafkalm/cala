@@ -4,6 +4,7 @@ use crate::App;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub(crate) fn directory(kind: AgentKind) -> PathBuf {
     cala_core::data_dir()
@@ -202,6 +203,24 @@ pub async fn detect(app: &App, kind: AgentKind) -> Value {
     }
     row["api_sources"] = json!(kind.adapter().api_sources);
     row["native_quota"] = json!(kind.adapter().native_quota.is_some());
+    // The installer exited successfully, but its first version probe failed.
+    // Use the next live probe to verify it without re-running the installer.
+    if row["operation"]["status"] == "unverified" {
+        let pending = &row["operation"];
+        if verified(&row, pending["component"].as_str()) {
+            let mut jobs = app.agent_installs.lock().unwrap();
+            if let Some(job) = jobs.get_mut(kind.name()).filter(|job| *job == pending) {
+                job["status"] = json!("complete");
+            }
+            row["operation"]["status"] = json!("complete");
+        } else {
+            row["operation"]["status"] = json!("failed");
+            row["operation"]["error"] = json!(row["error"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Could not verify the installed executable"));
+        }
+    }
     row
 }
 async fn probe_installation(app: &App, kind: AgentKind) -> Value {
@@ -220,7 +239,7 @@ async fn probe_installation(app: &App, kind: AgentKind) -> Value {
         ) {
             (None, None)
         } else {
-            probe_version(path.as_deref().and_then(Path::to_str)).await
+            probe_version(path.as_deref()).await
         };
         json!({"installed":path.is_some()&&error.is_none(),"version":version,"error":error,"installable":command.is_some(),"install_command":command,"update_command":update})
     };
@@ -230,41 +249,41 @@ async fn probe_installation(app: &App, kind: AgentKind) -> Value {
     row["operation"] = json!(operation);
     row
 }
-pub(super) async fn probe_version(probe: Option<&str>) -> (Option<String>, Option<String>) {
-    let mut version = None;
-    let mut error = None;
-    if let Some(probe) = &probe {
-        let mut command = tokio::process::Command::new(probe);
-        node_path(&mut command, Path::new(probe));
-        let result = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            command.arg("--version").kill_on_drop(true).output(),
-        )
-        .await;
-        match result {
-            Ok(Ok(out)) if out.status.success() => {
-                version = Some(
-                    String::from_utf8_lossy(&out.stdout)
-                        .trim()
-                        .chars()
-                        .take(120)
-                        .collect::<String>(),
-                )
-            }
-            Ok(Ok(out)) => {
-                error = Some(
-                    String::from_utf8_lossy(&out.stderr)
-                        .chars()
-                        .take(300)
-                        .collect::<String>(),
-                )
-            }
-            Ok(Err(e)) => error = Some(e.to_string()),
-            Err(_) => error = Some("Version check timed out".into()),
-        }
+pub(super) async fn version_output(path: &Path, timeout: Duration) -> Result<std::process::Output> {
+    let mut command = tokio::process::Command::new(path);
+    node_path(&mut command, path);
+    command.arg("--version").kill_on_drop(true);
+    // A cold start can time out just after an upgrade. Retry only the read.
+    match tokio::time::timeout(timeout, command.output()).await {
+        Ok(output) => Ok(output?),
+        Err(_) => Ok(tokio::time::timeout(timeout, command.output())
+            .await
+            .context("Version check timed out")??),
     }
+}
 
-    (version, error)
+pub(super) async fn probe_version(path: Option<&Path>) -> (Option<String>, Option<String>) {
+    let Some(path) = path else {
+        return (None, None);
+    };
+    match version_output(path, Duration::from_secs(5)).await {
+        Ok(out) if out.status.success() => {
+            let version = String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .chars()
+                .take(120)
+                .collect();
+            (Some(version), None)
+        }
+        Ok(out) => {
+            let error = String::from_utf8_lossy(&out.stderr)
+                .chars()
+                .take(300)
+                .collect();
+            (None, Some(error))
+        }
+        Err(e) => (None, Some(e.to_string())),
+    }
 }
 pub async fn install(
     app: std::sync::Arc<App>,
@@ -315,19 +334,17 @@ pub async fn install(
     app.agent_probes.invalidate(kind);
     let host = app.clone();
     tokio::spawn(async move {
-        let result = run(
-            &host,
-            kind,
-            &command,
-            &detection,
-            update,
-            component.as_deref(),
-        )
-        .await;
+        let result = run(kind, &command, &detection, update).await;
         let status = match result {
             Ok(()) => {
+                let detected = detect(&host, kind).await;
+                let status = if verified(&detected, component.as_deref()) {
+                    "complete"
+                } else {
+                    "unverified"
+                };
                 host.model_catalogs.invalidate_agent(kind);
-                json!({"status":"complete","stage":stage,"component":component})
+                json!({"status":status,"stage":stage,"component":component})
             }
             Err(e) => {
                 json!({"status":"failed","stage":stage,"component":component,"error":e.to_string()})
@@ -341,14 +358,7 @@ pub async fn install(
     });
     Ok(operation)
 }
-async fn run(
-    app: &App,
-    kind: AgentKind,
-    command: &str,
-    detection: &Value,
-    update: bool,
-    component: Option<&str>,
-) -> Result<()> {
+async fn run(kind: AgentKind, command: &str, detection: &Value, update: bool) -> Result<()> {
     let dir = directory(kind);
     tokio::fs::create_dir_all(&dir).await?;
     let log = std::fs::File::create(dir.join("install.log"))?;
@@ -401,8 +411,10 @@ async fn run(
             "{command} failed ({status}); see the operation log"
         );
     }
-    let detected = detect(app, kind).await;
-    let verified = match component {
+    Ok(())
+}
+fn verified(detected: &Value, component: Option<&str>) -> bool {
+    match component {
         None => detected["installed"] == true,
         Some(id) => {
             let part = &detected["components"][id];
@@ -410,13 +422,7 @@ async fn run(
                 && part["version"].is_string()
                 && part["requirement"].is_null()
         }
-    };
-    anyhow::ensure!(
-        verified,
-        "Executable verification failed: {}",
-        detected["error"]
-    );
-    Ok(())
+    }
 }
 pub async fn log(kind: AgentKind) -> Result<String> {
     tokio::fs::read_to_string(directory(kind).join("install.log"))

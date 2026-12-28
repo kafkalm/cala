@@ -37,7 +37,9 @@ echo "NVM prefix verified"
     adapter=bins/'openma-pi-acp'
     adapter.write_text('#!/bin/sh\nexit 0\n');adapter.chmod(0o755)
     (bins/'package.json').write_text(json.dumps({'name':'@openma/pi-acp','version':'0.1.9'}))
-    for kind in ['CODEX','CLAUDE','DSH','AGY']:env[f'CALA_{kind}_BIN']=str(bins/'missing')
+    local_agents=('codex','claude','dsh','opencode','pi')
+    for kind in ['CODEX','CLAUDE','DSH','AGY']:env[f'CALA_{kind}_BIN']=str(bins/kind.lower())
+    claude=bins/'claude'
     env.pop('CALA_OPENCODE_BIN',None)
     def agent_cli(*args):
         terminal={k:v for k,v in env.items() if not k.startswith('CALA_')}
@@ -49,6 +51,12 @@ echo "NVM prefix verified"
         except urllib.error.HTTPError as e:r=e
         with r:
             payload=r.read();assert r.status==status,(path,r.status,payload);return json.loads(payload)
+    def wait_for_install(agent):
+        for _ in range(100):
+            row=next(a for a in req('/v1/agents/installations')['agents'] if a['id']==agent)
+            if row['operation']['status']!='running':return row
+            time.sleep(.1)
+        raise AssertionError(row)
     log=open(root/'core.log','w');p=subprocess.Popen([str(ROOT/'target/debug/cala-core')],env=env,stdout=log,stderr=log)
     try:
         for _ in range(100):
@@ -76,21 +84,39 @@ echo "NVM prefix verified"
         assert by_id['pi']['installed'] and by_id['pi']['version']=='1.10.0',by_id['pi']
         assert by_id['pi']['components']['openma-pi-acp']['version']=='0.1.9'
         assert agent_cli('update','pi','--component','pi')['status']=='running'
-        for _ in range(40):
-            row=next(a for a in req('/v1/agents/installations')['agents'] if a['id']=='pi')
-            if row['operation']['status']!='running':break
-            time.sleep(.1)
+        row=wait_for_install('pi')
         assert row['operation']['status']=='complete',row
         assert 'NVM prefix verified' in agent_cli('install-log','pi')['log']
         print('PASS: Pi detection and component update with NVM missing from PATH')
         assert set(by_id['claude']['api_sources'])=={'anthropic','openrouter'}
         assert set(by_id['codex']['api_sources'])=={'openai','openrouter'}
+        claude.write_text('''#!/bin/sh
+case "$1" in
+  update) test ! -f "$HOME/probing" || exit 1; touch "$HOME/updated" ;;
+  --version)
+    if mv "$HOME/updated" "$HOME/probing" 2>/dev/null; then exit 1; fi
+    echo "2.1.358 (Claude Code)" ;;
+  *) exit 1 ;;
+esac
+''')
+        claude.chmod(0o755)
+        assert agent_cli('update','claude')['status']=='running'
+        # Let the installer's verification claim the failed probe before polling.
+        for _ in range(100):
+            if (root/'probing').exists():break
+            time.sleep(.05)
+        assert (root/'probing').exists()
+        row=wait_for_install('claude')
+        assert row['installed'] and row['version'].startswith('2.1.358'),row
+        assert row['operation']['status']=='complete' and not row['operation'].get('error'),row
+        assert agent_cli('update','claude')['status']=='running'
+        row=wait_for_install('claude')
+        assert row['installed'] and row['operation']['status']=='failed',row
+        assert 'claude update failed' in row['operation']['error'],row
+        print('PASS: recovered verification clears the alert, failed update stays visible')
         start=time.time();assert req('/v1/agents/opencode/install',{})['status']=='running';assert time.time()-start<2
         assert req('/v1/agents/opencode/install',{})['status']=='running'
-        for _ in range(40):
-            row=next(a for a in req('/v1/agents/installations')['agents'] if a['id']=='opencode')
-            if row.get('operation',{}).get('status')!='running':break
-            time.sleep(.1)
+        row=wait_for_install('opencode')
         assert row['installed'] and row['operation']['status']=='complete',row
         assert Path(row['path'])==bins/'opencode',row
         assert 'Installing fixture CLI' in req('/v1/agents/opencode/install/log')['log']
@@ -114,4 +140,22 @@ echo "NVM prefix verified"
         req('/v1/agents/codex/defaults',method='DELETE')
         assert req('/v1/agents/codex/defaults')['selection'] is None
         print('PASS: host installation, duplicate start, verification, logs, path override, policy and immutable task defaults')
+        # Each CLI times out once on a normal refresh, including the Pi SDK.
+        for agent in (*local_agents,'agy'):
+            cli=bins/agent
+            cli.write_text('''#!/bin/sh
+test "$1" = --version || exit 1
+if test ! -e "$0.started"; then : > "$0.started"; exec sleep 30; fi
+case "$0" in */agy) exit 1 ;; esac
+echo 1.10.1
+''')
+            cli.chmod(0o755)
+        rows={a['id']:a for a in req('/v1/agents/installations?refresh=true')['agents']}
+        for agent in local_agents:
+            row=rows[agent]
+            assert row['installed'] and row['version']=='1.10.1' and not row['error'],row
+        # Deferred probes run only on demand. Fail the retry before any network lookup.
+        assert not (bins/'agy.started').exists()
+        assert req('/v1/agents/agy/versions',status=400)['error']=='Version check failed'
+        print('PASS: local and deferred version probes retry once after timeout')
     finally:p.terminate();p.wait(timeout=10);log.close()

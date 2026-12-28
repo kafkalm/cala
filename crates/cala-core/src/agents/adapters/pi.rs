@@ -113,19 +113,14 @@ impl AgentKind {
     }
 }
 
-fn pi_components(pi: Option<&str>, adapter: Option<&Path>, version: Option<&str>) -> Value {
+fn pi_components(pi: Option<&Path>, adapter: Option<&Path>, version: Option<&str>) -> Value {
     let component = |path: Option<&Path>, package: &str, command: &str, current: Option<&str>| {
         let owned = cfg!(unix) && path.and_then(|p| npm_prefix(p, package)).is_some();
         json!({"installed":path.is_some(),"path":path,"version":current,
             "install_command": (cfg!(unix) && path.is_none()).then_some(command),
             "update_command":owned.then_some(command)})
     };
-    let mut sdk = component(
-        pi.map(Path::new),
-        "@earendil-works/pi-coding-agent",
-        PI_INSTALL,
-        version,
-    );
+    let mut sdk = component(pi, "@earendil-works/pi-coding-agent", PI_INSTALL, version);
     if cfg!(unix) && pi.is_some() && sdk["update_command"].is_null() {
         // Pi's standalone installer manages its own releases outside npm's prefix.
         sdk["update_command"] = json!("pi update");
@@ -140,7 +135,7 @@ fn pi_components(pi: Option<&str>, adapter: Option<&Path>, version: Option<&str>
 }
 
 async fn detect(path: Option<&Path>) -> Value {
-    let probe = pi_executable(path).map(|p| p.to_string_lossy().into_owned());
+    let probe = pi_executable(path);
     let (version, mut error) = install::probe_version(probe.as_deref()).await;
     let mut command = match (probe.is_some(), path.is_some()) {
         (true, true) => None,
@@ -254,10 +249,10 @@ mod tests {
             npm_prefix(&pi, "@earendil-works/pi-coding-agent"),
             Some(prefix)
         );
-        let parts = pi_components(pi.to_str(), None, Some("1.8.0"));
+        let parts = pi_components(Some(&pi), None, Some("1.8.0"));
         assert_eq!(parts["pi"]["update_command"], PI_INSTALL);
         assert_eq!(parts["openma-pi-acp"]["install_command"], ADAPTER_INSTALL);
-        let native = pi_components(Some("/opt/pi/bin/pi"), None, Some("1.8.0"));
+        let native = pi_components(Some(Path::new("/opt/pi/bin/pi")), None, Some("1.8.0"));
         assert_eq!(native["pi"]["update_command"], "pi update");
         Ok(())
     }

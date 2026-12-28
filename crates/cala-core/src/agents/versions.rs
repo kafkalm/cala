@@ -48,14 +48,10 @@ pub async fn check(kind: AgentKind, row: &Value) -> Result<Value> {
     };
     let path = Path::new(row["path"].as_str().context("Executable missing")?);
     let current = if deferred {
-        let output = tokio::time::timeout(
-            Duration::from_secs(3),
-            tokio::process::Command::new(path)
-                .arg("--version")
-                .kill_on_drop(true)
-                .output(),
-        )
-        .await??;
+        // Settings requests all agents at once. Queue cold starts outside the timeout.
+        static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(5);
+        let _permit = PROBES.acquire().await?;
+        let output = super::install::version_output(path, Duration::from_secs(3)).await?;
         anyhow::ensure!(output.status.success(), "Version check failed");
         version(&String::from_utf8_lossy(&output.stdout))?
     } else {
