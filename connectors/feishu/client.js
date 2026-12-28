@@ -11,7 +11,7 @@ export function clients(env, data) {
       body: body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(12000), redirect:'error'});
     const result = await res.json();
     if (result.state==='delivery_unknown'||result.state==='pending') throw Error('操作结果待确认，请在连接恢复后重试');
-    if (!res.ok || result.code) throw Error(result.error || result.msg || ('HTTP '+res.status));
+    if (!res.ok || result.code) throw Object.assign(Error(result.error || result.msg || ('HTTP '+res.status)),{code:result.code});
     return result;
   }
   const cala = (path,body,method=body===undefined?'GET':'POST',key) =>
@@ -30,6 +30,10 @@ export function clients(env, data) {
     const result=await request(base+path,method,body,{Authorization:'Bearer '+token});
     return result.data ?? result;
   }
+  feishu.user=async (access,path,body,method=body===undefined?'GET':'POST')=>{
+    const result=await request(base+path,method,body,{Authorization:'Bearer '+access});
+    return result.data ?? result;
+  };
   feishu.brand=lark?'lark':'feishu';
   feishu.resource=async ({message,key,type})=>{
     await authorize();

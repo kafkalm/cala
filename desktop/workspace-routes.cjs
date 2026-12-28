@@ -71,6 +71,8 @@ const operations={
     externalChannels:({project})=>['/v1/external-channels?project='+segment(project)],
     remoteChannels:({executor,project})=>['/v1/connector-channels?host='+segment(executor)+'&project='+segment(project)],
     channelDestination:body=>['/v1/connector-channels','POST',body],
+    feishuRoute:({id})=>['/v1/connectors/feishu/route?account='+segment(id)],
+    saveFeishuRoute:({id,...body})=>['/v1/connectors/feishu/route?account='+segment(id),'POST',body],
     feishuBindings:()=>['/v1/connectors/feishu/bindings'],
     slackBindings:()=>['/v1/connectors/slack/bindings'],
     slackAccounts:()=>['/v1/connectors/slack/accounts'],

@@ -94,12 +94,12 @@ test('official SDK routes owner-only events and repeated deliveries enter the in
   const deliver=()=>dispatcher.invoke(wire,{needCheck:false});
   await deliver();assert.equal(state.next(),undefined);
   event.sender.sender_id.open_id='owner';
-  await deliver();await deliver();assert.equal(state.next().id,'message:evt');
-  state.mark('message:evt','done');assert.equal(state.next(),undefined);
+  await deliver();await deliver();assert.equal(state.next().id,'message:m');
+  state.mark('message:m','done');assert.equal(state.next(),undefined);
   // A first mention can arrive while the initial identity request is still pending.
   const identity=Promise.withResolvers();
   const cold=events({FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'app'},'owner',{identified:identity.promise},state);
-  const early={...wire,header:{...wire.header,event_id:'early'}};
+  const early={...wire,event:{...event,message:{...event.message,message_id:'early'}},header:{...wire.header,event_id:'early'}};
   await cold.invoke(early,{needCheck:false});
   assert.equal(state.next(),undefined);
   identity.resolve('bot');
@@ -141,6 +141,7 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
     if(process.platform!=='win32')assert.equal((await stat(join(dir,'feishu-account.json'))).mode&0o777,0o600);
     assert.ok(!(await readFile(join(dir,'feishu-status.json'),'utf8')).includes('test-secret'));
     await configure(dir,{},register,apiFor);assert.equal(calls,1);
+    assert.ok(manifest.scopes.tenant.includes('im:chat:read'));
     assert.ok(!manifest.scopes.tenant.includes('im:message.group_msg'));
     const upgrade=async opts=>{
       calls++;

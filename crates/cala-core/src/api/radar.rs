@@ -4,6 +4,7 @@ use rusqlite::params;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/v1/radar/scanners", get(scanners))
+        .route("/v1/connectors/feishu/history", post(feishu_history))
         .route(
             "/v1/radar/scanners/{channel}",
             axum::routing::patch(set_concurrency),
@@ -195,19 +196,36 @@ async fn add(
     Path(p): Path<String>,
     Json(s): Json<Source>,
 ) -> ApiResult {
-    let conn = app.db.0.lock().unwrap();
-    let (target, requested_account) = match (s.kind.as_str(), s.target) {
-        ("feishu", None) => {
-            let (chat, owner) = project_group(&conn, &p)?.ok_or_else(|| {
-                invalid("Bind a Feishu project group first or specify its chat ID")
-            })?;
-            if s.account.as_ref().is_some_and(|id| id != &owner) {
-                return Err(invalid("Account does not match the bound Feishu group"));
+    if s.kind == "feishu" && s.target.is_none() {
+        let remote = peer_groups(&app, &p, s.account.as_deref()).await?;
+        let mut conn = app.db.0.lock().unwrap();
+        let tx = conn.transaction().map_err(anyhow::Error::from)?;
+        let mut groups = bound_groups(&tx, &p, s.account.as_deref())?;
+        for (target, account) in remote {
+            if tx.query_row("SELECT feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(feishu_connections))
+                FROM spaces s JOIN space_projects sp ON sp.space_id=s.id WHERE sp.project_id=?2",
+                params![account,p],|r|r.get::<_,bool>(0)).map_err(anyhow::Error::from)? {
+                groups.push((target,account));
             }
-            (chat, Some(owner))
         }
-        (_, target) => (target.unwrap_or_default(), s.account),
-    };
+        if groups.is_empty() {
+            return Err(invalid(
+                "Bind a Feishu project group first or specify its chat ID",
+            ));
+        }
+        let mut ids = Vec::new();
+        for (target, account) in groups {
+            if !target.starts_with("oc_") {
+                return Err(invalid("Expected Feishu chat ID"));
+            }
+            ids.push(add_source(&tx, &p, "feishu", &target, &account)?);
+        }
+        tx.commit().map_err(anyhow::Error::from)?;
+        return Ok(Json(json!({"id":ids[0],"ids":ids})));
+    }
+    let conn = app.db.0.lock().unwrap();
+    let requested_account = s.account;
+    let target = s.target.unwrap_or_default();
     let target = target.trim();
     required(target)?;
     let mut account = String::new();
@@ -259,8 +277,82 @@ async fn add(
     } else {
         target.into()
     };
-    let id:String=conn.query_row("INSERT INTO radar_sources(id,project,kind,target,account) VALUES(?,?,?,?,?) ON CONFLICT(project,kind,target,account) DO UPDATE SET enabled=1,since=CASE WHEN removed THEN unixepoch() ELSE since END,removed=0 RETURNING id",params![uuid::Uuid::new_v4().to_string(),p,s.kind,target,account],|r|r.get(0)).map_err(anyhow::Error::from)?;
+    let id = add_source(&conn, &p, &s.kind, &target, &account)?;
     Ok(Json(json!({"id":id})))
+}
+
+// The account host keeps the bindings and credentials for a paired executor.
+async fn peer_groups(
+    app: &App,
+    project: &str,
+    account: Option<&str>,
+) -> Result<Vec<(String, String)>> {
+    let mut groups = Vec::new();
+    let path = format!(
+        "/v1/connectors/feishu/external?host={}&project={}",
+        app.db.host_id()?,
+        url::form_urlencoded::byte_serialize(project.as_bytes()).collect::<String>()
+    );
+    for peer in app.peers.all() {
+        let info = peer.info();
+        let Some(owner) = info["host_id"].as_str() else {
+            continue;
+        };
+        if account.is_some_and(|a| !a.starts_with(owner)) {
+            continue;
+        }
+        let Ok((StatusCode::OK, bytes, _)) = app
+            .peers
+            .forward(
+                &peer,
+                axum::http::Method::GET,
+                &path,
+                Default::default(),
+                None,
+            )
+            .await
+        else {
+            continue;
+        };
+        for [_, id, target] in serde_json::from_slice::<Vec<[String; 3]>>(&bytes)? {
+            let key = format!("{owner}/{id}");
+            if account.is_none_or(|a| a == key) {
+                groups.push((target, key));
+            }
+        }
+    }
+    Ok(groups)
+}
+
+async fn feishu_history(
+    State(app): State<Arc<App>>,
+    Json(request): Json<crate::radar::GroupHistory>,
+) -> ApiResult {
+    Ok(Json(crate::radar::group_history(&app, request).await?))
+}
+
+fn bound_groups(
+    conn: &rusqlite::Connection,
+    project: &str,
+    account: Option<&str>,
+) -> Result<Vec<(String, String)>> {
+    let mut q=conn.prepare("SELECT b.target,b.account FROM feishu_bindings b
+        JOIN space_projects sp USING(project_id) JOIN spaces s ON s.id=sp.space_id
+        WHERE b.project_id=?1 AND b.kind='chat' AND (?2 IS NULL OR b.account=?2)
+        AND (s.feishu_connections IS NULL OR b.account IN (SELECT value FROM json_each(s.feishu_connections)))
+        ORDER BY b.rowid")?;
+    let rows = q.query_map(params![project, account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn add_source(
+    conn: &rusqlite::Connection,
+    p: &str,
+    kind: &str,
+    target: &str,
+    account: &str,
+) -> Result<String> {
+    Ok(conn.query_row("INSERT INTO radar_sources(id,project,kind,target,account) VALUES(?,?,?,?,?) ON CONFLICT(project,kind,target,account) DO UPDATE SET enabled=1,since=CASE WHEN removed THEN unixepoch() ELSE since END,removed=0 RETURNING id",params![uuid::Uuid::new_v4().to_string(),p,kind,target,account],|r|r.get(0))?)
 }
 async fn list_sources(
     State(app): State<Arc<App>>,

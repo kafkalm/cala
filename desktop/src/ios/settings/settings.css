@@ -69,3 +69,6 @@
 .ios-app .pair-mode-summary {min-height:52px}
 .ios-app .pair-modes .mesh-info {margin-inline-end:-6px}
 .ios-app .mesh-help {padding-inline:16px;font-size:clamp(14px,4.25vw,15px)}
+.ios-app .feishu-ios-row {min-height:52px}
+.ios-app .feishu-ios-meta strong {font-size:var(--type-body)}
+.ios-app .feishu-ios-meta small {font-size:var(--type-control)}

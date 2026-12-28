@@ -621,3 +621,58 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn feishu_upgrade_keeps_group_owners_project_routes_and_slack_constraints() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(include_str!("schema.sql"))?;
+    db.execute_batch("INSERT INTO projects(id,name,workdir) VALUES('p','P','/tmp'),('q','Q','/tmp');
+        INSERT INTO spaces(id,name,inspiration_id) VALUES('s','S','p');
+        INSERT INTO feishu_accounts VALUES('lark','Lark'),('home','Home');
+        CREATE TABLE feishu_routes(account TEXT PRIMARY KEY,role TEXT,project TEXT REFERENCES projects(id),visibility TEXT,grant_id TEXT);
+        INSERT INTO feishu_routes VALUES('default','channels',NULL,'private',NULL),('lark','project','q','private',NULL),('home','personal',NULL,'original','grant');
+        INSERT INTO feishu_binding_accounts VALUES('chat','oc_a','default'),('chat','oc_b','home'),('base','base1','lark');
+        INSERT INTO feishu_bindings VALUES('p','chat','oc_a'),('q','chat','oc_b');
+        INSERT INTO remote_channels VALUES('h','r','s','feishu','lark','oc_a'),('h','r','s','slack','workspace','C1');
+        INSERT INTO external_channels VALUES('p','feishu','owner','bot','oc_a'),('p','slack','owner','workspace','C2');")?;
+    db.execute_batch(include_str!("feishu.sql"))?;
+    let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0));
+    assert_eq!(count("SELECT count(*) FROM feishu_projects")?, 2);
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_bindings WHERE account='default' AND project_id='p'")?,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_routes WHERE role='project'")?,
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_routes WHERE role='personal' AND grant_id='grant'")?,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_binding_accounts WHERE kind='base'")?,
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM feishu_remote_projects")?, 1);
+    db.execute_batch(
+        "INSERT INTO remote_channels VALUES('h','r','s','feishu','lark','oc_b');
+        INSERT INTO external_channels VALUES('p','feishu','owner','bot','oc_b',0);
+        INSERT INTO feishu_bindings VALUES('p','chat','default','oc_b');",
+    )?;
+    assert_eq!(count("SELECT count(*) FROM external_channels")?, 3);
+    assert!(db
+        .execute(
+            "INSERT INTO remote_channels VALUES('h','r','s','slack','workspace','C3')",
+            []
+        )
+        .is_err());
+    assert!(db
+        .execute(
+            "INSERT INTO external_channels VALUES('p','slack','owner','workspace','C3',0)",
+            []
+        )
+        .is_err());
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check")?, 0);
+    Ok(())
+}

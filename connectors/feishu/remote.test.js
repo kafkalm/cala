@@ -10,16 +10,17 @@ import {once} from 'node:events';
 import {clients} from './client.js';
 import {Chat} from './chat.js';
 import {configure} from './onboarding.js';
-import {botProfile,profileInterval} from './profile.js';
+import {botProfile,profileInterval,chatProfiles} from './profile.js';
 import {Base} from './base.js';
 import {openState} from './state.js';
+import {Personal} from './personal.js';
 import {syncBindings} from '../shared/sync.js';
 import {SlackChat} from '../slack/channel.js';
 
 async function start(t,overrides={}){
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const dir=await mkdtemp(join(tmpdir(),'cala-route-'));
-  const env={...process.env,CALA_DATA_DIR:dir,CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
+  const env={...process.env,CALA_DATA_DIR:dir,CALA_TEST_BOT_THREAD:join(dir,'thread'),CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
   const proc=spawn(join(root,'target/debug/cala-core'),[],{env:{...env,...overrides},stdio:['ignore','ignore','pipe']});
   const exited=once(proc,'exit');
   t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
@@ -140,9 +141,30 @@ test('a task created on the execution host publishes to a selected connection on
   const account=added.id, connection=ownerId+'/'+account;
   const space=await executor.cala('/v1/spaces',{name:'Work'});
   const project=await executor.cala('/v1/projects',{space_id:space.id,name:'Mobile'});
+  const endpoint='/v1/connectors/feishu/route?account='+account;
+  assert.ok((await owner.cala(endpoint)).projects.some(p=>p.id===project.id));
+  await owner.cala(endpoint,{role:'project',project_ids:[project.id]});
   await executor.cala('/v1/connector-channels',{host:'',project:project.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'});
   const second=await executor.cala('/v1/projects',{space_id:space.id,name:'Other'});
-  await assert.rejects(executor.cala('/v1/connector-channels',{host:'',project:second.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'}),/already bound/);
+  const more={host:'',project:second.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'};
+  await executor.cala('/v1/connector-channels',more);
+  await executor.cala('/v1/connector-channels',{...more,target:'oc_other'});
+  const names=chatProfiles(folder,async path=>({name:'群 '+path.split('/').at(-1)}));
+  const refresh=async()=>names.refresh(await owner.cala('/v1/connectors/feishu/bindings?account='+account));
+  await refresh();
+  for(const query of ['?project='+second.id,'?host='+ownerId+'&account='+account+'&project='+second.id]){
+    const rows=await executor.cala('/v1/external-channels'+query);
+    assert.equal(rows.length,2);
+    for(const row of rows)assert.equal(row.name,'群 '+row.target);
+  }
+  const route=await owner.cala(endpoint);
+  assert.ok(route.project_ids.includes(second.id));
+  assert.deepEqual(route.group_names,{oc_fixture:'群 oc_fixture',oc_other:'群 oc_other'});
+  assert.deepEqual(route.projects.find(p=>p.id===second.id).groups,['oc_fixture','oc_other']);
+  await executor.cala('/v1/connector-channels',{...more,action:'remove'});
+  assert.deepEqual((await executor.cala('/v1/external-channels?project='+second.id)).map(b=>b.target),['oc_other']);
+  await owner.cala(endpoint,{role:'project',project_ids:[project.id]});
+  assert.deepEqual(await executor.cala('/v1/external-channels?project='+second.id),[]);
   const {topic}=await executor.cala('/v1/topics/start',{project_id:project.id,title:'Green build',prompt:'hello'});
   const state=openState(':memory:');let n=0;
   const chat=new Chat(owner.cala,async()=>({message_id:String(++n)}),state,'fake');
@@ -155,7 +177,11 @@ test('a task created on the execution host publishes to a selected connection on
   // Personal starts with only the default account selected.
   await owner.cala('/v1/spaces/personal',{connections:{feishu:[account]}},'PATCH');
   await owner.cala('/v1/connectors/feishu/bindings',{account,project_id:'inspiration',kind:'chat',target:'oc_fixture'});
-  await assert.rejects(chat.input('oc_fixture','new topic',null,'ambiguous'),/多个项目/);
+  const {ProjectBot}=await import('./project.js');
+  const bot=new ProjectBot(chat);
+  const mixed=await owner.cala('/v1/connectors/feishu/bindings?account='+account);
+  const mixedBoard=await bot.board(mixed,await owner.cala('/v1/snapshot'));
+  assert.deepEqual(new Set(bot.candidates(mixed.route,mixedBoard,'oc_fixture').map(p=>p.id)),new Set(['inspiration',project.id]));
   await executor.cala('/v1/topics',{project_id:project.id,title:'Should stay private'});
   const count=n;
   await syncBindings(chat,null,await chat.bindings(),snap);
@@ -168,6 +194,35 @@ test('a task created on the execution host publishes to a selected connection on
   assert.equal((await chat.remoteChannels()).length,1);
   await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[]}},'PATCH');
   await assert.rejects(chat.input('oc_fixture','continue',ref.id,'after-unbind'),/失效/);
+  await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:null}},'PATCH');
+  const remote={...more,host,account,space:'personal',target:'oc_remote'};
+  await owner.cala('/v1/connector-channels',remote);
+  await owner.cala('/v1/connector-channels',{...remote,target:'oc_remote_b'});
+  await owner.cala('/v1/connector-channels',{...remote,project:project.id});
+  await owner.cala('/v1/connector-channels',{...remote,action:'remove'});
+  const remoteRows=()=>owner.cala('/v1/connector-channels?host='+host+'&platform=feishu');
+  await refresh();
+  const named=await remoteRows();
+  assert.equal(named.length,2);
+  for(const row of named)assert.equal(row.name,'群 '+row.target);
+  assert.deepEqual((await owner.cala(endpoint)).group_names,{oc_fixture:'群 oc_fixture',oc_remote:'群 oc_remote',oc_remote_b:'群 oc_remote_b'});
+  const radar='/v1/projects/'+project.id+'/radar/';
+  await executor.cala(radar+'sources',{kind:'feishu'});
+  assert.deepEqual((await executor.cala(radar+'channels/feishu')).sources.map(s=>[s.account,s.target]).sort(),
+    [[connection,'oc_fixture'],[connection,'oc_remote']]);
+  const readGroup=()=>owner.cala('/v1/connectors/feishu/history',{host,account,project:project.id,target:'oc_remote',since:0,window:{end:1}});
+  await assert.rejects(readGroup(),/FEISHU_APP_ID|Connect Feishu account first/);
+  chat.role='project';
+  const config=await owner.cala('/v1/connectors/feishu/bindings?account='+account);
+  const board=await bot.board(config,await owner.cala('/v1/snapshot'));
+  await bot.input(config.route,board,{chat_id:'oc_remote_b',message_id:'request'},'hello',[],'user');
+  assert.ok((await executor.cala('/v1/snapshot')).topics.some(t=>t.project_id===second.id));
+  await owner.cala(endpoint,{role:'personal'});
+  assert.deepEqual(await remoteRows(),[]);
+  await assert.rejects(readGroup(),/no longer bound/);
+  assert.deepEqual(await executor.cala('/v1/external-channels?project='+project.id),[]);
+  await assert.rejects(executor.cala('/v1/connector-channels',more),/Cala Bot/);
+
 });
 
 test('first granted scan can bind Personal, cancelled scans and other accounts leave its scope alone',async t=>{
@@ -259,4 +314,200 @@ test('each bot shares a cooldown across settings, reconnects and worker restarts
   await restored.refresh();
   assert.equal(restored.id,'ou_bot');
   assert.equal(calls,3);
+});
+
+test('Feishu settings isolate accounts and keep the home role unique; task results follow request IDs',async t=>{
+  const {cala}=await start(t);
+  const endpoint='/v1/connectors/feishu/route?account=';
+  const account=endpoint+'default';
+  assert.equal((await cala(account)).role,'project');
+  await cala(account,{role:'personal'});
+  const {id}=await cala('/v1/connectors/feishu/accounts',{name:'Team'});
+  await assert.rejects(cala(endpoint+id,{role:'personal'}),/Cala Bot/);
+  await assert.rejects(cala(account,{role:'project',project_ids:['missing']}));
+  await assert.rejects(cala(account,{role:'personal',visibility:'auto'}));
+  assert.equal((await cala(account)).visibility,'private');
+  await cala(account,{role:'personal',visibility:'original'});
+  assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).route.visibility,'original');
+  const requests='/v1/connectors/feishu/requests/';
+  const send=async(text,extra={})=>cala('/v1/bot/send',{id:crypto.randomUUID(),text,space:'personal',home:true,...extra});
+  const until=async(id,done)=>{
+    for(let i=0;i<160;i++){
+      const res=await cala(requests+id);
+      if(done(res))return res;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw Error('Bot request did not settle');
+  };
+  const first=await send('fixture-home',{host:'',project:'inspiration'});
+  const firstResult=await until(first.id,r=>!r.pending);
+  assert.equal(firstResult.state,'idle');
+  const state=openState(':memory:'),previews=[];
+  const bot=new Personal(cala,async(path,body)=>{
+    previews.push({path,body});
+    return {message_id:'preview'};
+  },state,{FEISHU_APP_ID:'app',FEISHU_OWNER_OPEN_ID:'owner'});
+  const incoming={message_id:'mention',chat_id:'group'};
+  await bot.receive(incoming,'fixture-home',await cala(account),'bot');
+  const next=state.command(bot.id(incoming.message_id));
+  assert.equal(next.flow,first.flow);
+  assert.equal((await until(next.id,r=>!r.pending)).reply,firstResult.reply);
+  await cala(account,{role:'personal',visibility:'private'});
+  await bot.poll(await cala(account));
+  assert.equal(state.command(next.id).phase,'private');
+  assert.equal(previews.length,1);
+  assert.equal(previews[0].path,'/ephemeral/v1/send');
+  assert.equal(previews[0].body.open_id,'owner');
+  const hold=await send('fixture-stream-stop',{feishu:{source:'user'}});
+  assert.equal(hold.flow,first.flow);
+  assert.deepEqual((await cala(requests+first.id,undefined,'DELETE')).stopped,[]);
+  const concurrent=await send('fixture-stream',{feishu:{source:'bot'}});
+  assert.notEqual(concurrent.flow,hold.flow);
+  assert.deepEqual((await cala(requests+hold.id,undefined,'DELETE')).stopped,[hold.flow]);
+  assert.equal((await until(concurrent.id,r=>!r.pending)).state,'idle');
+  assert.equal((await until(hold.id,r=>!r.pending)).state,'stopped');
+  await cala(account,{role:'project',project_ids:['inspiration']});
+  assert.deepEqual((await cala(account)).project_ids,['inspiration']);
+  await cala(endpoint+id,{role:'personal'});
+});
+
+test('project bot starts a real task once and only updates that chat card',async t=>{
+  const {ProjectBot}=await import('./project.js');
+  const {cala}=await start(t);
+  const state=openState(':memory:'),calls=[];
+  const chat=new Chat(cala,async(path,body,method)=>{
+    calls.push({path,body,method});return {message_id:'result'};
+  },state);
+  chat.connection={platform:'feishu',account:'default'};
+  chat.role='project';
+  const project=new ProjectBot(chat),route={project_ids:['inspiration']};
+  const snap=()=>cala('/v1/snapshot');
+  await cala('/v1/topics/start',{project_id:route.project_ids[0],title:'private',prompt:'hello'});
+  const m={chat_id:'group',message_id:'first'};
+  for(let i=0;i<2;i++)await project.input(route,await snap(),m,'hello',[]);
+  const board=await snap();
+  assert.equal(board.tasks.length,2);
+  await project.sync(route,board);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].path,'/im/v1/messages/first/reply');
+  for(let i=0;i<100;i++){
+    const current=await snap();
+    await syncBindings(chat,null,[],current);
+    await project.sync(route,current);
+    if(calls.at(-1).body.content.includes('Fixture completed'))break;
+    await new Promise(resolve=>setTimeout(resolve,60));
+  }
+  assert.match(calls.at(-1).body.content,/Fixture completed/);
+  assert.equal(calls.at(-1).method,'PATCH');
+  await project.input(route,await snap(),{...m,message_id:'more',parent_id:'result'},'next',[]);
+  assert.equal((await snap()).tasks.length,2);
+});
+
+test('catalog, workspace, Channels and Radar share per-account route membership',async t=>{
+  const {dir,cala}=await start(t);
+  const account=(await cala('/v1/connectors/feishu/accounts',{name:'Team'})).id;
+  const folder=join(dir,'feishu-accounts',account);
+  await mkdir(folder,{recursive:true});
+  await writeFile(join(folder,'feishu-account.json'),'{}');
+  await writeFile(join(dir,'feishu-account.json'),'{}');
+  const endpoint='/v1/connectors/feishu/route?account='+account;
+  await cala('/v1/spaces/personal',{connections:{feishu:null}},'PATCH');
+  const other=await cala('/v1/projects',{name:'Other'});
+  const bind=(target,overrides={})=>cala('/v1/connector-channels',{host:'',space:'personal',platform:'feishu',account,project:'inspiration',target,...overrides});
+  await bind('oc_a');
+  await bind('oc_b',{action:'add'});
+  await bind('oc_b');
+  await bind('oc_a',{project:other.id});
+  await bind('oc_a',{account:'default'});
+  const bindings=async()=> (await cala('/v1/connectors/feishu/bindings')).bindings;
+  assert.equal((await bindings()).length,4);
+  assert.ok((await bindings()).every(b=>!('name' in b)));
+  assert.equal((await cala(endpoint)).group_names,undefined);
+  await writeFile(join(folder,'feishu-chats.json'),JSON.stringify({oc_a:{name:'产品群',updated_at:1},oc_old:{name:'旧群',updated_at:2}}));
+  const named=(await bindings()).filter(b=>b.name);
+  assert.equal(named.length,2);
+  assert.ok(named.every(b=>b.name==='产品群'&&b.account===account&&b.target==='oc_a'));
+  const detail=await cala(endpoint);
+  assert.equal(detail.role,'project');
+  assert.deepEqual(detail.group_names,{oc_a:'产品群'});
+  assert.deepEqual(new Set(detail.project_ids),new Set(['inspiration',other.id]));
+  assert.deepEqual(detail.projects.find(p=>p.id==='inspiration'),{id:'inspiration',name:'Inspiration',icon:null,space:'Personal',groups:['oc_a','oc_b']});
+  const radar='/v1/projects/inspiration/radar/';
+  const add=body=>cala(radar+'sources',{kind:'feishu',...body});
+  const first=await add({account});
+  assert.equal(first.ids.length,2);
+  assert.equal(first.id,first.ids[0]);
+  assert.deepEqual(await add({account}),first);
+  assert.equal((await add({})).ids.length,3);
+  assert.equal((await cala(radar+'channels/feishu')).sources.length,3);
+  await bind('oc_a',{action:'remove'});
+  assert.equal((await cala('/v1/connectors/feishu/bindings')).bindings.length,3);
+  await cala(endpoint,{role:'project',project_ids:['inspiration']});
+  assert.deepEqual((await cala(endpoint)).projects.find(p=>p.id==='inspiration').groups,['oc_b']);
+  await cala(endpoint,{role:'personal',authorize:true});
+  await assert.rejects(bind('oc_c'),/Cala Bot/);
+  assert.deepEqual((await cala('/v1/connectors/feishu/bindings')).bindings.map(b=>b.account),['default']);
+  const {grant}=await cala(endpoint);
+  assert.equal((await cala(endpoint)).group_names,undefined);
+  await writeFile(join(folder,'feishu-user-status.json'),JSON.stringify({phase:'scan',grant,qr:'1010',size:2,expires:42}));
+  const summary={role:'personal',visibility:'private',project_ids:[],grant,authorization:{phase:'scan',canSend:false,message:null}};
+  for(const path of ['/v1/connection-catalog','/v1/workspace/connections'])
+    assert.deepEqual((await cala(path)).feishu.find(a=>a.id===account).route,summary);
+  assert.deepEqual((await cala(endpoint)).authorization,{...summary.authorization,qr:'1010',size:2,expires:42});
+  await cala('/v1/connectors/feishu/route?account=default',{role:'personal',replace_personal:true});
+  assert.equal((await cala(endpoint)).authorization,undefined);
+  assert.equal((await cala(endpoint)).grant,null);
+  assert.deepEqual((await cala('/v1/connectors/feishu/bindings')).bindings,[]);
+  await cala(endpoint,{role:'project',project_ids:[]});
+  assert.deepEqual((await cala(endpoint)).project_ids,[]);
+});
+
+test('project matching accepts only an exact candidate from the isolated Agent',async t=>{
+  const {cala}=await start(t);
+  const match=ids=>cala('/v1/connectors/feishu/match',{prompt:'Run',projects:ids.map(id=>({id,name:id}))});
+  // The existing Codex fixture returns this exact final answer.
+  assert.equal((await match(['a','Fixture completed'])).project_id,'Fixture completed');
+  assert.equal((await match(['a','b'])).project_id,null);
+  assert.deepEqual((await cala('/v1/snapshot')).topics,[]);
+});
+
+test('chat names refresh in the background once per group, survive restart and retain stale names on failure',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cala-chat-cache-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'feishu-chats.json');
+  const now=Date.now(),interval=10*60*1000;
+  t.mock.timers.enable({apis:['Date'],now});
+  const config={bindings:[
+    {kind:'chat',target:'oc_a'},{kind:'base',target:'base'},{kind:'chat',target:'oc_a'},
+  ],remote_projects:[{groups:['oc_a','oc_b','oc_fail']}]};
+  const calls=[],slow=Promise.withResolvers();
+  let renamed=false;
+  const api=async path=>{
+    calls.push(path);
+    if(path.endsWith('oc_fail')||renamed&&path.endsWith('oc_b'))throw Error('not in group');
+    if(path.endsWith('oc_b'))return slow.promise;
+    return {name:renamed?'新版':'  设计群  '};
+  };
+  const chats=chatProfiles(dir,api);
+  const pending=chats.refresh(config);
+  assert.equal(chats.refresh(config),pending);
+  assert.deepEqual(calls,['/im/v1/chats/oc_a','/im/v1/chats/oc_b','/im/v1/chats/oc_fail']);
+  slow.resolve({name:'Remote'});
+  await pending;
+  const cache=async()=>JSON.parse(await readFile(file,'utf8'));
+  assert.deepEqual(await cache(),{oc_a:{name:'设计群',updated_at:now},oc_b:{name:'Remote',updated_at:now}});
+  t.mock.timers.tick(interval-1);
+  await chats.refresh(config);
+  assert.equal(calls.length,3);
+  const restarted=chatProfiles(dir,api);
+  const known={bindings:config.bindings,remote_projects:[{groups:['oc_b']}]};
+  await restarted.refresh(known);
+  assert.equal(calls.length,3);
+  renamed=true;
+  t.mock.timers.tick(1);
+  await restarted.refresh(known);
+  assert.equal(calls.length,5);
+  assert.deepEqual(await cache(),{oc_a:{name:'新版',updated_at:now+interval},oc_b:{name:'Remote',updated_at:now}});
+  await restarted.remember('oc_b','新群名');
+  assert.deepEqual((await cache()).oc_b,{name:'新群名',updated_at:now+interval});
 });

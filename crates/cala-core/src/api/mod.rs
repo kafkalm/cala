@@ -189,6 +189,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
         .route("/v1/device/info", get(device_info::get))
         .route(
+            "/v1/connectors/feishu/route",
+            get(feishu::route).post(feishu::save_route),
+        )
+        .route(
             "/v1/connectors/feishu/bindings",
             get(feishu::list).post(feishu::bind),
         )
@@ -245,6 +249,7 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/connection-catalog", get(channels::catalog))
         .route("/v1/external-channels", get(channels::external))
+        .route("/v1/connectors/feishu/external", get(channels::registered).post(channels::register_external))
         .route("/v1/codex-accounts", get(accounts::list))
         .route(
             "/v1/projects/{id}/account",

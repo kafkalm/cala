@@ -1,6 +1,5 @@
 //! One independent, non-conversational classification per user-facing Task turn.
 use super::*;
-use crate::agents::{Agent, Instructions, SessionOptions};
 use axum::extract::Path;
 use std::time::Duration;
 use tokio::sync::Semaphore;
@@ -203,33 +202,7 @@ impl Review {
     }
 
     async fn classify(&self, app: &Arc<App>, input: &Value) -> Result<Option<Value>> {
-        let agent::Inference {
-            kind,
-            model,
-            env,
-            service,
-        } = agent::inference(app, &self.settings).await?;
-        let model = model.as_deref();
-        let dir = tempfile::tempdir()?;
-        let _work = app.awake.work();
-        let mut agent = Agent::spawn(
-            kind,
-            kind.permission_modes()[0],
-            dir.path().to_str().context("Invalid review directory")?,
-            SessionOptions {
-                tools: kind.context_only(app),
-                model,
-                reasoning_effort: self.settings["reasoning_effort"].as_str(),
-                service_tier: self.settings["service_tier"].as_str(),
-                instructions: Instructions::new(GUIDE, Value::Null),
-                env,
-                service: service.as_ref().map(|service| (app, service)),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let result = agent.ask(model, &input.to_string()).await?;
-        agent.record_api_success(app, service.as_ref(), model);
+        let result = agent::classify(app, &self.settings, GUIDE, input).await?;
         decision(&result, input["final"].as_str().unwrap_or(""))
     }
 

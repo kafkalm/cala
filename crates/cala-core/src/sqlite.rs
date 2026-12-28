@@ -77,7 +77,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 20, "Unsupported Cala database schema");
+        ensure!(version <= 21, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -285,6 +285,12 @@ impl Db {
         }
         if version < 20 {
             tx.execute_batch(include_str!("radar/followup.sql"))?;
+        }
+        if version < 21 {
+            if !tx.column_exists(None, "feishu_bindings", "account")? {
+                tx.execute_batch(include_str!("sqlite/feishu.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=21;")?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

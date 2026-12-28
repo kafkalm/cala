@@ -171,6 +171,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     if matches!(parts.as_slice(), ["tasks", _, "session", "side", _]) {
         return matches!(*method, Method::GET | Method::POST | Method::DELETE);
     }
+    if path == "connectors/feishu/route" {
+        return matches!(*method, Method::GET | Method::POST);
+    }
     if path == "bot/agent" {
         return matches!(*method, Method::GET | Method::PUT);
     }

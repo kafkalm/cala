@@ -32,12 +32,27 @@ pub(crate) struct Binding {
     pub target: String,
 }
 
+pub(crate) fn ensure_project_bot(db: &rusqlite::Connection, account: &str) -> Result<()> {
+    let personal: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM feishu_routes WHERE account=? AND role='personal')",
+        [account],
+        |r| r.get(0),
+    )?;
+    ensure!(!personal, "Cala Bot 不能绑定项目群");
+    Ok(())
+}
+
 impl Db {
     pub(crate) fn feishu_bindings(&self, account: Option<&str>) -> Result<Vec<Binding>> {
         let conn = self.0.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT b.project_id,b.kind,b.target,b.base_space,a.account FROM (SELECT project_id,kind,target,NULL AS base_space FROM feishu_bindings WHERE kind='chat'
-             UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE ?1 IS NULL OR ((s.feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(s.feishu_connections))) AND a.account=?1)",
+            "SELECT b.project_id,b.kind,b.target,b.base_space,b.account FROM (
+               SELECT project_id,kind,target,NULL AS base_space,account FROM feishu_bindings
+               UNION ALL SELECT s.inspiration_id,'base',b.target,b.space_id,a.account
+                 FROM feishu_space_bases b JOIN spaces s ON s.id=b.space_id
+                 JOIN feishu_binding_accounts a ON a.kind='base' AND a.target=b.target
+             ) b JOIN space_projects sp ON sp.project_id=b.project_id JOIN spaces s ON s.id=sp.space_id
+             WHERE ?1 IS NULL OR (b.account=?1 AND (s.feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(s.feishu_connections))))",
         )?;
         let rows = stmt.query_map([account], |row| {
             Ok(Binding {
@@ -81,13 +96,17 @@ impl Db {
             Worker::configured(data, &account),
             "Connect this Feishu account first"
         );
-        tx.execute("INSERT INTO feishu_binding_accounts VALUES (?1,?2,?3) ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,account])?;
         if b.kind == "base" {
+            tx.execute("INSERT INTO feishu_binding_accounts VALUES (?1,?2,?3) ON CONFLICT(kind,target) DO UPDATE SET account=excluded.account",params![b.kind,b.target,account])?;
             tx.execute("INSERT INTO feishu_space_bases VALUES (?1,?2) ON CONFLICT(space_id) DO UPDATE SET target=excluded.target",params![space,b.target])?;
-            tx.commit()?;
-            return Ok(());
+        } else {
+            ensure_project_bot(&tx, &account)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO feishu_projects(account,project_id) VALUES (?,?)",
+                params![account, b.project_id],
+            )?;
+            tx.execute("INSERT OR IGNORE INTO feishu_bindings(project_id,kind,account,target) VALUES (?,'chat',?,?)",params![b.project_id,account,b.target])?;
         }
-        tx.execute("INSERT INTO feishu_bindings VALUES (?1,?2,?3) ON CONFLICT(project_id,kind) DO UPDATE SET target=excluded.target",params![b.project_id,b.kind,b.target])?;
         tx.commit()?;
         Ok(())
     }

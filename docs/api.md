@@ -614,9 +614,9 @@ Core 可以同时使用局域网、自建 Relay 和自建 HTTPS。持续连接�
 
 ## 群聊 Connector 的执行设备与托管
 
-`PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。一个群应绑定一个项目。同一执行机上的重复外部绑定返回 409；连接所在设备发现多个执行机把同一群绑定到不同项目时，会暂停向该群投递，直到解除冲突。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
+`PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。飞书和 Lark 允许一个群绑定多个项目，详见下文。Slack 仍然要求一个频道只绑定一个项目。同一执行机上的重复 Slack 外部绑定返回 409，多个执行机绑定同一频道时暂停投递。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
 
-飞书和 Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
+Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
 
 ## Project Radar
 
@@ -659,7 +659,7 @@ To scope a restart to the batch on screen, send `POST /restart?analysis_id=<id>`
 
 ### Feishu group setup
 
-Use `cala radar feishu add PROJECT` to monitor the Project's bound Feishu group using the account that owns the binding. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
+Use `cala radar feishu add PROJECT` to monitor all bound Feishu groups using each binding’s account. With no target, the API adds all matching groups in one transaction and returns `ids` plus the first `id` for older clients. Set `account` to limit the selection to that account. For paired projects the executor asks reachable account hosts for bound groups. The owner reads history only while the binding remains active and keeps credentials on its device. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
 
 Feishu and Slack are optional extensions on the Core hosting the accounts. Setup targets the directly connected Core. Desktop Settings and the CLI can also target a paired Core using the host proxy or `cala --host ID …`. The host owns the installation, Node runtime, processes, credentials and account catalog.
 
@@ -682,6 +682,23 @@ Feishu and Lark share the `feishu` extension, bindings and API routes. Each acco
 `cala connector list`, `cala connector status SERVICE ID` and `cala connector connect SERVICE ID` operate on accounts on the selected Core. Use `feishu`, `lark` or `slack` for SERVICE. Omitting ID uses that service’s default account. Cala Bot uses `client_connect` to install and authorize inline in the requesting window. Only the native connection controls receive the QR matrix or Slack credentials. Core verifies Feishu or Lark `phase=connected` or Slack `ready=true` before acknowledging success. Settings also supports direct authorization. Core supervises enabled workers and retries failed processes with exponential backoff from one to sixty seconds. Manual disconnect persists until explicitly re-enabled.
 
 For managed Feishu or Lark apps, request group history via `POST /v1/connectors/feishu/setup?account=ACCOUNT&radar=true` on the connector host. Use the existing setup status endpoint for QR authorization. This upgrades the same app and requests tenant scopes `im:message:readonly` and `im:message.group_msg`. Tenant approval and membership in the target group are required. The ordinary chat setup still requests mention-only access. External workers manage their own permissions. The Project Radar and Feishu account must both be enabled for polling.
+
+#### Feishu message routing
+
+Each Feishu or Lark row in `GET /v1/connection-catalog` and `GET /v1/workspace/connections` includes a `route` summary with `role`, `project_ids`, `visibility` and nullable `grant`. A grant adds `authorization` with `phase`, `canSend` and `message`. Only `GET /v1/connectors/feishu/route?account=ID` includes `qr`, `size` and `expires` during scanning. This detail endpoint also returns eligible `projects`, each with `id`, `name`, nullable `icon`, `space` and the account’s bound chat IDs in `groups`.
+
+Chat bindings in `GET /v1/connectors/feishu/bindings`, `GET /v1/connector-channels` and `GET /v1/external-channels` include an optional `name`. Route details keep `projects[].groups` as chat IDs and include known names in `group_names` keyed by bound chat ID. The worker refreshes names in the background every ten minutes with the bot’s chat read permission. Failed lookups retain the previous name. Clients can display the ID until a name is available.
+
+POST to the detail endpoint to save a role. Both roles accept `visibility` of `private` (default) or `original`.
+
+- `{"role":"personal","authorize":true,"replace_personal":true}` assigns the owner’s Cala Bot. Only one account per Core can hold this role. Replacing it atomically clears the old grant and resets the previous account to an empty project Bot. Without replacement a conflicting assignment returns 400. Set `authorize` to true for a new grant, false to disable it, or null/omit to keep it. Poll GET for status. Sending as the user requires a write grant and owner confirmation.
+- `{"role":"project","project_ids":[]}` selects zero or more eligible projects. This is the default role. Legacy channels and single-project routes retain their projects. Removing a project or switching to personal unbinds the affected groups for that account.
+
+`GET /v1/connectors/feishu/bindings` returns all bindings, optionally filtered by `account`. Each chat row identifies a unique `(project_id, kind, account, target)`. POST `/v1/connector-channels` with `{"host":"","space":"personal","project":"inspiration","platform":"feishu","account":"default","target":"oc_CHAT","action":"add"}` to enable a project Bot and append a group. Adding is the default with a target. A personal Bot returns 400. Use `remove` with the same fields to remove only that group and retain project membership. For paired devices the account host owns membership and the executor reconciles external bindings when read.
+
+When a tenant member mentions a project Bot, only projects bound to that group on that Bot are candidates. An unbound group uses all available projects on the Bot. A single candidate starts immediately. With several candidates the worker asks the selected Agent to match the request and quoted context. On uncertainty only the sender may pick from the card (up to four buttons, otherwise a dropdown). Selection updates that card in place and never changes bindings. Replies to a task card continue its task in the original group.
+
+Workers read `GET /v1/connectors/feishu/requests/{id}` with the user message UUID returned by Bot send. DELETE stops only work belonging to that request. A reused home can have a different active request by then.
 
 ### Email channel
 

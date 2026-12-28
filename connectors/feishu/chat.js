@@ -3,6 +3,10 @@ import {randomUUID} from 'node:crypto';
 const bindings='/v1/connectors/feishu/bindings';
 export class Chat extends Conversation {
   constructor(cala,feishu,state,installation='feishu'){super(cala,state,installation);this.feishu=feishu}
+  async remoteChannels(){
+    return this.role?[]:super.remoteChannels();
+  }
+  projectChannels(){return super.remoteChannels()}
   async upload(host,resources){
     const result=[];
     for(const resource of resources){

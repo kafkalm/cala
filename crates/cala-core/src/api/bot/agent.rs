@@ -191,6 +191,43 @@ pub(in crate::api) struct Inference {
     pub service: Option<crate::model_providers::Service>,
 }
 
+pub(in crate::api) async fn classify(
+    app: &Arc<App>,
+    settings: &Value,
+    guide: &str,
+    input: &Value,
+) -> Result<String> {
+    use crate::agents::{Instructions, SessionOptions};
+    let Inference {
+        kind,
+        model,
+        env,
+        service,
+    } = inference(app, settings).await?;
+    let model = model.as_deref();
+    let dir = tempfile::tempdir()?;
+    let _work = app.awake.work();
+    let mut agent = Agent::spawn(
+        kind,
+        kind.permission_modes()[0],
+        dir.path().to_str().context("Invalid temporary directory")?,
+        SessionOptions {
+            tools: kind.context_only(app),
+            model,
+            reasoning_effort: settings["reasoning_effort"].as_str(),
+            service_tier: settings["service_tier"].as_str(),
+            instructions: Instructions::new(guide, Value::Null),
+            env,
+            service: service.as_ref().map(|service| (app, service)),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let result = agent.ask(model, &input.to_string()).await?;
+    agent.record_api_success(app, service.as_ref(), model);
+    Ok(result)
+}
+
 pub(in crate::api) async fn inference(app: &App, settings: &Value) -> Result<Inference> {
     let kind = AgentKind::parse(settings["agent"].as_str().context("No agent selected")?)?;
     let provider = settings["provider_id"].as_str();

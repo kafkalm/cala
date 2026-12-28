@@ -1,5 +1,17 @@
 import {workspaceApi} from './workspace';
-export type Account={brand?:'feishu'|'lark';id:string;name:string;deviceName?:string;ready?:boolean;status?:{running:boolean}};
+import type {FeishuRouteSummary} from '../shared/settings/feishuRoute';
+export type Account={
+  brand?:'feishu'|'lark';
+  id:string;
+  name:string;
+  avatar_url?:string;
+  phase?:string;
+  enabled?:boolean;
+  deviceName?:string;
+  ready?:boolean;
+  status?:{running:boolean};
+  route?:FeishuRouteSummary;
+};
 export function accountApi<T>(op:string,args?:unknown):Promise<T>{
   return workspaceApi<T>(op,args);
 }

@@ -232,11 +232,17 @@ fn stop_job(app: &App, id: &str, caller: Option<BotTurn>) -> Result<Value> {
             AND s.schedule IS NULL AND s.parent IS NULL AND json_extract(s.settings,'$.space') IS json_extract(t.settings,'$.space'))",
             params![id,bot.flow],|r|r.get::<_,bool>(0))?, "Choose another job in this space");
     }
+    let state = stop_in(&tx, id)?;
+    tx.commit()?;
+    changed(app);
+    Ok(json!({"flow":id,"state":state}))
+}
+pub(super) fn stop_in(tx: &Connection, id: &str) -> Result<String> {
     let state: String =
         tx.query_row("SELECT state FROM bot_flows WHERE id=?", [id], |r| r.get(0))?;
     let state = match state.as_str() {
         "running" => {
-            client::interrupt(&tx, id)?;
+            client::interrupt(tx, id)?;
             tx.execute("UPDATE bot_flows SET state='stopping',token=NULL,settings=json_remove(settings,'$.review') WHERE id=?",[id])?;
             "stopping"
         }
@@ -245,7 +251,7 @@ fn stop_job(app: &App, id: &str, caller: Option<BotTurn>) -> Result<Value> {
                 "UPDATE bot_items SET pending=0 WHERE flow=? AND pending",
                 [id],
             )?;
-            discard(&tx, id)?;
+            discard(tx, id)?;
             tx.execute(
                 "UPDATE bot_flows SET state='stopped',token=NULL WHERE id=?",
                 [id],
@@ -254,9 +260,7 @@ fn stop_job(app: &App, id: &str, caller: Option<BotTurn>) -> Result<Value> {
         }
         s => s,
     };
-    tx.commit()?;
-    changed(app);
-    Ok(json!({"flow":id,"state":state}))
+    Ok(state.to_owned())
 }
 pub(super) async fn stop(
     State(app): State<Arc<App>>,
@@ -281,7 +285,8 @@ pub(super) fn discard(db: &Connection, flow: &str) -> Result<()> {
 }
 
 pub(super) fn mark(db: &Connection, id: &str, state: &str) -> Result<()> {
-    db.execute("UPDATE bot_items SET data=json_set(data,'$.dispatch',?1) WHERE id=?2 OR id=(SELECT json_extract(data,'$.source') FROM bot_items WHERE id=?2)",params![state,id])?;
+    db.execute("UPDATE bot_items SET data=json_set(data,'$.dispatch',?1,'$.deliveredAfter',
+        CASE WHEN ?1='delivered' THEN (SELECT max(seq) FROM bot_items) END) WHERE id=?2 OR id=(SELECT json_extract(data,'$.source') FROM bot_items WHERE id=?2)",params![state,id])?;
     Ok(())
 }
 

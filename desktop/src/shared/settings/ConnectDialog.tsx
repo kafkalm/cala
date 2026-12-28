@@ -17,13 +17,13 @@ type Props={
   connected?:()=>void;
   connectSlack?:(id:string)=>Promise<void>;
 };
-function Code({size=0,qr='',brand}:ScanState&{brand:string}){
+export function FeishuQrCode({size=0,qr='',brand,targetWidth=202}:ScanState&{brand:string;targetWidth?:number}){
   if(size<21||size>177||qr.length!==size*size)return null;
   let path='';
   for(let i=0;i<qr.length;i++)if(qr[i]==='1')path+='M'+i%size+' '+Math.floor(i/size)+'h1v1h-1z';
   // Keep each module on whole pixels, including the four-module quiet zone.
   const edge=size+8;
-  const width=edge*Math.max(2,Math.round(202/edge));
+  const width=edge*Math.max(2,Math.round(targetWidth/edge));
   return <svg role="img" width={width} aria-label={uiText('feishuQr',{brand})} viewBox={'-4 -4 '+edge+' '+edge} shapeRendering="crispEdges">
     <path d={path} fill="black"/>
   </svg>;
@@ -84,7 +84,7 @@ export function FeishuScan({api,account,accounts,service,close,draftId}:Pick<Pro
   const failed=phase==='error'||phase==='idle';
   const labels={starting:'feishuStarting',scan:'feishuScan',configure:'feishuConfigure',connecting:'feishuConnecting',connected:'connected',external:'feishuExternal'} as const;
   return <div className="connector-scan">
-    {phase==='scan'?<Code {...state} brand={brand}/>:phase==='connected'?<Check size={28}/>:!failed&&phase!=='external'&&<LoaderCircle className="status-spin" size={24}/>}
+    {phase==='scan'?<FeishuQrCode {...state} brand={brand}/>:phase==='connected'?<Check size={28}/>:!failed&&phase!=='external'&&<LoaderCircle className="status-spin" size={24}/>}
     <span role={failed?'alert':'status'}>{failed?state.message||uiText('connectionFailed'):uiText(labels[phase as keyof typeof labels]||'connectingLabel',{brand})}</span>
     {failed&&<button type="button" className="settings-button" onClick={retry}><RefreshCw size={14}/>{uiText('retry')}</button>}
   </div>;
