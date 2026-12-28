@@ -202,6 +202,7 @@ struct Hello {
     #[serde(flatten)]
     size: Size,
     resume: Option<Uuid>,
+    directory: Option<String>,
     #[serde(default)]
     after: u32,
 }
@@ -327,13 +328,27 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
     })
 }
 
-async fn start(app: &App, task: Option<Uuid>, size: PtySize, id: Uuid) -> Result<Shell> {
+async fn start(
+    app: &App,
+    task: Option<Uuid>,
+    size: PtySize,
+    id: Uuid,
+    directory: Option<String>,
+) -> Result<Shell> {
     let Some(task) = task else {
         let cwd = std::env::home_dir().context("Missing home directory")?;
         return tokio::task::spawn_blocking(move || spawn(cwd, size, id, None)).await?;
     };
     let task = task.to_string();
-    let (cwd, _, guard) = app.task_directory(&task).await?;
+    let (mut cwd, _, guard) = app.task_directory(&task).await?;
+    if let Some(directory) = directory {
+        let path = tokio::fs::canonicalize(cwd.join(directory)).await?;
+        ensure!(
+            path.starts_with(&cwd) && path.is_dir(),
+            "Invalid terminal directory"
+        );
+        cwd = path;
+    }
     let pin = app
         .db
         .tasks()
@@ -380,7 +395,7 @@ async fn attach(
         return Ok(());
     }
     let id = Uuid::new_v4();
-    let mut shell = match start(app, task, hello.size.pty(), id).await {
+    let mut shell = match start(app, task, hello.size.pty(), id, hello.directory).await {
         Ok(shell) => shell,
         Err(err) => {
             socket

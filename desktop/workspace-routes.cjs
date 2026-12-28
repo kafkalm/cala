@@ -200,6 +200,7 @@ const operations={
     sideStatus:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request)],
     sideStop:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'DELETE'],
     existingFiles:({id,paths})=>['/v1/tasks/'+segment(id)+'/files','POST',paths],
+    editSessionFiles:({id,edits})=>['/v1/tasks/'+segment(id)+'/files','PUT',edits],
     sessionFiles:({id,...query})=>['/v1/tasks/'+segment(id)+'/files?'+new URLSearchParams(query)],
     sessionHead:({id,path})=>['/v1/tasks/'+segment(id)+'/changes?head=true&path='+encodeURIComponent(path)],
     saveSessionFile:({id,path,text,expected})=>['/v1/tasks/'+segment(id)+'/file','PUT',{path,text,expected}],

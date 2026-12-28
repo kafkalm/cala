@@ -13,6 +13,9 @@ ipcMain.handle('cala:copy-menu', ({sender}) => new Promise(resolve => {
   Menu.buildFromTemplate([{label: uiText('copy'), click: () => resolve(true)}])
     .popup({window: BrowserWindow.fromWebContents(sender), callback: () => resolve(false)});
 }));
+ipcMain.handle('cala:reveal-file', (_, file) => {
+  if (path.isAbsolute(file)) require('electron').shell.showItemInFolder(file);
+});
 ipcMain.handle('cala:terminal-path', async (_, file) => {
   if (!path.isAbsolute(file)) throw new Error(file);
   const {shell} = require('electron');

@@ -8,7 +8,7 @@ ipcRenderer.on('cala:display-paused', (_, paused) => {
 ipcRenderer.on('cala:tool-key',(_,input)=>window.dispatchEvent(new KeyboardEvent('keydown',input)));
 ipcRenderer.on('cala:close-current',()=>window.dispatchEvent(new Event('cala-close-current')));
 ipcRenderer.on('cala:connect-current',(_,brand)=>window.dispatchEvent(new CustomEvent('cala-connect-current',{detail:brand})));
-contextBridge.exposeInMainWorld('calaWorkspace', {openTerminalPath: path => ipcRenderer.invoke('cala:terminal-path',path),pickExtension: kind => ipcRenderer.invoke('cala:pick-extension',kind),pickDirectory: defaultPath => ipcRenderer.invoke('cala:pick-workdir',defaultPath)});
+contextBridge.exposeInMainWorld('calaWorkspace', {revealFile: path => ipcRenderer.invoke('cala:reveal-file',path),openTerminalPath: path => ipcRenderer.invoke('cala:terminal-path',path),pickExtension: kind => ipcRenderer.invoke('cala:pick-extension',kind),pickDirectory: defaultPath => ipcRenderer.invoke('cala:pick-workdir',defaultPath)});
 
 contextBridge.exposeInMainWorld('calaSpaces',(op,args)=>ipcRenderer.invoke('cala:spaces',op,args));
 // The first keystroke can reopen a closed Mac window before its Board mounts.

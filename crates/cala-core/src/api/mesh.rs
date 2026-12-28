@@ -474,7 +474,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["race-criteria"]
                 | ["topics", _, "races" | "archive"]
         ),
-        Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"]),
+        Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"] | ["tasks", _, "files"]),
         Method::DELETE => matches!(
             p.as_slice(),
             ["race-criteria", _]

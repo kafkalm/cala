@@ -80,7 +80,7 @@
 .session-tool-layout:has(:is(.explorer-divider,.changes-divider):active) webview {pointer-events:none}
 .files-heading,.files-root {display:flex;align-items:center;gap:6px}
 .files-heading {justify-content:space-between}
-.files-heading .files-icon {margin-inline-start:auto}
+.files-heading .files-icon:first-child {margin-inline-start:auto}
 .files-root {min-width:0;padding:2px 4px}
 .files-root strong {font-size:var(--type-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .files-root svg {flex:none}
@@ -130,3 +130,23 @@
 .change-counts b:last-child,.change-status[data-status=D] {color:var(--text-danger)}
 .change-status[data-status=M] {color:var(--status-amber)}
 .change-file small {margin-inline-start:auto;color:var(--text-secondary)}
+
+.files-heading .files-root {flex:1}
+.file-context-menu button[aria-disabled=true] {opacity:.45}
+.files-heading .files-root strong {text-align:start}
+.files-row[data-status=A] {color:var(--status-green)}
+.files-row[data-status=M] {color:var(--status-amber)}
+.files-row[data-cut=true] {opacity:.5}
+.files-row input {
+  user-select:text; min-width:0; flex:1; padding:1px 4px; border-radius:4px;
+  background:var(--canvas); color:var(--wordmark); font:inherit; outline:1px solid var(--action-focus);
+}
+.files-scroll[data-drop=true],.files-row[data-drop=true],.compose-field[data-drag=true] {
+  box-shadow:inset 0 0 0 1.5px var(--action-focus); background:var(--selected); border-radius:6px;
+}
+.file-context-menu .tree-trash,.session-files [role=alert] {color:var(--text-danger)}
+.session-files [role=alert] {overflow-wrap:anywhere;max-height:5em;overflow:auto}
+.files-notice,.files-notice button {display:flex;align-items:center;gap:6px;color:var(--text-secondary);font-size:var(--type-control)}
+.files-notice {padding:4px 10px;min-height:32px;background:var(--qt-glass-inset)}
+.files-notice span {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+.files-notice button {color:var(--action-focus);padding:4px}

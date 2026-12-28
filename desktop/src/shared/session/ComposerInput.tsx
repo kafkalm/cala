@@ -1,3 +1,4 @@
+import {fileDragType,fileReference,insertFiles,type FileEntry} from './fileActions';
 import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -73,8 +74,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
           if(stale)return;
           for(const {path,directory} of page.entries){
             const split=path.lastIndexOf('/')+1;
-            const target=path+(directory?'/':'');
-            rows.push({name:path.slice(split),detail:path.slice(0,split),directory,insert:'@'+(/\s/.test(target)?JSON.stringify(target).slice(0,directory?-1:undefined):target)});
+            rows.push({name:path.slice(split),detail:path.slice(0,split),directory,insert:fileReference({path,directory},true)});
           }
           if(rows.length)setFiles(rows.slice(0,200));
         }while(cursor&&rows.length<200);
@@ -145,6 +145,7 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
     setDraft(result.value);setCaret(result.caret);select(0);
     dismiss(!choice?.directory);
   }
+  const dragType=taskId&&fileDragType(taskId);
   const field=<textarea ref={composer} disabled={disabled} rows={project?undefined:rows} className={project?'topic-intent':undefined} required={!!project&&!project.optional}
         aria-label={label} placeholder={ghost?undefined:placeholder??label} value={draft}
         aria-autocomplete={project?'list':'both'} aria-describedby={ghost?id+'-next':undefined} aria-controls={token?id:undefined} aria-activedescendant={token&&current?id+'-'+selected:undefined}
@@ -205,7 +206,22 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>}
-    {project?field:<div className="compose-field">
+    {project?field:<div className="compose-field"
+      onDragOver={e=>{
+        if(!dragType||disabled||!e.dataTransfer.types.includes(dragType))return;
+        e.preventDefault();e.dataTransfer.dropEffect='copy';
+        e.currentTarget.dataset.drag='true';
+      }}
+      onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))delete e.currentTarget.dataset.drag}}
+      onDrop={e=>{
+        delete e.currentTarget.dataset.drag;
+        if(!dragType||disabled||!e.dataTransfer.types.includes(dragType))return;
+        e.preventDefault();
+        const entries:FileEntry[]=JSON.parse(e.dataTransfer.getData(dragType));
+        const result=insertFiles(draft,composer.current?.selectionEnd??draft.length,entries);
+        nextCaret.current=result.caret;
+        setDraft(result.value);setCaret(result.caret);dismiss(true);
+      }}>
       {field}
       {ghost&&<div className="compose-ghost">
         <span aria-hidden="true">{draft}</span><span id={id+'-next'} className="compose-tail" onMouseDown={e=>e.preventDefault()} onClick={()=>accept()}>{ghost}{!multiline&&<kbd>{tabHint}</kbd>}</span>

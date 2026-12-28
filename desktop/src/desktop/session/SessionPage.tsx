@@ -38,8 +38,8 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, ...props }: Props & 
     focusOnSend: true,
     sideBySide: true,
     filePanel: panel,
-    renderTerminal: (active, number, open) => (
-      <SessionTerminal number={number} openFile={(file,fail) => open({...file,kind:'file'},fail)}
+    renderTerminal: (active, number, open, directory) => (
+      <SessionTerminal number={number} directory={directory} openFile={(file,fail) => open({...file,kind:'file'},fail)}
         scheme={props.appearance.terminalTheme}
         api={props.api}
         taskId={task.id}

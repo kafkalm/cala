@@ -1,3 +1,4 @@
+import { deviceToken } from '../../api/host';
 import { missingFile, type FilePanel } from './filePanels';
 import { accepted, outstanding, reconcile, type PendingSend } from './delivery';
 import { newId } from '../../ui/newId';
@@ -152,7 +153,7 @@ type Interaction = {
   onResize?: (node: HTMLElement, stick: boolean, widthChanged: boolean) => void;
   beforeLayout?: (node: HTMLElement, stick: boolean) => void;
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
-  renderTerminal?: (active: boolean, number: number, open: ContentProps['open']) => React.ReactNode;
+  renderTerminal?: (active: boolean, number: number, open: ContentProps['open'], directory?: string) => React.ReactNode;
   focusOnSend?: boolean;
 };
 function ForkHistory({task,related,api,content}:{
@@ -1629,6 +1630,7 @@ export function useSession(
     return (
       <SessionTools
         restoredPanel={restoredPanel}
+        localFiles={!hostId && !deviceToken()}
         filePanel={interaction.filePanel}
         resolveFile={resolveFile}
         rootCache={fileRoot}

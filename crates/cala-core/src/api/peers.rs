@@ -271,7 +271,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::PUT => matches!(
             parts.as_slice(),
             ["connectors", "slack", "setup"]
-                | ["tasks", _, "file"]
+                | ["tasks", _, "file" | "files"]
                 | ["projects", _, "orchestrator" | "card-extensions"]
                 | ["card-extensions", "defaults"]
                 | ["tasks", _, "session", "config"]
