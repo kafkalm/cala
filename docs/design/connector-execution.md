@@ -48,6 +48,8 @@ flowchart TD
 
 ## 托管配置
 
+Core 启动时只升级已安装且版本较旧或没有版本号的飞书 / Lark 和 Slack 扩展。源码版在恢复账号前使用本地安装包，发布版在后台下载并校验，失败时保留旧版，下次启动重试。
+
 每个安装只在选定的托管机上配凭据并启动。执行机通过 Core 配对获得远程授权。需要换托管机时先停旧 worker，再在新机器配置安装、执行设备和群绑定。已有卡片关联与游标保存在原安装的 SQLite 中；全新配置会重新投影卡片。各 Core 之间没有主节点选举。
 
 飞书 / Lark 和 Slack 是按需安装的扩展。只在托管账号的 Core 上通过 Setup、设置中的连接页或 `cala extension install feishu`、`cala extension install slack` 安装。两者均可跳过。桌面和浏览器调用相同的 Core API。iOS 仅在「设置 → 高级 → 连接」查看直连 Core 的安装和账号状态。Setup 只配置直连 Core，桌面「设置 → 连接」和 CLI 的 `--host` 可选已配对的托管设备。Core 优先复用已有的专用 Node 或主机上支持 SQLite 的 Node.js。缺少运行时时，首次安装扩展会下载一份专用 Node，两个扩展共用。脚本和运行时存放在 Core 数据目录的 `extensions/connectors` 下，账号凭据仍在原位置。
@@ -60,7 +62,7 @@ flowchart TD
 
 飞书和 Lark 的机器人资料由托管机上的连接器异步获取。授权、启动、重连和打开连接设置页共用同一个请求与缓存。每个机器人独立计时，间隔统一由 [profileInterval](../../connectors/feishu/profile.js) 定义，默认 5 分钟。设置页读取本地资料，刷新意图随已有的绑定查询交给连接器。资料获取失败时保留上次结果，账号 ID 和绑定不变。
 
-修改脚本、共享模块或 SDK 依赖后，在已安装桌面端依赖的仓库根目录运行以下命令。将 `connectors/dist` 下更新的脚本与源码一起提交。CI 会检查构建产物是否同步。
+飞书 / Lark 和 Slack 扩展共用根目录 `Cargo.toml` 中的 Core 版本号。更新扩展产物时先递增该版本号并更新 `Cargo.lock`，再在已安装桌面端依赖的仓库根目录运行以下命令。将 `connectors/dist` 下两个脚本与源码一起提交。
 
 ```sh
 npm ci --ignore-scripts --prefix connectors/feishu

@@ -1,17 +1,20 @@
 //! Optional connector packages are installed on the Core hosting the accounts.
 use crate::App;
 use anyhow::{ensure, Context, Result};
+use semver::Version;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 use tokio::process::Command;
 
 const SERVICES: [&str; 2] = ["feishu", "slack"];
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = "https://github.com/kafkalm/cala/releases/download";
 
 fn directory(root: &Path) -> PathBuf {
@@ -94,18 +97,14 @@ pub async fn status(root: &Path) -> Value {
         let external = id == "feishu" && external(root, "default");
         let current = version(&dir.join(format!("{id}-worker.mjs")));
         result[id] = json!({"installed":external||present,"ready":external||(present&&ready),
-            "external":external,"current":current,"latest":env!("CARGO_PKG_VERSION")});
+            "external":external,"current":current,"latest":VERSION});
     }
     result
 }
 
 async fn download(asset: &str) -> Result<Vec<u8>> {
     let base = env::var("CALA_CONNECTOR_RELEASE_BASE_URL").unwrap_or_else(|_| RELEASES.into());
-    let release = format!(
-        "{}/v{}",
-        base.trim_end_matches('/'),
-        env!("CARGO_PKG_VERSION")
-    );
+    let release = format!("{}/v{VERSION}", base.trim_end_matches('/'));
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
         .build()?;
@@ -160,20 +159,66 @@ async fn runtime(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn worker(name: &str) -> Result<Vec<u8>> {
-    // A source build can use the same standalone assets as the release.
+fn local_worker(name: &str) -> Option<PathBuf> {
     if let Some(dir) = env::var_os("CALA_EXTENSION_SOURCE_DIR") {
-        return Ok(fs::read(PathBuf::from(dir).join(name))?);
+        return Some(PathBuf::from(dir).join(name));
     }
     if cfg!(debug_assertions) && env::var_os("CALA_CONNECTOR_RELEASE_BASE_URL").is_none() {
         let local = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../connectors/dist")
             .join(name);
         if local.is_file() {
-            return Ok(fs::read(local)?);
+            return Some(local);
         }
     }
-    download(name).await
+    None
+}
+
+fn needs_update(path: &Path) -> bool {
+    version(path)
+        .and_then(|v| Version::parse(&v).ok())
+        .is_none_or(|v| v < Version::parse(VERSION).unwrap())
+}
+
+fn replace_worker(path: &Path, bytes: &[u8]) -> Result<()> {
+    ensure!(
+        bytes.starts_with(format!("// Cala extension {VERSION}\n").as_bytes()),
+        "Expected connector version {VERSION}"
+    );
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    file.write_all(bytes)?;
+    file.persist(path)?;
+    Ok(())
+}
+
+pub fn sync_installed(app: &Arc<App>) {
+    let dir = directory(&app.data);
+    for id in SERVICES {
+        let name = format!("{id}-worker.mjs");
+        let path = dir.join(&name);
+        if !path.is_file()
+            || (id == "feishu" && external(&app.data, "default"))
+            || !needs_update(&path)
+        {
+            continue;
+        }
+        if let Some(source) = local_worker(&name) {
+            if let Err(err) = fs::read(source)
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| replace_worker(&path, &bytes))
+            {
+                eprintln!("Update {id} connector: {err}");
+            }
+        } else {
+            // Offline hosts can start with the previous worker while the release downloads.
+            let app = app.clone();
+            tokio::spawn(async move {
+                if let Err(err) = change(&app, Some(id), Action::Update).await {
+                    eprintln!("Update {id} connector: {err}");
+                }
+            });
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -218,17 +263,18 @@ pub async fn change(app: &App, service: Option<&str>, action: Action) -> Result<
         if action == Action::Install && path.is_file() && supported(&node(root)).await {
             continue;
         }
-        let bytes = worker(&name).await?;
+        if action == Action::Update && !needs_update(&path) {
+            continue;
+        }
+        let bytes = match local_worker(&name) {
+            Some(source) => fs::read(source)?,
+            None => download(&name).await?,
+        };
         fs::create_dir_all(&dir)?;
         if !supported(&node(root)).await {
             runtime(&dir).await?;
         }
-        if fs::read(&path).is_ok_and(|previous| previous == bytes) {
-            continue;
-        }
-        let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-        file.write_all(&bytes)?;
-        file.persist(&path)?;
+        replace_worker(&path, &bytes)?;
         if action == Action::Update {
             disconnect(app, id, true)?;
         }

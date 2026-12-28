@@ -276,11 +276,12 @@ async function panel(p) {
     await inline.locator('[role=alert]').waitFor();
     assert.equal(await win.locator('.connector-dialog').count(), 0);
     const connectors = env.CALA_EXTENSION_SOURCE_DIR;
+    const header = fs.readFileSync(path.join(root,'connectors/dist/feishu-worker.mjs'),'utf8').split('\n',1)[0];
     const { size, data } = require('../desktop/node_modules/qrcode').create('cala-test-grant', {version:19}).modules;
     fs.mkdirSync(connectors, { recursive: true });
     fs.writeFileSync(
       path.join(connectors, 'feishu-worker.mjs'),
-      `// Cala extension 0.1.0
+      `${header}
 // Supports Lark
       import fs from 'node:fs';
       import path from 'node:path';
@@ -412,7 +413,7 @@ async function panel(p) {
     await input.press('Enter');
     await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Lark' }).nth(1).waitFor();
     assert.equal((await api('connection-catalog')).feishu.length,2);
-    fs.writeFileSync(path.join(connectors, 'slack-worker.mjs'), `
+    fs.writeFileSync(path.join(connectors, 'slack-worker.mjs'), `${header}
       import fs from 'node:fs';
       import path from 'node:path';
       if (process.env.SLACK_APP_TOKEN === 'invalid-test') process.exit(1);

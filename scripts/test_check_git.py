@@ -86,6 +86,19 @@ class GitChecks(unittest.TestCase):
         self.install(error='left intact')
         self.assertEqual(hook.read_text(), '#!/bin/sh\nexit 0\n')
 
+    def test_connector_update_requires_a_version_increase(self):
+        manifest = self.repo / 'Cargo.toml'
+        worker = self.repo / 'connectors/dist/feishu-worker.mjs'
+        worker.parent.mkdir(parents=True)
+        rejected = 'Bump the Core version'
+        for i, (version, error) in enumerate([('0.1.9', None), ('0.1.9', rejected),
+                                               ('0.1.8', rejected), ('0.1.10', None)]):
+            manifest.write_text(f'[workspace.package]\nversion = "{version}"\n')
+            worker.write_text(f'// Cala extension {version}\n// change {i}\n')
+            self.git('add', 'Cargo.toml', 'connectors/dist')
+            self.commit('fix(feishu): update connector')
+            self.git('push', 'origin', 'main', error=error)
+
 
 if __name__ == '__main__':
     unittest.main()

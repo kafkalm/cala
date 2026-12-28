@@ -135,6 +135,7 @@ async fn serve() -> Result<()> {
         .url
         .set(format!("http://{local_addr}"))
         .expect("first listener");
+    extensions::sync_installed(&app);
     let accounts = {
         let conn = app.db.0.lock().unwrap();
         let mut stmt = conn.prepare("SELECT id FROM feishu_accounts")?;

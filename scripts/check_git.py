@@ -17,6 +17,12 @@ def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 
 
+def core_version(revision):
+    manifest = git('show', revision + ':Cargo.toml')
+    match = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"$', manifest, re.M)
+    return tuple(map(int, match.groups())) if match else None
+
+
 def install():
     if subprocess.run(['git', 'config', '--get', 'core.hooksPath'], stdout=subprocess.DEVNULL).returncode == 0:
         sys.exit('Custom core.hooksPath configured. Call scripts/check_git.py from your existing pre-push hook.')
@@ -36,14 +42,17 @@ def check(branch, before, after, remote):
         print(f'Invalid branch {branch!r}. Use type/lowercase-name, e.g. fix/image-loading.', file=sys.stderr)
         ok = False
     # A new branch has no before SHA. Do not lint inherited main history.
-    exclude = []
-    if before.strip('0'):
-        exclude = ['^' + before]
-    elif branch != 'main':
-        base = f'refs/remotes/{remote}/main'
-        if subprocess.run(['git', 'show-ref', '--verify', '--quiet', base]).returncode == 0:
-            exclude = ['^' + base]
-    history = git('log', '-z', '--format=%h %B', after, *exclude, '--')
+    base = before if before.strip('0') else None
+    if not base and branch != 'main':
+        main = f'refs/remotes/{remote}/main'
+        if subprocess.run(['git', 'show-ref', '--verify', '--quiet', main]).returncode == 0:
+            base = main
+    if base and git('diff', '--name-only', '--diff-filter=M', f'{base}...{after}', '--', 'connectors/dist/*-worker.mjs'):
+        old, new = core_version(base), core_version(after)
+        if not old or not new or new <= old:
+            print('Bump the Core version in Cargo.toml and rebuild both connector workers.', file=sys.stderr)
+            ok = False
+    history = git('log', '-z', '--format=%h %B', f'{base}..{after}' if base else after, '--')
     for entry in history.split('\0'):
         if not entry:
             continue
