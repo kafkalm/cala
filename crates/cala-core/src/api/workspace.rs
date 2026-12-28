@@ -15,16 +15,34 @@ pub(super) struct SnapshotQuery {
 pub(super) struct SessionQuery {
     project_id: Option<String>,
     workdir: Option<String>,
+    #[serde(flatten)]
+    page: super::project_history::Page,
 }
 
 pub(super) async fn project_sessions(
     State(app): State<Arc<App>>,
     Query(query): Query<SessionQuery>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
 ) -> ApiResult {
     if query.project_id.is_some() == query.workdir.is_some() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Specify a project ID or directory".into(),
+        ));
+    }
+    if query.page.history.is_some() {
+        if session.is_some() || bot.is_some() {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Open history in Cala".into(),
+            ));
+        }
+        let project = query
+            .project_id
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Choose a project".into()))?;
+        return Ok(Json(
+            super::project_history::page(&app, project, query.page).await?,
         ));
     }
     Ok(Json(
@@ -278,6 +296,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 #[derive(Deserialize)]
 // The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct StartTopic {
+    from_session: Option<super::project_history::Selection>,
     base_branch: Option<String>,
     #[serde(default)]
     auto_title: bool,
@@ -308,7 +327,35 @@ pub(super) async fn start_topic(
     Json(mut body): Json<StartTopic>,
 ) -> ApiResult {
     body.agent.check_session(session.is_some())?;
-    if session.is_some() && body.race.is_some() {
+    if let Some(selection) = body.from_session.take() {
+        if session.is_some()
+            || turn.is_some()
+            || body.race.is_some()
+            || body.base_branch.is_some()
+            || body.topic.orchestrate
+        {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Choose an independent session in Cala".into(),
+            ));
+        }
+        let source =
+            super::project_history::verify(&app, &body.topic.project_id, selection).await?;
+        body.agent.worker = AgentChoice {
+            agent: Some(source.agent.into()),
+            provider_id: Some(source.connection.clone()),
+            // Antigravity's auto mode requires a separately enabled OS sandbox.
+            permission_mode: (source.agent == "agy").then(|| "ask_for_approval".into()),
+            ..Default::default()
+        };
+        body.topic.base_oid = Some(source.commit.clone());
+        body.topic.external = Some(source);
+    }
+    if body
+        .race
+        .as_ref()
+        .is_some_and(|r| session.is_some() || (turn.is_some() && r.acceptance.is_some()))
+    {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
             "Start a Topic race in Cala".into(),

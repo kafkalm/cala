@@ -61,7 +61,9 @@ struct Block {
     text: Option<String>,
 }
 // Ignore nested tool results, thinking and image data while reading each record.
-fn text<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+pub(crate) fn text<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<String, D::Error> {
     struct Text;
     impl<'de> serde::de::Visitor<'de> for Text {
         type Value = String;

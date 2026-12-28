@@ -53,3 +53,23 @@ CREATE TABLE IF NOT EXISTS session_forks (
  task TEXT PRIMARY KEY REFERENCES tasks(id), parent TEXT NOT NULL REFERENCES tasks(id),
  cutoff INTEGER NOT NULL, base TEXT NOT NULL, thread TEXT, turn TEXT, account TEXT
 );
+
+-- Only opted-in rounds have checks. A new claim invalidates that checkout's
+-- evidence, including late completions from the previous version.
+CREATE TABLE IF NOT EXISTS race_acceptance (
+ race TEXT PRIMARY KEY REFERENCES races(id) ON DELETE CASCADE, plan TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS race_checks (
+ race TEXT NOT NULL REFERENCES race_acceptance(race) ON DELETE CASCADE,
+ root TEXT NOT NULL, version TEXT UNIQUE NOT NULL, tree TEXT,
+ state TEXT NOT NULL, passed INTEGER NOT NULL DEFAULT 0,
+ details TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (race,root)
+);
+CREATE TRIGGER IF NOT EXISTS reset_race_checks AFTER UPDATE OF status ON tasks
+WHEN new.status='running' AND old.status<>'running' BEGIN
+ DELETE FROM race_checks WHERE root IN (SELECT root FROM race_tasks WHERE id=new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS reset_parent_checks AFTER UPDATE OF decision ON races
+WHEN new.decision IS NOT NULL AND new.commander IS NOT NULL BEGIN
+ DELETE FROM race_checks WHERE root IN (SELECT root FROM race_tasks WHERE id=new.commander);
+END;

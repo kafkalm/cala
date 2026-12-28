@@ -97,6 +97,12 @@ impl Background {
                     }
                 }
             }
+            Some("acp/requestApproval") => {
+                // ACP may report the pending tool before it asks for permission.
+                if let Some(id) = p["toolCall"]["toolCallId"].as_str() {
+                    self.set(id, false);
+                }
+            }
             Some("acp/event") => {
                 let update = &p["event"]["params"]["update"];
                 if let Some(id) = update["toolCallId"].as_str() {
@@ -246,6 +252,12 @@ mod tests {
         assert!(!tasks.active());
 
         let acp = |status: &str| json!({"method":"acp/event","params":{"event":{"params":{"update":{"toolCallId":"t","status":status}}}}});
+        tasks.observe("a", &acp("pending"));
+        tasks.observe(
+            "a",
+            &json!({"method":"acp/requestApproval","params":{"toolCall":{"toolCallId":"t"}}}),
+        );
+        assert!(!tasks.active());
         tasks.observe("a", &acp("in_progress"));
         assert!(tasks.active());
         tasks.observe("a", &acp("completed"));

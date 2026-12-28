@@ -208,7 +208,7 @@ impl Repository<'_> {
             |r| r.get(0),
         )?;
         if !fresh_fork {
-            return Ok(None);
+            return external_context(&c, id, i64::MAX, true);
         }
         Self::inherited(&c, id, i64::MAX, vec![]).map(Some)
     }
@@ -322,6 +322,11 @@ impl Repository<'_> {
             reads.push(format!("`{read} --limit 20`"));
             cursor = parent;
         }
+        if let Some(mut origin) = external_context(c, &cursor, before, false)? {
+            origin.extend(layers.into_iter().rev().flatten());
+            origin.append(&mut history);
+            return Ok(external_excerpt(origin));
+        }
         if reads.is_empty() {
             return Ok(excerpt(history));
         }
@@ -384,6 +389,33 @@ impl Repository<'_> {
     pub fn history(&self, id: &str, after: i64, limit: usize) -> Result<Value> {
         self.read_history(id, after, limit, None)
     }
+    // Restrict an old binding to its own conversation, including its opening prompt.
+    pub fn history_preview(&self, project: &str, ready: i64, before: Option<i64>) -> Result<Value> {
+        let c = self.0.lock().unwrap();
+        let task:String=c.query_row("SELECT e.task_id FROM events e JOIN tasks t ON t.id=e.task_id JOIN topics o ON o.id=t.topic_id WHERE e.id=? AND e.kind='session.ready' AND o.project_id=?",params![ready,project],|r|r.get(0))?;
+        let (from, until): (i64, Option<i64>) = c.query_row(
+            "SELECT coalesce(max(id) FILTER (WHERE id<?2),0),min(id) FILTER (WHERE id>?2)
+            FROM events WHERE task_id=?1 AND kind IN ('session.agent_switched','session.cleared')",
+            params![task, ready],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let end = before.unwrap_or(i64::MAX).min(until.unwrap_or(i64::MAX));
+        let mut query=c.prepare(&format!("{COLUMNS} AND id>?2 AND id<?3 AND kind IN ('started','completed','message.steered','session.external') ORDER BY id DESC LIMIT 41"))?;
+        let mut rows = query.query(params![task, from, end])?;
+        let mut items = Vec::new();
+        let mut next = None;
+        while let Some(row) = rows.next()? {
+            if items.len() == 40 {
+                next = items.last().and_then(|v: &Value| v["event_id"].as_i64());
+                break;
+            }
+            if let Some(item) = entry(row)? {
+                items.push(item)
+            }
+        }
+        items.reverse();
+        Ok(json!({"messages":items,"next":next.map(|n|n.to_string())}))
+    }
     pub fn read_history(
         &self,
         id: &str,
@@ -401,6 +433,27 @@ const HISTORY_CHARS: usize = 48_000;
 const TOOL_CHARS: usize = 2_000;
 const OMITTED: &str = "History excerpt. For original messages and tool results, run `cala task read --limit 20` and follow the Next page command.";
 
+// These clients rebuild instructions on every process start. Restoring a
+// native session restores its own turns, but not the copied conversation.
+// Once switched, the switch's handoff already includes this prefix.
+fn external_context(
+    c: &Connection,
+    id: &str,
+    before: i64,
+    direct: bool,
+) -> Result<Option<Vec<Value>>> {
+    let history = c.query_row(
+        "SELECT payload->>'$.history' FROM events e WHERE task_id=?1 AND id<?2 AND kind='session.fork_source'
+         AND NOT EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND id<?2 AND id>e.id
+            AND (kind='session.cleared' OR (?3 AND kind='session.agent_switched')))",
+        params![id,before,direct], |r| r.get::<_,Option<String>>(0)
+    ).optional()?.flatten();
+    Ok(history.map(|v| serde_json::from_str(&v)).transpose()?)
+}
+const EXTERNAL_NOTICE: &str = "Earlier session excerpt. Only the user and assistant text is included. Work in the current checkout.";
+pub(crate) fn external_excerpt(records: Vec<Value>) -> Vec<Value> {
+    limit_history(records, EXTERNAL_NOTICE, false)
+}
 fn excerpt(records: Vec<Value>) -> Vec<Value> {
     limit_history(records, OMITTED, false)
 }
@@ -409,7 +462,8 @@ fn limit_history(mut records: Vec<Value>, notice: &str, mut omitted: bool) -> Ve
     // rest on recent replies. Only reorder indices, not the conversation.
     let mut order: Vec<_> = (0..records.len()).rev().collect();
     order.sort_by_key(|&i| match records[i]["role"].as_str() {
-        _ if i == 0 => 0,
+        // On an external copy the selected answer must survive trimming.
+        _ if i == 0 || (notice == EXTERNAL_NOTICE && i + 1 == records.len()) => 0,
         Some("user") => 1,
         Some("assistant") => 2,
         _ => 3,
@@ -579,6 +633,32 @@ mod tests {
         let (_, prompt, _, provider) = db.tasks().claim(id, Some("Use blue"), false).unwrap();
         assert_eq!(prompt, "Original goal\n\nUse blue");
         assert!(provider.is_none());
+    }
+
+    #[test]
+    fn copied_context_survives_a_restart_until_explicitly_cleared() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let topic = db.topics().topic("inspiration", "test")?;
+        let tasks = db.tasks();
+        let id = tasks
+            .task(&topic.id, "Copy", "Continue", "ask_for_approval")?
+            .id;
+        let history = vec![json!({"role":"assistant","text":"Selected reply"})];
+        tasks.event(&id, "session.fork_source", json!({"history":history}))?;
+        tasks.claim(&id, None, false)?;
+        tasks.bind_native_session(&id, "new-session")?;
+        tasks.event(
+            &id,
+            "session.ready",
+            json!({"thread_id":"new-session","agent":"pi"}),
+        )?;
+        tasks.finish(&id, "completed", json!({}))?;
+        assert_eq!(tasks.handoff(&id)?, Some(history));
+        tasks.clear_context(&id)?;
+        assert!(tasks.handoff(&id)?.is_none());
+        assert!(Repository::context_before(&db.0.lock().unwrap(), &id, i64::MAX)?.is_empty());
+        Ok(())
     }
 
     #[test]

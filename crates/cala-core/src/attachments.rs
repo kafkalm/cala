@@ -23,7 +23,7 @@ fn valid_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 impl Attachment {
-    fn path(&self, data: &Path) -> Result<PathBuf> {
+    pub(crate) fn path(&self, data: &Path) -> Result<PathBuf> {
         ensure!(
             self.id.len() == 64
                 && self.id.bytes().all(|c| c.is_ascii_hexdigit())

@@ -211,6 +211,7 @@ impl Review {
         } = agent::inference(app, &self.settings).await?;
         let model = model.as_deref();
         let dir = tempfile::tempdir()?;
+        let _work = app.awake.work();
         let mut agent = Agent::spawn(
             kind,
             kind.permission_modes()[0],

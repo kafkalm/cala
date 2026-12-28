@@ -412,7 +412,7 @@ impl Repository<'_> {
         };
         let dispatch = Self::finish_on(&tx, id, status, &payload, frame.as_deref())?;
         tx.commit()?;
-        if dispatch {
+        if dispatch || status == "completed" {
             self.1.notify_one();
         }
         Ok(review)

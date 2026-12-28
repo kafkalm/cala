@@ -49,6 +49,7 @@ pub(crate) mod mesh_memory;
 mod peers;
 pub(crate) mod ports;
 mod preview;
+mod project_history;
 pub(crate) mod races;
 mod radar;
 pub(crate) mod receipts;
@@ -319,6 +320,9 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/topics/{id}/races", post(races::start_existing))
         .route("/v1/tasks/{id}/races", post(races::dispatch))
+        .route("/v1/race-criteria/{id}", axum::routing::delete(races::acceptance::cancel))
+        .route("/v1/race-criteria", post(races::acceptance::draft))
+        .route("/v1/races/{id}/checks/{root}",get(races::acceptance::detail))
         .route("/v1/races/{id}", get(races::details))
         .route("/v1/races/{id}/adopt", post(races::adopt))
         .route("/v1/topics/start", post(workspace::start_topic))

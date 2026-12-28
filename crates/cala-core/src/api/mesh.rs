@@ -393,6 +393,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | "tasks"
                 | "topics"]
                 | ["spaces", _, "snapshot"]
+                | ["races", _, "checks", _]
                 | ["operations" | "orchestrations" | "races" | "tasks", _]
                 | [
                     "tasks",
@@ -470,12 +471,14 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["tasks", "read"]
                 | ["tasks", _, "reply-review"]
                 | ["races", _, "adopt"]
+                | ["race-criteria"]
                 | ["topics", _, "races" | "archive"]
         ),
         Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"]),
         Method::DELETE => matches!(
             p.as_slice(),
-            ["bot", "memory", _]
+            ["race-criteria", _]
+                | ["bot", "memory", _]
                 | ["bot", "schedules", _]
                 | ["tasks", _, "session", "side", _]
                 | ["topics", _, "archive"]

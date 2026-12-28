@@ -66,6 +66,7 @@ async fn classify_batch(app: &Arc<App>, batch: &mut Batch) -> Result<String> {
     batch.load(&app.db.0.lock().unwrap(), capacity)?;
     let existing = prompt::candidates(app, batch)?;
     let (instructions, prompt) = prompt::prepare(batch, &existing, window)?;
+    let _work = app.awake.work();
     let mut agent = Agent::spawn(
         kind,
         kind.permission_modes()[0],

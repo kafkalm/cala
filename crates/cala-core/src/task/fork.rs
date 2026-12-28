@@ -101,6 +101,18 @@ impl Fork {
 }
 
 impl Repository<'_> {
+    pub fn external_fork(&self, id: &str, account: &str) -> Result<Option<(String, String)>> {
+        let row:Option<(String,String,String)>=self.0.lock().unwrap().query_row(
+           "SELECT payload->>'$.thread',payload->>'$.turn',payload->>'$.account' FROM events
+            WHERE task_id=?1 AND kind='session.fork_source' AND NOT EXISTS(
+             SELECT 1 FROM events WHERE task_id=?1 AND kind IN ('session.ready','session.cleared','session.agent_switched'))",
+            [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+        let Some((thread, turn, owner)) = row else {
+            return Ok(None);
+        };
+        ensure!(owner == account, "The source account changed");
+        Ok(Some((thread, turn)))
+    }
     pub fn codex_fork(&self, id: &str, account: &str) -> Result<Option<(String, String)>> {
         Ok(self
             .0

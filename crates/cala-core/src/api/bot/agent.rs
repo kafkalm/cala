@@ -55,7 +55,6 @@ fn prepare(app: &App, flow: &str) -> Result<Turn> {
         data["reference"] = serde_json::from_str(&reference)?;
     }
     settings["flow"] = flow.into();
-    let recall = memory::recall(&db, &settings, &text)?;
     let mut context = settings.clone();
     context.as_object_mut().unwrap().remove("native_tools");
     context.as_object_mut().unwrap().remove("since");
@@ -92,9 +91,6 @@ fn prepare(app: &App, flow: &str) -> Result<Turn> {
         .unwrap()
         .retain(|_, value| !value.is_null());
     data["context"] = context;
-    if recall["memory"] != json!([]) || recall["recent_project_decisions"] != json!([]) {
-        data["recall"] = recall;
-    }
     if (home || thread.is_none()) && settings["schedule"].is_null() && settings["parent"].is_null()
     {
         let recent = jobs::recent(&db, flow, settings["space"].as_str(), thread.is_some())?;
@@ -106,6 +102,19 @@ fn prepare(app: &App, flow: &str) -> Result<Turn> {
             }] = recent;
         }
     }
+    let token = format!("bot-{}", uuid());
+    db.execute(
+        "UPDATE bot_flows SET token=? WHERE id=?",
+        params![token, flow],
+    )?;
+    drop(db);
+    let recall = app
+        .db
+        .read_report(|conn| memory::load(conn, &settings))?
+        .rank(&text);
+    if recall["memory"] != json!([]) || recall["recent_project_decisions"] != json!([]) {
+        data["recall"] = recall;
+    }
     // A form submission has structured answers instead of a typed message.
     let input = if let Some(answer) = answer {
         data["question"] = text.into();
@@ -113,11 +122,6 @@ fn prepare(app: &App, flow: &str) -> Result<Turn> {
     } else {
         text
     };
-    let token = format!("bot-{}", uuid());
-    db.execute(
-        "UPDATE bot_flows SET token=? WHERE id=?",
-        params![token, flow],
-    )?;
     Ok(Turn {
         settings,
         thread,
@@ -180,14 +184,14 @@ impl Drop for AcpWorkspace {
     }
 }
 
-pub(super) struct Inference {
+pub(in crate::api) struct Inference {
     pub kind: AgentKind,
     pub model: Option<String>,
     pub env: Vec<(String, String)>,
     pub service: Option<crate::model_providers::Service>,
 }
 
-pub(super) async fn inference(app: &App, settings: &Value) -> Result<Inference> {
+pub(in crate::api) async fn inference(app: &App, settings: &Value) -> Result<Inference> {
     let kind = AgentKind::parse(settings["agent"].as_str().context("No agent selected")?)?;
     let provider = settings["provider_id"].as_str();
     if let Some(id) = provider {
@@ -222,6 +226,7 @@ pub(super) async fn inference(app: &App, settings: &Value) -> Result<Inference> 
 }
 
 async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
+    let _work = app.awake.work();
     let turn = prepare(app, flow)?;
     let settings = &turn.settings;
     let Inference {

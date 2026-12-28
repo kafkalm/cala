@@ -45,6 +45,7 @@ mail-parser = "0.11"
 rpassword = "7"
 portable-pty = "0.9"
 zip = { version = "4", default-features = false, features = ["deflate"] }
+zstd = { version = "0.13", default-features = false }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 
 [dev-dependencies]
@@ -55,3 +56,6 @@ nix = { version = "0.28", features = ["fs"] }
 
 [build-dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"

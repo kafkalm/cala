@@ -111,7 +111,7 @@ impl AgentKind {
         let a = self.adapter();
         json!({"manual_compact":a.compact,"provider_kinds":if a.api_sources.is_empty(){json!(["subscription"])}else{json!(["subscription","api"])},
         "steer":a.protocol==Protocol::Codex,"interrupt":true,"approvals":a.modes.contains(&"ask_for_approval"),"user_questions":a.protocol!=Protocol::Acp,
-        "resume":if a.protocol==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":a.protocol==Protocol::Codex,"permission_modes":a.modes,"model_catalog":true})
+        "resume":if a.protocol==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":a.protocol==Protocol::Codex,"race_acceptance":a.protocol==Protocol::Codex,"permission_modes":a.modes,"model_catalog":true})
     }
     pub(crate) fn context_only(self, app: &std::sync::Arc<crate::App>) -> Option<Tools> {
         self.uses_mcp_instructions()

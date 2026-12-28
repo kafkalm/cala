@@ -65,16 +65,16 @@ pub(super) async fn task(
             )
             .map_err(anyhow::Error::from)?;
         Some(
-            super::races::prepare(
+            super::races::origin(
                 &app,
                 &project,
                 Some(&body.topic_id),
                 None,
                 point.as_ref(),
                 body.base_branch.as_deref(),
-                &uuid::Uuid::new_v4().to_string(),
-                1,
             )
+            .await?
+            .prepare(&uuid::Uuid::new_v4().to_string(), 1)
             .await?
             .0,
         )

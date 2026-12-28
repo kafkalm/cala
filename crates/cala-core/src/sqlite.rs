@@ -109,6 +109,11 @@ impl Db {
                 INSERT INTO worktree_settings VALUES(1,NULL,0);
                 PRAGMA user_version=9;")?;
         }
+        if !tx.column_exists(None, "pairing_host", "keep_awake")? {
+            tx.execute_batch(
+                "ALTER TABLE pairing_host ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 1;",
+            )?;
+        }
         // Old receipts have neither a request path nor a reliable timestamp.
         if !tx.column_exists(None, "peer_operations", "message_finished_at")? {
             tx.execute_batch(

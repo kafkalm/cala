@@ -1,4 +1,4 @@
-mod agent;
+pub(super) mod agent;
 mod attention;
 pub(super) use attention::public_question;
 mod capabilities;

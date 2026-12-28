@@ -205,6 +205,7 @@ async fn serve(
     exhausted: &mut HashMap<String, Option<i64>>,
     active: &mut Option<Session>,
 ) -> Result<Option<crate::task::handoff::Work>> {
+    let mut activity = app.awake.work();
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
     if let Some(id) = task_data.session.provider_id.as_deref() {
@@ -316,8 +317,12 @@ async fn serve(
         &native_account,
     );
     let _cli = crate::agent_cli::task(&app, &mut env, &task_data)?;
-    let fork = if provider.is_none() && kind == AgentKind::Codex && task_data.fork_from.is_some() {
-        app.db.tasks().codex_fork(&task, &native_account)?
+    let fork = if provider.is_none() && kind == AgentKind::Codex {
+        if task_data.fork_from.is_some() {
+            app.db.tasks().codex_fork(&task, &native_account)?
+        } else {
+            app.db.tasks().external_fork(&task, &native_account)?
+        }
     } else {
         None
     };
@@ -331,7 +336,15 @@ async fn serve(
             data["history"] = records.into();
         }
     }
-    let guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
+    let mut guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
+    if task_data.race_state.as_deref() == Some("candidate") {
+        if let Some(items) =
+            crate::api::races::acceptance::for_task(&app.db.0.lock().unwrap(), &task)?
+        {
+            data["acceptance"] = items;
+            guide.push_str("\nMeet the agreed criteria in Cala acceptance context. Include specific verification evidence for each in your final answer.");
+        }
+    }
     let project = if matches!(kind, AgentKind::Codex | AgentKind::Claude) {
         let (name, topic): (String, String) = app.db.0.lock().unwrap().query_row(
             "SELECT p.name, t.title FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
@@ -380,7 +393,11 @@ async fn serve(
         .open_from(&sandbox, provider.as_deref(), model, fork.as_ref())
         .await
     {
-        Err(error) if fork.is_some() && error.is::<crate::agents::stdio::RpcRejected>() => {
+        Err(error)
+            if fork.is_some()
+                && task_data.fork_from.is_some()
+                && error.is::<crate::agents::stdio::RpcRejected>() =>
+        {
             history = app.db.tasks().handoff(&task)?;
             rpc.open_thread(&sandbox, None, model).await?
         }
@@ -388,6 +405,9 @@ async fn serve(
     };
     let selected_model = result["model"].as_str().or(model).map(str::to_owned);
     let thread = rpc.thread_id().to_owned();
+    if let Some((parent, _)) = &fork {
+        anyhow::ensure!(thread != *parent, "Unable to create an independent session");
+    }
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
     effective["reasoning_effort"] =
@@ -406,7 +426,7 @@ async fn serve(
     let session = active.insert(Session {
         prediction: None,
         transcript,
-        app,
+        app: app.clone(),
         task,
         rpc,
         thread,
@@ -424,7 +444,7 @@ async fn serve(
     if provider.is_some() {
         session.sync_history().await?;
     }
-    session.ready(&cwd, model)?;
+    session.ready(&cwd, model, &native_account)?;
     let native_source = task_data
         .session
         .provider_id
@@ -464,6 +484,15 @@ async fn serve(
     let mut fresh = provider.is_some() && session.turn.is_none();
     let mut background = super::idle::Background::default();
     loop {
+        let blocked = session
+            .pending
+            .values()
+            .any(|p| p.params["isBlocking"] != false);
+        // The first Start is already queued during launch. Don't briefly drop the
+        // assertion between opening the provider and submitting that turn.
+        if rx.is_empty() {
+            activity.set_active(background.active() || (session.turn.is_some() && !blocked));
+        }
         let due = idle.update(
             can_park
                 && session.turn.is_none()
@@ -491,8 +520,8 @@ async fn serve(
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
+                if can_park || cfg!(target_os = "macos") { background.observe(&session.thread,&frame); }
                 if can_park {
-                    background.observe(&session.thread,&frame);
                     let item = &frame["params"]["item"];
                     if kind == AgentKind::Codex && matches!(frame["method"].as_str(),Some("item/started"|"item/completed"))
                         && matches!(item["type"].as_str(),Some("mcpToolCall"|"dynamicToolCall")) {
@@ -588,6 +617,9 @@ async fn serve(
                     continue;
                 }
                 let is_start=matches!(control.action,Action::Start(_));
+                if is_start || matches!(control.action, Action::Compact(_) | Action::Switch(_)) {
+                    activity.set_active(true);
+                }
                 let result=match control.action {
                     Action::Switch(change)=>{
                         session.close().await?;
@@ -628,7 +660,7 @@ async fn serve(
                                 config.remove("service_tier");
                             }
                             opened=next;
-                            session.ready(&cwd,model)?;
+                            session.ready(&cwd,model,&native_account)?;
                         }
                         result
                     },
@@ -688,7 +720,7 @@ async fn serve(
     }
 }
 impl Session {
-    fn ready(&self, cwd: &str, model: Option<&str>) -> Result<()> {
+    fn ready(&self, cwd: &str, model: Option<&str>, account: &str) -> Result<()> {
         // Keep changes readable even when the previous turn falls outside the history page.
         let previous: Option<String> = {
             let db = self.app.db.0.lock().unwrap();
@@ -704,7 +736,7 @@ impl Session {
             )?;
             previous
         };
-        let mut ready = json!({"thread_id":self.thread,"agent":self.rpc.kind.name(),"model":model,"cwd":cwd,
+        let mut ready = json!({"thread_id":self.thread,"account":account,"agent":self.rpc.kind.name(),"model":model,"cwd":cwd,
             "configuration":self.thread_config,"capabilities":self.rpc.capabilities()});
         if let Some(before) = previous.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             if before != self.thread_config {

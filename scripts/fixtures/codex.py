@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 from delegation import check_skill, cli, exercise, radar_decision
 
 if sys.argv[1:] == ['--version']:
-    print('codex-cli 0.0.0-test')
+    print('codex-cli 0.177.4' if os.getenv('CALA_TEST_PROJECT_HISTORY') else 'codex-cli 0.0.0-test')
     sys.exit(0)
 
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
@@ -203,6 +203,20 @@ for line in sys.stdin:
         respond(req, {'thread': {'id': thread, 'turns':[], **props}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'thread/list' and os.getenv('CALA_TEST_PROJECT_HISTORY'):
+        assert thread is None and params['currentAccountOnly'] and params['limit'] == 20
+        assert 'sourceKinds' not in params
+        path = params['cwd'][0]
+        row = dict(id='external-session', name='导出报告的中文字体', updatedAt=1798350000, cwd=path)
+        rows = [row, dict(row, id='other', cwd='/other')]
+        if params.get('searchTerm') and params['searchTerm'] not in row['name']:
+            rows = []
+        respond(req,dict(data=rows))
+    elif method == 'thread/turns/list' and params['threadId']=='external-session':
+        assert os.getenv('CALA_TEST_PROJECT_HISTORY') and thread is None and params['limit']==20
+        respond(req,dict(data=[dict(id='live',status='inProgress',items=[dict(type='agentMessage',text='正在生成报告…')]),
+            dict(id='ready',status='completed',items=[dict(type='userMessage',content=[dict(text='中文为什么没显示？')]),
+            dict(type='agentMessage',text='缺少中文字体，可以在导出时嵌入字体。')])]))
     elif method == 'thread/turns/list':
         assert params['threadId']==thread and params['sortDirection']=='desc'
         if os.getenv('CALA_TEST_EXTERNAL_HISTORY'):
@@ -262,6 +276,59 @@ for line in sys.stdin:
         if prompt == 'fixture-effort':
             event('fixture/effort', {'pid':os.getpid(), 'effort':params.get('effort')})
             complete(turn)
+            continue
+        if guide.startswith('Discuss race acceptance'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            if prompt == 'hold':
+                continue
+            history = json.loads(params['additionalContext']['cala_discussion']['value'])
+            if not history:
+                reply = dict(message='列表有分页。只导出当前页，还是全部符合筛选条件的订单？', criteria=[])
+            else:
+                assert '分页' in history[0]['message']
+                criteria = [dict(title='筛选范围',description='导出全部匹配订单，跨页不遗漏、不重复。'),
+                            dict(title='空列表',description='没有匹配订单时，CSV 只包含表头。')]
+                message = '已把跨页导出和空列表写进标准。'
+                if len(history) > 1:
+                    assert history[-1]['user'] and history[-1]['criteria'][:2] == criteria
+                    criteria.append(dict(title='中文兼容',description='在 Excel 中直接打开，中文无乱码。'))
+                    message = '加上了，按 Excel 直接打开文件的结果验收。'
+                reply = dict(message=message, criteria=criteria)
+            complete(turn, text=json.dumps(reply, ensure_ascii=False))
+            continue
+        if guide.startswith('Assess race acceptance'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            assert not Path('.git').exists()
+            items = json.loads(params['additionalContext']['cala_criteria']['value'])
+            results = []
+            for i, item in enumerate(items, 1):
+                state = 'passed'
+                evidence = {
+                    '筛选范围': '导出数量与筛选结果一致，订单号没有重复。',
+                    '空列表': '无匹配订单时文件只有一行表头。',
+                    '中文兼容': '文件为带 BOM 的 UTF-8 编码，中文列名可读。',
+                }.get(item['title'], '')
+                if item['title'] == 'unknown':
+                    state, evidence = 'review', '没有可核对的导出文件。'
+                elif i == 1 and Path('broken').exists():
+                    state, evidence = 'failed', '导出范围只包含当前页。'
+                results.append(dict(index=i, state=state, evidence=evidence))
+            complete(turn, text=json.dumps(results, ensure_ascii=False))
+            continue
+        if prompt.startswith('Review the following Worker race results') and '"criteria":' in prompt:
+            result = json.loads(prompt.split('Results: ', 1)[1])
+            entry, = result['entries']
+            assert entry['status']=='completed'
+            choice = cli('race', 'choose', result['race_id'], entry['id'])
+            assert choice['decision'] == entry['id']
+            complete(turn, text='Adopted verified result')
+            continue
+        if prompt in ('fixture-acceptance', '为订单列表增加 CSV 导出，保留筛选条件。'):
+            items = json.loads(params['additionalContext']['cala_acceptance']['value'])
+            assert items[0]['title'] in ('筛选范围', 'unknown')
+            if model == 'fixture-worker':
+                Path('broken').touch()
+            complete(turn, text='已实现订单列表的 CSV 导出。')
             continue
         if guide.startswith('Classify a finished Cala task turn'):
             assert standalone and not servers and not os.getenv('CALA_ROLE')

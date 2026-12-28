@@ -68,6 +68,7 @@ impl Repository<'_> {
     pub(crate) fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
         let NewTopic {
             base_oid,
+            external: _,
             project_id: project,
             title,
             prompt,
@@ -179,6 +180,16 @@ impl Repository<'_> {
     ) -> Result<(String, serde_json::Value, Work)> {
         let mut topic = Self::insert(tx, input)?;
         let mut task = Self::entry_on(tx, &topic.id, choice, data)?;
+        if let Some(source) = &input.external {
+            let payload = serde_json::json!({
+                "agent":source.agent, "account":source.account, "thread":source.thread,
+                "turn":source.turn, "commit":source.commit, "history":source.history,
+            });
+            tx.execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES (?,'session.fork_source',?)",
+                params![task.id, payload.to_string()],
+            )?;
+        }
         let work = Tasks::claim_on(tx, &task.id, None, false)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());

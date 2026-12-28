@@ -6,7 +6,7 @@ use semver::Version;
 use serde_json::{json, Value};
 use std::{path::Path, time::Duration};
 
-pub(super) fn version(text: &str) -> Result<Version> {
+pub(crate) fn version(text: &str) -> Result<Version> {
     text.split_whitespace()
         .find_map(|word| {
             Version::parse(word.trim_matches(|c| matches!(c, 'v' | '(' | ')' | ','))).ok()

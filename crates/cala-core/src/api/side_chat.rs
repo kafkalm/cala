@@ -30,6 +30,7 @@ pub(super) async fn standalone(
     data: Value,
     prompt: &str,
 ) -> Result<String> {
+    let _work = app.awake.work();
     let session = app.db.tasks().get_task(task)?.session;
     let kind = AgentKind::parse(&session.agent)?;
     let provider = session.provider_id.as_deref();

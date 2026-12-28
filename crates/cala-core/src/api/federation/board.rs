@@ -41,7 +41,7 @@ pub(in crate::api) async fn snapshot(
     Query(refresh): Query<Refresh>,
     guest: Option<axum::Extension<mesh::Guest>>,
     actor: Option<axum::Extension<mesh::Actor>>,
-) -> ApiResult {
+) -> Result<(Option<axum::Extension<compression::FullBoard>>, Json<Value>), ApiError> {
     if let Some(project) = refresh.git_focus.as_deref() {
         app.git_focus(Some(&space), project);
     }
@@ -57,7 +57,7 @@ pub(in crate::api) async fn snapshot(
             )
             .await?;
         if let Some(data) = update {
-            return Ok(Json(data));
+            return Ok((None, Json(data)));
         }
     }
     let local = guest
@@ -90,7 +90,7 @@ pub(in crate::api) async fn snapshot(
     let mut hosts = collect(app.clone(), read, owner, actor).await?;
     if deferred {
         if workspace_revision(&hosts).as_deref() == previous {
-            return Ok(Json(json!({"unchanged":true})));
+            return Ok((None, Json(json!({"unchanged":true}))));
         }
         // Another client may have advanced the shared peer cache since
         // this client last polled. Expand only the deferred hosts.
@@ -122,7 +122,12 @@ pub(in crate::api) async fn snapshot(
     if let Some(key) = revision {
         result["revision"] = Value::String(key);
     }
-    Ok(Json(result))
+    Ok((
+        refresh
+            .cards
+            .then_some(axum::Extension(compression::FullBoard)),
+        Json(result),
+    ))
 }
 pub(in crate::api) async fn raw_snapshot(State(app): State<Arc<App>>) -> ApiResult {
     let hosts = collect(

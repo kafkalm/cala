@@ -3,6 +3,7 @@ mod agent_mcp;
 mod agents;
 mod api;
 mod attachments;
+mod awake;
 mod browser;
 mod card_extensions;
 mod commands;
@@ -40,6 +41,7 @@ use tokio::sync::watch;
 pub struct App {
     pairing_lan: std::sync::Mutex<Option<String>>,
     remote: remote::Remote,
+    awake: awake::KeepAwake,
     db: Db,
     peers: Arc<peers::Peers>,
     ports: api::ports::Previews,
@@ -62,6 +64,8 @@ pub struct App {
     session_idle_secs: u64,
     startup_event_id: i64,
     shutdown: watch::Sender<bool>,
+    criteria_drafts:
+        std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>,
     topic_start: std::sync::Mutex<()>,
     processes: processes::Processes,
     sessions: crate::runtime::Sessions,
@@ -117,6 +121,16 @@ async fn serve() -> Result<()> {
         }
     }
     app.remote.start(local_addr);
+    #[cfg(target_os = "macos")]
+    {
+        app.refresh_keep_awake()?;
+        let host = app.clone();
+        tokio::spawn(async move {
+            if let Err(err) = awake::watch(&host.awake).await {
+                eprintln!("Power source notifications: {err}");
+            }
+        });
+    }
     app.feishu
         .url
         .set(format!("http://{local_addr}"))
@@ -155,6 +169,7 @@ async fn serve() -> Result<()> {
         listener.local_addr()?,
         app.data.display()
     );
+    api::races::acceptance::recover(&app)?;
     commands::resume_running(&app)?;
     tokio::spawn(connectors::supervise(app.clone()));
     tokio::spawn(api::receipts::cleanup(app.clone()));

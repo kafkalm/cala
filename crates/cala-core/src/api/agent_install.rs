@@ -77,7 +77,7 @@ pub(super) async fn start(
         .await?,
     ))
 }
-async fn installation(app: &App, kind: AgentKind, cached: bool) -> Result<Value> {
+pub(super) async fn installation(app: &App, kind: AgentKind, cached: bool) -> Result<Value> {
     app.agent_probes
         .read(kind, Probe::Installation, cached, async {
             Ok(install::detect(app, kind).await)

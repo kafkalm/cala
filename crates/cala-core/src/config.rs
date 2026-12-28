@@ -63,6 +63,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         pairing_lan: std::sync::Mutex::new(None),
         peers: peers::Peers::open(&data)?,
         remote: remote::Remote::load(&data)?,
+        awake: Default::default(),
         compress_sessions: Default::default(),
         db,
         ports: Default::default(),
@@ -92,6 +93,7 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
             .parse()
             .context("CALA_SESSION_IDLE_SECS must be a non-negative integer")?,
         shutdown,
+        criteria_drafts: Default::default(),
         topic_start: Default::default(),
         processes: Default::default(),
         sessions: Default::default(),
