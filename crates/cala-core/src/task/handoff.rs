@@ -279,7 +279,9 @@ impl Repository<'_> {
             return Ok(history);
         }
         let goal: String =
-            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+            c.query_row("SELECT prompt FROM visible_tasks WHERE id=?", [id], |r| {
+                r.get(0)
+            })?;
         if !history
             .first()
             .is_some_and(|first| first["role"] == "user" && first["text"] == goal)
@@ -342,7 +344,9 @@ impl Repository<'_> {
         let c = self.0.lock().unwrap();
         let boundary = Self::last_clear(&c, id, i64::MAX)?;
         let goal: String = if boundary == 0 {
-            c.query_row("SELECT prompt FROM tasks WHERE id=?", [id], |r| r.get(0))?
+            c.query_row("SELECT prompt FROM visible_tasks WHERE id=?", [id], |r| {
+                r.get(0)
+            })?
         } else {
             String::new()
         };
@@ -393,7 +397,7 @@ impl Repository<'_> {
     // Restrict an old binding to its own conversation, including its opening prompt.
     pub fn history_preview(&self, project: &str, ready: i64, before: Option<i64>) -> Result<Value> {
         let c = self.0.lock().unwrap();
-        let task:String=c.query_row("SELECT e.task_id FROM events e JOIN tasks t ON t.id=e.task_id JOIN topics o ON o.id=t.topic_id WHERE e.id=? AND e.kind='session.ready' AND o.project_id=?",params![ready,project],|r|r.get(0))?;
+        let task:String=c.query_row("SELECT e.task_id FROM events e JOIN visible_tasks t ON t.id=e.task_id JOIN topics o ON o.id=t.topic_id WHERE e.id=? AND e.kind='session.ready' AND o.project_id=?",params![ready,project],|r|r.get(0))?;
         let (from, until): (i64, Option<i64>) = c.query_row(
             "SELECT coalesce(max(id) FILTER (WHERE id<?2),0),min(id) FILTER (WHERE id>?2)
             FROM events WHERE task_id=?1 AND kind IN ('session.agent_switched','session.cleared')",

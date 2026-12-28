@@ -55,7 +55,7 @@ fn question(v: &Value, index: usize) -> Result<Value> {
 
 pub(super) fn resolve_target(db: &Connection, kind: &str, ctx: &Value) -> Result<(String, Value)> {
     let (sql, key) = if kind == "TaskProgress" || ctx.get("taskId").is_some() {
-        ("SELECT t.title||' · '||t.status,o.project_id,o.id,t.id FROM tasks t JOIN topics o ON o.id=t.topic_id WHERE t.id=?","taskId")
+        ("SELECT t.title||' · '||t.status,o.project_id,o.id,t.id FROM visible_tasks t JOIN topics o ON o.id=t.topic_id WHERE t.id=?","taskId")
     } else if kind == "TopicCard" || ctx.get("topicId").is_some() {
         (
             "SELECT title,project_id,id,NULL FROM topics WHERE id=?",

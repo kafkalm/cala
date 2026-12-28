@@ -124,6 +124,12 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 );
             }
         }
+        "task retention" => println!(
+            "Trash: {} days · {} sessions",
+            data["trash_days"], data["trashed"]
+        ),
+        "task purge" => println!("Queued for permanent deletion: {}", data["queued"]),
+        "task restore" => println!("Restored session {}", text(data, "task_id")),
         "task delete" => println!("Deleted session {}", text(data, "task_id")),
         "task search" => {
             for item in rows(data, "items") {
@@ -196,6 +202,16 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             for item in items {
                 if command == "project list" {
                     println!("{}  {}", text(item, "id"), text(item, "name"));
+                } else if let Some(expiry) = item["purge_at"]
+                    .as_i64()
+                    .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+                {
+                    println!(
+                        "{}  {}  expires {}",
+                        text(item, "id"),
+                        text(item, "title"),
+                        expiry.format("%Y-%m-%d %H:%M UTC")
+                    );
                 } else {
                     println!(
                         "{}  {}  {}",

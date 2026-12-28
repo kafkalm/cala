@@ -21,7 +21,7 @@ pub(super) fn resolve(app: &App, reference: &str) -> Result<String, ApiError> {
         .lock()
         .unwrap()
         .query_row(
-            "SELECT task_id FROM sessions WHERE id=?1 OR task_id=?1",
+            "SELECT task_id FROM sessions WHERE (id=?1 OR task_id=?1) AND task_id NOT IN (SELECT task_id FROM session_trash)",
             [reference],
             |row| row.get(0),
         )
@@ -56,6 +56,8 @@ fn lookup_error(err: anyhow::Error, kind: &str) -> ApiError {
 
 #[derive(Deserialize, Default)]
 pub(super) struct Filter {
+    #[serde(default)]
+    deleted: bool,
     topic_id: Option<String>,
     q: Option<String>,
     project_id: Option<String>,
@@ -74,6 +76,10 @@ pub(super) async fn tasks(State(app): State<Arc<App>>, Query(q): Query<Filter>) 
             .topic_id
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("Specify topic_id or q"))?;
+        if q.deleted {
+            return db
+                .read_report(|c| crate::task::repository::Repository::deleted_sessions(c, id));
+        }
         let mut board = db.filtered_board(None, BoardView::All, None, Some(id))?;
         Ok(board["tasks"].take())
     })
@@ -93,11 +99,11 @@ fn search(c: &Connection, q: &Filter, text: &str) -> Result<Value> {
            FROM events e WHERE e.id<?1
              AND e.kind IN ('completed','started','message.steered','session.agent_switched')
            UNION ALL
-           SELECT -rowid,id,NULL,'queued',prompt FROM tasks WHERE status='queued' AND -rowid<?1
+           SELECT -rowid,id,NULL,'queued',prompt FROM visible_tasks WHERE status='queued' AND -rowid<?1
          )
          SELECT m.id,t.id,o.id,p.id,p.name,o.title,t.title,t.status,s.provider_name,m.kind,m.created_at,
            substr(m.body,max(1,instr(lower(m.body),lower(?2))-80),300)
-         FROM messages m JOIN tasks t ON m.task_id=t.id JOIN sessions s ON s.task_id=t.id
+         FROM messages m JOIN visible_tasks t ON m.task_id=t.id JOIN sessions s ON s.task_id=t.id
          JOIN topics o ON t.topic_id=o.id JOIN projects p ON o.project_id=p.id
          JOIN space_projects sp ON sp.project_id=p.id
          WHERE (?3 IS NULL OR p.id=?3) AND (?4 IS NULL OR sp.space_id=?4)
@@ -147,7 +153,7 @@ pub(super) async fn result(
 fn outcome(c: &Connection, id: &str, start: Option<i64>) -> Result<Value> {
     let mut data = c.query_row(
         "SELECT t.title,t.status,s.id,s.provider_name,t.topic_id
-         FROM tasks t JOIN sessions s ON s.task_id=t.id WHERE t.id=?",
+         FROM visible_tasks t JOIN sessions s ON s.task_id=t.id WHERE t.id=?",
         [id],
         |r| {
             let text = |n| r.get::<_, String>(n);

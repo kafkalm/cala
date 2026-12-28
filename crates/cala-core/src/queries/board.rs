@@ -171,7 +171,7 @@ impl Db {
         // collaboration metadata. Avoid building the full task projection.
         let mut stmt = tx.prepare_cached(
             "SELECT t.id,t.topic_id,t.status,s.usage_state
-             FROM tasks t JOIN sessions s ON s.task_id=t.id
+             FROM visible_tasks t JOIN sessions s ON s.task_id=t.id
              WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
         )?;
         let mut rows = stmt.query([ids])?;

@@ -77,10 +77,12 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
     bot_env=dict(env,CALA_ROLE='bot')
     bot_routes=run('help','api',environ=bot_env)
     assert 'bot deliver' in bot_routes and 'agent install' in bot_routes
-    assert not any(cmd in bot_routes for cmd in ('peer ssh','cloud connect','provider add','task dispatch'))
+    assert not any(cmd in bot_routes for cmd in ('peer ssh','cloud connect','task dispatch'))
     assert 'peer' not in run('--help',environ=bot_env)
     task_routes=run('help','api',environ=dict(env,CALA_ROLE='task'))
     assert 'task config' in task_routes and 'bot ask' in task_routes and 'task dispatch' not in task_routes
+    for routes in (bot_routes,task_routes):
+        assert 'provider list' in routes and 'provider add' in routes
     assert 'agent models' in run('help','api')
     assert cli('context') == {}
     assert cli('skill')['content'] == (ROOT/'skills/cala/SKILL.md').read_text()
@@ -115,6 +117,14 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         child=cli('task','create',topic,'Child','--parent',sid)
         assert child['parent_task_id']==task['id']
         assert cli('task','delete',child['session']['id'])['deleted']
+        assert cli('task','get',child['id'],fail=True)['status']==404
+        assert not cli('task','search','Child','--topic',topic)['items']
+        deleted,=cli('task','list',topic,'--deleted')
+        assert deleted['session_id']==child['session']['id'] and deleted['purge_at']-deleted['deleted_at']==30*86400
+        assert cli('task','restore',deleted['session_id'])['task_id']==child['id']
+        assert cli('task','list',topic,'--deleted')==[]
+        assert cli('task','get',child['id'])['parent_task_id']==task['id']
+        assert cli('task','delete',child['id'])['deleted']
         assert cli('task','config',sid,'--model','nonexistent-model',fail=True)['status']==400
         assert cli('task','config',sid,'--provider','native-codex')['selected']['provider_id']=='native-codex'
         assert cli('task','mark-read',sid)['read']
@@ -241,9 +251,21 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
             assert Path(item['cwd']).is_dir()
         print('PASS: project lookup by folder or ID lists each native session once')
 
+        source=cli('provider','add','custom','Test Gateway','--protocol','openai-responses',
+                   '--base-url','https://gateway.example/v1',stdin=str(uuid.uuid4()))
         checked=cli('topic','start','inspiration','Cross-session','--prompt','fixture-collaboration','--wait','--timeout','22')
         assert checked.get('summary')=='collaboration verified', (checked,(work/'thread.error').read_text() if (work/'thread.error').exists() else '')
-        print('PASS: session lookup, cross-task reads, search, turn-pinned waits, Bot handoff and Topic race')
+        chat=cli('api','GET','/v1/workspace/activity?tab=chat')
+        job=next(j for j in chat['jobs'] if j.get('task')==checked['task_id'])
+        assert job['topic']==checked['topic_id'] and job['space']=='personal'
+        assert job['anchor']==job['id'] and not any(e['id']==job['anchor'] for e in chat['items'])
+        providers={p['name']:p for p in cli('provider','list')['providers']}
+        assert providers['Test Gateway']==source
+        for name in ['Agent Messages','Bot Messages']:
+            added=providers[name]
+            assert added['id']!=source['id'] and added['protocol']=='messages' and 'claude' in added['agents']
+            assert added['base_url']=='https://gateway.example' and 'api_key' not in added
+        print('PASS: session and Bot gateway reuse, assignment source, cross-task reads, search, waits and Topic race')
 
         topic=next(t for t in cli('api','GET','/v1/snapshot')['topics'] if t['id']==checked['topic_id'])
         race=topic['races'][0]['id']
@@ -334,7 +356,39 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert cli('task','list',keep)==[]
         again=cli('topic','run',keep,'--wait','--timeout','8')
         assert again['topic_id']==keep and again['task_id']!=first['task_id']
+        assert cli('task','restore',first['task_id'])['restored']
+        assert cli('task','get',first['session_id'])['status']=='completed'
+        assert [t['id'] for t in cli('task','list',keep,'--deleted')]==[other['id']]
+        assert cli('task','retention')['trash_days']==30
+        assert cli('task','retention','--days','7')['trash_days']==7
+        row=cli('task','list',keep,'--deleted')[0]
+        assert row['purge_at']-row['deleted_at']==7*86400
+        run('task','retention','--days','0',fail=True)
+        run('task','purge',other['id'],fail=True)
+        run('task','purge',first['task_id'],'--yes',fail=True)
+        assert cli('task','purge',other['session']['id'],'--yes')['queued']==1
+        run('task','restore',other['id'],fail=True)
+        assert cli('task','delete',first['task_id'])['deleted']
+        assert cli('task','purge','--all','--yes')['queued']>=1
+        assert cli('task','list',keep,'--deleted')==[]
+        assert cli('task','get',again['task_id'])['status']=='completed'
+        print('PASS: configurable retention, permanent removal and empty trash')
         print('PASS: deleting the entry and last session preserves a runnable Topic')
+        task=cli('topic','start','inspiration','User input','--prompt','fixture-provider-key')['task']['id']
+        for _ in range(100):
+            requests=cli('task','requests',task)['requests']
+            if requests: break
+            time.sleep(.05)
+        req=requests[0]
+        assert 'session.example' in str(req) and req['interaction']['questions'][0]['secret']
+        secret=str(uuid.uuid4())
+        reply=dict(kind='question',answers=[dict(question_id='q0',text=secret)])
+        result=cli('task','respond',task,req['id'],'-',stdin=json.dumps(dict(response=reply)))
+        provider=result['provider_id']
+        assert cli('task','wait',task,'--timeout','8')['summary']=='session provider '+provider
+        assert (work/'data'/'model-keys'/provider).read_text()==secret
+        assert not any(secret.encode() in f.read_bytes() for f in (work/'data').glob('cala.sqlite*'))
+        print('PASS: user enters a private key in the Session, Agent receives metadata only')
     finally:
         if core.poll() is None:
             core.terminate()

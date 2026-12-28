@@ -65,7 +65,7 @@ fn linked(db: &rusqlite::Connection, project: &str, page: Page) -> Result<Value>
                            o.id topic_id,o.title topic,t.title title,e.created_at at,
                            (o.archived_at IS NULL AND s.provider_id=e.payload->>'$.thread_id' AND s.provider_name=e.payload->>'$.agent'
                              AND s.task_id NOT IN (SELECT id FROM inactive_racers)) active
-                    FROM topics o JOIN tasks t ON t.topic_id=o.id JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id
+                    FROM topics o JOIN visible_tasks t ON t.topic_id=o.id JOIN sessions s ON s.task_id=t.id JOIN task_accounts a ON a.task_id=t.id
                     JOIN events e ON e.task_id=t.id AND e.kind='session.ready'
                     WHERE o.project_id=?1 AND thread IS NOT NULL
                     GROUP BY agent,thread,coalesce(e.payload->>'$.account',a.account)

@@ -30,13 +30,13 @@ fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
     Ok(c.query_row("SELECT p.workdir FROM topics o JOIN topic_states s ON s.id=o.id
         JOIN projects p ON p.id=o.project_id
         WHERE o.id=?1 AND o.worktree AND NOT EXISTS(SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL) AND s.status IN ('done','archived')
-        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.status NOT IN ('completed','failed','interrupted'))
-        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND t.unread_event IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id AND t.status NOT IN ('completed','failed','interrupted'))
+        AND NOT EXISTS (SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id AND t.unread_event IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM inactive_racers i WHERE i.id=t.id)
             AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.task_id=t.id AND d.rework=0)
             AND NOT EXISTS (SELECT 1 FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id))
         AND NOT EXISTS (SELECT 1 FROM bot_watches w WHERE w.topic=o.id AND w.unread)
-        AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (
+        AND NOT EXISTS(SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id AND (
            EXISTS(SELECT 1 FROM quota_wait WHERE task_id=t.id) OR
            EXISTS(SELECT 1 FROM session_switches WHERE task_id=t.id AND state='pending') OR
            (SELECT payload->>'$.status' FROM events WHERE task_id=t.id AND kind='session.compact' ORDER BY id DESC LIMIT 1)='running'))
@@ -391,6 +391,60 @@ async fn working_directories() -> Option<Vec<PathBuf>> {
     Some(Vec::new())
 }
 
+// Only inspect paths retired by this Core. The same repository may be
+// shared with other installations whose snapshots we do not own.
+async fn prune_snapshots(
+    db: &Db,
+    worktrees: &Worktrees,
+    paths: &[super::usage::Managed],
+) -> Result<()> {
+    let retired = {
+        let c = db.0.lock().unwrap();
+        let mut q=c.prepare("SELECT tree,repo FROM retired_snapshots WHERE retired_at<=unixepoch()-30*86400 LIMIT 32")?;
+        let list = q
+            .query_map([], |r| {
+                Ok((
+                    PathBuf::from(r.get::<_, String>(0)?),
+                    PathBuf::from(r.get::<_, String>(1)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        list
+    };
+    for (tree, repo) in retired {
+        let _lock = worktrees.gate(&tree).lock_owned().await;
+        let name = branch(&tree)?;
+        if !paths.iter().any(|m| m.path.file_name() == tree.file_name())
+            && !tree.try_exists()?
+            && repo.is_dir()
+        {
+            let reference = snapshot::reference(&name);
+            let branch_ref = format!("refs/heads/{name}");
+            let refs = git(
+                &repo,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname) %(objectname)",
+                    &reference,
+                    &branch_ref,
+                ],
+            )
+            .await?;
+            // A surviving branch still owns its recovery point.
+            if let Some((key, oid)) = refs.split_once(' ') {
+                if key == reference && !oid.contains('\n') {
+                    git(&repo, &["update-ref", "-d", &reference, oid]).await?;
+                }
+            }
+        }
+        db.0.lock().unwrap().execute(
+            "DELETE FROM retired_snapshots WHERE tree=?",
+            [tree.to_string_lossy().as_ref()],
+        )?;
+    }
+    Ok(())
+}
+
 async fn sweep(
     db: &Db,
     worktrees: &Worktrees,
@@ -413,6 +467,9 @@ async fn sweep(
     // owners block removal, regardless of the order in which they were read.
     let mut owners = std::collections::HashMap::new();
     let mut paths = super::usage::managed(db, root)?;
+    if let Err(e) = prune_snapshots(db, worktrees, &paths).await {
+        eprintln!("Snapshot cleanup: {e}")
+    }
     for tree in &paths {
         let slot = owners
             .entry(tree.path.clone())

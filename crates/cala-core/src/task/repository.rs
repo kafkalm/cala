@@ -98,7 +98,7 @@ impl Repository<'_> {
             // The parent can disappear during model discovery or checkout preparation.
             let linked = tx.execute(
                 "INSERT INTO events(task_id,kind,payload)
-                 SELECT id,'session.child',json_object('task_id',?) FROM tasks WHERE id=? AND topic_id=?",
+                 SELECT id,'session.child',json_object('task_id',?) FROM visible_tasks WHERE id=? AND topic_id=?",
                 params![id, parent, spec.topic],
             )?;
             anyhow::ensure!(linked == 1, "Parent session no longer exists in this Topic");
@@ -121,77 +121,6 @@ impl Repository<'_> {
         )?;
         Ok(())
     }
-    pub fn delete_session(&self, id: &str) -> Result<()> {
-        let mut c = self.0.lock().unwrap();
-        let tx = c.transaction()?;
-        let task = Self::task_on(&tx, id)?;
-        anyhow::ensure!(
-            task.orchestration_id.is_none(),
-            "Commander and worker sessions cannot be deleted separately"
-        );
-        anyhow::ensure!(
-            task.race_state.is_none()
-                && !tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM racers WHERE task=?)",
-                    [id],
-                    |r| r.get::<_, bool>(0)
-                )?,
-            "Race entries cannot be deleted separately"
-        );
-        anyhow::ensure!(
-            matches!(
-                task.status.as_str(),
-                "queued" | "completed" | "failed" | "interrupted"
-            ),
-            "Stop the session before deleting it"
-        );
-        super::compact::ensure_idle(&tx, id)?;
-        let busy: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=?1 AND state='pending')",
-            [id],
-            |r| r.get(0),
-        )?;
-        anyhow::ensure!(!busy, "Agent switch pending");
-        let has_children: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND kind='session.child')
-             OR EXISTS(SELECT 1 FROM session_forks WHERE parent=?1)",
-            [id],
-            |r| r.get(0),
-        )?;
-        anyhow::ensure!(!has_children, "Delete child sessions and forks first");
-        // Keep the Topic (including its original prompt) available for a fresh run.
-        tx.execute(
-            "UPDATE topics SET entry_task_id=NULL WHERE id=? AND entry_task_id=?",
-            params![task.topic_id, id],
-        )?;
-        // The parent owns the link. Only the child owns the transcript.
-        tx.execute(
-            "DELETE FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=?",
-            [id],
-        )?;
-        tx.execute("DELETE FROM session_forks WHERE task=?", [id])?;
-        tx.execute(
-            "DELETE FROM bot_items WHERE id IN (SELECT 'session-'||id FROM events WHERE task_id=?)",
-            [id],
-        )?;
-        tx.execute("UPDATE bot_items SET task=NULL WHERE task=?", [id])?;
-        for table in [
-            "requests",
-            "events",
-            "quota_wait",
-            "session_switches",
-            "task_execution",
-            "task_accounts",
-            "sessions",
-        ] {
-            tx.execute(&format!("DELETE FROM {table} WHERE task_id=?"), [id])?;
-        }
-        tx.execute("DELETE FROM tasks WHERE id=?", [id])?;
-        tx.execute("UPDATE bot_watches SET status=(SELECT status FROM topic_states WHERE id=topic) WHERE topic=?", [&task.topic_id])?;
-        tx.commit()?;
-        Ok(())
-    }
-
     pub fn get_task(&self, id: &str) -> Result<super::Task> {
         Self::task_on(&self.0.lock().unwrap(), id)
     }
@@ -239,7 +168,7 @@ impl Repository<'_> {
            WHERE task_id=t.id AND kind=t.status ORDER BY id DESC LIMIT 1) END),
         (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
         CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier";
-    const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
+    const TASK_JOINS: &'static str = "FROM visible_tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN session_forks f ON f.task=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
@@ -418,7 +347,7 @@ impl Repository<'_> {
         Ok(work)
     }
     pub(crate) fn ensure_runnable(tx: &Connection, id: &str) -> Result<()> {
-        if let Some(topic) = tx.query_row("SELECT o.id FROM topics o JOIN tasks t ON o.id=t.topic_id WHERE t.id=? AND o.archived_at IS NOT NULL",[id],|r|r.get::<_,String>(0)).optional()? {
+        if let Some(topic) = tx.query_row("SELECT o.id FROM topics o JOIN visible_tasks t ON o.id=t.topic_id WHERE t.id=? AND o.archived_at IS NOT NULL",[id],|r|r.get::<_,String>(0)).optional()? {
             anyhow::bail!("Topic archived. Restore with cala topic restore {topic}");
         }
         anyhow::ensure!(
@@ -439,7 +368,7 @@ impl Repository<'_> {
     ) -> Result<super::handoff::Work> {
         Self::ensure_runnable(tx, id)?;
         super::compact::ensure_idle(tx, id)?;
-        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM visible_tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",

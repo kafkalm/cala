@@ -192,3 +192,153 @@ fn eligibility_is_rechecked_before_installing_each_batch() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn retention_prunes_exact_streams_only_and_keeps_final_results() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let reader = read_connection(&path)?.unwrap();
+    let (_, id) = start(&db)?;
+    let mut stream = DeltaStream::default();
+    db.0.lock().unwrap().execute(
+        "UPDATE sessions SET provider_id='thread' WHERE task_id=?",
+        [&id],
+    )?;
+    for _ in 0..520 {
+        db.tasks().frame(
+            &id,
+            &json!({"method":"item/agentMessage/delta","params":{
+            "threadId":"thread","turnId":"turn","itemId":"msg","delta":"答"}}),
+            &mut stream,
+        )?;
+    }
+    let reply = "答".repeat(520);
+    db.tasks().event(&id,"agent.frame",json!({"method":"item/completed","params":{"threadId":"thread","turnId":"turn","item":{"type":"agentMessage","id":"msg","text":reply}}}))?;
+    let cmd = command("item/completed", 2000);
+    let output = cmd["params"]["item"]["aggregatedOutput"].as_str().unwrap();
+    for chunk in [output, ""] {
+        db.tasks().frame(&id,&json!({"method":"item/commandExecution/outputDelta","params":{"itemId":"cmd","threadId":"thread","turnId":"turn","delta":chunk}}),&mut stream)?;
+    }
+    db.tasks().event(&id, "agent.frame", &cmd)?;
+    db.tasks().event(&id,"agent.frame",json!({"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"new","itemId":"msg","delta":"partial"}}))?;
+    let count = || {
+        reader.query_row(
+            "SELECT count(*) FROM events WHERE kind='agent.frame'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    prune::sessions(&db, &reader, &|| false)?;
+    assert_eq!(count()?, 525);
+    db.tasks()
+        .finish(&id, "completed", json!({"summary":"ok"}))?;
+    prune::sessions(&db, &reader, &|| false)?;
+    assert_eq!(count()?, 3);
+    let read = |name| {
+        reader.query_row(
+            "SELECT payload FROM expanded_events WHERE payload->>'$.params.item.id'=?",
+            [name],
+            |r| r.get::<_, String>(0),
+        )
+    };
+    assert_eq!(serde_json::from_str::<Value>(&read("cmd")?)?, cmd);
+    db.0.lock().unwrap().execute(
+        "UPDATE events SET created_at=datetime('now','-31 days')",
+        [],
+    )?;
+    pack_task(&db, &reader, &id, &|| false)?;
+    prune::sessions(&db, &reader, &|| false)?;
+    let trimmed = serde_json::from_str::<Value>(&read("cmd")?)?;
+    let item = &trimmed["params"]["item"];
+    assert_eq!(item["command"], "cat log");
+    assert_eq!(item["exitCode"], 0);
+    assert_eq!(item["outputTruncated"], true);
+    assert!(item["aggregatedOutput"].as_str().unwrap().len() < 1024);
+    assert_eq!(
+        serde_json::from_str::<Value>(&read("msg")?)?["params"]["item"]["text"],
+        reply
+    );
+    assert_eq!(count()?, 3);
+    let (_, prompt, _, provider) = db.tasks().claim(&id, Some("continue"), false)?;
+    assert_eq!(prompt, "continue");
+    assert_eq!(provider.as_deref(), Some("thread"));
+    Ok(())
+}
+
+#[test]
+fn child_tools_age_out_first_and_fork_history_is_pinned() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let reader = read_connection(&path)?.unwrap();
+    let (topic, parent) = start(&db)?;
+    let child = db
+        .tasks()
+        .task(&topic, "child", "goal", "ask_for_approval")?
+        .id;
+    db.tasks()
+        .event(&parent, "session.child", json!({"task_id":child}))?;
+    db.tasks().claim(&child, None, false)?;
+    for id in [&parent, &child] {
+        db.tasks()
+            .event(id, "agent.frame", command("item/completed", 2000))?;
+        db.tasks().finish(id, "completed", json!({}))?;
+    }
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE events SET created_at=datetime('now','-3 days')", [])?;
+    prune::sessions(&db, &reader, &|| false)?;
+    let trimmed = || {
+        reader.query_row(
+            "SELECT task_id FROM events WHERE payload->>'$.params.item.outputTruncated'=1",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+    };
+    assert_eq!(trimmed()?, child);
+    db.0.lock().unwrap().execute(
+        "INSERT INTO session_forks(task,parent,cutoff,base) VALUES(?,?,123,'base')",
+        params![child, parent],
+    )?;
+    db.0.lock().unwrap().execute(
+        "UPDATE events SET created_at=datetime('now','-32 days')",
+        [],
+    )?;
+    prune::sessions(&db, &reader, &|| false)?;
+    assert_eq!(
+        reader.query_row(
+            "SELECT count(*) FROM events WHERE payload->>'$.params.item.outputTruncated'=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn reclaims_pages_in_new_and_preexisting_stores() -> Result<()> {
+    for legacy in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db");
+        if legacy {
+            let db = Db::open(&path, dir.path())?;
+            db.0.lock()
+                .unwrap()
+                .execute_batch("PRAGMA auto_vacuum=NONE; VACUUM;")?;
+        }
+        let db = Db::open(&path, dir.path())?;
+        let pragma = |name| {
+            db.0.lock()
+                .unwrap()
+                .pragma_query_value(None, name, |r| r.get::<_, u64>(0))
+        };
+        db.0.lock().unwrap().execute_batch("CREATE TABLE scratch(data BLOB); INSERT INTO scratch VALUES(zeroblob(18000000)); DROP TABLE scratch;")?;
+        let before = pragma("page_count")?;
+        reclaim(&db, dir.path())?;
+        assert_eq!(pragma("auto_vacuum")?, 2);
+        assert!(pragma("page_count")? < before);
+    }
+    Ok(())
+}

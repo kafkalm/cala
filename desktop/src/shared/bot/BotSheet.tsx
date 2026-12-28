@@ -137,6 +137,13 @@ export function useBot(
     },
     async jump(id, expand, query) {
       try {
+        // A session's Bot assignment is never a visible chat message.
+        const source = timeline.jobs.find((job) => job.id === id && job.topic)
+          ?? timeline.active.find((job) => job.id === id && job.topic);
+        if (source) {
+          nav.reveal({ taskId: source.task || undefined, topicId: source.topic, space: source.space });
+          return;
+        }
         await timeline.locate(id);
         if (single) setAuxiliary(false);
         go({ id, expand, query });

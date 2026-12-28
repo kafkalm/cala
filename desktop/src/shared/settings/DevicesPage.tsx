@@ -9,6 +9,7 @@ import {DeviceProjects} from './DeviceProjects';
 import {RemoteConnect,type RemoteProject} from './RemoteConnect';
 import {DeviceInvite} from './DeviceInvite';
 import type {DeviceToolsProps} from './DeviceGit';
+import {SessionRetention} from './SessionRetention';
 import {DeviceExecution,type KeepAwake} from './DeviceExecution';
 import {RemoteAccess} from './RemoteAccess';
 import React,{useEffect,useState} from 'react';
@@ -77,6 +78,7 @@ export function DevicesPage({ api, openProject, spaceId, tools: Tools, PairingMa
       {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{remoteOnline&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
     {(!hostId||remoteOnline)&&<>
       <Tools key={'tools-'+hostId} api={api} hostId={hostId}/>
+      <SessionRetention key={'retention-'+hostId} api={api} hostId={hostId}/>
       <DeviceExecution key={hostId} api={api} hostId={hostId}
         awake={hostControls && !hostId && awake ? {...awake,busy,save:enabled=>perform(async()=>{
           setAwake(await api<KeepAwake>('saveKeepAwake',{enabled}));

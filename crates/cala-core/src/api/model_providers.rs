@@ -1,5 +1,6 @@
 use super::*;
 use crate::model_providers::{custom_base, custom_protocol, key_path, save_key, valid_endpoint};
+use anyhow::Context;
 use rusqlite::{params, OptionalExtension};
 
 #[derive(Deserialize)]
@@ -15,7 +16,8 @@ pub(super) enum Create {
         base_url: Option<String>,
         name: Option<String>,
         project_id: Option<String>,
-        api_key: String,
+        api_key: Option<String>,
+        reuse_key_from: Option<String>,
     },
 }
 #[derive(Deserialize)]
@@ -319,7 +321,48 @@ async fn verify_openrouter(url: &str, key: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(super) async fn create(State(app): State<Arc<App>>, Json(body): Json<Create>) -> ApiResult {
+pub(super) async fn create(
+    State(app): State<Arc<App>>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
+    actor: Option<axum::Extension<mesh::Actor>>,
+    Json(body): Json<Create>,
+) -> ApiResult {
+    let delegated = bot.is_some() || actor.is_some_and(|a| a.flow.is_some());
+    if session.is_some() || delegated {
+        match &body {
+            Create::Api { project_id: None, api_key, .. } if !delegated || api_key.is_none() => (),
+            _ => return Err(ApiError(StatusCode::FORBIDDEN,
+                "Create a separate API connection without changing project defaults. Bot must omit api_key.".into())),
+        }
+    }
+    if let Create::Api {
+        source,
+        protocol,
+        base_url,
+        name,
+        project_id: None,
+        api_key: None,
+        reuse_key_from: None,
+    } = &body
+    {
+        let target = ApiTarget::new(
+            source,
+            protocol.as_deref(),
+            base_url.as_deref(),
+            name.as_deref(),
+        )?;
+        if let Some(axum::Extension(session)) = session {
+            return request_key(&app, &session.task, target).await;
+        }
+        if let Some(axum::Extension(turn)) = bot {
+            let review = json!({"provider":target,"title":target.prompt()});
+            app.db.0.lock().unwrap().execute(
+                "UPDATE bot_flows SET settings=json_set(settings,'$.review',json(?)) WHERE id=? AND json_extract(settings,'$.review') IS NULL",
+                params![review.to_string(),turn.flow]).map_err(anyhow::Error::from)?;
+            return Err(ApiError(StatusCode::PRECONDITION_REQUIRED,"Cala will ask the user for the API key. End this turn. Use the returned provider_id after submission, do not repeat the write.".into()));
+        }
+    }
     create_at(&app.db, &app.data, body, OPENROUTER_KEY_URL).await
 }
 async fn create_at(
@@ -328,7 +371,7 @@ async fn create_at(
     body: Create,
     key_url: &str,
 ) -> ApiResult {
-    let (source, protocol, base_url, name, project_id, api_key) = match body {
+    let (source, protocol, base_url, name, project_id, api_key, reuse_key_from) = match body {
         Create::Api {
             source,
             protocol,
@@ -336,7 +379,16 @@ async fn create_at(
             name,
             project_id,
             api_key,
-        } => (source, protocol, base_url, name, project_id, api_key),
+            reuse_key_from,
+        } => (
+            source,
+            protocol,
+            base_url,
+            name,
+            project_id,
+            api_key,
+            reuse_key_from,
+        ),
         Create::Subscription { agent, name } => {
             let source = crate::subscriptions::SOURCES
                 .iter()
@@ -369,41 +421,64 @@ async fn create_at(
             return Ok(Json(item));
         }
     };
-    let (adapter, base, default_name) = if source == "custom" {
-        let adapter = custom_adapter(protocol.as_deref())?;
-        let (base, host) = custom_base(base_url.as_deref().unwrap_or_default(), adapter)?;
-        (adapter, base, host)
-    } else {
-        if protocol.is_some() || base_url.is_some() {
-            return Err(ApiError(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "Only custom APIs accept protocol and base_url".into(),
-            ));
+    // Derive the destination from the saved provider. A caller cannot redirect
+    // a stored credential by supplying another URL, path, or port.
+    let (base_url, api_key) = match (reuse_key_from, api_key) {
+        (None, Some(key)) => (base_url, key),
+        (Some(from), None) if source == "custom" => {
+            let adapter = custom_adapter(protocol.as_deref())?;
+            let c = db.0.lock().unwrap();
+            let (original, base): (String, String) = c
+                .query_row(
+                    "SELECT adapter,base_url FROM model_connections WHERE id=?",
+                    [&from],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(anyhow::Error::from)?
+                .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown source provider".into()))?;
+            if custom_protocol(&original).is_none() || !valid_endpoint(&original, &base) {
+                return Err(ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Choose an existing custom API provider".into(),
+                ));
+            }
+            let gateway = custom_base(&base, "custom-anthropic")?.0;
+            let destination = base_url.unwrap_or_else(|| {
+                if original == "custom-anthropic" && adapter != "custom-anthropic" {
+                    format!("{base}/v1")
+                } else {
+                    base
+                }
+            });
+            if custom_base(&destination, "custom-anthropic")?.0 != gateway {
+                return Err(ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Cannot reuse an API key on another gateway".into(),
+                ));
+            }
+            let key = std::fs::read_to_string(key_path(dir, &from))
+                .context("Cannot read model provider key")?;
+            (Some(destination), key)
         }
-        let base = crate::model_providers::endpoint(&source)
-            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown API source".into()))?;
-        let default_name = match source.as_str() {
-            "openrouter" => "OpenRouter",
-            "openai" => "OpenAI API",
-            "deepseek" => "DeepSeek API",
-            _ => "Anthropic API",
-        };
-        (source.as_str(), base.to_owned(), default_name.to_owned())
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Provide api_key or reuse_key_from for a custom API".into(),
+            ))
+        }
     };
-    let name = name.as_deref().unwrap_or(&default_name).trim();
-    required(name)?;
-    let key = api_key.trim();
-    if adapter == "openrouter" {
-        verify_openrouter(key_url, key).await?;
-    }
-    let id = uuid::Uuid::new_v4().to_string();
+    let target = ApiTarget::new(
+        &source,
+        protocol.as_deref(),
+        base_url.as_deref(),
+        name.as_deref(),
+    )?;
+    let key = target.verify(&api_key, key_url).await?;
     let mut c = db.0.lock().unwrap();
     let tx = c.transaction().map_err(anyhow::Error::from)?;
-    tx.execute(
-        "INSERT INTO model_connections VALUES(?,?,?,?)",
-        params![id, name, adapter, base],
-    )
-    .map_err(anyhow::Error::from)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let item = target.insert(&tx, &id)?;
     if let Some(project) = &project_id {
         let provider: String = tx
             .query_row(
@@ -414,7 +489,7 @@ async fn create_at(
             .optional()
             .map_err(anyhow::Error::from)?
             .ok_or(ApiError(StatusCode::NOT_FOUND, "Unknown project".into()))?;
-        if !crate::model_providers::supports(adapter, &provider) {
+        if !crate::model_providers::supports(&target.adapter, &provider) {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "Provider does not support this Project's default Agent".into(),
@@ -426,20 +501,226 @@ async fn create_at(
         )
         .map_err(anyhow::Error::from)?;
     }
-    let item = tx
-        .query_row(
-            "SELECT id,name,adapter,base_url FROM model_connections WHERE id=?",
-            [&id],
-            metadata,
-        )
-        .map_err(anyhow::Error::from)?;
-    save_key(dir, &id, key)?;
-    if let Err(e) = tx.commit() {
-        let _ = std::fs::remove_file(key_path(dir, &id));
-        return Err(anyhow::Error::from(e).into());
-    }
+    commit_provider(tx, dir, &id, key)?;
     Ok(Json(item))
 }
+
+#[derive(serde::Serialize, Deserialize)]
+pub(super) struct ApiTarget {
+    adapter: String,
+    base: String,
+    name: String,
+}
+
+impl ApiTarget {
+    fn new(
+        source: &str,
+        protocol: Option<&str>,
+        base_url: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<Self, ApiError> {
+        let (adapter, base, default_name) = if source == "custom" {
+            let adapter = custom_adapter(protocol)?;
+            let (base, host) = custom_base(base_url.unwrap_or_default(), adapter)?;
+            (adapter, base, host)
+        } else {
+            if protocol.is_some() || base_url.is_some() {
+                return Err(ApiError(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Only custom APIs accept protocol and base_url".into(),
+                ));
+            }
+            let base = crate::model_providers::endpoint(source)
+                .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Unknown API source".into()))?;
+            let default_name = match source {
+                "openrouter" => "OpenRouter",
+                "openai" => "OpenAI API",
+                "deepseek" => "DeepSeek API",
+                _ => "Anthropic API",
+            };
+            (source, base.to_owned(), default_name.to_owned())
+        };
+        let name = name.unwrap_or(&default_name).trim();
+        required(name)?;
+
+        Ok(Self {
+            adapter: adapter.into(),
+            base,
+            name: name.into(),
+        })
+    }
+
+    fn prompt(&self) -> String {
+        format!("API Key · {} · {}", self.name, self.base)
+    }
+
+    async fn verify<'a>(&self, key: &'a str, key_url: &str) -> Result<&'a str, ApiError> {
+        let key = key.trim();
+        if self.adapter == "openrouter" {
+            verify_openrouter(key_url, key).await?;
+        }
+        Ok(key)
+    }
+
+    fn insert(&self, tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Value, ApiError> {
+        tx.execute(
+            "INSERT INTO model_connections VALUES(?,?,?,?)",
+            params![id, self.name, self.adapter, self.base],
+        )
+        .map_err(anyhow::Error::from)?;
+        let item = tx
+            .query_row(
+                "SELECT id,name,adapter,base_url FROM model_connections WHERE id=?",
+                [id],
+                metadata,
+            )
+            .map_err(anyhow::Error::from)?;
+        Ok(item)
+    }
+}
+
+fn commit_provider(
+    tx: rusqlite::Transaction<'_>,
+    dir: &std::path::Path,
+    id: &str,
+    key: &str,
+) -> Result<(), ApiError> {
+    save_key(dir, id, key)?;
+    if let Err(e) = tx.commit() {
+        let _ = std::fs::remove_file(key_path(dir, id));
+        return Err(anyhow::Error::from(e).into());
+    }
+    Ok(())
+}
+// Session and Bot prompts carry only the validated destination. A private
+// answer goes straight to the executor's key store, never to the adapter.
+const KEY_METHOD: &str = "cala/providerKey";
+
+async fn request_key(app: &App, task: &str, target: ApiTarget) -> ApiResult {
+    let id = app.db.tasks().add_request(
+        task,
+        &Value::Null,
+        KEY_METHOD,
+        &json!({"provider":target,"questions":[{"question":target.prompt(),"isSecret":true}]}),
+    )?;
+    loop {
+        let (status, result): (String, Option<String>) = app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT status,response FROM requests WHERE id=?",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(anyhow::Error::from)?;
+        if let Some(item) = result {
+            return Ok(Json(
+                serde_json::from_str(&item).map_err(anyhow::Error::from)?,
+            ));
+        }
+        if status != "pending" {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "API key request expired".into(),
+            ));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+}
+
+pub(super) struct KeySubmission {
+    target: ApiTarget,
+    key: String,
+    pub id: String,
+}
+
+impl KeySubmission {
+    pub(super) async fn prepare(target: Value, reply: &Value) -> Result<Self, ApiError> {
+        let target: ApiTarget = serde_json::from_value(target).map_err(anyhow::Error::from)?;
+        let key = reply["answers"][0]["text"]
+            .as_str()
+            .context("Enter the API key")?;
+        let key = target.verify(key, OPENROUTER_KEY_URL).await?.to_owned();
+        Ok(Self {
+            target,
+            key,
+            id: uuid::Uuid::new_v4().to_string(),
+        })
+    }
+
+    pub(super) fn commit(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        dir: &std::path::Path,
+    ) -> Result<(), ApiError> {
+        self.target.insert(&tx, &self.id)?;
+        commit_provider(tx, dir, &self.id, &self.key)
+    }
+
+    pub(super) fn receipt(&self) -> Value {
+        json!({"kind":"question","answers":[{"question_id":"q0","text":self.target.name}],"provider_id":self.id})
+    }
+}
+
+pub(super) async fn answer_key(
+    app: &App,
+    task: &str,
+    request: &str,
+    reply: &Value,
+) -> Result<Option<Value>, ApiError> {
+    let params: Option<String> = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT params FROM requests WHERE id=? AND task_id=? AND method=?",
+            params![request, task, KEY_METHOD],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(anyhow::Error::from)?;
+    let Some(params) = params else {
+        return Ok(None);
+    };
+    let mut input: Value = serde_json::from_str(&params).map_err(anyhow::Error::from)?;
+    crate::agents::interaction::validate_answers(
+        &crate::agents::interaction::view(KEY_METHOD, &input),
+        reply,
+    )?;
+    let key = KeySubmission::prepare(input["provider"].take(), reply).await?;
+    let mut c = app.db.0.lock().unwrap();
+    let tx = c.transaction().map_err(anyhow::Error::from)?;
+    let changed = tx
+        .execute(
+            "UPDATE requests SET status='answered' WHERE id=? AND status='pending'",
+            [request],
+        )
+        .map_err(anyhow::Error::from)?;
+    if changed != 1 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Request already answered or expired".into(),
+        ));
+    }
+    crate::task::repository::Repository::waiting_state(&tx, task)?;
+    tx.execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES (?,'request.answered',?)",
+        params![task, json!({"id":request,"reply":null}).to_string()],
+    )
+    .map_err(anyhow::Error::from)?;
+    let item = key.target.insert(&tx, &key.id)?;
+    tx.execute(
+        "UPDATE requests SET response=? WHERE id=?",
+        params![item.to_string(), request],
+    )
+    .map_err(anyhow::Error::from)?;
+    commit_provider(tx, &app.data, &key.id, &key.key)?;
+    Ok(Some(json!({"provider_id":key.id})))
+}
+
 pub(super) async fn update(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
@@ -779,6 +1060,51 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn gateway_credentials_stay_on_the_same_endpoint_and_rotate_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::sqlite::Db::open(&dir.path().join("db"), dir.path()).unwrap();
+        let gateway = "https://example.org/gateway/v1";
+        let key = uuid::Uuid::new_v4().to_string();
+        let original=create_at(&db,dir.path(),serde_json::from_value(json!({
+            "kind":"api","source":"custom","protocol":"openai-responses","base_url":gateway,"api_key":key
+        })).unwrap(),"").await.unwrap().0;
+        let from = original["id"].as_str().unwrap();
+        let mut body =
+            json!({"kind":"api","source":"custom","protocol":"messages","reuse_key_from":from});
+        let added = create_at(
+            &db,
+            dir.path(),
+            serde_json::from_value(body.clone()).unwrap(),
+            "",
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(!added.to_string().contains(&key));
+        assert_eq!(added["base_url"], "https://example.org/gateway");
+        let id = added["id"].as_str().unwrap();
+        assert_ne!(from, id);
+        save_key(dir.path(), from, "rotated").unwrap();
+        assert!(std::fs::read_to_string(key_path(dir.path(), id)).unwrap() == key);
+        for url in [
+            "https://other.example/gateway/v1",
+            "http://example.org/gateway/v1",
+            "https://example.org/other",
+            "https://example.org:1234/gateway",
+        ] {
+            body["base_url"] = json!(url);
+            assert!(create_at(
+                &db,
+                dir.path(),
+                serde_json::from_value(body.clone()).unwrap(),
+                ""
+            )
+            .await
+            .is_err());
+        }
+    }
+
     #[test]
     fn invalid_custom_endpoints_are_rejected() {
         for raw in [
@@ -826,7 +1152,8 @@ mod tests {
             base_url: None,
             name: None,
             project_id: Some("inspiration".into()),
-            api_key: key.into(),
+            api_key: Some(key.into()),
+            reuse_key_from: None,
         };
         for (key, status) in [
             ("bad", 422),

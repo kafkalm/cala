@@ -197,7 +197,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     | "agents"
                     | "codex-accounts"
                     | "connection-catalog"
-                    | "external-channels"]
+                    | "external-channels"
+                    | "session-retention"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | [
@@ -288,6 +289,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::PATCH => matches!(
             parts.as_slice(),
             ["tasks", _, "session", "config"]
+                | ["session-retention"]
                 | ["subscriptions", _, "accounts", _]
                 | ["providers", _]
                 | ["radar", "scanners", _]
@@ -299,6 +301,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::POST => matches!(
             parts.as_slice(),
             ["extensions", "update"]
+                | ["session-trash", "purge"]
                 | ["extensions", "feishu" | "slack", "install" | "update"]
                 | ["connectors", "feishu" | "slack", "install" | "setup"]
                 | ["providers"]
@@ -348,7 +351,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | [
                     "tasks",
                     _,
-                    "run" | "reply" | "steer" | "interrupt" | "resume"
+                    "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"
                 ]
                 | ["tasks", _, "account" | "switch-agent"]
                 | ["projects", _, "account"]

@@ -49,7 +49,7 @@ async fn store(app: &App, flow: &str, d: Delivery) -> Result<Value> {
          FROM bot_flows WHERE id=? AND state='running' AND token IS NOT NULL",[flow],|r|Ok((r.get(0)?,r.get(1)?)))?;
     if let Some(task) = &d.task {
         project = Some(tx.query_row(
-            "SELECT t.project_id FROM tasks w JOIN topics t ON t.id=w.topic_id WHERE w.id=?",
+            "SELECT t.project_id FROM visible_tasks w JOIN topics t ON t.id=w.topic_id WHERE w.id=?",
             [task],
             |r| r.get(0),
         )?);

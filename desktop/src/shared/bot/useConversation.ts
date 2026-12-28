@@ -6,6 +6,7 @@ import { workspaceApi as api, workspaceError } from '../../api/workspace';
 import type { Entry } from './Surface';
 import type { ChatPage, Job } from './model';
 import { isActive } from './model';
+import { uiText } from '../../i18n';
 
 const page = (filter: Record<string, unknown> = {}) =>
   api<ChatPage>('botActivity', { tab: 'chat', limit: 60, ...filter });
@@ -314,8 +315,9 @@ export function useConversation(visible: boolean) {
     }
     const number = ++excursion.current;
     const older = await page({ anchor: id });
+    if (number !== excursion.current) return;
     const seq = older.items[0]?.seq;
-    if (!seq || older.items[0].id !== id) throw Error('Missing message');
+    if (!seq || older.items[0].id !== id) throw Error(uiText('botMissing'));
     const source = ownerOf(id);
     const newer = await page({ after: seq, ...(source ? { source } : {}) });
     if (number !== excursion.current) return;

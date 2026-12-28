@@ -33,7 +33,10 @@ flowchart LR
 | 管理关联来源 | `cala topic add-source TOPIC URL [LABEL]` → `cala topic sources TOPIC` → `cala topic remove-source TOPIC MANUAL_ID` |
 | 运行或删除定时任务 | `cala bot run-schedule ID`、`cala bot delete-schedule ID`，删除后保留历史 |
 | 管理本机 Agent | `cala agent installations`、`versions AGENT`、`update AGENT`、`install-log AGENT`、`executable AGENT PATH`、`launch AGENT JSON` |
+| 查看或调整回收站保留时间 | `cala task retention`，修改加 `--days 7`（1–3650 天，适用于本机回收站已有会话） |
+| 永久删除回收站中的会话 | `cala task purge ID --yes`，清空用 `cala task purge --all --yes` |
 | 删除普通会话或子会话 | `cala task delete ID` |
+| 查看和恢复已删会话 | `cala task list TOPIC --deleted` → `cala task restore ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
 | 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
@@ -87,7 +90,11 @@ JSON
 
 `task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
 
-`task delete ID` 会从 SQLite 中直接删除普通顶层会话或子会话及其消息事件，无法撤销。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。运行中的会话需先停止，有下级的会话需从最下层开始删除。竞赛选手、指挥和执行会话不支持单独删除。
+`task delete ID` 会立即隐藏会话。默认 30 天内可以恢复，期限按删除时间算，父子会话都被删除时先恢复父会话。恢复不会自动运行会话，也不会替换后来新建的入口会话。到期后 Core 在后台分批清除会话和消息事件。归档不会触发删除。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。运行中的会话需先停止，有下级的会话需从最下层开始删除。竞赛选手、指挥和执行会话不支持单独删除。
+
+在会话或本机 Cala Bot 中，Agent 可执行 `cala provider add custom "Gravity Claude" --protocol messages --base-url https://gateway.example`。用户核对地址，在密码框里输入密钥。Core 保存密钥，Agent 只收到连接信息。终端里仍由 CLI 提示输入。
+
+同一网关切换协议时，先用 `cala provider list` 找到原连接，再用 `cala provider add custom "Gravity Claude" --protocol messages --reuse-key-from ID` 新建独立连接。Core 在本机复制密钥，保留原连接和默认设置。此后两个连接的密钥各自更新。用 `cala agent models claude --provider NEW_ID` 核对网关提供的模型。新建连接不会让网关自动支持这个协议。
 
 普通会话里，`topic list` 默认查当前项目，`task list` 默认查当前 Topic。搜索会匹配标题、提问和最终答复，可用 `--project ID` 或 `--topic ID` 缩小范围。查看历史、取结果、追问时可以用 Task ID 或 Cala Session ID。原生客户端的会话 ID 另见 `project sessions`。
 

@@ -95,12 +95,21 @@ pub(super) fn present(db: &Connection, flow: &str) -> Result<bool> {
         _ => ("Apply this change?", "Allow once", "Decline"),
     };
     let id = uuid();
-    let source = json!({"component":"Column","children":[
-        {"component":"Text","text":review["target"]},
-        {"component":"Text","text":review["input"].to_string()},
-        {"component":"Question","title":title,"options":[{"id":"approve","label":once},{"id":"decline","label":deny}]}
-    ]});
-    let (data, summary, _) = surface::compile(db, &id, None, &source)?;
+    let source = if review["provider"].is_object() {
+        json!({"component":"Question","id":"q0","title":review["title"],"mode":"text"})
+    } else {
+        json!({"component":"Column","children":[
+            {"component":"Text","text":review["target"]},
+            {"component":"Text","text":review["input"].to_string()},
+            {"component":"Question","title":title,"options":[{"id":"approve","label":once},{"id":"decline","label":deny}]}
+        ]})
+    };
+    let (mut data, summary, _) = surface::compile(db, &id, None, &source)?;
+    if review["provider"].is_object() {
+        data["provider"] = review["provider"].clone();
+        data["createSurface"]["dataModel"]["question"]["interaction"]["questions"][0]["secret"] =
+            true.into();
+    }
     db.execute(
         "INSERT INTO bot_items(id,flow,kind,text,data,pending,signature) VALUES(?,?,'ask',?,?,1,?)",
         params![

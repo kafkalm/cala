@@ -47,6 +47,9 @@ export type Job = {
   schedule?: string;
   request?: PendingTask;
   anchor: string;
+  task?: string;
+  topic?: string;
+  space?: string;
   delivered: boolean;
   progress?: { step: string; completed?: number; total?: number; past: string[]; next: string[] };
 };

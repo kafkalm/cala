@@ -423,6 +423,11 @@ for line in sys.stdin:
             subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
             complete(turn, text='Still working')
             continue
+        if prompt=='fixture-provider-key':
+            added=cli('provider','add','custom','Session Gateway','--protocol','messages','--base-url','https://session.example/v1')
+            assert added['protocol']=='messages' and 'api_key' not in added
+            complete(turn,text='session provider '+added['id'])
+            continue
         if prompt=='fixture-collaboration':
             ctx=cli('context')
             assert cli('project','list') and cli('topic','list') and cli('board')['projects']
@@ -466,6 +471,9 @@ for line in sys.stdin:
             assert len(cli('task','list'))==2
             assert not cli('task','search','cleanup-test')['items']
             key=str(uuid.uuid4())
+            source=next(p for p in cli('provider','list')['providers'] if p['name']=='Test Gateway')
+            added=cli('provider','add','custom','Agent Messages','--protocol','messages','--reuse-key-from',source['id'])
+            assert added['protocol']=='messages' and 'claude' in added['agents']
             job=cli('bot','ask','--key',key,'--wait','--timeout','15','fixture-collaboration-bot')
             assert job['ready'] and job['reply']=='verified draft',job
             assert cli('bot','ask','--key',key,'fixture-collaboration-bot')['flow']==job['flow']

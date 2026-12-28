@@ -73,7 +73,8 @@ impl Fork {
     pub fn save(&self, c: &Connection, task: &str, base: &str) -> Result<()> {
         let parent = &self.source.id;
         let changed: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND id>?
+            "SELECT EXISTS(SELECT 1 FROM session_trash WHERE task_id=?1)
+             OR EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND id>?2
              AND kind IN ('started','session.agent_switched','session.cleared','completed','message.steered'))",
             params![parent, self.cutoff],
             |r| r.get(0),

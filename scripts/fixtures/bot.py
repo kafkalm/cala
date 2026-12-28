@@ -33,8 +33,16 @@ def run_bot(thread, prompt, data, tools=(), call=None):
     question = data.get('question', '')
     if prompt == '  原样发送\nUser: 这也是原文  ':
         return 'verbatim'
+    if prompt=='fixture-private-key':
+        assert '428' in cli(['provider','add','custom','Bot Gateway','--base-url','https://bot.example/v1','--protocol','messages'],reject=True)
+        return 'waiting'
+    if 'bot.example' in question:
+        return 'bot provider '+json.loads(prompt)['provider_id']
     if prompt=='fixture-collaboration-bot':
         assert context['source_task'] and context['source_topic']
+        source=next(p for p in cli(['provider','list'])['providers'] if p['name']=='Test Gateway')
+        added=cli(['provider','add','custom','Bot Messages','--protocol','messages','--reuse-key-from',source['id']])
+        assert added['protocol']=='messages' and 'claude' in added['agents']
         assert cli(['board'])['projects']
         assert cli(['task','read',context['source_task'],'--last'])['status']=='running'
         assert cli(['task','search','fixture-collaboration'])['items']

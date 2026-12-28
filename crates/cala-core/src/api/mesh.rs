@@ -402,9 +402,11 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         Method::GET => matches!(
             p.as_slice(),
             ["snapshot"
+                | "providers"
                 | "spaces"
                 | "events"
                 | "orchestrations"
+                | "session-retention"
                 | "project-sessions"
                 | "tasks"
                 | "topics"]
@@ -431,19 +433,23 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         ),
         Method::POST => matches!(
             p.as_slice(),
-            ["topics" | "tasks" | "attachments"]
+            ["topics" | "tasks" | "attachments" | "providers"]
+                | ["session-trash", "purge"]
                 | ["topics", "start"]
                 | ["topics", _, "run"]
                 | [
                     "tasks",
                     _,
-                    "run" | "reply" | "steer" | "interrupt" | "resume"
+                    "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"
                 ]
                 | ["tasks", _, "session", "compact"]
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["tasks", _, "requests", _, "respond"]
         ),
-        Method::PATCH => matches!(p.as_slice(), ["tasks", _, "session", "config"]),
+        Method::PATCH => matches!(
+            p.as_slice(),
+            ["tasks", _, "session", "config"] | ["session-retention"]
+        ),
         Method::DELETE => matches!(p.as_slice(), ["tasks", _]),
         _ => false,
     };
@@ -453,7 +459,7 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     work || match *method {
         Method::GET => matches!(
             p.as_slice(),
-            ["agents" | "providers" | "provider-presets" | "connection-catalog"]
+            ["agents" | "provider-presets" | "connection-catalog"]
                 | ["providers", "usage"]
                 | ["agents", "installations"]
                 | ["agents", _, "models" | "defaults"]

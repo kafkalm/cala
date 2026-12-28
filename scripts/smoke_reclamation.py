@@ -94,6 +94,8 @@ def check(tmp, rounds):
                 assert api(path+'/'+url+'existing_only=true',expected=404)['error']=='checkout_absent'
         assert not tree.exists() and not processes(path)
         print('PASS passive file, image, history and change probes leave checkout absent')
+        api(path+'/reply',dict(prompt='still archived',expected_idle=True),expected=409)
+        api('/v1/topics/'+api(path)['topic_id']+'/archive',method='DELETE')
         # A single transport key survives duplicate submissions from two clients.
         assert rounds > 0
         starts = set()

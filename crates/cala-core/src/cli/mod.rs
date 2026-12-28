@@ -28,7 +28,7 @@ pub async fn cli_main() -> ExitCode {
             if !catalog::visible(&role, name, method, path) {
                 continue;
             }
-            if name == "task config" {
+            if matches!(name, "task config" | "task retention") {
                 println!("{name:width$}  PATCH  {path}");
             }
             if name == "race start" {
@@ -426,6 +426,9 @@ mod tests {
             }
             if name == "race start" {
                 words.extend(["--agent", "codex", "--agent", "pi"]);
+            }
+            if name == "task purge" {
+                words.extend(["id", "--yes"]);
             }
             if name == "task account" {
                 words.push("id");

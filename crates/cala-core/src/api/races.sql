@@ -38,15 +38,15 @@ CREATE VIEW ready_races AS
 CREATE VIEW topic_states AS
 SELECT o.id, o.archived_at, CASE
  WHEN o.archived_at IS NOT NULL THEN 'archived'
- WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (
+ WHEN EXISTS (SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id AND (
   t.status IN ('waiting_for_approval','needs_input') OR
   (t.status IN ('interrupted','failed') AND t.reply_review->>'$.dismissed' IS NOT 1) OR
   (t.status='completed' AND t.reply_review->>'$.kind' IN ('reply','unknown') AND t.reply_review->>'$.dismissed' IS NOT 1)
  ) AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'needs_you'
  WHEN EXISTS (SELECT 1 FROM ready_races r WHERE r.topic=o.id AND NOT r.automatic) THEN 'needs_you'
  WHEN EXISTS (SELECT 1 FROM races r WHERE r.topic=o.id AND r.decision IS NULL) THEN 'working'
- WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id)
- AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.topic_id=o.id AND (t.status NOT IN ('completed','interrupted','failed') OR t.reply_review->>'$.kind'='checking') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
+ WHEN EXISTS (SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id)
+ AND NOT EXISTS (SELECT 1 FROM visible_tasks t WHERE t.topic_id=o.id AND (t.status NOT IN ('completed','interrupted','failed') OR t.reply_review->>'$.kind'='checking') AND NOT EXISTS(SELECT 1 FROM inactive_racers i WHERE i.id=t.id)) THEN 'done'
  ELSE 'working' END AS status FROM topics o;
 
 CREATE TABLE IF NOT EXISTS session_forks (

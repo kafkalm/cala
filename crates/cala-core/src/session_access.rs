@@ -9,7 +9,8 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
     match (method, parts.as_slice()) {
         (
             &Method::GET,
-            ["spaces" | "project-sessions" | "topics" | "tasks" | "agents" | "orchestrations"]
+            ["providers" | "spaces" | "project-sessions" | "topics" | "tasks" | "agents"
+            | "orchestrations"]
             | ["spaces", _, "snapshot"]
             | ["agents", _, "models"]
             | ["tasks" | "orchestrations" | "races", _]
@@ -22,10 +23,10 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
         ) => true,
         (
             &Method::POST,
-            ["tasks" | "topics"]
+            ["tasks" | "topics" | "providers"]
             | ["topics", "start"]
             | ["topics", _, "run" | "races"]
-            | ["tasks", _, "run" | "reply" | "steer" | "interrupt" | "resume"]
+            | ["tasks", _, "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"]
             | ["tasks", _, "session", "compact"]
             | ["bot", "ask"],
         ) => true,

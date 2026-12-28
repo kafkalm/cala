@@ -157,6 +157,26 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
                 assert len([t for t in api('snapshot')['tasks'] if t['title']=='Reviewed'])==1
             else:
                 assert not api('bot/operations?flow='+flow)['items']
+        for name in ('cancel','answer'):
+            flow=send('fixture-private-key',agent='codex',provider_id='native-codex')
+            request=wait(pending_review)
+            form=request['data']['createSurface']['dataModel']['question']['interaction']
+            assert form['questions'][0]['secret'] and 'bot.example' in request['text']
+            context=dict(questionId=request['id'])
+            action={'version':'1.0','action':dict(surfaceId=request['id'],sourceComponentId='ask',name=name,context=context)}
+            if name=='cancel':
+                assert api('bot/actions',action)['status']=='cancelled'
+                assert all(p['name']!='Bot Gateway' for p in api('providers')['providers'])
+                continue
+            secret=str(uuid.uuid4())
+            context['reply']=dict(kind='question',answers=[dict(question_id='q0',text=secret)])
+            result=api('bot/actions',action)
+            assert result==api('bot/actions',action)
+            provider=result['answer']['provider_id']
+            finished(flow,'bot provider '+provider)
+            assert (Path(tmp)/'model-keys'/provider).read_text()==secret
+            assert not any(secret.encode() in f.read_bytes() for f in Path(tmp).glob('cala.sqlite*'))
+        print('PASS: private Bot key submission, cancellation, replay and redacted history')
         finished(send('修改设置'), 'settings ok')
         assert api('git/worktrees')['fetch_before_create']
         assert api('projects/inspiration/radar')['auto_start']

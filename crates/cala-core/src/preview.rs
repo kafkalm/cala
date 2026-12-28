@@ -87,7 +87,7 @@ impl App {
             .lock()
             .unwrap()
             .prepare_cached(
-                "SELECT p.workdir, e.worktree FROM tasks t
+                "SELECT p.workdir, e.worktree FROM visible_tasks t
                  JOIN topics topic ON topic.id=t.topic_id
                  JOIN projects p ON p.id=topic.project_id
                  LEFT JOIN task_execution e ON e.task_id=t.id WHERE t.id=?",

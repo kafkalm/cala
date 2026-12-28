@@ -129,7 +129,11 @@ fn receipt(db: &Connection, id: &str) -> Result<Value> {
     )
 }
 
-fn answer(app: &Arc<App>, body: &Value) -> Result<Value> {
+fn answer(
+    app: &Arc<App>,
+    body: &Value,
+    key: Option<super::model_providers::KeySubmission>,
+) -> Result<Value> {
     let a = &body["action"];
     let id = a["surfaceId"].as_str().context("Missing surfaceId")?;
     ensure!(
@@ -157,7 +161,13 @@ fn answer(app: &Arc<App>, body: &Value) -> Result<Value> {
         let surface: Value = serde_json::from_str(&data)?;
         let form = &surface["createSurface"]["dataModel"]["question"]["interaction"];
         let context = &a["context"];
-        let reply = if let Some(reply) = context.get("reply") {
+        ensure!(
+            key.is_some() == surface["provider"].is_object(),
+            "Private input required"
+        );
+        let reply = if let Some(key) = &key {
+            key.receipt()
+        } else if let Some(reply) = context.get("reply") {
             reply.clone()
         } else {
             json!({"kind":"question","answers":[{"question_id":form["questions"][0]["id"],"option_ids":context["selected"]}]})
@@ -194,7 +204,12 @@ fn answer(app: &Arc<App>, body: &Value) -> Result<Value> {
         }
     }
     let result = receipt(&tx, id)?;
-    tx.commit()?;
+    if let Some(key) = key {
+        key.commit(tx, &app.data)
+            .map_err(|e| anyhow::anyhow!(e.1))?;
+    } else {
+        tx.commit()?;
+    }
     jobs::changed(app);
     if let Some(flow) = resume {
         agent::start(app.clone(), flow);
@@ -203,7 +218,23 @@ fn answer(app: &Arc<App>, body: &Value) -> Result<Value> {
 }
 
 async fn action(State(app): State<Arc<App>>, Json(body): Json<Value>) -> ApiResult {
-    Ok(Json(answer(&app, &body)?))
+    let action = &body["action"];
+    let mut key = None;
+    if action["name"] == "answer" {
+        let target:Option<String>=app.db.0.lock().unwrap().query_row(
+            "SELECT json_extract(data,'$.provider') FROM bot_items WHERE id=? AND kind='ask' AND pending",
+            [action["surfaceId"].as_str().unwrap_or_default()],|r|r.get(0)).optional().map_err(anyhow::Error::from)?.flatten();
+        if let Some(raw) = target {
+            key = Some(
+                super::model_providers::KeySubmission::prepare(
+                    serde_json::from_str(&raw).map_err(anyhow::Error::from)?,
+                    &action["context"]["reply"],
+                )
+                .await?,
+            );
+        }
+    }
+    Ok(Json(answer(&app, &body, key)?))
 }
 
 // An isolated classification must never enter the personal Bot conversation.
@@ -489,7 +520,7 @@ fn assign(app: &Arc<App>, source: &str, id: String, prompt: String) -> Result<Va
             return Ok(json!({"flow":id}));
         }
         let (topic,project,space):(String,String,String)=tx.query_row(
-            "SELECT t.topic_id,o.project_id,p.space_id FROM tasks t JOIN topics o ON t.topic_id=o.id
+            "SELECT t.topic_id,o.project_id,p.space_id FROM visible_tasks t JOIN topics o ON t.topic_id=o.id
             JOIN space_projects p ON o.project_id=p.project_id WHERE t.id=?",[source],
             |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
         let mut settings = agent_settings(&tx, &reply_review::stored(&tx)?.unwrap_or_default())?;

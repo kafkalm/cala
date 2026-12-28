@@ -160,7 +160,7 @@ pub(super) async fn resources(
     if !owners.is_empty() {
         let db = app.db.0.lock().unwrap();
         let mut stmt = db.prepare_cached(
-            "SELECT t.id,t.title,p.space_id,o.title FROM tasks t JOIN topics o ON t.topic_id=o.id
+            "SELECT t.id,t.title,p.space_id,o.title FROM visible_tasks t JOIN topics o ON t.topic_id=o.id
              JOIN space_projects p ON o.project_id=p.project_id WHERE t.id IN (SELECT value FROM json_each(?))"
         ).map_err(anyhow::Error::from)?;
         let rows = stmt.query_map([json!(owners).to_string()], |row| {
@@ -210,6 +210,20 @@ pub(super) async fn delete_session(
         .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
     sessions.remove(&id);
     Ok(Json(json!({"deleted":true,"task_id":id})))
+}
+
+pub(super) async fn restore_session(
+    State(app): State<Arc<App>>,
+    Path(reference): Path<String>,
+) -> ApiResult {
+    let id = app.db.tasks().restore_session(&reference).map_err(|e| {
+        if e.is::<rusqlite::Error>() {
+            task_query_error(e)
+        } else {
+            ApiError(StatusCode::CONFLICT, e.to_string())
+        }
+    })?;
+    Ok(Json(json!({"task_id":id,"restored":true})))
 }
 
 pub(super) async fn processes(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
@@ -666,6 +680,11 @@ pub(super) async fn respond(
             ));
         }
     }
+    if let Some(receipt) =
+        super::model_providers::answer_key(&app, &id, &request, &body.response).await?
+    {
+        return Ok(Json(receipt));
+    }
     let result = command(
         &app,
         &id,
@@ -891,4 +910,83 @@ fn parse_tasks_choices() {
     assert!(parse(&body).child);
     body["unknown"] = true.into();
     assert!(serde_json::from_value::<NewTask>(body).is_err());
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Retention {
+    trash_days: u32,
+}
+
+pub(super) async fn retention(State(app): State<Arc<App>>) -> ApiResult {
+    let c = app.db.0.lock().unwrap();
+    let days: u32 = c
+        .query_row("SELECT trash_days FROM session_retention", [], |r| r.get(0))
+        .map_err(anyhow::Error::from)?;
+    let sessions = c
+        .prepare(
+            "SELECT t.id,t.title,o.title,d.deleted_at FROM recoverable_sessions d
+        JOIN tasks t ON t.id=d.task_id JOIN topics o ON o.id=t.topic_id
+        ORDER BY d.deleted_at DESC,t.rowid DESC",
+        )
+        .map_err(anyhow::Error::from)?
+        .query_map([], |r| {
+            Ok(
+                json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
+            "topic":r.get::<_,String>(2)?,"deleted_at":r.get::<_,i64>(3)?}),
+            )
+        })
+        .map_err(anyhow::Error::from)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(
+        json!({"trash_days":days,"trashed":sessions.len(),"sessions":sessions}),
+    ))
+}
+
+pub(super) async fn save_retention(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Retention>,
+) -> ApiResult {
+    if !(1..=3650).contains(&body.trash_days) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Use 1–3650 days".into()));
+    }
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE session_retention SET trash_days=?",
+            [body.trash_days],
+        )
+        .map_err(anyhow::Error::from)?;
+    app.compress_sessions.notify_one();
+    retention(State(app)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Purge {
+    TaskId(String),
+    All(bool),
+}
+
+pub(super) async fn purge(State(app): State<Arc<App>>, Json(body): Json<Purge>) -> ApiResult {
+    let reference = match &body {
+        Purge::All(true) => None,
+        Purge::TaskId(id) => Some(id.as_str()),
+        Purge::All(false) => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Specify task_id or all=true".into(),
+            ))
+        }
+    };
+    let n = app
+        .db
+        .tasks()
+        .purge_trash(reference)
+        .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
+    app.compress_sessions.notify_one();
+    Ok(Json(json!({"queued":n})))
 }

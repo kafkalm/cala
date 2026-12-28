@@ -59,6 +59,10 @@ impl Db {
 
     pub fn open(path: &Path, inspiration: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        // New databases can reclaim space incrementally without rebuilding existing ones on startup.
+        if conn.query_row("PRAGMA page_count", [], |row| row.get::<_, i64>(0))? == 0 {
+            conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
+        }
         conn.execute_batch("PRAGMA foreign_keys=ON")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -199,6 +203,30 @@ impl Db {
         if version < 16 && !tx.column_exists(None, "tasks", "reply_review")? {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN reply_review TEXT")?;
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_trash (
+                task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                deleted_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                was_entry INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS session_retention(
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), trash_days INTEGER NOT NULL DEFAULT 30);
+            INSERT OR IGNORE INTO session_retention(singleton) VALUES(1);
+            CREATE VIEW IF NOT EXISTS recoverable_sessions AS
+                SELECT d.*,d.deleted_at+trash_days*86400 AS purge_at
+                FROM session_trash d CROSS JOIN session_retention
+                WHERE d.deleted_at>unixepoch()-trash_days*86400;
+            CREATE TABLE IF NOT EXISTS unreferenced_attachments(
+                hash TEXT PRIMARY KEY, since INTEGER NOT NULL DEFAULT(unixepoch()));
+            CREATE TABLE IF NOT EXISTS retired_snapshots(
+                tree TEXT PRIMARY KEY, repo TEXT NOT NULL, retired_at INTEGER NOT NULL DEFAULT(unixepoch()));
+            CREATE TABLE IF NOT EXISTS session_maintenance(
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                deduped INTEGER NOT NULL DEFAULT 0, trimmed INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX IF NOT EXISTS trash_by_age ON session_trash(deleted_at);
+            CREATE VIEW IF NOT EXISTS visible_tasks AS
+                SELECT rowid AS rowid,* FROM tasks WHERE id NOT IN (SELECT task_id FROM session_trash);",
+        )?;
         tx.execute_batch(include_str!("api/races.sql"))?;
         if version < 11 {
             tx.execute_batch(include_str!("api/bot/history.sql"))?;
@@ -259,6 +287,8 @@ impl Db {
             }
             tx.execute_batch("PRAGMA user_version=19;")?;
         }
+        // Avoid scanning all events for each foreign-key check during a purge.
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS frame_dependents ON events(frame_base) WHERE frame_base IS NOT NULL")?;
         for (table, column) in [
             ("projects", "default_reasoning_effort"),
             ("projects", "default_service_tier"),

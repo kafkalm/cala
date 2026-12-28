@@ -48,7 +48,7 @@ fn archive_page(c: &rusqlite::Connection, space: &str, query: &ArchiveQuery) -> 
             FROM topics o JOIN space_projects p ON p.project_id=o.project_id
             WHERE o.archived_at IS NOT NULL AND p.space_id=?1";
             let tasks = "SELECT t.id,t.title,o.project_id,o.archived_at,o.id AS topic_id,o.title AS topic_title
-            FROM topics o JOIN space_projects p ON p.project_id=o.project_id JOIN tasks t ON t.topic_id=o.id
+            FROM topics o JOIN space_projects p ON p.project_id=o.project_id JOIN visible_tasks t ON t.topic_id=o.id
             WHERE o.archived_at IS NOT NULL AND p.space_id=?1";
             let selection = match kind {
                 SearchKind::Topic => topics.into(),
@@ -84,7 +84,7 @@ fn archive_page(c: &rusqlite::Connection, space: &str, query: &ArchiveQuery) -> 
                    FROM events INDEXED BY search_messages
                    WHERE kind IN ('completed','started','message.steered','session.agent_switched')
                  ) m
-                 JOIN tasks t ON t.id=m.task_id JOIN topics o ON o.id=t.topic_id
+                 JOIN visible_tasks t ON t.id=m.task_id JOIN topics o ON o.id=t.topic_id
                  JOIN space_projects p ON p.project_id=o.project_id
                  WHERE p.space_id=?1 AND o.archived_at IS NULL AND (?2 IS NULL OR o.project_id=?2)
                    AND m.body LIKE ?4 ESCAPE '!'

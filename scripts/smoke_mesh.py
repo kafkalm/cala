@@ -50,6 +50,8 @@ def run_bot(thread,prompt,*args):
         parent = task("create",topic,"Extra session")
         child = task("create",topic,"Temporary","--parent",parent["id"])
         assert task("delete",child["session"]["id"])["deleted"]
+        assert task("restore",child["id"])["restored"]
+        assert task("delete",child["id"])["deleted"]
         selected = task("config",parent["session"]["id"],"--model","fixture-lead","--effort","high")
         assert selected["selected"]["reasoning_effort"]=="high"
         return "已新建会话。"

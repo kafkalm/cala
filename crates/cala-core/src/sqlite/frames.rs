@@ -41,19 +41,27 @@ pub(super) fn reader(c: &Connection) -> rusqlite::Result<()> {
                  '$.params.turnId', b.payload->'$.params.turnId')
                FROM events b WHERE b.id=e.frame_base)
              ELSE e.payload END AS payload
-        FROM events e;",
+        FROM events e
+        WHERE (e.task_id IS NULL OR e.task_id NOT IN (SELECT task_id FROM session_trash))
+          AND (e.kind <> 'session.child' OR e.payload->>'$.task_id' NOT IN (SELECT task_id FROM session_trash));",
     )
 }
 
+mod prune;
+
 fn eligible(c: &Connection, task: &str) -> rusqlite::Result<bool> {
+    idle(c, task, true)
+}
+
+fn idle(c: &Connection, task: &str, cold: bool) -> rusqlite::Result<bool> {
     c.prepare_cached("SELECT EXISTS(
-        SELECT 1 FROM tasks t JOIN topics o ON o.id=t.topic_id
+        SELECT 1 FROM visible_tasks t JOIN topics o ON o.id=t.topic_id
         WHERE t.id=?1 AND t.status='completed'
-          AND (o.archived_at IS NOT NULL OR
+          AND (NOT ?2 OR o.archived_at IS NOT NULL OR
             (SELECT unixepoch(created_at) FROM events WHERE task_id=?1 ORDER BY id DESC LIMIT 1)
               <=unixepoch()-7*86400)
           AND NOT EXISTS(SELECT 1 FROM races WHERE topic=o.id AND decision IS NULL)
-          AND NOT EXISTS(SELECT 1 FROM tasks s WHERE s.topic_id=o.id AND (
+          AND NOT EXISTS(SELECT 1 FROM visible_tasks s WHERE s.topic_id=o.id AND (
             s.status NOT IN ('completed','failed','interrupted')
             OR EXISTS(SELECT 1 FROM quota_wait WHERE task_id=s.id)
             OR EXISTS(SELECT 1 FROM session_switches WHERE task_id=s.id AND state='pending')
@@ -64,7 +72,7 @@ fn eligible(c: &Connection, task: &str) -> rusqlite::Result<bool> {
             OR EXISTS(SELECT 1 FROM requests WHERE task_id=s.id AND status IN ('pending','answering'))
             OR EXISTS(SELECT 1 FROM delegations WHERE commander_id=s.id AND state IN ('pending','running'))
           ))
-    )")?.query_row([task], |r| r.get(0))
+    )")?.query_row(params![task,cold], |r| r.get(0))
 }
 
 // Read a bounded page on a separate WAL connection and release it before doing
@@ -136,7 +144,7 @@ impl App {
     // A user can archive before the final frame or the reply review arrives.
     pub(crate) fn compress_if_archived(&self, task: &str) {
         let archived = self.db.0.lock().unwrap().query_row(
-            "SELECT o.archived_at IS NOT NULL FROM tasks t JOIN topics o ON o.id=t.topic_id
+            "SELECT o.archived_at IS NOT NULL FROM visible_tasks t JOIN topics o ON o.id=t.topic_id
              WHERE t.id=?",
             [task],
             |r| r.get::<_, bool>(0),
@@ -147,8 +155,17 @@ impl App {
     }
 }
 
-fn sweep(app: &App) -> Result<()> {
+fn sweep(app: &App, files: bool) -> Result<()> {
+    for page in 0..32 {
+        if *app.shutdown.borrow() || !app.db.tasks().purge_expired_session()? {
+            break;
+        }
+        if page == 31 {
+            app.compress_sessions.notify_one()
+        }
+    }
     let reader = super::read_connection(&app.data.join("cala.sqlite"))?.unwrap();
+    prune::sessions(&app.db, &reader, &|| *app.shutdown.borrow())?;
     let tasks = reader
         .prepare("SELECT DISTINCT task_id FROM pending_command_frames WHERE task_id IS NOT NULL")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -159,17 +176,58 @@ fn sweep(app: &App) -> Result<()> {
         }
         pack_task(&app.db, &reader, &task, &|| *app.shutdown.borrow())?;
     }
+    if !*app.shutdown.borrow() {
+        if files {
+            crate::attachments::cleanup(&app.db, &reader, &app.data)?;
+        }
+        reclaim(&app.db, &app.data)?;
+    }
+    Ok(())
+}
+
+// Older stores need a single rebuild to install SQLite's pointer map.
+// Defer that write lock until there is space to gain and the host is quiet.
+fn reclaim(db: &Db, dir: &std::path::Path) -> Result<()> {
+    let c = db.0.lock().unwrap();
+    let pragma = |name| c.pragma_query_value(None, name, |row| row.get::<_, u64>(0));
+    let free = pragma("freelist_count")?;
+    if free == 0 {
+        return Ok(());
+    }
+    match pragma("auto_vacuum")? {
+        0 => {
+            let size = pragma("page_size")?;
+            let pages = pragma("page_count")?;
+            if free*size<16*1024*1024 || fs2::available_space(dir)?<pages*size*2
+                || c.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE status IN ('running','needs_input','waiting_for_approval'))
+                   OR coalesce((SELECT unixepoch(created_at)>unixepoch()-300 FROM events ORDER BY id DESC LIMIT 1),0)",[],|r|r.get::<_,bool>(0))? {
+                return Ok(())
+            }
+            c.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
+        }
+        2 => {
+            let mut stmt = c.prepare("PRAGMA incremental_vacuum(1024)")?;
+            let mut rows = stmt.query([])?;
+            while rows.next()?.is_some() {}
+        }
+        _ => {}
+    }
     Ok(())
 }
 
 pub(crate) async fn run(app: Arc<App>) {
     let mut shutdown = app.shutdown.subscribe();
+    let mut next_files = std::time::Instant::now();
     loop {
         let host = app.clone();
-        match tokio::task::spawn_blocking(move || sweep(&host)).await {
+        let files = std::time::Instant::now() >= next_files;
+        if files {
+            next_files = std::time::Instant::now() + Duration::from_secs(86400)
+        }
+        match tokio::task::spawn_blocking(move || sweep(&host, files)).await {
             Ok(Ok(())) => (),
-            Ok(Err(e)) => eprintln!("Session compression: {e}"),
-            Err(e) => eprintln!("Session compression: {e}"),
+            Ok(Err(e)) => eprintln!("Session maintenance: {e}"),
+            Err(e) => eprintln!("Session maintenance: {e}"),
         }
         tokio::select! {
             _ = shutdown.wait_for(|v| *v) => return,

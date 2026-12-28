@@ -614,7 +614,7 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
     db.tasks().delete_session(&peer.id)?;
     assert!(create(Some(&peer.id)).is_err());
     let count: i64 = db.0.lock().unwrap().query_row(
-        "SELECT count(*) FROM tasks WHERE topic_id=?",
+        "SELECT count(*) FROM visible_tasks WHERE topic_id=?",
         [&parent.topic_id],
         |r| r.get(0),
     )?;
@@ -705,6 +705,13 @@ fn deleting_the_entry_preserves_the_topic_across_restart() -> Result<()> {
     assert_ne!(fresh.id, entry.id);
     assert_eq!(fresh.title, "Keep");
     assert_eq!(fresh.topic_id, topic.id);
+    assert_eq!(db.tasks().restore_session(&entry.session.id)?, entry.id);
+    assert_eq!(
+        db.topics()
+            .entry(&topic.id, &Default::default(), tmp.path())?
+            .id,
+        fresh.id
+    );
     Ok(())
 }
 
@@ -737,15 +744,108 @@ fn deleting_a_child_preserves_its_family() -> Result<()> {
     let c = db.0.lock().unwrap();
     let links: Vec<String> = c
         .prepare(
-            "SELECT payload->>'$.task_id' FROM events WHERE task_id=? AND kind='session.child'",
+            "SELECT payload->>'$.task_id' FROM expanded_events WHERE task_id=? AND kind='session.child'",
         )?
         .query_map([&parent.id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     assert_eq!(links, vec![sibling.id]);
-    assert!(!c.query_row(
+    assert!(c.query_row(
         "SELECT EXISTS(SELECT 1 FROM bot_items WHERE task=?)",
         [&child.id],
         |r| r.get::<_, bool>(0)
     )?);
+    drop(c);
+    assert!(tasks.restore_session(&nested.id).is_err());
+    assert!(!tasks.purge_expired_session()?);
+    tasks.restore_session(&child.id)?;
+    tasks.restore_session(&nested.id)?;
+    assert_eq!(
+        tasks.get_task(&nested.id)?.parent_task_id,
+        Some(child.id.clone())
+    );
+    assert_eq!(tasks.get_task(&child.id)?.status, "completed");
+    tasks.delete_session(&nested.id)?;
+    tasks.delete_session(&child.id)?;
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE session_trash SET deleted_at=0", [])?;
+    assert!(tasks.purge_expired_session()?);
+    assert!(tasks.purge_expired_session()?);
+    assert!(!tasks.purge_expired_session()?);
+    let c = db.0.lock().unwrap();
+    assert!(!c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=?1 OR (kind='session.child' AND payload->>'$.task_id'=?1))
+         OR EXISTS(SELECT 1 FROM bot_items WHERE task=?1)",
+        [&child.id], |r|r.get::<_,bool>(0))?);
+    Ok(())
+}
+
+#[test]
+fn expiry_only_purges_manually_deleted_sessions_in_pages() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("db");
+    let db = Db::open(&path, tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Archive")?;
+    let entry = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let other = db
+        .tasks()
+        .task(&topic.id, "Keep", "stay", "ask_for_approval")?;
+    db.topics().set_archived(&topic.id, true)?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES(?,'agent.frame','{}')",
+            [&entry.id],
+        )?;
+        c.execute(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<256)
+           INSERT INTO events(task_id,kind,payload,frame_base)
+           SELECT ?1,'agent.frame','{}',?2 FROM n",
+            rusqlite::params![entry.id, c.last_insert_rowid()],
+        )?;
+    }
+    db.tasks().delete_session(&entry.id)?;
+    assert!(!db.tasks().purge_expired_session()?);
+    assert!(db.tasks().claim(&entry.id, None, false).is_err());
+    let count = |db: &Db, table: &str| -> Result<i64> {
+        Ok(db.0.lock().unwrap().query_row(
+            &format!("SELECT count(*) FROM {table} WHERE task_id=?"),
+            [&entry.id],
+            |r| r.get(0),
+        )?)
+    };
+    assert_eq!(count(&db, "expanded_events")?, 0);
+    assert_eq!(count(&db, "events")?, 257);
+    db.0.lock().unwrap().execute(
+        "UPDATE session_trash SET deleted_at=unixepoch()-30*86400",
+        [],
+    )?;
+    assert!(db.tasks().restore_session(&entry.id).is_err());
+    assert!(db.tasks().purge_expired_session()?);
+    assert_eq!(count(&db, "events")?, 1);
+    drop(db);
+    let db = Db::open(&path, tmp.path())?;
+    assert!(db.tasks().purge_expired_session()?);
+    assert!(!db.tasks().purge_expired_session()?);
+    for table in [
+        "sessions",
+        "events",
+        "task_execution",
+        "task_accounts",
+        "session_trash",
+    ] {
+        assert_eq!(count(&db, table)?, 0);
+    }
+    assert_eq!(db.tasks().get_task(&other.id)?.topic_id, topic.id);
+    let c = db.0.lock().unwrap();
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+            .get::<_, i64>(
+            0
+        ))?,
+        0
+    );
     Ok(())
 }

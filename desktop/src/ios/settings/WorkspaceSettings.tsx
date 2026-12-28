@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Monitor, Link2, Mic, FolderOpen, ChevronRight } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
+import { SessionRetention } from '../../shared/settings/SessionRetention';
 import { DeviceGit } from '../../shared/settings/DeviceGit';
 import { DeviceInvite } from '../../shared/settings/DeviceInvite';
 
@@ -29,6 +30,7 @@ function GeneralActions({ setView, api }: Pick<SettingsProps, 'setView' | 'api'>
         <span>{uiText('voiceInput')}</span>
         <ChevronRight size={16} />
       </button>
+      <SessionRetention api={api} hostId=""/>
       {inviting && <DeviceInvite api={api} close={() => setInviting(false)} />}
     </>
   );

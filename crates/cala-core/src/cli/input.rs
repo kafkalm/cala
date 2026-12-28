@@ -39,10 +39,35 @@ pub fn secret(prompt: &str) -> Result<String> {
     Ok(key.trim().to_owned())
 }
 
-fn provider(args: &ArgMatches) -> Result<Value> {
+fn provider(args: &ArgMatches, role: &str) -> Result<Value> {
     let source = args.get_one::<String>("SOURCE").unwrap().as_str();
     let name = args.get_one::<String>("NAME");
     let project = args.get_one::<String>("project");
+    ensure!(
+        project.is_none() || !matches!(role, "bot" | "task" | "worker" | "commander"),
+        "Create a separate provider without --project"
+    );
+    let interactive = matches!(role, "bot" | "task" | "worker" | "commander");
+    if let Some(protocol) = args.get_one::<String>("protocol") {
+        ensure!(
+            source == "custom",
+            "Use provider add custom with --protocol"
+        );
+        let reuse = args.get_one::<String>("reuse-key-from");
+        let base = args.get_one::<String>("base-url");
+        ensure!(
+            base.is_some() || reuse.is_some(),
+            "Specify --base-url or --reuse-key-from"
+        );
+        let mut input = json!({"kind":"api","source":source,"name":name,"protocol":protocol,"base_url":base,"project_id":project});
+        if let Some(id) = reuse {
+            input["reuse_key_from"] = json!(id);
+        } else if !interactive {
+            input["api_key"] = json!(secret("API key: ")?);
+        }
+        return Ok(input);
+    }
+    ensure!(source != "custom", "Specify --protocol for custom APIs");
     if !matches!(source, "openrouter" | "openai" | "anthropic" | "deepseek") {
         ensure!(
             name.is_none() && project.is_none(),
@@ -50,8 +75,11 @@ fn provider(args: &ArgMatches) -> Result<Value> {
         );
         return data(source);
     }
-    let key = secret("API key: ")?;
-    Ok(json!({"kind":"api","source":source,"api_key":key,"name":name,"project_id":project}))
+    let mut input = json!({"kind":"api","source":source,"name":name,"project_id":project});
+    if !interactive {
+        input["api_key"] = json!(secret("API key: ")?);
+    }
+    Ok(input)
 }
 
 pub fn context(scope: &Value) -> Value {
@@ -196,7 +224,7 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "provider list" => param("agent", get("agent")),
         "models" | "agent models" => param("provider_id", get("provider")),
-        "provider add" => body = Some(provider(args)?),
+        "provider add" => body = Some(provider(args, ctx["role"].as_str().unwrap_or_default())?),
         "radar concurrency" => body = Some(json!({"concurrency":args.get_one::<u16>("N")})),
         "radar github add" => body = Some(json!({"kind":"github","target":required("REPO")})),
         "radar feishu add" => body = Some(json!({"kind":"feishu","target":get("CHAT")})),
@@ -235,14 +263,19 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     .context("Specify a project ID")?,
             ),
         ),
-        "task list" => param(
-            "topic_id",
-            Some(
-                get("TOPIC")
-                    .or_else(|| ctx["topic_id"].as_str())
-                    .context("Specify a topic ID")?,
-            ),
-        ),
+        "task list" => {
+            if args.get_flag("deleted") {
+                param("deleted", Some("true"));
+            }
+            param(
+                "topic_id",
+                Some(
+                    get("TOPIC")
+                        .or_else(|| ctx["topic_id"].as_str())
+                        .context("Specify a topic ID")?,
+                ),
+            );
+        }
         "task search" => {
             param("q", get("TEXT"));
             param("topic_id", get("topic"));
@@ -393,6 +426,22 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     .insert("parent_task_id".into(), parent.into());
             }
             body = Some(task);
+        }
+        "task purge" => {
+            body = Some(if args.get_flag("all") {
+                json!({"all":true})
+            } else {
+                json!({"task_id":required("ID")})
+            })
+        }
+        "task retention" => {
+            if let Some(days) = number("days") {
+                return Ok(Request {
+                    method: Method::PATCH,
+                    path,
+                    body: Some(json!({"trash_days":days})),
+                });
+            }
         }
         "task config" => {
             let mut patch = json!({});

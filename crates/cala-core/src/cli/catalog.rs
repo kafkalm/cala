@@ -36,7 +36,10 @@ pub const ROUTES: &[Route] = &[
     ("task files", "GET", "/v1/tasks/{task}/files", "Browse, find by name or search file contents"),
     ("task get", "GET", "/v1/tasks/{task}", "Show a task and its session"),
     ("task config", "GET", "/v1/tasks/{task}/session/config", "Show or change model, reasoning effort and speed for the next turn"),
-    ("task delete", "DELETE", "/v1/tasks/{task}", "Delete an idle session without children, keeping its Topic and files"),
+    ("task delete", "DELETE", "/v1/tasks/{task}", "Delete an idle session without children, keeping its Topic and files. Recoverable until the retention deadline"),
+    ("task retention","GET","/v1/session-retention","View or change how long deleted sessions stay recoverable"),
+    ("task purge","POST","/v1/session-trash/purge","Permanently purge a trashed session or empty this executor's trash"),
+    ("task restore", "POST", "/v1/tasks/{task}/restore", "Restore a deleted session without starting it"),
     ("task read", "GET", "/v1/tasks/{task}/session/history", "Read history oldest first, or --last for the latest turn"),
     ("task send", "POST", "/v1/tasks/{task}/reply", "Steer an active turn or start a follow-up when idle"),
     ("task requests", "GET", "/v1/tasks/{task}/requests", "List questions and approvals"),
@@ -121,7 +124,7 @@ pub const ROUTES: &[Route] = &[
     ("cloud connect", "POST", "/v1/pairing/cloud", "Register this computer using a Cala account key"),
     ("cloud status", "GET", "/v1/pairing/cloud", "Show this computer's managed Relay status"),
     ("cloud disconnect", "DELETE", "/v1/pairing/cloud", "Release this computer's managed Relay slot"),
-    ("provider add", "POST", "/v1/providers", "Add a provider from JSON or a hidden key prompt"),
+    ("provider add", "POST", "/v1/providers", "Add an API provider. In a session or Bot, Cala asks the user for the key"),
     ("provider update", "PATCH", "/v1/providers/{provider}", "Update a provider from JSON"),
     ("provider remove", "DELETE", "/v1/providers/{provider}", "Remove a provider"),
     ("extension list", "GET", "/v1/extensions", "List extensions on this Core"),
@@ -172,7 +175,6 @@ pub fn visible(role: &str, name: &str, method: &str, path: &str) -> bool {
             ) && !matches!(
                 name,
                 "bot ask"
-                    | "provider add"
                     | "events"
                     | "changes"
                     | "workspace"
@@ -397,8 +399,11 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "connector install" | "radar start" => c.arg(arg!([EXTRA]).hide(true)),
         "provider list" => c.arg(arg!(--agent <AGENT>)),
         "provider add" => c
-            .arg(arg!(<SOURCE> "openrouter, openai, anthropic, deepseek or JSON"))
+            .arg(arg!(<SOURCE> "custom, openrouter, openai, anthropic, deepseek or JSON"))
             .arg(arg!([NAME]))
+            .arg(arg!(--protocol <PROTOCOL> "Custom API protocol").value_parser(["messages","openai-responses","openai-completions"]))
+            .arg(arg!(--"base-url" <URL> "Custom API gateway").requires("protocol"))
+            .arg(arg!(--"reuse-key-from" <ID> "Reuse this provider's key on the same gateway").value_parser(id).requires("protocol"))
             .arg(project),
         "agent install" => c.arg(arg!(<ID>)).arg(arg!([VERSION] "Defaults to the latest registry version")),
         "agent register" => c.arg(arg!(<NAME>)).arg(arg!(<COMMAND>)).arg(arg!([ARGUMENTS] "One quoted argument string").allow_hyphen_values(true)),
@@ -430,9 +435,11 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(<PROJECT> "Project ID, JSON or -"))
             .arg(arg!([TITLE] "Topic title"))
             .arg(arg!(--prompt <TEXT> "Instructions or - for stdin").requires("TITLE")),
-        "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)),
+        "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)).arg(arg!(--deleted "List recoverable sessions only")),
         "task search" => c.arg(arg!(<TEXT>)).arg(project).arg(space).arg(before.allow_negative_numbers(true).value_parser(value_parser!(i64))).arg(limit).arg(arg!(--topic <ID>).value_parser(id)),
-        "task mark-read"|"bot run-schedule"=>c,
+        "task retention"=>c.arg(arg!(--days <DAYS>).value_parser(value_parser!(u64).range(1..=3650))),
+        "task purge"=>c.arg(arg!([ID]).value_parser(id).required_unless_present("all")).arg(arg!(--all).conflicts_with("ID")).arg(arg!(--yes "Confirm permanent deletion").required(true)),
+        "task restore"|"task mark-read"|"bot run-schedule"=>c,
         "task handled"=>c.arg(arg!(--undo "Reopen the reminder")).arg(arg!(--review <ID> "Only update this reminder")),
         "task account"=>c.arg(arg!([ACCOUNT])).arg(arg!(--"auto-switch" <BOOL>).value_parser(value_parser!(bool)).required_unless_present("ACCOUNT")),
         "task stop-process"=>c.arg(arg!(<PID>).value_parser(value_parser!(u32))).arg(arg!(<TARGET> "Target from task processes")).arg(arg!(--tree)).arg(arg!(--force <CONFIRMATION>)),

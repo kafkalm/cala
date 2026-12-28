@@ -37,7 +37,10 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
             AND coalesce(json_extract(cb.data,'$.anchor'),c.parent)=coalesce(u.id,f.id)),
         coalesce(json_extract(b.data,'$.anchor'),f.parent,u.id,f.id),
         EXISTS(SELECT 1 FROM bot_items WHERE flow=f.id AND kind='file' AND seq>coalesce(u.seq,b.seq)),
-        coalesce(json_extract(f.settings,'$.since'),0)
+        coalesce(json_extract(f.settings,'$.since'),0),
+        CASE WHEN b.kind='assignment' AND b.task NOT IN (SELECT task_id FROM session_trash) THEN b.task END,
+        CASE WHEN b.kind='assignment' THEN b.topic END,
+        json_extract(f.settings,'$.space')
         FROM bot_flows f JOIN bot_items b ON b.id=f.id
         LEFT JOIN bot_items u ON u.seq=(SELECT max(seq) FROM bot_items WHERE flow=f.id AND kind='user'
             AND (json_extract(data,'$.dispatch') IS NULL OR json_extract(data,'$.forward') IS NOT NULL))
@@ -75,7 +78,7 @@ pub(super) fn rows(db: &Connection, visible: Option<&Value>) -> Result<Vec<Value
         jobs.push(json!({"tasks":tasks,"id":s(0)?,"parent":s(1)?,"state":s(2)?,"title":s(3)?,"progress":progress,
         "at":r.get::<_,i64>(5)?,"seq":r.get::<_,i64>(6)?,"project":s(7)?,"projectName":s(8)?,
         "schedule":s(9)?,"result":s(10)?,"latest":r.get::<_,i64>(11)?,"forward":s(12)?,"split":r.get::<_,bool>(13)?,
-        "anchor":s(14)?,"delivered":r.get::<_,bool>(15)?}));
+        "anchor":s(14)?,"task":s(17)?,"topic":s(18)?,"space":s(19)?,"delivered":r.get::<_,bool>(15)?}));
     }
     Ok(jobs)
 }

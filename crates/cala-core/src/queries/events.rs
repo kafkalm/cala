@@ -57,7 +57,7 @@ impl Db {
             let mut stmt = c.prepare_cached(
                 "SELECT id, CASE kind WHEN 'completed' THEN payload->>'$.summary'
                     WHEN 'session.external' THEN payload->>'$.text' ELSE payload->>'$.prompt' END
-                 FROM events WHERE task_id=? AND kind IN
+                 FROM expanded_events WHERE task_id=? AND kind IN
                  ('started','message.steered','completed','session.external','session.agent_switched')
                  ORDER BY id DESC",
             )?;
@@ -85,7 +85,7 @@ impl Db {
             let mut stmt = c.prepare_cached(
                 "SELECT p.id, t.id, o.title, t.title, e.payload->>'$.agent' AS agent,
                         e.payload->>'$.thread_id' AS native_id, e.payload->>'$.cwd', MAX(e.id)
-                 FROM projects p JOIN topics o ON o.project_id=p.id JOIN tasks t ON t.topic_id=o.id
+                 FROM projects p JOIN topics o ON o.project_id=p.id JOIN visible_tasks t ON t.topic_id=o.id
                  JOIN events e ON e.task_id=t.id AND e.kind='session.ready'
                  WHERE (p.id=?1 OR p.workdir=?2) AND native_id IS NOT NULL
                  GROUP BY t.id, agent, native_id ORDER BY MAX(e.id) DESC",

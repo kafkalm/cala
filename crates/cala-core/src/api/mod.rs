@@ -353,6 +353,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", get(collaboration::tasks).post(task))
         .route("/v1/tasks/{id}/result", get(collaboration::result))
+        .route("/v1/session-retention", get(tasks::retention).patch(tasks::save_retention))
+        .route("/v1/session-trash/purge", post(tasks::purge))
+        .route("/v1/tasks/{id}/restore", post(tasks::restore_session))
         .route("/v1/tasks/{id}", get(get_task).delete(tasks::delete_session))
         .route(
             "/v1/tasks/{id}/switch-agent",

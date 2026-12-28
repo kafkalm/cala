@@ -23,7 +23,7 @@ impl Repository<'_> {
         Self::pending(
             c,
             "EXISTS (
-            SELECT 1 FROM tasks t
+            SELECT 1 FROM visible_tasks t
             JOIN topics o ON o.id=t.topic_id
             JOIN space_projects sp ON sp.project_id=o.project_id
             WHERE t.id=r.task_id AND (?1 IS NULL OR sp.space_id=?1)
@@ -79,7 +79,7 @@ impl Repository<'_> {
         tx.commit()?;
         Ok(id)
     }
-    pub(super) fn waiting_state(c: &Connection, task: &str) -> Result<()> {
+    pub(crate) fn waiting_state(c: &Connection, task: &str) -> Result<()> {
         c.execute("UPDATE tasks SET status=CASE WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering') AND method LIKE '%requestApproval') THEN 'waiting_for_approval' WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering') AND COALESCE(json_extract(params,'$.isBlocking'),1)!=0) THEN 'needs_input' ELSE 'running' END WHERE id=?1 AND status IN ('running','waiting_for_approval','needs_input')",[task])?;
         Ok(())
     }

@@ -328,7 +328,7 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
 fn results(c: &Connection, id: &str) -> Result<Value> {
     let mut stmt = c.prepare(
         "SELECT x.task, t.status, coalesce(json_extract(e.payload,'$.summary'),json_extract(e.payload,'$.error')), e.id
-         FROM racers x JOIN tasks t ON t.id=x.task
+         FROM racers x JOIN visible_tasks t ON t.id=x.task
          LEFT JOIN metric_events e ON e.id=(
            SELECT id FROM metric_events WHERE task_id=x.task AND kind=t.status ORDER BY id DESC LIMIT 1
          ) WHERE x.race=? ORDER BY x.rowid",
@@ -502,7 +502,7 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
         }
         if commander.is_none() {
             ensure!(!tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
+                "SELECT EXISTS(SELECT 1 FROM visible_tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
                 [&topic],|r|r.get::<_,bool>(0))?,"Finish tasks in the original workspace first");
         } else if let Some(dir) = source {
             git::apply(&PathBuf::from(dir), &PathBuf::from(tree), &base)?;
@@ -792,7 +792,7 @@ pub(super) async fn origin(
                 .lock()
                 .unwrap()
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
+                    "SELECT EXISTS(SELECT 1 FROM visible_tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
                     params![topic,tree.to_string_lossy()],
                     |r| r.get(0),
                 )
