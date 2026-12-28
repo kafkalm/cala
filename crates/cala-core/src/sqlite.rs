@@ -237,6 +237,7 @@ impl Db {
              CREATE INDEX IF NOT EXISTS pending_requests ON requests(task_id) WHERE status IN ('pending','answering');
              CREATE INDEX IF NOT EXISTS races_by_topic ON races(topic);"
         )?;
+        crate::queries::cards::history::install_samples(&tx)?;
         if version < 15 {
             crate::queries::cards::history::migrate(&tx)?;
         }

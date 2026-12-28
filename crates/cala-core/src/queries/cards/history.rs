@@ -195,6 +195,14 @@ impl Turn {
     }
 }
 
+pub(crate) fn install_samples(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute_batch(&format!(
+        include_str!("samples.sql"),
+        predicate = include_str!("samples_where.sql"),
+    ))?;
+    Ok(())
+}
+
 pub(crate) fn migrate(tx: &Transaction<'_>) -> Result<()> {
     tx.execute_batch(include_str!("history.sql"))?;
     let zone = TimeZone::system();
@@ -280,6 +288,81 @@ pub(crate) fn repair_acp_cache(tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
+impl Checkpoint {
+    fn advance(&mut self, turn: &Turn, day: i64) -> Option<Tokens> {
+        // A session can resume only its bound native thread. Handoffs
+        // replace it, so fold the old watermark into the scalar card total.
+        if self.thread != turn.thread {
+            if let Some(previous) = self.baseline.tokens {
+                self.settled.add(previous);
+            }
+            self.thread.clone_from(&turn.thread);
+            self.baseline = Baseline::default();
+        }
+        if let Some(usage) = turn.bill.usage {
+            self.settled.add(usage);
+        }
+        self.baseline.delta(turn, day)
+    }
+}
+
+pub(super) struct Reading {
+    pub day: i64,
+    pub agent: String,
+    pub selection: billing::Selection,
+    pub tokens: Tokens,
+    pub cost: billing::Quote,
+}
+
+// Read active turns in the same WAL snapshot as the settled totals. Advance
+// a local copy of each checkpoint so a refresh never writes or counts twice.
+pub(super) fn live(
+    tx: &Transaction<'_>,
+    space: Option<&str>,
+    project: Option<&str>,
+    zone: &str,
+    prices: bool,
+) -> Result<Vec<Reading>> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT s.task_id,s.usage_state FROM sessions s
+         JOIN tasks t ON t.id=s.task_id JOIN topics o ON o.id=t.topic_id
+         WHERE s.active_turn_id IS NOT NULL AND (?1 IS NULL OR o.project_id IN
+            (SELECT project_id FROM space_projects WHERE space_id=?1))
+            AND (?2 IS NULL OR o.project_id=?2)",
+    )?;
+    let mut rows = stmt.query(params![space, project])?;
+    let zone = TimeZone::get(zone)?;
+    let mut readings = Vec::new();
+    while let Some(row) = rows.next()? {
+        let task = row.get_ref(0)?.as_str()?;
+        let mut state: Checkpoint = row
+            .get_ref(1)?
+            .as_str_or_null()?
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default();
+        for turn in read_turns(tx, task, &mut state.through, i64::MAX)? {
+            let day = turn.day(&zone)?;
+            let Some(tokens) = state.advance(&turn, day) else {
+                continue;
+            };
+            let cost = if prices {
+                turn.bill.quote(tx, Some(tokens), None)?
+            } else {
+                billing::Quote::default()
+            };
+            readings.push(Reading {
+                day,
+                agent: turn.agent,
+                selection: turn.bill.selection,
+                tokens,
+                cost,
+            });
+        }
+    }
+    Ok(readings)
+}
+
 fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
     let (project, saved, terminal): (String, Option<String>, bool) = tx
         .prepare_cached(
@@ -298,19 +381,7 @@ fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
     for turn in turns {
         let bill = &turn.bill;
         let day = turn.day(zone)?;
-        // A session can resume only its bound native thread. Handoffs
-        // replace it, so fold the old watermark into the scalar card total.
-        if state.thread != turn.thread {
-            if let Some(previous) = state.baseline.tokens {
-                state.settled.add(previous);
-            }
-            state.thread.clone_from(&turn.thread);
-            state.baseline = Baseline::default();
-        }
-        if let Some(usage) = bill.usage {
-            state.settled.add(usage);
-        }
-        let tokens = state.baseline.delta(&turn, day);
+        let tokens = state.advance(&turn, day);
         let cost = bill.quote(tx, tokens, bill.claude_delta(&mut state.baseline.usd))?;
         let t = tokens.unwrap_or_default();
         let (input, cached) = t.cache_counts();
@@ -352,12 +423,7 @@ fn settle(tx: &Transaction<'_>, task: &str, zone: &TimeZone) -> Result<()> {
 fn read_turns(tx: &Transaction<'_>, task: &str, through: &mut i64, end: i64) -> Result<Vec<Turn>> {
     let mut query = tx.prepare_cached(
         "SELECT id,kind,payload,CAST(round(unixepoch(created_at,'subsec')*1000) AS INTEGER)
-         FROM metric_events WHERE task_id=?1 AND id>?2 AND id<=?3 AND (
-            kind='turn.started' OR (kind='agent.frame' AND (
-              payload->>'$.method' IN ('thread/tokenUsage/updated','model/rerouted','turn/completed')
-              OR (payload->>'$.method'='claude/event' AND payload->>'$.params.event.type'='assistant'
-                  AND payload->>'$.params.event.parent_tool_use_id' IS NULL
-                  AND payload->>'$.params.event.message.usage.cost' IS NOT NULL))))
+         FROM usage_samples WHERE task_id=?1 AND id>?2 AND id<=?3
          ORDER BY id",
     )?;
     let mut rows = query.query(params![task, *through, end])?;
@@ -426,6 +492,9 @@ fn read_turns(tx: &Transaction<'_>, task: &str, through: &mut i64, end: i64) -> 
             turn.rate = Sample::stored(&data["calaOutputRate"])
                 .or_else(|| Sample::claude(&p["turn"]["error"]));
         }
+    }
+    for turn in &mut turns {
+        turn.bill.finish_samples();
     }
     Ok(turns)
 }

@@ -225,7 +225,11 @@ pub(super) fn project(
     board["device"] = device.clone();
     board["snapshot_at"] = json!(now);
     let mut query = c.prepare_cached(
-        "SELECT at,event,data,id FROM card_events WHERE task_id=?1 AND id>?2 ORDER BY id",
+        "SELECT at,event,data,id FROM card_events WHERE task_id=?1 AND id>?2
+         UNION ALL
+         SELECT 0,'usage/sample',payload->'$.params',id FROM usage_samples
+         WHERE task_id=?1 AND id>?2 AND interim
+         ORDER BY id",
     )?;
     let mut pending = HashMap::new();
     for r in board["requests"].as_array().unwrap() {
@@ -247,7 +251,11 @@ pub(super) fn project(
         let group = groups.get_mut(t["topic_id"].as_str().unwrap()).unwrap();
         let done = terminal(&t["status"]);
         let parallel = group.sessions > 1;
-        let cached = if parallel { cache.take(id) } else { None };
+        // Retain live cards too so long single-agent turns only read new samples.
+        // A new parallel task needs the previous intervals, not scalar durations.
+        let cached = cache
+            .take(id)
+            .filter(|card| !parallel || (card.timeline.running == 0 && card.timeline.waiting == 0));
         let from_cache = cached.is_some();
         let mut card = match cached {
             Some(card) => card,
@@ -308,7 +316,7 @@ pub(super) fn project(
         let timing = card.timeline.view(now, done);
         // Streaming a large Done column through the LRU would displace the
         // very same entries the next snapshot is about to read.
-        if parallel && (!done || i >= cold) {
+        if !done || (parallel && i >= cold) {
             cache.keep(id, card);
         }
         t["timing"] = timing;

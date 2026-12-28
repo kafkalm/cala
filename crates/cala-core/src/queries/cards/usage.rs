@@ -63,13 +63,18 @@ impl Tokens {
         if !frame["usage"].is_object() {
             return None;
         }
-        if frame["type"] == "result" || frame["claude"] == "result" {
-            Some(Self::claude(&frame["usage"]))
+        let tokens = if frame["type"] == "result" || frame["claude"] == "result" {
+            Self::claude(&frame["usage"])
         } else if frame["stopReason"].is_string() {
-            Some(Self::acp(&frame["usage"]))
+            Self::acp(&frame["usage"])
         } else {
-            None
-        }
+            return None;
+        };
+        // An empty result on cancellation must not erase streamed readings.
+        (tokens.total_tokens.is_some()
+            || tokens.input_tokens.is_some()
+            || tokens.output_tokens.is_some())
+        .then_some(tokens)
     }
     pub(super) fn cache_counts(self) -> (u64, u64) {
         self.input_tokens
@@ -85,6 +90,62 @@ impl Tokens {
     }
 }
 
+// Claude repeats the same message for each content block. A stream delta
+// carries cumulative output for the current message, sometimes without input.
+#[derive(Default)]
+pub(super) struct Samples {
+    messages: HashMap<String, Tokens>,
+    streams: HashMap<String, String>,
+    acp: Option<Tokens>,
+}
+
+impl Samples {
+    pub(super) fn observe(&mut self, p: &Value) {
+        let usage = &p["usage"];
+        if usage["totalTokens"].is_u64() {
+            // Antigravity reports the whole turn so far, not a request delta.
+            let sample = Tokens::acp(usage);
+            if self
+                .acp
+                .is_none_or(|old| sample.total_tokens >= old.total_tokens)
+            {
+                self.acp = Some(sample);
+            }
+            return;
+        }
+        let parent = p["parent"].as_str().unwrap_or_default();
+        let id = match p["type"].as_str() {
+            Some("message_delta") => self.streams.get(parent).map(String::as_str),
+            Some("message_start") => {
+                if let Some(id) = p["message"].as_str() {
+                    self.streams.insert(parent.into(), id.into());
+                }
+                p["message"].as_str()
+            }
+            _ => p["message"].as_str(),
+        };
+        let Some(id) = id else { return };
+        let sample = Tokens::claude(usage);
+        if sample.input_tokens.is_none() && sample.output_tokens.is_none() {
+            return;
+        }
+        let msg = self.messages.entry(id.into()).or_default();
+        msg.input_tokens = msg.input_tokens.max(sample.input_tokens);
+        msg.cached_input_tokens = msg.cached_input_tokens.max(sample.cached_input_tokens);
+        msg.output_tokens = msg.output_tokens.max(sample.output_tokens);
+        msg.total_tokens = sum(msg.input_tokens, msg.output_tokens);
+    }
+
+    pub(super) fn total(&self) -> Option<Tokens> {
+        self.acp.or_else(|| {
+            self.messages.values().copied().reduce(|mut a, b| {
+                a.add(b);
+                a
+            })
+        })
+    }
+}
+
 type Turn = (String, String);
 #[derive(Default)]
 pub(super) struct Usage {
@@ -94,6 +155,7 @@ pub(super) struct Usage {
     threads: HashMap<String, Tokens>,
     per_turn: HashMap<Turn, Tokens>,
     observed: HashSet<Turn>,
+    samples: HashMap<Turn, Samples>,
 }
 impl Usage {
     pub(super) fn resume(settled: Tokens, current: Option<(String, Tokens)>) -> Self {
@@ -105,7 +167,10 @@ impl Usage {
     }
 
     pub fn event(&mut self, event: &str, p: &Value) {
-        let (Some(thread), Some(turn)) = (p["thread"].as_str(), p["turn"].as_str()) else {
+        let (Some(thread), Some(turn)) = (
+            p["thread"].as_str().or_else(|| p["threadId"].as_str()),
+            p["turn"].as_str().or_else(|| p["turnId"].as_str()),
+        ) else {
             return;
         };
         let key = (thread.to_string(), turn.to_string());
@@ -117,6 +182,9 @@ impl Usage {
             return;
         }
         match event {
+            "usage/sample" if !self.per_turn.contains_key(&key) => {
+                self.samples.entry(key).or_default().observe(p);
+            }
             "thread/tokenUsage/updated" if p["total"].is_object() => {
                 let t = Tokens::native(&p["total"]);
                 // Replayed or late notifications must not replace a higher watermark.
@@ -129,6 +197,7 @@ impl Usage {
             }
             "turn/completed" => {
                 if let Some(t) = Tokens::completed(p) {
+                    self.samples.remove(&key);
                     self.per_turn.insert(key, t);
                 }
             }
@@ -139,6 +208,9 @@ impl Usage {
         let mut tokens = self.settled;
         for &v in self.threads.values().chain(self.per_turn.values()) {
             tokens.add(v);
+        }
+        for sample in self.samples.values().filter_map(Samples::total) {
+            tokens.add(sample);
         }
         tokens
     }

@@ -752,6 +752,10 @@ export function useWorkspace(
     back: () => setView('KANBAN'),
   } satisfies SettingsProps;
   const statistics = {
+    usageRevision: view === 'TOKEN_STATISTICS' && snapshot
+      ? snapshot.topics.reduce((sum, topic) =>
+          sum + (progress?.topics[topic.id]?.usage?.total_tokens ?? topic.usage?.total_tokens ?? 0), 0)
+      : undefined,
     api: host,
     space: space.id,
     initialScope: currentProject || 'ALL',

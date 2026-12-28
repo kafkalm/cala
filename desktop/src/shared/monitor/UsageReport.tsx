@@ -33,6 +33,7 @@ export type StatisticsProps = {
   api: WorkspaceApi;
   space: string;
   initialScope: string;
+  usageRevision?: number;
   projects: StatisticsProject[];
   back: () => void;
 };
@@ -45,6 +46,7 @@ export function UsageReport({
   api,
   space,
   initialScope,
+  usageRevision,
   projects,
   back,
   filters: Filters,
@@ -65,7 +67,7 @@ export function UsageReport({
   const [range, setPeriod] = useState(() => presetPeriod('thisYear', today)),
     [revision, setRevision] = useState(0);
   const period = range.preset === 'customRange' ? range : presetPeriod(range.preset, today);
-  const [result, setResult] = useState<{ key: string; report: ActivityReport }>();
+  const [result, setResult] = useState<{ key: string; report: ActivityReport; usageRevision?: number }>();
   const [groupBy, setGroupBy] = useState<GroupBy>('agent');
   const [error, setError] = useState(''),
     [refreshing, setLoading] = useState(true);
@@ -105,7 +107,7 @@ export function UsageReport({
     setError('');
     void readTokenActivity(api, space, scope, boundaries)
       .then((report) => {
-        if (active) setResult({ key, report });
+        if (active) setResult({ key, report, usageRevision });
       })
       .catch((error) => {
         if (active) setError(String(error));
@@ -117,6 +119,14 @@ export function UsageReport({
       active = false;
     };
   }, [api, space, scope, boundaries, revision, key]);
+  // Coalesce board updates while a report is open. A busy stream must not
+  // continually cancel a slower report or reset the refresh timer.
+  const stale = report && result?.usageRevision !== usageRevision && period.to === today;
+  useEffect(() => {
+    if (!stale || refreshing || error) return;
+    const timer = setTimeout(() => setRevision((value) => value + 1), 4000);
+    return () => clearTimeout(timer);
+  }, [stale, refreshing, error]);
   const day = days.find((day) => day.from_ms === selected);
   const total = tokenTotal(days);
   const peak = total == null ? null : Math.max(...days.map((d) => d.total_tokens ?? 0));
