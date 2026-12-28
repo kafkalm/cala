@@ -37,46 +37,112 @@ pub fn response(method: &str, params: &Value, response: &Value) -> Result<Value>
     anyhow::bail!("Unknown ACP request")
 }
 
+// For clients that delegate tool authorization to ACP, never grant a persistent rule.
+pub(super) fn allow_once(params: &Value) -> Option<Value> {
+    let id = params["options"]
+        .as_array()?
+        .iter()
+        .find(|o| o["kind"] == "allow_once")?["optionId"]
+        .as_str()?;
+    Some(json!({"outcome":{"outcome":"selected","optionId":id}}))
+}
+
 impl super::Agent {
-    // Resuming an ACP session can restore its previous approval mode.
-    pub(super) async fn set_agy_mode(&mut self, result: &mut Value, mode: &str) -> Result<()> {
-        fn current(result: &Value) -> Option<&str> {
-            result["configOptions"]
+    // Restoring a session can also restore its old permissions. Only target known
+    // permission selectors: other clients use "mode" for agents or planning.
+    pub(super) async fn set_acp_permission(
+        &mut self,
+        result: &mut Value,
+        full: bool,
+        auto: bool,
+    ) -> Result<()> {
+        use super::AgentKind::*;
+        let key = if self.kind == MiniMax {
+            "permissionMode"
+        } else {
+            "mode"
+        };
+        let mode = match self.kind {
+            Agy if full => return Ok(()), // selected at launch
+            Muse => {
+                if full {
+                    "allow-all"
+                } else {
+                    "on-request"
+                }
+            }
+            TraeCli if full => "bypass_permissions",
+            MiniMax if full => "bypassPermissions",
+            Kimi | Qwen | Qoder if full => "yolo",
+            Agy | Kimi | Qwen | Qoder | TraeCli | MiniMax => {
+                if auto {
+                    "auto"
+                } else {
+                    "default"
+                }
+            }
+            _ => return Ok(()),
+        };
+        fn option<'a>(r: &'a Value, key: &str) -> Option<&'a Value> {
+            r["configOptions"]
                 .as_array()?
                 .iter()
-                .find(|item| item["id"] == "mode")?["currentValue"]
-                .as_str()
+                .find(|o| o["id"] == key)
         }
-        match current(result) {
-            Some(active) if active == mode => return Ok(()),
-            None if mode == "default" && result["modes"].is_null() => return Ok(()),
-            None if result["modes"]["currentModeId"] == mode => return Ok(()),
-            None if result["modes"]["availableModes"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item["id"] == mode)) =>
-            {
-                self.rpc
-                    .request(
-                        "session/set_mode",
-                        json!({"sessionId":self.thread,"modeId":mode}),
-                    )
-                    .await?;
+        let config = option(result, key);
+        let (choices, value_key) = match config {
+            Some(o) => (&o["options"], "value"),
+            None => (&result["modes"]["availableModes"], "id"),
+        };
+        let choice = choices.as_array().and_then(|items| {
+            items.iter().find(|item| {
+                item[value_key] == mode
+                    || match self.kind {
+                        Muse => item["name"] == if full { "Allow all" } else { "Ask on request" },
+                        Qoder if full => matches!(
+                            item[value_key].as_str(),
+                            Some("bypassPermissions" | "bypass_permissions")
+                        ),
+                        _ => false,
+                    }
+            })
+        });
+        let mode = choice.and_then(|c| c[value_key].as_str()).unwrap_or(mode);
+        if let Some(o) = config {
+            if o["currentValue"] == mode {
                 return Ok(());
             }
-            None => anyhow::bail!("Antigravity does not offer {mode} approval mode"),
-            _ => {}
+            let updated = self
+                .rpc
+                .request(
+                    "session/set_config_option",
+                    json!({"sessionId":self.thread,"configId":key,"value":mode}),
+                )
+                .await?;
+            anyhow::ensure!(
+                option(&updated, key).is_some_and(|o| o["currentValue"] == mode),
+                "{:?} did not confirm {mode} mode",
+                self.kind
+            );
+            *result = updated;
+        } else if self.kind != MiniMax && !result["modes"].is_null() {
+            if result["modes"]["currentModeId"] == mode {
+                return Ok(());
+            }
+            anyhow::ensure!(
+                choice.is_some(),
+                "{:?} does not offer {mode} mode",
+                self.kind
+            );
+            self.rpc
+                .request(
+                    "session/set_mode",
+                    json!({"sessionId":self.thread,"modeId":mode}),
+                )
+                .await?;
+        } else {
+            anyhow::ensure!(!auto && !full, "{:?} does not offer {mode} mode", self.kind);
         }
-        *result = self
-            .rpc
-            .request(
-                "session/set_config_option",
-                json!({"sessionId":self.thread,"configId":"mode","value":mode}),
-            )
-            .await?;
-        anyhow::ensure!(
-            current(result) == Some(mode),
-            "Antigravity did not confirm {mode} mode"
-        );
         Ok(())
     }
 
@@ -135,4 +201,23 @@ fn pi_retry_notices_are_not_assistant_history() {
     );
     update["_meta"] = json!({"pi":{"notice":"auto_retry"}});
     assert_eq!(history_item(&update), None);
+}
+
+#[test]
+fn full_access_only_selects_a_one_time_grant() {
+    let mut params = json!({"options":[{"kind":"allow_always","optionId":"persist"},{"kind":"reject_once","optionId":"reject"}]});
+    assert!(allow_once(&params).is_none());
+    params["options"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"allow_once","optionId":"once-42"}));
+    assert_eq!(
+        allow_once(&params).unwrap(),
+        response(
+            "acp/requestApproval",
+            &params,
+            &json!({"option_id":"once-42"})
+        )
+        .unwrap()
+    );
 }

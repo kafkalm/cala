@@ -50,9 +50,17 @@ echo "NVM prefix verified"
         for _ in range(100):
             try:req('/health');break
             except Exception:time.sleep(.1)
-        from fixtures.acp_clients import CLIENTS
+        from fixtures.acp_clients import CLIENTS, AUTO
         first=req('/v1/agents/installations')['agents'];assert len(first)==6+len(CLIENTS)
         by_id={row['id']:row for row in first}
+        for agent in CLIENTS:
+            modes=by_id[agent]['launch']['permission_modes']
+            assert ('approve_for_me' in modes)==(agent in AUTO)
+            saved=req('/v1/agents/'+agent+'/launch',dict(arguments='',environment={},permission_mode='full_access'),'PUT')
+            assert saved['permission_mode']=='full_access'
+        defaults={a['id']:a['defaults']['permission_mode'] for a in req('/v1/agents')['agents']}
+        assert all(defaults[agent]=='full_access' for agent in CLIENTS)
+        print('PASS: ACP preset launch permissions and saved defaults')
         assert 'hermes acp --check' in by_id['hermes']['install_command']
         assert '--no-gateway-service' in by_id['hermes']['install_command']
         assert not by_id['zcode']['installable'] and by_id['zcode']['requirement']=='ZCode Desktop' and not by_id['zcode'].get('error')

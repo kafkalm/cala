@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     agy = Path(tmp)/"agy"
     agy.symlink_to(peer)
-    from fixtures.acp_clients import CLIENTS
+    from fixtures.acp_clients import CLIENTS, AUTO, DELEGATED
     for agent in ('pi','dsh',*CLIENTS):
         binary=Path(tmp)/agent
         binary.symlink_to(peer)
@@ -570,10 +570,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         print('PASS: Claude and Pi recover the original 360 KB tool output from a shortened Codex handoff')
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
-            if agent['id']=='agy':assert modes==['ask_for_approval','approve_for_me','full_access']
+            check_mode=agent['id'] in CLIENTS or agent['id']=='agy'
+            if check_mode:
+                expected=['ask_for_approval','full_access']
+                if agent['id'] in AUTO or agent['id']=='agy':expected.insert(1,'approve_for_me')
+                assert modes==expected,(agent['id'],modes)
             assert agent['defaults']['permission_mode']==('approve_for_me' if 'approve_for_me' in modes else modes[0])
             for mode in ('ask_for_approval','approve_for_me','full_access'):
-                payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if agent['id']=='agy' else 'hello',agent=agent['id'],permission_mode=mode)
+                payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if check_mode else 'hello',agent=agent['id'],permission_mode=mode)
                 if mode not in modes:
                     request('/v1/tasks',payload,status=400)
                     continue
@@ -581,7 +585,16 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
                 if agent['id'] in CLIENTS:
-                    request('/v1/tasks/'+task['id']+'/reply',{'prompt':'continue'})
+                    path='/v1/tasks/'+task['id']
+                    if agent['id'] in DELEGATED:
+                        request(path+'/reply',{'prompt':'approve'})
+                        if mode=='ask_for_approval':
+                            wait(task['id'],'waiting_for_approval')
+                            answer(task['id'],pending(task['id'])[0]['id'],{'kind':'approval','action_id':'option:allow'})
+                    else:
+                        next_mode='ask_for_approval' if mode=='full_access' else 'full_access'
+                        request(path+'/session/config',dict(agent=agent['id'],permission_mode=next_mode),method='PUT')
+                        request(path+'/reply',{'prompt':'fixture-mode-'+next_mode})
                     wait(task['id'])
         print('PASS: ACP client arguments, permission modes, MCP instructions and second turns')
         launch='/v1/agents/agy/launch'

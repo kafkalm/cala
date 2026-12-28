@@ -15,7 +15,7 @@ dsh_file = None
 server=None
 agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
-from acp_clients import CLIENTS
+from acp_clients import CLIENTS, MODES, check_mode, launch_args
 new_acp=agent in ('pi','dsh',*CLIENTS)
 args=sys.argv[1:]
 if args[:2]==['-p','/usage']:
@@ -69,7 +69,8 @@ else:
         assert args[2] == '--patch'
         dsh_file = Path(args[3]).with_name('instructions.txt')
         args = args[:2]
-    if agent in CLIENTS: assert args==CLIENTS[agent]
+    if agent in CLIENTS:
+        assert args==CLIENTS[agent] or any(args==launch_args(agent,m) for m in ('ask_for_approval','approve_for_me','full_access'))
     elif new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
     elif agy and '--test-flag' in args:
         assert args==['acp','--test-flag','two words','$HOME'] and os.environ['TEST_LAUNCH_VALUE']=='test private value'
@@ -99,6 +100,9 @@ def acp_config():
     if agent=='traecli':
         options[1]['id']='reasoning_effort'
         options[1].pop('category')
+    if agent in ('kimi','traecli','minimax'):
+        options.append({'id':'permissionMode' if agent=='minimax' else 'mode','type':'select',
+                        'currentValue':selected,'options':[{'value':v,'name':v} for v in MODES[agent]]})
     return options
 
 def reply(req,result):
@@ -171,8 +175,15 @@ for line in sys.stdin:
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
         if agy and method=='session/resume':agy_mode='auto'
-        if agent=='qwen':
-            reply(req,{'sessionId':session,'models':{'currentModelId':'fixture-b','availableModels':[{'modelId':k,'name':k} for k in ('fixture-a','fixture-b')]}})
+        meta=req['params'].get('_meta')
+        selected=MODES[agent][-1 if method=='session/resume' else 0] if agent in MODES else None
+        if agent in ('qwen','muse','qoder'):
+            names={'request':'Ask on request','allow':'Allow all'}
+            modes={'currentModeId':selected,'availableModes':[{'id':v,'name':names.get(v,v)} for v in MODES[agent]]}
+            if agent!='qwen':
+                reply(req,{'sessionId':session,'modes':modes,'configOptions':acp_config()})
+                continue
+            reply(req,{'sessionId':session,'modes':modes,'models':{'currentModelId':'fixture-b','availableModels':[{'modelId':k,'name':k} for k in ('fixture-a','fixture-b')]}})
             continue
         reply(req,{'sessionId':session,'configOptions':agy_config() if agy else acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
@@ -182,8 +193,17 @@ for line in sys.stdin:
         agy_mode=req['params']['value']
         assert agy_mode in ('auto','default')
         reply(req,{'configOptions':agy_config()})
+    elif method=='session/set_mode':
+        assert req['params']['sessionId']==session
+        selected=req['params']['modeId']
+        assert selected in MODES[agent]
+        reply(req,{})
     elif method=='session/set_config_option' and new_acp:
         if req['params']['configId']=='model':model=req['params']['value']
+        elif req['params']['configId'] in ('mode','permissionMode'):
+            assert req['params']['configId']==('permissionMode' if agent=='minimax' else 'mode')
+            selected=req['params']['value']
+            assert selected in MODES[agent]
         reply(req,{'configOptions':acp_config()})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session
@@ -203,6 +223,8 @@ for line in sys.stdin:
         if claude and model=='fixture-claude':
             send({'type':'system','subtype':'init','session_id':session,'model':model,'effort':'high'})
             send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
+        if agent in CLIENTS and prompt.startswith('fixture-mode-'):
+            check_mode(agent,prompt[len('fixture-mode-'):],args,os.environ,selected,meta)
         if agy and prompt.startswith('fixture-mode-'):
             actual='full_access' if '--dangerously-skip-permissions' in args else 'approve_for_me' if agy_mode=='auto' else 'ask_for_approval'
             assert prompt=='fixture-mode-'+actual

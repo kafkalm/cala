@@ -160,6 +160,7 @@ pub struct Agent {
     project: Option<TaskProject>,
     rpc: Rpc,
     launch: Option<idle::Launch>,
+    acp_allow_once: bool,
     initialized: bool,
     binding: Option<tempfile::TempDir>,
     bridge: Option<crate::agent_mcp::Bridge>,
@@ -327,6 +328,8 @@ impl Agent {
             project,
             rpc,
             launch,
+            acp_allow_once: permission_mode == "full_access"
+                && matches!(kind, AgentKind::Kiro | AgentKind::ZCode | AgentKind::Hermes),
             initialized: false,
             shell_config,
             binding,
@@ -432,14 +435,14 @@ impl Agent {
                     if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
                         payload["_meta"]=json!({"antigravity":{"systemPrompt":{"append":self.instructions.guide}}});
                     }
+                    if self.kind==AgentKind::Grok {
+                        payload["_meta"]=json!({"autoMode":params["approvalsReviewer"]=="auto_review","yoloMode":params["approvalPolicy"]=="never"});
+                    }
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     let session_file=result["_meta"]["pi"]["sessionFile"].take();
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
-                    if self.kind==AgentKind::Agy && params["approvalPolicy"]!="never" {
-                        let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
-                        self.set_agy_mode(&mut result, mode).await?;
-                    }
+                    self.set_acp_permission(&mut result, params["approvalPolicy"]=="never", params["approvalsReviewer"]=="auto_review").await?;
                     let mut legacy_model=result["models"]["currentModelId"].as_str().map(str::to_owned);
                     if let Some(model)=self.api_model.as_ref().map(|api|api.selector.as_str()).or_else(||params["model"].as_str()) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
@@ -595,6 +598,14 @@ impl Agent {
                 return Ok(self.completed(status, error));
             }
             if let Some(event) = self.acp_event(frame) {
+                if self.acp_allow_once && event["method"] == "acp/requestApproval" {
+                    if let Some(result) = acp::allow_once(&event["params"]) {
+                        self.rpc
+                            .send(json!({"id":event["id"],"result":result}))
+                            .await?;
+                        continue;
+                    }
+                }
                 return Ok(event);
             }
         }
@@ -634,7 +645,10 @@ mod tests {
             .unwrap();
         // Simulate the mode returned when resuming an Auto session in Ask mode.
         let mut result = json!({"configOptions":[{"id":"mode","currentValue":"auto"}]});
-        agent.set_agy_mode(&mut result, "default").await.unwrap();
+        agent
+            .set_acp_permission(&mut result, false, false)
+            .await
+            .unwrap();
         agent.terminate().await.unwrap();
     }
 

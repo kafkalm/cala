@@ -23,7 +23,7 @@ Example task body:
 
 ## Additional built-in ACP clients
 
-These use the CLI's own login on the executor (`native-<id>`). Install only the clients you use. The presets use the CLI commands below. Cala forwards ACP permission requests and cancellation. The CLI controls its default permission policy, model list and restore support. These clients have no Cala-managed account pool or quota. Cala supplies task instructions through MCP initialization, so clients that ignore server instructions may need `cala skill` for context.
+These use the CLI's own login on the executor (`native-<id>`). Install only the clients you use. The presets use the CLI commands below. Cala forwards ACP permission requests and cancellation. The CLI controls model availability and restore support. These clients have no Cala-managed account pool or quota. Cala supplies task instructions through MCP initialization, so clients that ignore server instructions may need `cala skill` for context.
 
 | ID | CLI | Transport |
 | --- | --- | --- |
@@ -42,6 +42,10 @@ These use the CLI's own login on the executor (`native-<id>`). Install only the 
 | `minimax` | [MiniMax Code](https://code.minimax.io) | `mcode acp` |
 | `zcode` | [ZCode community bridge](https://github.com/Liang-HZ/zcode-acp) | `zcode-acp` |
 | `hermes` | [Hermes Agent](https://hermes-agent.nousresearch.com/) | `hermes acp` |
+
+All 15 presets support Ask for approval and Full access. Kimi, Qwen, TRAE, WorkBuddy, Grok and MiniMax also offer Approve for me through their native reviewer. Cala defaults to that mode where available, otherwise Ask, unless you saved a preference.
+
+Kiro, ZCode and Hermes delegate approvals to the client. In Full access, Cala selects the ACP one-time grant for each tool request. Requests without that option still reach you. The other presets use native settings, so local rules and organization policies can still restrict tools.
 
 ZCode needs ZCode Desktop on the executor. Cala checks `/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` or `ZCODE_CJS` and offers to install the community bridge with pipx or uv. For Hermes, finish `hermes setup` on the executor. If you already installed Hermes, run `hermes acp --check` and follow the [ACP dependency instructions](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/acp.md#installation) if needed.
 
