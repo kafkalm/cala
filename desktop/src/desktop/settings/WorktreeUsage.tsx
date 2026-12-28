@@ -9,7 +9,10 @@ import { useTopicWindow } from '../../shared/topics/useTopicWindow';
 type Status = 'working' | 'needs_you' | 'archived' | 'done';
 type Topic = { id: string; title: string; project: string; status: Status; bytes: number; count: number };
 type Usage = { count: number; bytes: number; topics: Topic[] };
-type Scan = Usage | { scanning: true; count: number };
+type Scan = Usage | { scanning: true; count: number; entries?: number };
+
+// Keep the last successful breakdown visible while Core checks for changes.
+const lastUsage = new Map<string, Usage>();
 
 function size(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -34,12 +37,13 @@ function withReceipts(next: Usage, previous: Usage | undefined, receipts: Set<st
 }
 
 export function WorktreeUsage({ api, hostId, minutes }: DeviceToolsProps & { minutes: number }) {
-  const [usage, setUsage] = useState<Usage>();
+  const [usage, setUsage] = useState(() => lastUsage.get(hostId));
   const [revision, setRevision] = useState(0);
   const [progress, setProgress] = useState<number | null>(0);
   const [error, setError] = useState('');
   const [actions, setActions] = useState<Record<string, string>>({});
   const receipts = useRef(new Set<string>());
+  const forceRefresh = useRef(false);
   const scanning = progress !== null;
 
   useEffect(() => {
@@ -47,17 +51,20 @@ export function WorktreeUsage({ api, hostId, minutes }: DeviceToolsProps & { min
     setProgress(0);
     setError('');
     async function scan() {
+      const cached = !forceRefresh.current;
+      forceRefresh.current = false;
       let poll = false;
       while (active) {
-        const next = await api<Scan>('worktreeUsage', { hostId, poll });
+        const next = await api<Scan>('worktreeUsage', { hostId, poll, cached });
         if (!active) return;
         if ('bytes' in next) {
+          lastUsage.set(hostId, next);
           const keep = new Set(receipts.current);
           setUsage(previous => withReceipts(next, previous, keep));
           setProgress(null);
           return;
         }
-        setProgress(next.count);
+        setProgress(next.entries ?? next.count);
         poll = true;
       }
     }
@@ -84,18 +91,29 @@ export function WorktreeUsage({ api, hostId, minutes }: DeviceToolsProps & { min
     }
   }
 
+  function refresh() {
+    if (scanning) return;
+    forceRefresh.current = true;
+    receipts.current.clear();
+    setRevision(n => n + 1);
+  }
+
+  function statusText() {
+    if (progress) return uiText('scanningWorktrees', { count: progress.toLocaleString(currentLocale()) });
+    if (usage) return countText(usage.count);
+    return uiText(scanning ? 'loading' : 'usageUnavailable');
+  }
+
   return <Collapsible.Root className="worktree-usage">
     <div className="settings-row">
       <Collapsible.Trigger className="worktree-summary">
         {uiText('worktreeDisk')}<ChevronDown size={16} aria-hidden="true" />
-        <span role="status">
-          {progress ? uiText('scanningWorktrees', { count: progress }) : usage ? countText(usage.count) : scanning ? uiText('loading') : uiText('usageUnavailable')}
-        </span>
+        <span role="status">{statusText()}</span>
         {usage && <strong>{size(usage.bytes)}</strong>}
       </Collapsible.Trigger>
       <button type="button" className="worktree-refresh" aria-busy={scanning} aria-disabled={scanning}
         title={uiText('refreshStatistics')} aria-label={uiText('refreshStatistics')}
-        onClick={() => { if (!scanning) { receipts.current.clear(); setRevision(n => n + 1); } }}>
+        onClick={refresh}>
         {scanning ? <LoaderCircle className="spin" size={17} /> : <RefreshCw size={17} />}
       </button>
     </div>

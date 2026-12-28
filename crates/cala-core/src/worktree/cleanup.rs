@@ -818,15 +818,25 @@ mod tests {
         db.topics().set_archived(&topic.id, false)?;
         sweep(&db, &trees, &root, now + DAY_MS, 0).await?;
         assert!(tree.exists());
-        let measured = super::super::usage(&db, &root, |_| {})?;
+        let mut cache = super::super::DiskCache::default();
+        let measured = cache.usage(&db, &root, true, |_, _| Ok(()))?;
         assert_eq!(measured.count, 1);
         assert_eq!(measured.topics[0].id, topic.id);
         assert_eq!(measured.topics[0].bytes, measured.bytes);
         assert!(measured.bytes > 0);
+        let reused = cache.usage(&db, &root, true, |_, entries| {
+            assert_eq!(entries, 0);
+            Ok(())
+        })?;
+        assert_eq!(reused.bytes, measured.bytes);
+        cache.usage(&db, &root, false, |_, entries| {
+            assert!(entries > 0);
+            Ok(())
+        })?;
         db.topics().set_archived(&topic.id, true)?;
         sweep(&db, &trees, &root, now + 1000, 0).await?;
         assert!(!tree.exists());
-        let empty = super::super::usage(&db, &root, |_| {})?;
+        let empty = cache.usage(&db, &root, true, |_, _| Ok(()))?;
         assert_eq!((empty.count, empty.bytes), (0, 0));
         assert!(empty.topics.is_empty());
         assert!(git(&repo, &["stash", "list"]).await?.is_empty());

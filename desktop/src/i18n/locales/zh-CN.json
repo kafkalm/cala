@@ -1040,7 +1040,7 @@
   "worktreeDisk": "磁盘占用",
   "worktreeCount": "{count} 个工作树",
   "worktreeSingle": "{count} 个工作树",
-  "scanningWorktrees": "已统计 {count} 个工作树",
+  "scanningWorktrees": "已扫描 {count} 项",
   "worktreeBreakdown": "各 Topic 占用",
   "searchDiskTopics": "搜索 Topic 或项目",
   "noWorktrees": "暂无工作树",

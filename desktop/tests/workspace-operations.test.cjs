@@ -73,6 +73,10 @@ test('worktree usage and cleanup settings use the selected device', async () => 
   assert.ok(calls[1].url.endsWith('/v1/hosts/mini/git/worktrees'));
   assert.equal(calls[1].method,'PATCH');
   assert.deepEqual(JSON.parse(calls[1].body),{cleanup_minutes:0});
+  await run('worktreeUsage',{hostId:'mini',cached:true});
+  await run('worktreeUsage',{hostId:'mini',cached:true,poll:true});
+  assert.ok(calls[2].url.endsWith('/v1/hosts/mini/git/worktrees/usage?cached=true'));
+  assert.ok(calls[3].url.endsWith('/v1/hosts/mini/git/worktrees/usage?poll=true'));
 });
 
 test('new subscription login stays on the selected device until explicit save',async()=>{
