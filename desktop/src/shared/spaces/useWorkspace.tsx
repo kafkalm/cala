@@ -2,7 +2,7 @@ import { replyChange } from '../session/replyReview';
 import { RecentMap } from '../../ui/RecentMap';
 import { currentLocale, uiText } from '../../i18n';
 import { RaceSessionAction } from '../topics/RaceRound';
-import { pendingRaces, pickTopicSession, raceBoard } from '../topics/raceBoard';
+import { pendingRaces, pickTopicSession, raceBoard, sessionState } from '../topics/raceBoard';
 import { hasOpenTopicRace } from '../topics/raceDraft';
 import { useWorkspaceScroll } from './useWorkspaceScroll';
 import type { useWorkspaceRoute } from './useWorkspaceRoute';
@@ -49,7 +49,7 @@ import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 type Navigation = {
   Discussion: React.ComponentType<import('../topics/Criteria').DiscussionProps>;
   fullscreenClick?: (event: React.MouseEvent) => boolean;
-  topicFullscreen?: boolean;
+  sessionExpanded?: boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
   branchSheet?: boolean;
@@ -154,7 +154,7 @@ export function useWorkspace(
         },
     );
     setEmptyFullscreen(false);
-    setAttention((prev) => ({ visit: 0, expanded: prev.expanded || emptyFullscreen || undefined }));
+    focusSession(false, undefined, nav.sessionExpanded || emptyFullscreen);
     setActiveTask(createdKey);
     try {
       await host('run', { id: created.id, hostId: executionHost });
@@ -214,7 +214,7 @@ export function useWorkspace(
           select(target, attention = false) {
             relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
               ? [] : [activeTask, target.id];
-            focusSession(attention, attention ? target.attention?.request_id : undefined, focus.expanded, undefined, focus.chatOnly);
+            focusSession(attention, attention ? target.attention?.request_id : undefined, nav.sessionExpanded, undefined, focus.chatOnly);
             setActiveTask(target.id);
           },
         } : undefined,
@@ -246,12 +246,11 @@ export function useWorkspace(
   function openTopicFullscreen(topicId: string, trigger?: HTMLElement) {
     const item = topicsById.get(topicId);
     if (!item) return;
+    setLocationVisit(undefined);
     const { cardTasks } = cardProgress(item, tasksByTopic.get(topicId) || [], progress);
     const target = pickTopicSession(cardTasks, item.entry_task_id);
     if (target) {
-      const needsAttention = ['needs_input', 'waiting_for_approval', 'failed', 'interrupted'].includes(
-        target.attention?.manual ? 'needs_input' : target.status,
-      );
+      const needsAttention = sessionState(target) === 'attention';
       openTask(topicId, target.id, needsAttention, target.attention?.request_id, trigger, {
         expanded: true,
         chatOnly: true,
@@ -733,7 +732,7 @@ export function useWorkspace(
                 const position = visibleBoardRows.indexOf(card);
                 setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);
               }}
-              onOpenFullscreen={nav.topicFullscreen ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
+              onOpenFullscreen={nav.fullscreenClick ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
               onSources={() => setSourceTopic(item.id)}
               topic={item}
               api={host}
@@ -758,7 +757,7 @@ export function useWorkspace(
             openTask(card.id, task.id, true, task.attention?.request_id, trigger, { event })
           }
           onTask={(task, trigger, event, checks) => openTask(card.id, task.id, checks ? 'checks' : false, undefined, trigger, { event })}
-          onOpenFullscreen={nav.topicFullscreen ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
+          onOpenFullscreen={nav.fullscreenClick ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
           onAdd={(source) => {
             setForkSource(source);
             setExecutionHost(workspaceRef(card.id).hostId);
@@ -845,7 +844,7 @@ export function useWorkspace(
               const path = relatedHistory.current.at(-1) === activeTask ? relatedHistory.current : [activeTask];
               const index = path.indexOf(id);
               relatedHistory.current = index < 0 ? [...path, id] : path.slice(0, index + 1);
-              focusSession(false, undefined, focus.expanded, undefined, focus.chatOnly);
+              focusSession(false, undefined, nav.sessionExpanded, undefined, focus.chatOnly);
               setActiveTask(id);
             },
             onAdd: () => {
@@ -862,9 +861,9 @@ export function useWorkspace(
               setActiveTask(path.at(-1)!);
             } else {
               relatedHistory.current = [];
-              setEmptyFullscreen(false);
-              focusSession(false);
               sessionMotion(() => {
+                setEmptyFullscreen(false);
+                focusSession(false);
                 nav.returnToTopic?.(selected);
                 void poll();
                 setActiveTask('');
@@ -873,22 +872,26 @@ export function useWorkspace(
           },
         } satisfies SessionProps)
       : undefined;
-  useEffect(() => {
-    if (!focus.expanded || activeTask || !selected) return;
-    const existing = tasksByTopic.get(selected.id) || [];
-    const next = pickTopicSession(existing, selected.entry_task_id);
-    if (next) {
-      setEmptyFullscreen(false);
-      setActiveTask(next.id);
-    } else if (!emptyFullscreen) {
-      setEmptyFullscreen(true);
+  // Only a removed session should select a successor. Search and archive navigation
+  // also clear activeTask, but must leave the board in view.
+  const previousTask = useRef(activeTask);
+  useLayoutEffect(() => {
+    const previous = previousTask.current;
+    previousTask.current = activeTask;
+    if (!selected || activeTask || view !== 'KANBAN' || (emptyFullscreen && locationVisit)) {
+      if (emptyFullscreen) setEmptyFullscreen(false);
+      return;
     }
-  }, [focus.expanded, activeTask, emptyFullscreen, selected, tasksByTopic]);
-  useEffect(() => {
-    if (emptyFullscreen && !selected) setEmptyFullscreen(false);
-  }, [emptyFullscreen, selected]);
+    if (!emptyFullscreen && !(nav.sessionExpanded && previous && !index.tasksById.has(previous))) return;
+    const next = pickTopicSession(tasksByTopic.get(selected.id) || [], selected.entry_task_id);
+    setEmptyFullscreen(!next);
+    if (next) {
+      focusSession(false, undefined, true, undefined, true);
+      setActiveTask(next.id);
+    }
+  }, [activeTask, selected, view, locationVisit, emptyFullscreen, nav.sessionExpanded, index]);
   const topicRail = useMemo(() => {
-    if (!selected || (!selectedTask && !emptyFullscreen)) return undefined;
+    if (!nav.fullscreenClick || !selected || (!selectedTask && !emptyFullscreen)) return undefined;
     const { item, cardTasks } = cardProgress(selected, tasksByTopic.get(selected.id) || [], progress);
     const project = projectsById.get(item.project_id);
     const races = item.races || [];
@@ -917,14 +920,10 @@ export function useWorkspace(
         opts?: { attention?: boolean; compare?: boolean; checks?: boolean; chatOnly?: boolean },
       ) => {
         const mode = opts?.compare ? 'compare' : opts?.checks ? 'checks' : Boolean(opts?.attention);
-        openTask(
-          item.id,
-          target.id,
-          mode,
-          opts?.attention ? target.attention?.request_id : undefined,
-          undefined,
-          { expanded: true, chatOnly: opts?.chatOnly },
-        );
+        relatedHistory.current = [];
+        setAdoption(undefined);
+        focusSession(mode, opts?.attention ? target.attention?.request_id : undefined, true, undefined, opts?.chatOnly);
+        setActiveTask(target.id);
       },
       onAdd: (source?: import('../topics/TopicExecutionCard').ExecutionTask) => {
         setForkSource(source);

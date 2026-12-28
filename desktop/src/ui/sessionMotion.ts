@@ -13,7 +13,8 @@ export function sessionMotion(update:()=>void, kind:'open'|'close'|'resize'){
   const snapshot=(!layer || kind==='resize') && scope?.startViewTransition;
   const commit=()=>flushSync(update);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const panel=scope?.querySelector<HTMLElement>(':scope > .session-page');
+  const selector=layer ? '.topic-fullscreen-shell[data-fullscreen], .session-page' : ':scope > .session-page';
+  const panel=scope?.querySelector<HTMLElement>(selector);
   const closing=kind==='close';
   const start=closing && panel && cancelActive && !snapshot && !reduced
     ? getComputedStyle(panel).transform
@@ -36,7 +37,7 @@ export function sessionMotion(update:()=>void, kind:'open'|'close'|'resize'){
     return;
   }
   if(!closing || !panel)commit();
-  const slide=closing ? panel : kind==='open' ? scope.querySelector(':scope > .session-page') : undefined;
+  const slide=closing ? panel : kind==='open' ? scope.querySelector(selector) : undefined;
   if(!slide)return;
   const frames=closing ? [start,'translateX(100%)'] : ['translateX(100%)','translateX(0)'];
   const animation=slide.animate(frames.map(transform=>({transform})),{

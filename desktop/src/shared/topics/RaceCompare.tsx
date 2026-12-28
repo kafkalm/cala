@@ -46,9 +46,12 @@ export function useComparison({ session, view }: Pick<RacePageProps, 'session' |
   const [filter, setFilter] = useState('all');
   const focusTab = useRef(false);
   const { api, attentionVisit } = session;
-  useEffect(() => {
-    if (attentionVisit) setComparing(false);
-  }, [attentionVisit]);
+  // The same race remains mounted when the sidebar opens another view.
+  useLayoutEffect(() => {
+    if (view.compare) setComparing(true);
+    else if (attentionVisit || view.checks) setComparing(false);
+    if (view.checks) showDirectory(true);
+  }, [session.openLayout, attentionVisit, view.compare, view.checks]);
   function choose(i: number, chat = false) {
     const group = groups[i];
     if (!group?.length) return;

@@ -128,7 +128,7 @@ function DesktopSpace(
     route,
     receiveTasks: filePanels.receive,
     fullscreenClick: event => clickMatches('fullscreen', event),
-    topicFullscreen: true,
+    sessionExpanded,
     scroll: boardScroll,
     projectTrigger: '#project-scopes .project-row:is([aria-current=page],[data-current])',
     clientSettings: { bot_dictation: dictation },
@@ -197,7 +197,7 @@ function DesktopSpace(
       setAutoCollapsedRail(false);
     }
   }, [tightForTools]);
-  const railVisible = topicFullscreen && !raceComparing && railOpen && !autoCollapsedRail;
+  const railVisible = topicFullscreen && !raceComparing && (topicRail?.emptyFullscreen || (railOpen && !autoCollapsedRail));
   const railBadge = topicRail ? siblingRailStatus(topicRail.tasks, activeTask) : undefined;
   const toggleTopicRail = useCallback(() => {
     if (railVisible) {
