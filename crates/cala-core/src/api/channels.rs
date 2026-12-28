@@ -255,7 +255,6 @@ async fn save_feishu(app: &App, ch: &Channel) -> Result<()> {
         app.db.bind_feishu(&app.data, &Binding {
             project_id: ch.project.clone(),
             account: Some(ch.account.clone()),
-            space_id: None,
             kind: "chat".into(),
             target: ch.target.clone(),
         })?;

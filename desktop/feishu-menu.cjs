@@ -26,18 +26,16 @@ function installFeishuMenu() {
     try{
       const [snap,{bindings},spaces,{feishu}]=await Promise.all([api('/v1/snapshot?projects_only=true'),api('/v1/connectors/feishu/bindings'),api('/v1/spaces'),api('/v1/connection-catalog')]);
       const byId=new Map(spaces.map(s=>[s.id,s]));
-      const items=[...spaces.map(s=>({...s,kind:'base'})),...snap.projects.map(p=>({...p,kind:'chat',name:byId.get(p.space_id)?.name+' / '+p.name}))].map(p=>({label:p.name,submenu:[p.kind].flatMap(kind=>{
-        const binding=bindings.find(b=>b.kind===kind&&(kind==='base'?b.space_id:b.project_id)===p.id);
-        const label=kind==='chat'?uiText('projectGroup'):uiText('feishuBase');
+      const items=snap.projects.map(p=>{
+        const space=byId.get(p.space_id);
+        const name=space?.name+' / '+p.name;
+        const binding=bindings.find(b=>b.kind==='chat'&&b.project_id===p.id);
+        const label=uiText('projectGroup');
         const run=fn=>async()=>{try{await fn()}catch(e){dialog.showErrorBox(uiText('feishuAndLark'),e.message)}};
         const entries=[{label:uiText('bindFromClipboard',{target:label}),click:run(async()=>{
-          const value=clipboard.readText().trim();
-          const target=kind==='chat'?value:value.match(/^https:\/\/[\w-]+\.(?:feishu\.cn|larksuite\.com)\/base\/([a-zA-Z0-9]+)(?:[?#/].*)?$/)?.[1];
-          if(!target || (kind==='chat'&&!/^oc_[a-zA-Z0-9]+$/.test(target)))
-            throw Error(kind==='chat'?uiText('copyGroupId'):uiText('copyBase'));
-          const space=kind==='base'?p:byId.get(p.space_id);
-          const brand=kind==='base'?(value.includes('.larksuite.com/base/')?'lark':'feishu'):null;
-          const choices=feishu.filter(a=>(!brand||(a.brand||'feishu')===brand)&&(!space?.feishu_connections||space.feishu_connections.includes(a.id)));
+          const target=clipboard.readText().trim();
+          if(!/^oc_[a-zA-Z0-9]+$/.test(target))throw Error(uiText('copyGroupId'));
+          const choices=feishu.filter(a=>!space?.feishu_connections||space.feishu_connections.includes(a.id));
           if(!choices.length)throw Error(uiText('noConnectionEnabledInThisSpace'));
           let account=choices[0].id;
           if(choices.length>1){
@@ -45,12 +43,12 @@ function installFeishuMenu() {
             if(!response)return;
             account=choices[response-1].id;
           }
-          const {response}=await dialog.showMessageBox(win,{message:uiText('confirmBinding',{name:p.name,target:label}),detail:target,buttons:[uiText('cancelEdit'),uiText('bindTarget')],cancelId:0});
-          if(response===1)await api('/v1/connectors/feishu/bindings','POST',{[kind==='base'?'space_id':'project_id']:p.id,kind,target,account});
+          const {response}=await dialog.showMessageBox(win,{message:uiText('confirmBinding',{name,target:label}),detail:target,buttons:[uiText('cancelEdit'),uiText('bindTarget')],cancelId:0});
+          if(response===1)await api('/v1/connectors/feishu/bindings','POST',{project_id:p.id,kind:'chat',target,account});
         })}];
-        if(binding)entries.push({label:uiText('unlinkTarget',{target:label}),click:run(()=>api('/v1/connectors/feishu/bindings/'+encodeURIComponent(p.id)+'/'+kind,'DELETE'))});
-        return entries;
-      })}));
+        if(binding)entries.push({label:uiText('unlinkTarget',{target:label}),click:run(()=>api('/v1/connectors/feishu/bindings/'+encodeURIComponent(p.id)+'/chat','DELETE'))});
+        return {label:name,submenu:entries};
+      });
       Menu.buildFromTemplate(items).popup({window:win});
     }catch(e){dialog.showErrorBox(uiText('coreUnavailable'),e.message)}
   }

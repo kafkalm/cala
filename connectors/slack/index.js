@@ -52,7 +52,7 @@ async function poll(){
         await chat.show(channel,'error:'+item.id,card('请检查操作结果',err.message));
       }
     }
-    await syncBindings(chat,null,await chat.bindings(),await cala('/v1/snapshot'));
+    await syncBindings(chat,await chat.bindings(),await cala('/v1/snapshot'));
   }catch(err){console.error('Slack connector',err.message)}
   setTimeout(poll,2500);
 }

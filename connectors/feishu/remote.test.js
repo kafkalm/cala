@@ -11,7 +11,6 @@ import {clients} from './client.js';
 import {Chat} from './chat.js';
 import {configure} from './onboarding.js';
 import {botProfile,profileInterval,chatProfiles} from './profile.js';
-import {Base} from './base.js';
 import {openState} from './state.js';
 import {Personal} from './personal.js';
 import {syncBindings} from '../shared/sync.js';
@@ -36,7 +35,7 @@ test('Core installs only the selected connector without npm or node on PATH',asy
   await symlink(process.execPath,join(bin,'node'));
   const {dir,cala}=await start(t,{PATH:'',NODE_PATH:'',NVM_DIR:join(dirForNode,'nvm')});
   // Stop at credential validation before making any requests to Feishu.
-  await writeFile(join(dir,'feishu-account.json'),JSON.stringify({FEISHU_TENANT_KEY:'test',FEISHU_APP_ID:''}));
+  await writeFile(join(dir,'feishu-account.json'),JSON.stringify({direct_messages_granted:true,FEISHU_APP_ID:''}));
   const list='/v1/connectors/installations', install='/v1/connectors/feishu/install';
   assert.deepEqual(await cala(list),{feishu:false,slack:false});
   await assert.rejects(cala('/v1/connectors/unknown/install',{}),/Unknown connector/);
@@ -88,7 +87,7 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   assert.equal(snap.tasks.length,1);
   assert.equal(snap.topics[0].project_id,remote.id);
   assert.equal((await home.cala('/v1/snapshot')).tasks.length,0);
-  await syncBindings(chat,null,[binding],await home.cala('/v1/snapshot'));
+  await syncBindings(chat,[binding],await home.cala('/v1/snapshot'));
   const request=snap.requests[0], approval=msg('request:'+host+':'+request.id);
   await assert.rejects(chat.input('other','',approval,'bad',{op:'answer',response:{kind:'approval',action_id:'accept'}}));
   await chat.input(group,'',approval,'approve',{op:'answer',response:{kind:'approval',action_id:'accept'}});
@@ -97,16 +96,6 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   await chat.input(group,'next',null,'next');
   await chat.input(group,'',msg('draft:'+group+':next'),'save',{op:'save',host,project:remote.id});
   assert.equal((await executor.cala('/v1/snapshot')).tasks.length,1);
-  if(platform==='feishu'){
-    state.set('schema:base',{topics:'topics',tasks:'tasks'});
-    state.set('project-field:base',true);
-    const base=new Base(async(path,body)=>body?{record:{record_id:String(++n)}}:{record:{fields:{'标题':'Renamed'}}},home.cala,state);
-    const b={kind:'base',target:'base',project_id:anchor,space_id:'personal'};
-    await syncBindings(chat,base,[b],await home.cala('/v1/snapshot'));
-    const row=state.get('record:base:topics:'+host+':'+snap.topics[0].id);
-    await base.edited(b,{event_id:'edit',table_id:'topics',action_list:[{record_id:row.record,action:'record_edited'}]});
-    assert.equal((await executor.cala('/v1/snapshot')).topics[0].title,'Renamed');
-  }
 });
 
 test('connector hosting is local, setup responses omit Slack secrets, and disabled installations stay idle',async t=>{
@@ -170,7 +159,7 @@ test('a task created on the execution host publishes to a selected connection on
   const chat=new Chat(owner.cala,async()=>({message_id:String(++n)}),state,'fake');
   chat.connection={platform:'feishu',account};
   const snap=await owner.cala('/v1/snapshot');
-  await syncBindings(chat,null,[],snap);
+  await syncBindings(chat,[],snap);
   const ref=state.get('card:oc_fixture:topic:'+host+':'+topic.id);
   assert.ok(ref?.id);
   assert.equal(state.get('message:'+ref.id).host,host);
@@ -184,7 +173,7 @@ test('a task created on the execution host publishes to a selected connection on
   assert.deepEqual(new Set(bot.candidates(mixed.route,mixedBoard,'oc_fixture').map(p=>p.id)),new Set(['inspiration',project.id]));
   await executor.cala('/v1/topics',{project_id:project.id,title:'Should stay private'});
   const count=n;
-  await syncBindings(chat,null,await chat.bindings(),snap);
+  await syncBindings(chat,await chat.bindings(),snap);
   assert.equal(n,count);
   await owner.cala('/v1/connectors/feishu/bindings/inspiration/chat',undefined,'DELETE');
   await executor.cala('/v1/spaces/'+space.id,{connections:{feishu:[],slack:null}},'PATCH');
@@ -358,6 +347,13 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   assert.equal(previews.length,1);
   assert.equal(previews[0].path,'/ephemeral/v1/send');
   assert.equal(previews[0].body.open_id,'owner');
+  const dm={message_id:'dm',chat_id:'owner-chat',chat_type:'p2p'};
+  await bot.receive(dm,'fixture-home',await cala(account),'bot');
+  const direct=await until(bot.id(dm.message_id),r=>!r.pending);
+  await bot.poll(await cala(account));
+  assert.equal(previews[1].path,'/im/v1/messages?receive_id_type=open_id');
+  assert.equal(previews[1].body.receive_id,'owner');
+  assert.deepEqual(JSON.parse(previews[1].body.content),{text:direct.reply});
   const hold=await send('fixture-stream-stop',{feishu:{source:'user'}});
   assert.equal(hold.flow,first.flow);
   assert.deepEqual((await cala(requests+first.id,undefined,'DELETE')).stopped,[]);
@@ -392,7 +388,7 @@ test('project bot starts a real task once and only updates that chat card',async
   assert.equal(calls[0].path,'/im/v1/messages/first/reply');
   for(let i=0;i<100;i++){
     const current=await snap();
-    await syncBindings(chat,null,[],current);
+    await syncBindings(chat,[],current);
     await project.sync(route,current);
     if(calls.at(-1).body.content.includes('Fixture completed'))break;
     await new Promise(resolve=>setTimeout(resolve,60));

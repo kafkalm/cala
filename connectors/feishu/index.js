@@ -9,13 +9,12 @@ import {botProfile,chatProfiles} from './profile.js';
 import {openState} from './state.js';
 import {Chat} from './chat.js';
 import {messageInput} from './message-input.js';
-import {Base} from './base.js';
 import {Personal} from './personal.js';
 import {ProjectBot} from './project.js';
 import {userAuth} from './user-auth.js';
 
 const env=process.env;
-for(const name of ['FEISHU_APP_ID','FEISHU_APP_SECRET','FEISHU_TENANT_KEY','FEISHU_OWNER_OPEN_ID']){
+for(const name of ['FEISHU_APP_ID','FEISHU_APP_SECRET','FEISHU_OWNER_OPEN_ID']){
   if(!env[name])throw Error('Missing '+name);
 }
 mkdirSync(data,{recursive:true});
@@ -32,7 +31,7 @@ async function cala(path,body,method,key){
   if(path==='/v1/snapshot')result.projects=result.projects.filter(p=>!p.feishu_connections || p.feishu_connections.includes(account));
   return result;
 }
-const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID),base=new Base(feishu,cala,state,env.FEISHU_APP_ID);
+const chat=new Chat(cala,feishu,state,env.FEISHU_APP_ID);
 chat.connection={platform:'feishu',account};
 const owner=env.FEISHU_OWNER_OPEN_ID;
 const profile=botProfile(data,env.FEISHU_APP_ID,feishu),chats=chatProfiles(data,feishu);
@@ -45,21 +44,17 @@ async function drain(user,snap){
   for(let i=0;i<30;i++){
     const item=state.next();if(!item)return;
     const {kind,e,role}=JSON.parse(item.body);
-    if(kind!=='base'&&role!==route.role){
+    if(role!==route.role || (kind!=='message'&&kind!=='action')){
       state.mark(item.id,'stale');continue;
     }
     const group=e.chat_id||e.message?.chat_id||e.context?.open_chat_id;
     state.mark(item.id,'processing');
     try{
-      if(kind==='base'){
-        const {bindings}=await cala('/v1/connectors/feishu/bindings');
-        const b=bindings.find(b=>b.kind==='base'&&b.target===e.file_token);
-        if(b)await base.edited(b,e);
-      }else if(kind==='message'){
+      if(kind==='message'){
         const {text,resources}=messageInput(e.message,profile.id);
         if(role==='personal'){
           if(e.sender.sender_id.open_id===owner){
-            const info=await feishu('/im/v1/chats/'+encodeURIComponent(group)).catch(()=>null);
+            const info=e.message.chat_type==='group'?await feishu('/im/v1/chats/'+encodeURIComponent(group)).catch(()=>null):null;
             if(info?.name)chats.remember(group,info.name);
             await personal.receive(e.message,text.replace(/^\/ai\s+/,'').trim(),route,'bot',user,info);
           }
@@ -76,7 +71,7 @@ async function drain(user,snap){
 async function poll(){
   try{
     const config=await cala('/v1/connectors/feishu/bindings');
-    const {bindings,profile_requested_at}=config;
+    const {profile_requested_at}=config;
     void chats.refresh(config);
     route=config.route;
     chat.role=route.role;
@@ -92,10 +87,10 @@ async function poll(){
       await personal.poll(route,user);
       if(user)await personal.search(user,route,(await host('/v1/connectors/feishu/bindings')).bindings);
     }
-    const active=bindings.filter(b=>b.kind==='base');
-    if(route.role!=='personal'||active.length)
-      await syncBindings(chat,base,active,local||await cala('/v1/snapshot'));
-    if(route.role==='project')await project.sync(route,snap);
+    if(route.role==='project'){
+      await syncBindings(chat,[],local);
+      await project.sync(route,snap);
+    }
   }catch(err){console.error(feishu.brand,'worker',err.message)}
   setTimeout(poll,2500);
 }

@@ -28,7 +28,8 @@ export class Personal {
     const {state}=this;
     const id=this.id(m.message_id);
     if(state.command(id)||state.get('out:'+m.message_id))return;
-    const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',name:chat?.name,group:via==='bot'||chat?.chat_mode==='group'||chat?.chat_mode==='topic',
+    const group=via==='bot'?m.chat_type!=='p2p':chat?.chat_mode==='group'||chat?.chat_mode==='topic';
+    const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',name:chat?.name,group,
       via,visibility:route.visibility,text};
     if(text==='stop'&&via==='user'){
       if(!state.create(command))return;
@@ -95,8 +96,18 @@ export class Personal {
       const result=await this.cala(requests+r.id);
       if(result.pending)continue;
       if(!result.reply){this.state.advance(r.id,result.state==='idle'?'empty':result.state);continue}
-      await this.preview(r,result.reply,route,user);
+      if(r.via==='bot'&&!r.group)await this.directReply(r,result.reply);
+      else await this.preview(r,result.reply,route,user);
     }
+  }
+  async directReply(r,reply){
+    this.state.advance(r.id,'sending',{reply});
+    try{
+      const sent=await this.feishu('/im/v1/messages?receive_id_type=open_id',{
+        receive_id:this.owner,msg_type:'text',content:JSON.stringify({text:reply}),uuid:r.id});
+      if(!sent.message_id)throw Error('Missing receipt');
+      this.state.advance(r.id,'sent',{receipt:sent.message_id});
+    }catch(e){this.state.advance(r.id,e.code?'draft':'uncertain')}
   }
   async preview(r,reply,route,user){
     const {state,feishu,owner}=this;

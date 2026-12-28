@@ -9,7 +9,6 @@ import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 import {messageInput,quotedResources} from './message-input.js';
 import {Chat} from './chat.js';
-import {Base} from './base.js';
 import {openState} from './state.js';
 import {clients} from './client.js';
 
@@ -26,6 +25,7 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     const chat=new Chat(cala,async()=>({message_id:'msg'+ ++seq}),state);
     const group='oc_test', project='inspiration', route='/v1/connectors/feishu/bindings';
     await writeFile(join(dir,'feishu-account.json'),'{}');
+    await assert.rejects(cala(route,{kind:'base',target:'unused',project_id:project}),/Expected chat/);
     await chat.input(group,'',null,'choose',{op:'bind',project});
     const [binding]=(await cala(route)).bindings;
     const snapshot=()=>cala('/v1/snapshot');
@@ -48,43 +48,6 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     assert.deepEqual((await cala(route)).bindings,[]);
   }finally{host.kill();await exited;await rm(dir,{recursive:true,force:true})}
 });
-test('Base backfill, stable references, owned row import and optimistic rename',async()=>{
-  const state=openState(':memory:');
-  state.set('schema:base',{topics:'topics',tasks:'tasks'});
-  let seq=0;const calls=[],commands=[];
-  const feishu=async(path,body,method)=>{
-    calls.push([path,body,method]);
-    if(!body)return {record:{fields:{'标题':'新标题'}}};
-    return {record:{record_id:'rec'+ ++seq}};
-  };
-  const base=new Base(feishu,async(...args)=>{commands.push(args);return {id:'newtopic'}},state);
-  state.set('project-field:base',true);
-  const binding={target:'base',space_id:'s',project_id:'p'},snap={projects:[{id:'p',name:'P',space_id:'s'}],topics:[{project_id:'p',id:'t',title:'Title'}],tasks:[{id:'a',topic_id:'t',title:'Run',status:'running'}]};
-  await base.sync(binding,snap);await base.sync(binding,snap);
-  assert.equal(calls.length,2);assert.deepEqual(calls[1][1].fields.Topic,['rec1']);
-  const edit=record_id=>base.edited(binding,{table_id:'topics',action_list:[{action:'record_edited',record_id}]});
-  await edit('rec1');assert.deepEqual(commands[0],['/v1/topics/t',{project_id:'p',previous:'Title',title:'新标题'},'PATCH']);
-  await edit('external');await edit('external');
-  assert.equal(commands.filter(c=>c[0]==='/v1/topics').length,1);
-});
-
-test('Space Base includes its projects, preserves edited project and imports into Inspiration',async()=>{
-  const state=openState(':memory:');
-  state.set('schema:base',{topics:'topics',tasks:'tasks'});
-  state.set('project-field:base',true);
-  const writes=[],commands=[];
-  const base=new Base(async(path,body)=>{
-    if(!body)return {record:{fields:{'标题':'Renamed'}}};
-    writes.push(body.fields);return {record:{record_id:'row'+writes.length}};
-  },async(...args)=>{commands.push(args);return {id:'imported'}},state);
-  const binding={target:'base',space_id:'studio',project_id:'inbox'};
-  const projects=[{id:'inbox',name:'Inspiration',space_id:'studio'},{id:'tools',name:'Tools',space_id:'studio'},{id:'other',space_id:'personal'}];
-  await base.sync(binding,{projects,topics:projects.map(p=>({id:'t-'+p.id,project_id:p.id,title:p.id})),tasks:[]});
-  assert.deepEqual(writes.map(r=>r.Project),['Inspiration','Tools']);
-  await base.edited(binding,{table_id:'topics',action_list:['row2','fresh'].map(record_id=>({action:'record_edited',record_id}))});
-  assert.deepEqual(commands.map(c=>c[1].project_id),['tools','inbox']);
-});
-
 test('official SDK routes owner-only events and repeated deliveries enter the inbox once',async()=>{
   const {events}=await import('./events.js');
   const state=openState(':memory:');
@@ -127,23 +90,28 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
     const apiFor=()=>async(path,body)=>{
       if(path==='/application/v6/scopes'){
         if(fail)throw Error('temporarily unavailable');
-        return {scopes:Object.entries(manifest.scopes).flatMap(([type,items])=>items.map(scope_name=>({scope_name,scope_type:type,grant_status:1})))};
+        return {scopes:[...manifest.scopes.tenant,'application:application:patch'].map(scope_name=>({scope_name,scope_type:'tenant',grant_status:1}))};
       }
-      if(body?.callback){assert.equal(body.callback.callback_type,'websocket');assert.deepEqual(body.callback.subscribed_callbacks,['card.action.trigger']);patched=true;return {}}
+      if(body?.callback){
+        assert.equal(path,'/application/v7/applications/cli_test/config');
+        assert.deepEqual(body.event,{subscription_type:'websocket',add_events:manifest.events.items.tenant});
+        assert.deepEqual(body.callback,{callback_type:'websocket',add_callbacks:['card.action.trigger']});
+        patched=true;return {};
+      }
       if(path.includes('/applications/'))return {app:patched?{online_version_id:'v1',event:{subscription_type:'websocket',subscribed_events:manifest.events.items.tenant},callback:{callback_type:'websocket',subscribed_callbacks:manifest.callbacks.items}}:{}};
-      if(path.includes('/tenant/query'))return {tenant:{tenant_key:'ten'}};
       assert.fail(path);
     };
     await assert.rejects(configure(dir,{},register,apiFor),/temporarily unavailable/);
     fail=false;
     const account=await configure(dir,{},register,apiFor);
     assert.equal(account.FEISHU_OWNER_OPEN_ID,'ou_owner');
-    assert.equal(account.FEISHU_TENANT_KEY,'ten');
+    assert.equal(account.direct_messages_granted,true);
     if(process.platform!=='win32')assert.equal((await stat(join(dir,'feishu-account.json'))).mode&0o777,0o600);
     assert.ok(!(await readFile(join(dir,'feishu-status.json'),'utf8')).includes('test-secret'));
     await configure(dir,{},register,apiFor);assert.equal(calls,1);
-    assert.ok(manifest.scopes.tenant.includes('im:chat:read'));
-    assert.ok(!manifest.scopes.tenant.includes('im:message.group_msg'));
+    assert.deepEqual(manifest,{preset:false,scopes:{tenant:['application:application:self_manage','im:chat:read',
+      'im:message.group_at_msg:readonly','im:message.p2p_msg:readonly','im:message:send_as_bot']},
+      events:{items:{tenant:['im.message.receive_v1']}},callbacks:{items:['card.action.trigger']}});
     const upgrade=async opts=>{
       calls++;
       assert.equal(opts.appId,'cli_test');
@@ -158,6 +126,73 @@ test('QR setup provisions the manifest, keeps credentials on Host, resumes same 
     await configure(dir,{CALA_FEISHU_RADAR:'1'},upgrade,apiFor);
     assert.equal(calls,2);
   }finally{await rm(dir,{recursive:true,force:true})}
+});
+
+test('background restore keeps legacy bots online, reconnect upgrades the same bot for DMs',async t=>{
+  const {configure}=await import('./onboarding.js');
+  const dir=await mkdtemp(join(tmpdir(),'cala-direct-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const saved={FEISHU_TENANT_KEY:'tenant',FEISHU_APP_ID:'cli_existing',FEISHU_OWNER_OPEN_ID:'owner'};
+  await writeFile(join(dir,'feishu-account.json'),JSON.stringify(saved));
+  assert.deepEqual(await configure(dir,{CALA_FEISHU_RESTORE:'1'},assert.fail,assert.fail),saved);
+  const granted=['application:application:self_manage','im:chat:read','im:message.group_at_msg:readonly','im:message:send_as_bot'];
+  const register=async opts=>{
+    assert.equal(opts.appId,saved.FEISHU_APP_ID);
+    assert.deepEqual(opts.addons.scopes.tenant.filter(s=>!granted.includes(s)),['im:message.p2p_msg:readonly']);
+    granted.push('im:message.p2p_msg:readonly');
+    return {client_id:opts.appId};
+  };
+  const apiFor=()=>async path=>{
+    if(path==='/application/v6/scopes')return {scopes:granted.map(scope_name=>({scope_name,scope_type:'tenant',grant_status:1}))};
+    assert.equal(path,'/application/v6/applications/cli_existing?lang=zh_cn');
+    return {app:{online_version_id:'v1',event:{subscription_type:'websocket',subscribed_events:['im.message.receive_v1']},
+      callback:{callback_type:'websocket',subscribed_callbacks:['card.action.trigger']}}};
+  };
+  const upgraded=await configure(dir,{},register,apiFor);
+  assert.deepEqual(upgraded,{...saved,direct_messages_granted:true});
+  assert.deepEqual(await configure(dir,{},assert.fail,assert.fail),upgraded);
+});
+
+test('a saved bot can finish authorization when only the published version lists events',async t=>{
+  const {configure}=await import('./onboarding.js');
+  const dir=await mkdtemp(join(tmpdir(),'cala-existing-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'feishu-account.json'),JSON.stringify({FEISHU_APP_ID:'cli_existing'}));
+  let manifest,authorized=false,mode;
+  const register=async opts=>{
+    assert.equal(opts.appId,'cli_existing');
+    manifest=opts.addons;
+    assert.deepEqual(Object.keys(manifest.scopes),['tenant']);
+    return {client_id:opts.appId};
+  };
+  const apiFor=()=>async(path,body,method)=>{
+    if(path==='/application/v6/scopes'){
+      const scopes=Object.entries(manifest?.scopes||{}).flatMap(([scope_type,items])=>
+        items.map(scope_name=>({scope_type,scope_name,grant_status:1})));
+      return {scopes:scopes.filter(s=>authorized||s.scope_name!=='im:message:send_as_bot')};
+    }
+    if(path==='/application/v6/applications/cli_existing?lang=zh_cn')return {app:{online_version_id:'v1',event:mode?{subscription_type:mode}:undefined,
+      callback_info:{callback_type:'websocket',subscribed_callbacks:['card.action.trigger']}}};
+    if(path==='/application/v6/applications/cli_existing/app_versions/v1?lang=zh_cn')
+      return {app_version:{event_infos:[...manifest.events.items.tenant,'other.event'].map(event_type=>({event_type}))}};
+    assert.fail('unexpected request '+path);
+  };
+  await assert.rejects(configure(dir,{},register,apiFor),/im:message:send_as_bot/);
+  authorized=true;
+  mode='webhook';
+  await assert.rejects(configure(dir,{},assert.fail,apiFor),/长连接/);
+  mode=undefined;
+  const account=await configure(dir,{},assert.fail,apiFor);
+  assert.equal(account.direct_messages_granted,true);
+  assert.equal(account.FEISHU_TENANT_KEY,undefined);
+});
+
+test('Feishu permission failures show the API code and message instead of an object',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>url.includes('/auth/v3/')?
+    Response.json({tenant_access_token:'fixture',expire:3600}):
+    Response.json({code:99991672,msg:'Access denied: im:chat:read',error:{log_id:'opaque'}},{status:400}));
+  const {feishu}=clients({CALA_TOKEN:'fixture'});
+  await assert.rejects(feishu('/im/v1/chats/oc_test'),{code:99991672,message:'99991672 · Access denied: im:chat:read'});
 });
 
 test('Feishu preserves the original inline image and owner-quoted file',async()=>{
@@ -199,7 +234,6 @@ test('Lark grant and additional permissions stay on Lark after restart',async()=
     return async path=>{
       if(path==='/application/v6/scopes')return {scopes:Object.entries(manifest.scopes).flatMap(([scope_type,items])=>items.map(scope_name=>({scope_name,scope_type,grant_status:1})))};
       if(path.includes('/applications/'))return {app:{online_version_id:'v1',event:{subscription_type:'websocket',subscribed_events:manifest.events.items.tenant},callback:{callback_type:'websocket',subscribed_callbacks:manifest.callbacks.items}}};
-      if(path.includes('/tenant/query'))return {tenant:{tenant_key:'lark-tenant'}};
       assert.fail(path);
     };
   };
@@ -211,7 +245,7 @@ test('Lark grant and additional permissions stay on Lark after restart',async()=
       return {user_info:{open_id:'ou_owner'}};
     },apiFor),/飞书/);
     const account=await configure(dir,{FEISHU_BRAND:'lark'},register,apiFor);
-    assert.equal(account.FEISHU_TENANT_KEY,'lark-tenant');
+    assert.equal(account.direct_messages_granted,true);
     assert.deepEqual(await configure(dir,{},assert.fail,apiFor),account);
     const upgraded=await configure(dir,{CALA_FEISHU_RADAR:'1'},async opts=>{
       assert.equal(opts.appId,'cli_lark');
@@ -221,21 +255,18 @@ test('Lark grant and additional permissions stay on Lark after restart',async()=
   }finally{await rm(dir,{recursive:true,force:true})}
 });
 
-test('Feishu and Lark route tokens, messages, attachments and Base URLs independently',async t=>{
+test('Feishu and Lark route tokens, messages and attachments independently',async t=>{
   const requests=[];
   t.mock.method(globalThis,'fetch',async url=>{
     requests.push(url);
     if(url.includes('/resources/'))return new Response('file');
     return Response.json({tenant_access_token:'test',expire:3600,data:{}});
   });
-  for(const [brand,domain,other] of [['lark','larksuite.com','feishu.cn'],['feishu','feishu.cn','larksuite.com']]){
+  for(const [brand,domain] of [['lark','larksuite.com'],['feishu','feishu.cn']]){
     const {feishu}=clients({CALA_TOKEN:'fixture',FEISHU_BRAND:brand});
     await feishu('/im/v1/messages',{});
     await feishu.resource({message:'msg',key:'file',type:'file'});
     const base='https://open.'+domain+'/open-apis';
     assert.deepEqual(requests.splice(0),[base+'/auth/v3/tenant_access_token/internal',base+'/im/v1/messages',base+'/im/v1/messages/msg/resources/file?type=file']);
-    const chat=new Chat(async (_path,body)=>assert.equal(body.target,'Abc123'),feishu,openState(':memory:'));
-    await chat.attachBase('https://team.'+domain+'/base/Abc123?table=team','personal');
-    await assert.rejects(chat.attachBase('https://team.'+other+'/base/Abc123','personal'),/Base/);
   }
 });

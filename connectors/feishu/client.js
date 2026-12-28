@@ -11,7 +11,11 @@ export function clients(env, data) {
       body: body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(12000), redirect:'error'});
     const result = await res.json();
     if (result.state==='delivery_unknown'||result.state==='pending') throw Error('操作结果待确认，请在连接恢复后重试');
-    if (!res.ok || result.code) throw Object.assign(Error(result.error || result.msg || ('HTTP '+res.status)),{code:result.code});
+    if (!res.ok || result.code) {
+      const detail=[result.msg,result.error?.message,result.error].find(s=>typeof s==='string'&&s.trim());
+      const message=detail||('HTTP '+res.status);
+      throw Object.assign(Error(result.code?result.code+' · '+message:message),{code:result.code});
+    }
     return result;
   }
   const cala = (path,body,method=body===undefined?'GET':'POST',key) =>

@@ -38,12 +38,4 @@ export class Chat extends Conversation {
   unbind(project){return this.cala(bindings+'/'+encodeURIComponent(project)+'/chat',undefined,'DELETE')}
   async bindings(){return (await this.cala(bindings)).bindings}
   async bind(project,target){await this.cala(bindings,{kind:'chat',project_id:project,target})}
-  get supportsBase(){return true}
-  async attachBase(address,space_id){
-      const url=new URL(address);
-      const token=url.pathname.match(/^\/base\/([a-zA-Z0-9]+)\/?$/)?.[1];
-      const lark=this.feishu.brand==='lark';
-      if(!token||!url.hostname.endsWith(lark?'.larksuite.com':'.feishu.cn'))throw Error('请使用'+(lark?' Lark ':'飞书')+'的独立 Base 链接');
-      await this.cala(bindings,{kind:'base',space_id,target:token});
-  }
 }

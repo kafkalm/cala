@@ -11,7 +11,6 @@ export class SlackChat extends Conversation {
     try{source.url=(await this.client.chat.getPermalink({channel,message_ts:message})).permalink}catch{}
     return source;
   }
-  get supportsBase(){return false}
   async bindings(){return (await this.cala('/v1/connectors/slack/bindings?account='+encodeURIComponent(this.account))).bindings}
   unbind(project){return this.cala('/v1/connectors/slack/bindings/'+encodeURIComponent(project)+'?account='+encodeURIComponent(this.account),undefined,'DELETE')}
   bind(project_id,target){return this.cala('/v1/connectors/slack/bindings',{account:this.account,project_id,target})}

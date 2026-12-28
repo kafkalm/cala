@@ -616,7 +616,7 @@ Core 可以同时使用局域网、自建 Relay 和自建 HTTPS。持续连接�
 
 `PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。飞书和 Lark 允许一个群绑定多个项目，详见下文。Slack 仍然要求一个频道只绑定一个项目。同一执行机上的重复 Slack 外部绑定返回 409，多个执行机绑定同一频道时暂停投递。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
 
-Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
+Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
 
 ## Project Radar
 
@@ -689,12 +689,12 @@ Each Feishu or Lark row in `GET /v1/connection-catalog` and `GET /v1/workspace/c
 
 Chat bindings in `GET /v1/connectors/feishu/bindings`, `GET /v1/connector-channels` and `GET /v1/external-channels` include an optional `name`. Route details keep `projects[].groups` as chat IDs and include known names in `group_names` keyed by bound chat ID. The worker refreshes names in the background every ten minutes with the bot’s chat read permission. Failed lookups retain the previous name. Clients can display the ID until a name is available.
 
-POST to the detail endpoint to save a role. Both roles accept `visibility` of `private` (default) or `original`.
+POST to the detail endpoint to save a role. Both roles accept `visibility` of `private` (default) or `original`. Direct messages from the paired owner to a personal Bot always receive a private Bot reply, regardless of visibility. They use the app scope `im:message.p2p_msg:readonly` and require no user grant. Project Bots ignore direct messages.
 
 - `{"role":"personal","authorize":true,"replace_personal":true}` assigns the owner’s Cala Bot. Only one account per Core can hold this role. Replacing it atomically clears the old grant and resets the previous account to an empty project Bot. Without replacement a conflicting assignment returns 400. Set `authorize` to true for a new grant, false to disable it, or null/omit to keep it. Poll GET for status. Sending as the user requires a write grant and owner confirmation.
 - `{"role":"project","project_ids":[]}` selects zero or more eligible projects. This is the default role. Legacy channels and single-project routes retain their projects. Removing a project or switching to personal unbinds the affected groups for that account.
 
-`GET /v1/connectors/feishu/bindings` returns all bindings, optionally filtered by `account`. Each chat row identifies a unique `(project_id, kind, account, target)`. POST `/v1/connector-channels` with `{"host":"","space":"personal","project":"inspiration","platform":"feishu","account":"default","target":"oc_CHAT","action":"add"}` to enable a project Bot and append a group. Adding is the default with a target. A personal Bot returns 400. Use `remove` with the same fields to remove only that group and retain project membership. For paired devices the account host owns membership and the executor reconciles external bindings when read.
+`GET /v1/connectors/feishu/bindings` returns project chat bindings, optionally filtered by `account`. POST accepts `kind: "chat"`, `project_id`, `target` and optional `account`. Each chat row identifies a unique `(project_id, kind, account, target)`. POST `/v1/connector-channels` with `{"host":"","space":"personal","project":"inspiration","platform":"feishu","account":"default","target":"oc_CHAT","action":"add"}` to enable a project Bot and append a group. Adding is the default with a target. A personal Bot returns 400. Use `remove` with the same fields to remove only that group and retain project membership. For paired devices the account host owns membership and the executor reconciles external bindings when read.
 
 When a tenant member mentions a project Bot, only projects bound to that group on that Bot are candidates. An unbound group uses all available projects on the Bot. A single candidate starts immediately. With several candidates the worker asks the selected Agent to match the request and quoted context. On uncertainty only the sender may pick from the card (up to four buttons, otherwise a dropdown). Selection updates that card in place and never changes bindings. Replies to a task card continue its task in the original group.
 

@@ -1,8 +1,8 @@
 import {conflictingChannels} from './conversation.js';
 import {qualified} from './routes.js';
 
-// Only a deliberately mapped project can publish to a channel or its Space Base.
-export async function syncBindings(chat,base,bindings,local){
+// Only a deliberately mapped project can publish to a channel.
+export async function syncBindings(chat,bindings,local){
   const sources=new Map([['local',local]]);
   const direct=chat.connection?await chat.remoteChannels():[];
   const conflicts=conflictingChannels(bindings,direct);
@@ -12,7 +12,6 @@ export async function syncBindings(chat,base,bindings,local){
   }
   await Promise.all([...sources].map(async ([host,snapshot])=>{
     try{
-      const remote=host!=='local';
       snapshot??=await chat.routes.request(host,'snapshot');
       const cursorKey=qualified(host,'cursor');
       const page=await chat.routes.request(host,'events?after='+(chat.state.get(cursorKey)||0));
@@ -27,13 +26,7 @@ export async function syncBindings(chat,base,bindings,local){
       }
       for(const b of bindings){
         try{
-          if(b.kind==='chat'){
-            if(!conflicts.has(b.target) && local.projects.some(p=>p.id===b.project_id) && chat.routes.project(b.project_id,host))await chat.sync(b,snapshot,host);
-          }else if(!remote)await base.sync(b,local);
-          else for(const p of local.projects.filter(p=>p.space_id===b.space_id)){
-            const project=chat.routes.project(p.id,host);
-            if(project)await base.sync(b,snapshot,host,{project,anchor:p.id,name:p.name});
-          }
+          if(!conflicts.has(b.target) && local.projects.some(p=>p.id===b.project_id) && chat.routes.project(b.project_id,host))await chat.sync(b,snapshot,host);
         }catch(err){console.error('Connector binding',b.target,err.message)}
       }
     }catch(err){console.error('Executor sync',host,err.message)}

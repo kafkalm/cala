@@ -9,6 +9,7 @@ import {userAuth} from './user-auth.js';
 import {Personal} from './personal.js';
 import {ProjectBot} from './project.js';
 import {Chat} from './chat.js';
+import {messageInput} from './message-input.js';
 
 const env={FEISHU_APP_ID:'app',FEISHU_TENANT_KEY:'tenant',FEISHU_OWNER_OPEN_ID:'owner',FEISHU_APP_SECRET:'fixture'};
 const owner=env.FEISHU_OWNER_OPEN_ID;
@@ -47,6 +48,51 @@ test('only owner can mention the home bot; team members can address the project 
   header.event_type='card.action.trigger';
   await dispatcher.invoke({schema:'2.0',header,event:{operator:{open_id:'other'}}},{needCheck:false});
   assert.equal(state.next(),undefined);
+});
+
+test('only the owner can DM a personal bot, with no mention, profile lookup or user grant',async()=>{
+  const {bot,state,sent,results,out}=harness();
+  const config={role:'project',visibility:'original'};
+  const dispatcher=events(env,owner,{},state,()=>config);
+  const message={...source('direct','dm'),chat_type:'p2p',message_type:'text',content:JSON.stringify({text:'帮我看下进度'})};
+  const deliver=open_id=>dispatcher.invoke({schema:'2.0',
+    header:{app_id:'app',tenant_key:'tenant',event_id:'evt',event_type:'im.message.receive_v1'},
+    event:{sender:{sender_id:{open_id},sender_type:'user'},message}},{needCheck:false});
+  await deliver(owner);
+  assert.equal(state.next(),undefined);
+  config.role='personal';
+  await deliver('other');
+  assert.equal(state.next(),undefined);
+  await deliver(owner);
+  await deliver(owner);
+  const item=state.next();
+  const {e}=JSON.parse(item.body);
+  await bot.receive(e.message,messageInput(e.message).text,config,'bot');
+  state.mark(item.id,'done');
+  assert.equal(state.next(),undefined);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].text,'帮我看下进度');
+  results.set(sent[0].id,{reply:'已完成'});
+  await bot.poll(config);
+  await bot.poll(config);
+  assert.deepEqual(out,[{path:'/im/v1/messages?receive_id_type=open_id',body:{
+    receive_id:owner,msg_type:'text',content:JSON.stringify({text:'已完成'}),uuid:sent[0].id}}]);
+  assert.equal(state.command(sent[0].id).phase,'sent');
+});
+
+test('project messages use the app event tenant without reading company information',async()=>{
+  const state=openState(':memory:');
+  const dispatcher=events({FEISHU_APP_ID:'app'},owner,{id:'bot'},state,()=>({role:'project'}));
+  const deliver=(app_id,tenant_key,senderTenant)=>dispatcher.invoke({schema:'2.0',
+    header:{app_id,tenant_key,event_type:'im.message.receive_v1',event_id:'event'},
+    event:{sender:{sender_type:'user',sender_id:{open_id:'other'},tenant_key:senderTenant},
+      message:{...source('m'),message_type:'text',chat_type:'group',mentions:[{id:{open_id:'bot'}}]}}},{needCheck:false});
+  await deliver('other','tenant','tenant');
+  await deliver('app',undefined,undefined);
+  await deliver('app','tenant','outside');
+  assert.equal(state.next(),undefined);
+  await deliver('app','tenant','tenant');
+  assert.equal(state.next().id,'message:m');
 });
 
 test('reverse results, duplicate input, private preview, owner confirmation and receipt',async()=>{
@@ -247,6 +293,8 @@ test('managed Lark explicitly upgrades only missing permissions of the same app,
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(upgrades,1);
   assert.ok(active.includes('search:message'));
+  assert.ok(active.includes('im:message:readonly'));
+  assert.ok(!active.includes('im:message'));
   assert.ok(!active.includes('im:message.send_as_user'));
   assert.ok(scopes.includes('offline_access'));
   await auth({});

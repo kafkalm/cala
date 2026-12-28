@@ -29,7 +29,7 @@ export function userAuth(data,env,feishu,register=registerApp) {
     report('scan',{expires,qr:Array.from(modules.data).join(''),size:modules.size});
   }
   async function begin(send,signal) {
-    const scopes=(readScopes+(send?' '+sendScopes:'')).split(' ');
+    const scopes=[...readScopes.split(' '),...(send?sendScopes.split(' '):['im:message:readonly'])];
     if(env.CALA_FEISHU_MANAGED==='1'){
       const granted=async()=>{
         const {scopes:all}=await feishu('/application/v6/scopes');
@@ -63,7 +63,7 @@ export function userAuth(data,env,feishu,register=registerApp) {
     if(!token.access_token)throw Error('授权已取消或失效，请重新授权');
     if(device){
       const me=await feishu.user(token.access_token,'/authen/v1/user_info');
-      if(me.open_id!==env.FEISHU_OWNER_OPEN_ID||me.tenant_key!==env.FEISHU_TENANT_KEY)
+      if(me.open_id!==env.FEISHU_OWNER_OPEN_ID||(env.FEISHU_TENANT_KEY&&me.tenant_key!==env.FEISHU_TENANT_KEY))
         throw Error('请使用连接此机器人的本人账号');
     }
     const scopes=new Set((token.scope||current?.scope||'').split(' '));

@@ -540,7 +540,6 @@ mod tests {
                 account: Some(id.into()),
                 kind: "chat".into(),
                 target: chat.into(),
-                space_id: None,
             })
         };
         for id in ["default", "lark"] {

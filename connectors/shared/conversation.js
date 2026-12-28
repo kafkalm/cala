@@ -55,7 +55,7 @@ export class Conversation {
       if(project && project!==p)throw Error('请先在 Cala 解除原绑定');
       if(all.some(b=>b.kind==='chat'&&b.project_id===p&&b.target!==chat))throw Error('此项目已有群，请先在 Cala 解除绑定');
       await this.bind(p,chat);
-      return info('项目已绑定。@我发送目标即可新建 Topic。'+(this.supportsBase?'同步看板：@我 接入表格 <Base 链接>':''));
+      return info('项目已绑定。@我发送目标即可新建 Topic。');
     };
     if(action?.op==='bind')return bind(action.project);
     if(text==='解除绑定' && project){
@@ -99,10 +99,6 @@ export class Conversation {
       return send('tasks/'+selected.id+'/reply',{prompt:ref.reply});
     }
     if(action && !['run','stop','resume','answer'].includes(action.op))throw Error('未知操作');
-    if(this.supportsBase && text.startsWith('接入表格 ')){
-      await this.attachBase(text.slice(5).trim(),snap.projects.find(p=>p.id===project).space_id);
-      return info('已绑定此 Space 的多维表格，将同步空间内所有项目。');
-    }
     if(action?.op==='answer'||text.startsWith('回答 ')){
       if(!req)throw Error('请求已经处理或已失效');
       const response=action? action.response:answerText(req,text.slice(3));
