@@ -145,7 +145,14 @@
     background:rgb(255 255 255 / 72%);
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--status-cyan) 7%,transparent);
   }
-  :is(.execution-task[data-state=working],.stage-column[data-stage=EXECUTING] .execution-task[data-state=done]) :is(.session-toggle:hover,.session-git-more:is(:hover,:focus-visible)) {
+  :is(.execution-task[data-state=working],.stage-column[data-stage=EXECUTING] .execution-task[data-state=done])>.session-toggle {
+    border-color:color-mix(in srgb,var(--status-cyan) 12%,transparent);
+    background:color-mix(in srgb,var(--status-cyan) 4.5%,var(--card));
+  }
+  :is(.execution-task[data-state=working],.stage-column[data-stage=EXECUTING] .execution-task[data-state=done])>.session-toggle:is(:hover,:focus-visible) {
+    background:color-mix(in srgb,var(--status-cyan) 8.5%,var(--card));
+  }
+  :is(.execution-task[data-state=working],.stage-column[data-stage=EXECUTING] .execution-task[data-state=done]) .session-git-more:is(:hover,:focus-visible) {
     background:color-mix(in srgb,var(--status-cyan) 7.5%,transparent);
   }
 }

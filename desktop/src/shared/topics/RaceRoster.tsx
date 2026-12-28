@@ -122,7 +122,7 @@ function RacePreview({task,index,root,onTask}:{task:ExecutionTask;index:number;r
   const state=previewState(status);
   const preview=formatTaskPreview(task,state,task.attention?.title);
   const agent=raceAgentDescription(task);
-  const name=[task!==root&&task.title,agent.name,agent.model].filter(Boolean).join(' · ');
+  const name=[task!==root&&task.title,agent.name,agent.modelEffort].filter(Boolean).join(' · ');
   return <button type="button" className="race-preview" data-state={state} data-board-task={task.id}
     aria-label={[entryLabel(index),name,statusText(status),preview?.text].filter(Boolean).join(' · ')}
     onClick={e=>onTask(task,e.currentTarget,e)}>

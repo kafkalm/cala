@@ -133,7 +133,8 @@
 .ios-app .card-task-progress+.topic-project {max-width:calc(100% - 152px)}
 .ios-app .execution-heading .card-task-progress+.execution-title {padding-right:156px}
 .ios-app .session-tree {--row-height:44px}
-.ios-app .session-toggle {min-width:44px}
+.ios-app .session-toggle {min-height:44px;padding:10px 14px 10px 10px;gap:8px;font-size:var(--type-body)}
+.ios-app .session-toggle-count {height:22px;padding:0 8px}
 .ios-app .session-git-more {width:44px;height:44px;margin:0;align-items:start;padding-top:8px}
 .ios-app .git-actions button {min-height:44px}
 .ios-app .session-directory-trigger {min-height:44px}

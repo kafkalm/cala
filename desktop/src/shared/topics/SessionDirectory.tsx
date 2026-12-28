@@ -45,9 +45,9 @@ function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRac
   return tasks.map(task=>{
     const race=contestants.get(task.id);
     const parent=task.parent_task_id?parents.get(task.parent_task_id):!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
-    const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),task.session.model].filter(Boolean).join(' · ');
-    const name=taskHeading(task,race?.index,topic);
     const agent=agentDescription(task);
+    const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),agent.modelEffort].filter(Boolean).join(' · ');
+    const name=taskHeading(task,race?.index,topic);
     const text=[name,context,agent.title,task.title].join(' ').toLocaleLowerCase();
     return {task,name,context,agent,text,state:sessionState(task),rank:sessionRank(task)};
   }).sort((a,b)=>a.rank-b.rank);

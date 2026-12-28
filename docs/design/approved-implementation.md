@@ -17,6 +17,7 @@
 | 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
 | 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
 | 工作树清理与磁盘占用 | [桌面设置](proposals/worktree-cleanup/desktop.png) | 设置 → 设备 → 工作树。收起显示目录数量和总占用，展开按 Topic 汇总，可搜索、归档或撤销。 |
+| 看板子会话卡片 | [桌面深色（收起与展开）](proposals/topic-arena/subsession-card/desktop-dark.jpg) · [桌面浅色与 iOS 深色](proposals/topic-arena/subsession-card/desktop-light-ios.jpg) | 带子会话的任务卡采用上下双区形态：上区保留主会话标题、模型与推理强度、菜单、进展与自身耗时/用量，下区以 1px 细线附着占满卡宽的「子会话」展开条（分支图标、语义进度胶囊与右侧上下箭头，iOS 保持 44pt 触控高度）。展开区递归展示子会话树，尚无子会话时不显示空展开条。 |
 | 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
 | Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
 | 新建项目与 Token 统计 | [桌面](proposals/token-statistics/dashboard/desktop.png) · [iOS](proposals/token-statistics/dashboard/ios.png) · [操作与数据](proposals/token-statistics/design.md) | 桌面选择本地目录或从 URL 克隆。统计页直接展示四项汇总、用量趋势、分布和活跃日历。 |

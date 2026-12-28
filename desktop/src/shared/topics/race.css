@@ -197,7 +197,7 @@
   .race-mark[data-status=completed] .race-check {transition:stroke-dashoffset 200ms 80ms var(--qt-ease),opacity 100ms 80ms}
   .race-panel>[inert] {animation:race-detail-out 110ms ease-out forwards}
   .race-panel[data-moving] .execution-task-link:hover {background:transparent}
-  .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),
+  .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),.session-toggle,
       .execution-attention,.execution-task[data-child],.execution-task-title>.race-badge+span,.race-end) {
     animation:race-detail-in 180ms 145ms ease-out backwards;
   }

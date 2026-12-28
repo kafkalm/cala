@@ -3,7 +3,6 @@ import type {WorkspaceApi} from '../../api/workspace';
 import React, { useEffect, useState } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import {
-  Brain,
   GitMerge,
   ArrowUpRight,
   ChevronDown,
@@ -60,14 +59,16 @@ export function agentDescription(task: ExecutionTask) {
   const { agent, model, reasoning_effort, service_tier } = task.session.effective_config || task.session;
   const name = agentNames[agent] || agent;
   const effortName = [reasoning_effort && effortLabel(reasoning_effort), service_tier && service_tier !== 'default' && speedLabel(service_tier)].filter(Boolean).join(' ');
-  return { agent, name, model, effortName, title: [name, model, effortName].filter(Boolean).join(' · ') };
+  const modelEffort = [model && model !== 'default' ? model : '', effortName].filter(Boolean).join(' ');
+  return { agent, name, model, effortName, modelEffort, title: [name, modelEffort].filter(Boolean).join(' · ') };
 }
 
 export function raceAgentDescription(task: ExecutionTask) {
   const lead = agentDescription(task);
   const worker = task.worker_config;
-  const second = worker && [agentNames[worker.agent] || worker.agent, worker.model,
-    worker.reasoning_effort && effortLabel(worker.reasoning_effort),worker.service_tier && worker.service_tier !== 'default' && speedLabel(worker.service_tier)].filter(Boolean).join(' · ');
+  const workerEffort = worker && [worker.reasoning_effort && effortLabel(worker.reasoning_effort), worker.service_tier && worker.service_tier !== 'default' && speedLabel(worker.service_tier)].filter(Boolean).join(' ');
+  const workerModel = worker && [worker.model && worker.model !== 'default' ? worker.model : '', workerEffort].filter(Boolean).join(' ');
+  const second = worker && [agentNames[worker.agent] || worker.agent, workerModel].filter(Boolean).join(' · ');
   return { ...lead, second, full: [lead.title, second].filter(Boolean).join(' → ') };
 }
 
@@ -156,7 +157,6 @@ const builtins: Record<string, Builtin> = {
 
 // Only multi-task cards need per-task totals in addition to the Topic totals.
 export function TaskMetadata({ task, order }: { task: ExecutionTask; order: string[] }) {
-  const { effortName } = agentDescription(task);
   return (
     <span className="execution-metrics">
       {order.map((id) => {
@@ -172,12 +172,6 @@ export function TaskMetadata({ task, order }: { task: ExecutionTask; order: stri
           )
         );
       })}
-      {order.includes('agent') && effortName && (
-        <span className="execution-effort" title={t('reasoningEffort')}>
-          <Brain size={12} />
-          {effortName}
-        </span>
-      )}
     </span>
   );
 }
