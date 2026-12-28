@@ -111,7 +111,7 @@ fn archive_packs_only_large_commands_and_preserves_reads() -> Result<()> {
                 tail: true,
                 ..Default::default()
             })?)?,
-            db.tasks().history(&id, 0, 100)?,
+            db.read_history(&id, 0, 100, None)?,
             db.find_messages(&id, "done")?,
         ))
     };

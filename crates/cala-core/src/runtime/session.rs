@@ -326,8 +326,12 @@ async fn serve(
     } else {
         None
     };
+    let handoff = || {
+        let (app, task) = (app.clone(), task.clone());
+        tokio::task::spawn_blocking(move || app.db.handoff(&task))
+    };
     let mut history = if fork.is_none() {
-        app.db.tasks().handoff(&task)?
+        handoff().await??
     } else {
         None
     };
@@ -398,7 +402,7 @@ async fn serve(
                 && task_data.fork_from.is_some()
                 && error.is::<crate::agents::stdio::RpcRejected>() =>
         {
-            history = app.db.tasks().handoff(&task)?;
+            history = handoff().await??;
             rpc.open_thread(&sandbox, None, model).await?
         }
         result => result?,

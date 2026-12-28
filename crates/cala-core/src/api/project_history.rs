@@ -35,7 +35,7 @@ pub(super) async fn page(app: &Arc<App>, project: String, page: Page) -> Result<
             report(app.clone(), move |db| {
                 if let Some(ready) = page.ready {
                     let cursor = page.cursor.as_deref().map(str::parse).transpose()?;
-                    return db.tasks().history_preview(&project, ready.parse()?, cursor);
+                    return db.history_preview(&project, ready.parse()?, cursor);
                 }
                 db.read_report(|conn| linked(conn, &project, page))
             })

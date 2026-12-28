@@ -758,19 +758,22 @@ pub(super) async fn history(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
     Query(page): Query<HistoryPage>,
-) -> ApiResult {
-    if let Some(q) = page.q {
-        required(&q)?;
-        return Ok(Json(
-            report(app, move |db| db.find_messages(&id, &q)).await?,
-        ));
-    }
-    Ok(Json(app.db.tasks().read_history(
-        &id,
-        page.after.unwrap_or(0),
-        page.limit.unwrap_or(30),
-        page.before,
-    )?))
+) -> Result<Response, ApiError> {
+    Ok(report(app, move |db| {
+        let result = if let Some(q) = page.q {
+            required(&q)?;
+            db.find_messages(&id, &q)?
+        } else {
+            db.read_history(
+                &id,
+                page.after.unwrap_or(0),
+                page.limit.unwrap_or(30),
+                page.before,
+            )?
+        };
+        Ok(Json(result).into_response())
+    })
+    .await?)
 }
 
 #[derive(Deserialize)]

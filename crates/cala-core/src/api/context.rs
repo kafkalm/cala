@@ -14,7 +14,8 @@ pub(super) async fn breakdown(
     let Some(thread) = session.native_session_id else {
         return Ok(Json(Value::Null));
     };
-    let metrics = app.db.task_metrics(&id)?;
+    let task = id.clone();
+    let metrics = report(app.clone(), move |db| db.task_metrics(&task)).await?;
     let Some(used) = metrics["session"]["context_usage"]["used_tokens"]
         .as_u64()
         .filter(|n| *n > 0)
