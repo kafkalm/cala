@@ -245,3 +245,8 @@
 .branch-sheet .branch-picker {max-height:54dvh}
 .branch-sheet .branch-search input {font-size:1rem;line-height:var(--leading-title)}
 .branch-sheet button,.ios-app .branch-trigger {min-height:44px}
+.ios-app :is(.race-tools .combined-agent-trigger,.race-tools .discuss-first,.race-checks>button,.criteria-off,.check-filter select) {min-height:44px}
+.ios-app .topic-attach-actions {gap:6px}
+.ios-app .topic-attach-actions .topic-attach-button+.topic-attach-button {margin-inline-start:0}
+.ios-app .project-history .history-fields button,.ios-app .project-history .history-search input {min-height:44px}
+.ios-app .project-history .history-search input,.ios-app .history-copy textarea {font-size:16px}

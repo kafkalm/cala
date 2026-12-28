@@ -39,7 +39,7 @@ export const permissionLabel=(mode:string)=>({
 export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness',
   copilot:'GitHub Copilot',kimi:'Kimi Code',qwen:'Qwen Code',cline:'Cline',kilo:'Kilo Code',kiro:'Kiro',traecli:'TRAE CLI',codebuddy:'WorkBuddy Code',qoder:'Qoder',grok:'Grok Build',
   muse:'Muse Code',mimo:'MiMo Code',minimax:'MiniMax Code',zcode:'ZCode',hermes:'Hermes Agent',};
-type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[];model_catalog:boolean;steer:boolean}};
+type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{race_acceptance?:boolean;permission_modes:string[];model_catalog:boolean;steer:boolean}};
 
 type InstalledAgents={ids?:string[];names?:Record<string,string>;error?:string;retry?:()=>void};
 export function useInstalledAgents(api:WorkspaceApi,hostId:string,enabled=true){
@@ -115,7 +115,7 @@ function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promi
   return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,currentModel,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,openAbove=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,triggerContent,footer}:{currentModel?:AgentSelection;triggerContent?:React.ReactNode;footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;openAbove?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean|Catalog}){
+export function AgentPicker({value,currentModel,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,openAbove=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,triggerContent,footer,off}:{off?:()=>void;currentModel?:AgentSelection;triggerContent?:React.ReactNode;footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;openAbove?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean|Catalog}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
@@ -188,6 +188,7 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
       align={unified?"start":"center"} collisionPadding={12}>
     <Popover.Popup className={"combined-agent-panel base-popup"+(unified?" unified-agent-panel":"")} aria-label={label}
       initialFocus={type=>type==='touch'?false:search.current}>
+      {off&&<button type="button" className="criteria-off" onClick={()=>{off();setOpen(false)}}>{uiText('criteriaRemove')}</button>}
       {!installed?.ids?(installed?.error?<button type="button" title={installed.error} onClick={installed.retry}><RefreshCw size={15}/>{uiText('retry')}</button>:
         <span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loading')}</span>):
         !agents.length?<span className="agent-catalog-status" role="status">{uiText('noInstalledAgentsDetected')}</span>:

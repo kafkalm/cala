@@ -278,3 +278,33 @@
 
 .ios-app .session-latest {min-width:36px;height:36px;background:var(--glass-panel)}
 .ios-app .session-latest::before {content:"";position:absolute;inset:-4px;border-radius:inherit}
+
+.ios-app .mobile-layout:has(.race-discussion) :is(.cala-mobile-header,.cala-mobile-dock) {display:none}
+.ios-app .race-discussion .mobile-session-heading {grid-template-columns:44px minmax(0,1fr) 44px;gap:12px}
+.ios-app .race-discussion .mobile-session-context {margin-top:6px}
+.ios-app .race-discussion .mobile-session-context span:last-child {margin-inline-start:auto;flex:none}
+.ios-app .race-discussion .session-header {border-bottom:1px solid var(--seam)}
+.ios-app .race-discussion .session-transcript {gap:16px;padding-top:20px}
+.ios-app .race-discussion .chat-user {margin-bottom:0}
+.ios-app .race-discussion .discussion-open {font-size:var(--type-title)}
+.workspace-app.ios-app .discussion-sheet button.discussion-start:enabled {
+  background:var(--ios-blue);color:white;border-radius:14px
+}
+.ios-app .race-discussion .session-compose-wrap {padding:8px 4px 0}
+.ios-app .race-discussion .session-compose {gap:0}
+.ios-app .race-discussion .session-send-actions button {min-height:44px;min-width:44px;border-radius:50%}
+.ios-app .discussion-open {flex:none;justify-content:center;min-height:44px;border-radius:14px;margin:4px 4px 0;background:color-mix(in srgb,var(--ios-blue) 11%,var(--card));color:var(--ios-blue);font-weight:550}
+.ios-app .entry-sheet.base-dialog.discussion-sheet {
+  height:auto;max-height:min(80dvh,calc(var(--mobile-keyboard-height,100dvh) - 12px));max-width:100%;padding:8px 20px max(20px,env(safe-area-inset-bottom));
+  background:var(--card);color:var(--text-main);font-size:var(--type-title)
+}
+.discussion-sheet::before {content:"";height:5px;width:36px;border-radius:5px;background:var(--seam);align-self:center;flex:none}
+.ios-app .discussion-sheet>header {position:relative;justify-content:center;min-height:56px;margin:0;border-bottom:1px solid var(--seam)}
+.discussion-sheet h2 {font-size:var(--type-title);font-weight:600}
+.ios-app .discussion-sheet>header button {position:absolute;right:-8px;color:var(--ios-blue);padding:0 8px;width:auto;font-weight:550}
+.discussion-sheet .discussion-standards li {padding:14px 0}
+.discussion-sheet .discussion-standards li+li {border-top:1px solid var(--seam)}
+.discussion-roster {display:flex;gap:8px;align-items:center;font-size:var(--type-title);background:none;color:var(--text-main);border-top:1px solid var(--seam);min-height:58px;flex:none}
+.discussion-roster strong {margin-right:auto;font-weight:550}
+.ios-app .discussion-sheet .discussion-start {font-size:var(--type-title);margin-top:12px;min-height:50px;border-radius:14px;flex:none}
+.discussion-sheet .discussion-standards strong {display:none}

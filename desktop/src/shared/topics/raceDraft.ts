@@ -4,7 +4,9 @@ import {workspaceRef} from '../../api/workspaceSnapshot';
 
 export type RaceKind='individual'|'team'|'worker';
 export type RaceEntry={prompt?:string;agent:AgentSelection;worker:AgentSelection};
-export type Race={id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean;needs_decision?:boolean};
+export type CheckSummary={state:string;passed:number;version:string};
+export type Acceptance={total:number;checks:Record<string,CheckSummary>};
+export type Race={acceptance?:Acceptance;id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean;needs_decision?:boolean};
 
 export function entryLabel(index:number):string{
  const prefix=index<26?'':entryLabel(Math.floor(index/26)-1);

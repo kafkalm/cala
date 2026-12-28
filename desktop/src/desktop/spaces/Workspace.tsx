@@ -1,3 +1,4 @@
+import {DesktopDiscussion} from '../session/DesktopDiscussion';
 import { FeishuMenuDialog } from '../../shared/settings/ConnectDialog';
 import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
@@ -100,6 +101,7 @@ function DesktopSpace(
     filteredCards,
     projectSettings,
   } = useWorkspace(props, appearance, {
+    Discussion: DesktopDiscussion,
     route,
     receiveTasks: filePanels.receive,
     fullscreenClick: event => clickMatches('fullscreen', event),

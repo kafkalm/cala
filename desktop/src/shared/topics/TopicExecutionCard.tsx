@@ -30,7 +30,7 @@ export type ExecutionMetrics={
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
-export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent) => void;
+export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent, checks?: boolean) => void;
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
 function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:boolean;setOverflow:(value:boolean)=>void;nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){

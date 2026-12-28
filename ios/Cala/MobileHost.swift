@@ -371,7 +371,7 @@ final class MobileHost {
             }
         }
         let url = try await connectedEndpoint(primary)
-        let timeout: TimeInterval = path.hasPrefix("/v1/pairing/code") ? 60 : (path == "/v1/workspace/v2" ? 5 : 15)
+        let timeout: TimeInterval = path.hasSuffix("/race-criteria") ? 180 : (path.hasPrefix("/v1/pairing/code") ? 60 : (path == "/v1/workspace/v2" ? 5 : 15))
         let (data, response) = try await send(url, path: path, method: method, body: body["body"],
                                               token: primary.token, key: key, timeout: timeout)
         if response.statusCode == 401 && savedPairing()?.deviceID == primary.deviceID {

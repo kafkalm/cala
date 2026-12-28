@@ -6,6 +6,7 @@ import {AttachmentName,AttachmentThumbnail,focusBesideAttachment,pasteImages,use
 import {addAttachments,needsFile,type DraftAttachment} from '../../api/attachments';
 import {newId} from '../../ui/newId';
 type AttachmentProps={
+ history?:React.ReactNode;
  files:DraftAttachment[];
  onChange:(files:DraftAttachment[])=>void;
  onError:(message:string)=>void;
@@ -54,7 +55,7 @@ function TopicAttachment({name,files,file,notice,disabled,onRemove}:TopicAttachm
   <button type="button" disabled={disabled} aria-label={uiText('removePrefix')+name} onClick={e=>{focusBesideAttachment(e.currentTarget);onRemove()}}><X size={13}/></button>
  </div>;
 }
-export function CreationAttachments({files,onChange,onError,disabled=false,children}:AttachmentProps){
+export function CreationAttachments({history,files,onChange,onError,disabled=false,children}:AttachmentProps){
  const input=useRef<HTMLInputElement>(null);
  const tray=useAttachmentTray(files.length);
  const [tileKeys]=useState(()=>new WeakMap(files.map(item=>[item,newId()] as const)));
@@ -75,10 +76,12 @@ export function CreationAttachments({files,onChange,onError,disabled=false,child
      onRemove={()=>onChange(files.filter((_,n)=>n!==i))}/>)}
   </div>
   {children(event=>{if(!disabled)pasteImages(event,addFiles)})}
+  <div className="topic-attach-actions">
   <button type="button" className="topic-attach-button" aria-label={attachLabel} title={attachLabel}
     disabled={disabled||(files.length>=8&&!files.some(needsFile))} onClick={()=>input.current?.click()}>
    <Paperclip aria-hidden="true" size={16}/>
   </button>
+  {history}</div>
   <input hidden multiple type="file" ref={input} onChange={e=>{const added=Array.from(e.target.files||[]);e.target.value='';addFiles(added)}}/>
  </div>;
 }

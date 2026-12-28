@@ -9,7 +9,7 @@ import {DeviceProjects} from './DeviceProjects';
 import {RemoteConnect,type RemoteProject} from './RemoteConnect';
 import {DeviceInvite} from './DeviceInvite';
 import type {DeviceToolsProps} from './DeviceGit';
-import {DeviceExecution} from './DeviceExecution';
+import {DeviceExecution,type KeepAwake} from './DeviceExecution';
 import {RemoteAccess} from './RemoteAccess';
 import React,{useEffect,useState} from 'react';
 import {KeyRound,Monitor,Plus,RefreshCw} from 'lucide-react';
@@ -28,10 +28,11 @@ type DevicesPageProps = {
 export function DevicesPage({ api, openProject, spaceId, tools: Tools, PairingMark }: DevicesPageProps) {
   const hostControls=canManageDevices();
   const [peers,setPeers]=useState<Peer[]>([]),[hostId,setHostId]=useState('');
+  const [awake,setAwake]=useState<KeepAwake>();
   const [devices,setDevices]=useState<Device[]>([]),[pairing,setPairing]=useState(false);
   const [invite,setInvite]=useState<Pick<Peer,'host_id'|'name'>>();
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[revision,setRevision]=useState(0);
-  useEffect(()=>{if(!hostControls||busy)return;let active=true,timer:ReturnType<typeof setTimeout>;async function refreshPeers(){let delay=5000;try{const [result,incoming]=await Promise.all([api<{peers:Peer[]}>('peers'),api<{devices:Device[]}>('devices')]);if(active){setPeers(result.peers);setDevices(incoming.devices);
+  useEffect(()=>{if(!hostControls||busy)return;let active=true,timer:ReturnType<typeof setTimeout>;async function refreshPeers(){let delay=5000;try{const [result,incoming]=await Promise.all([api<{peers:Peer[]}>('peers'),api<{devices:Device[];keep_awake?:KeepAwake}>('devices')]);if(active){setPeers(result.peers);setDevices(incoming.devices);setAwake(incoming.keep_awake);
     setHostId(id=>result.peers.some(peer=>peer.host_id===id)||incoming.devices.some(device=>(device.host_id||('grant:'+device.id))===id)?id:'');
     if(result.peers.some(peer=>peer.state==='connecting'))delay=1000}}catch(e){if(active)setError(String(e))}finally{if(active)timer=setTimeout(refreshPeers,delay)}}void refreshPeers();return()=>{active=false;clearTimeout(timer)}},[api,revision,hostControls,busy]);
   async function perform(action:()=>Promise<void>){setBusy(true);setError('');try{await action()}finally{setRevision(v=>v+1);setBusy(false)}}
@@ -76,7 +77,10 @@ export function DevicesPage({ api, openProject, spaceId, tools: Tools, PairingMa
       {selected.outgoing&&<ConfirmAction key={hostId+'-out'} name={selected.name} label={uiText('unpairFromDevice')} busy={busy} confirm={()=>perform(async()=>{await api('removePeer',{id:hostId,grantId:selected.device_id});setHostId('')})}/>}{selected.grants.length>0&&<ConfirmAction key={hostId+'-in'} name={selected.name} label={uiText('revokeAccess')} busy={busy} confirm={()=>perform(async()=>{for(const id of selected.grants){await api('revokeDevice',{id});setDevices(rows=>rows.filter(device=>device.id!==id))}setHostId('')})}/>}</div></header>{remoteOnline&&<DeviceProjects key={hostId} api={api} hostId={hostId} spaceId={spaceId} openProject={openProject}/>}</section>}
     {(!hostId||remoteOnline)&&<>
       <Tools key={'tools-'+hostId} api={api} hostId={hostId}/>
-      <DeviceExecution key={hostId} api={api} hostId={hostId}/>
+      <DeviceExecution key={hostId} api={api} hostId={hostId}
+        awake={hostControls && !hostId && awake ? {...awake,busy,save:enabled=>perform(async()=>{
+          setAwake(await api<KeepAwake>('saveKeepAwake',{enabled}));
+        })} : undefined}/>
     </>}
     {error&&<p role="alert" className="settings-error">{error}</p>}
   </div>;

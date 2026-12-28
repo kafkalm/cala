@@ -1,3 +1,4 @@
+import {RaceChecks,checkState,checkText} from './RaceChecks';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Tabs } from '@base-ui/react/tabs';
 import { ChevronRight, LayoutGrid, Pin, Search, X } from 'lucide-react';
@@ -18,6 +19,7 @@ import type { ExecutionTask } from './TopicExecutionCard';
 export type RaceView = {
   round: BoardRace;
   compare?: boolean;
+  checks?: boolean;
   index: number;
   select: (task: ExecutionTask, attention?: boolean) => void;
   adopted: (id: string, origin: DOMRect) => void;
@@ -31,8 +33,10 @@ export type RacePageProps = {
 export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
   const { round, index, select } = view;
   const { groups } = round;
-  const [comparing, setComparing] = useState(view.compare || (startInComparison && !session.attentionVisit));
-  const [directory, showDirectory] = useState(false);
+  const [comparing, setComparing] = useState(view.compare || (!view.checks && startInComparison && !session.attentionVisit));
+  const [directory, showDirectory] = useState(!!view.checks);
+  const [condition,setCondition]=useState(view.checks&&round.race.acceptance&&round.race.roots.some(root=>checkState(round.race.acceptance!,root)!=='passed')?'pending':'all');
+  const scroll=useRef(0);
   const [pinned, pin] = useState<number | undefined>(groups.length > 3 || !startInComparison ? 0 : undefined);
   const [previous, setPrevious] = useState(index === 0 ? 1 : 0);
   const [query, search] = useState('');
@@ -59,7 +63,7 @@ export function useComparison({ session, view }: Pick<RacePageProps, 'session' |
   const pair = pinned == null ? [other, index].sort((a, b) => a - b) : [pinned, pinned === index ? other : index];
   return {
     ...view, session, comparing, setComparing, pair, pinned, pin, choose,
-    directory, showDirectory, query, search, filter, setFilter, focusTab, actions,
+    directory, showDirectory, condition,setCondition,scroll,query, search, filter, setFilter, focusTab, actions,
     activate(i: number) {
       if (i === index) return;
       setPrevious(index);
@@ -134,14 +138,19 @@ export function EntryDirectory({ state }: { state: Comparison }) {
     const attention = raceAttention(group);
     return [{ ...info, i, label: entryLabel(i), attention, status: raceStatus(group, attention) }];
   });
+  const {race}=state.round;
+  const {condition,setCondition,scroll}=state;
+  const {acceptance}=race;
   const matches = entries.filter(item =>
+    (!acceptance||condition==='all'||(condition==='pending'?checkState(acceptance,race.roots[item.i])!=='passed':checkState(acceptance,race.roots[item.i])===condition)) &&
     (filter === 'all' || (filter === 'needsYou' ? item.attention : item.status === 'completed')) &&
     (item.label + ' ' + item.full).toLowerCase().includes(query.trim().toLowerCase())
   );
   const count = entries.filter(item => item.attention).length;
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+    if(list.current&&scroll.current)list.current.scrollTop=scroll.current;
+    else list.current?.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
   }, [index]);
   return <div className="entry-directory">
     <label className="entry-search"><Search size={16}/>
@@ -155,13 +164,18 @@ export function EntryDirectory({ state }: { state: Comparison }) {
         </Tabs.Tab>)}
       </Tabs.List>
     </Tabs.Root>
-    <div className="entry-list" ref={list}>
+    {acceptance&&<label className="check-filter">{uiText('acceptance')}
+      <select value={condition} onChange={e=>setCondition(e.target.value)}>
+        <option value="all">{uiText('all')}</option><option value="pending">{uiText('review')}</option>
+        {['checking','passed','failed','review'].map(key=><option key={key} value={key}>{checkText(key)}</option>)}
+      </select></label>}
+    <div className="entry-list" ref={list} onScroll={e=>{scroll.current=e.currentTarget.scrollTop}}>
       {matches.map(({ i, agent, title, second, full, attention, status }) =>
         <button key={i} aria-current={i === index} title={full} onClick={() => choose(i)}>
           <RaceBadge status={status} index={i}/>
           <AgentIcon agent={agent} size={17}/>
           <span><strong>{title}</strong>{second && <small>→ {second}</small>}
-            {attention && <small className="entry-issue">{statusText(status)}</small>}</span>
+            {attention?<small className="entry-issue">{statusText(status)}</small>:acceptance&&<small>{checkText(checkState(acceptance,race.roots[i]))}</small>}</span>
           {pinned === i && <Pin size={14} fill="currentColor"/>}
         </button>)}
       {!matches.length && <p role="status">{uiText('noResults')}</p>}
@@ -211,6 +225,7 @@ function RaceColumn({ state, i, interaction }: { state: Comparison; i: number; i
         onClick={() => pin(isPinned ? undefined : i)}><Pin size={16} fill={isPinned ? 'currentColor' : 'none'}/></button>}
     </header>
     {chat.messages(chat.running)}
+    {chat.verified&&race.acceptance&&<RaceChecks race={race} index={i} api={session.api} hostId={session.hostId||''} feedback={chat.raceFeedback}/>}
     <footer>
       {attention && attention !== task && <button className="entry-issue" onClick={() => choose(i, true)}>
         {statusText(status)}<ChevronRight size={15}/>

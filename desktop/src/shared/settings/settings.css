@@ -188,6 +188,10 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 }
 .device-advanced .device-options .settings-row {min-height:46px;gap:10px;padding:8px 4px;flex-wrap:nowrap}
 .device-options .settings-row {scroll-margin-block-end:14px}
+.keep-awake {display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 4px;border-top:1px solid var(--seam)}
+.keep-awake>div {display:flex;align-items:center;margin-inline-end:auto}
+.keep-awake label {cursor:pointer}
+.keep-awake .mesh-info {color:var(--text-secondary)}
 .device-options .settings-identity {overflow-wrap:anywhere}
 .device-options .scanner-saved {color:var(--status-green)}
 .device-options [role=alert] {font-size:var(--type-control);overflow-wrap:anywhere;color:var(--text-danger)}
@@ -488,6 +492,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
   border:1px solid var(--seam);border-radius:15px;background:var(--card);
   color:var(--text-main);font-size:14px;line-height:1.45;box-shadow:0 6px 24px #0c223320;
 }
+.mesh-help:has(.keep-awake-hint) {width:max-content;max-width:min(400px,calc(100vw - 28px))}
 .mesh-help p {margin:0;color:var(--text-secondary);white-space:pre-line;text-wrap:pretty}
 .mesh-help:lang(zh) p {text-wrap:balance}
 .mesh-help strong {display:block;font-size:var(--type-title);font-weight:600}

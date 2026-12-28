@@ -1,3 +1,4 @@
+import {MobileDiscussion} from '../session/MobileDiscussion';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useKeyboard } from '../useKeyboard';
 import { Search } from 'lucide-react';
@@ -77,6 +78,7 @@ function IOSSpace(props: WorkspaceProps) {
     clearWorkspaceScroll,
     newTopic,
   } = useWorkspace(props, appearance, {
+    Discussion: MobileDiscussion,
     feedbackOnly: true,
     foldExecution: true,
     branchSheet: true,

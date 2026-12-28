@@ -47,6 +47,7 @@ import type { BotTarget } from '../bot/Surface';
 import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 
 type Navigation = {
+  Discussion: React.ComponentType<import('../topics/Criteria').DiscussionProps>;
   fullscreenClick?: (event: React.MouseEvent) => boolean;
   feedbackOnly?: boolean;
   foldExecution?: boolean;
@@ -107,13 +108,13 @@ export function useWorkspace(
   const [adoption, setAdoption] = useState<{ task: string; origin: DOMRect }>();
   const quickSubmission = useRef<{ project: string; prompt: string; key: string }>(null);
   const [focus, setAttention] =
-    useState<{ visit: number; match?: SearchHit; request?: string; compare?: boolean; expanded?: boolean }>({ visit: 0 });
+    useState<{ visit: number; match?: SearchHit; request?: string; compare?: boolean; checks?:boolean; expanded?: boolean }>({ visit: 0 });
   const { visit: attentionVisit, request: attentionRequest, compare } = focus;
-  function focusSession(attention: boolean | 'compare', request?: string, expanded?: boolean, match?: SearchHit) {
+  function focusSession(attention: boolean | 'compare' | 'checks', request?: string, expanded?: boolean, match?: SearchHit) {
     setAttention(({ visit }) => ({
       visit: attention === true ? visit + 1 : 0,
       match,
-      compare: attention === 'compare',
+      compare: attention === 'compare', checks: attention==='checks',
       expanded,
       request,
     }));
@@ -193,12 +194,12 @@ export function useWorkspace(
         setActiveTask(task);
       }
       return {
-        raceAction: (
-          <RaceSessionAction key={round.race.id} round={round} index={index}
+        raceAction: respond => (
+          <RaceSessionAction respond={round.groups[index][0].id===selectedTask.id?respond:undefined} key={round.race.id} round={round} index={index}
             hostId={executionHost} api={host} refresh={refresh} onAdopted={adopted} />
         ),
         raceView: round.groups[index][0].id === selectedTask.id ? {
-          round, index, adopted, compare,
+          round, index, adopted, compare, checks: focus.checks,
           select(target, attention = false) {
             relatedHistory.current = round.race.roots.includes(workspaceRef(target.id).id)
               ? [] : [activeTask, target.id];
@@ -213,7 +214,7 @@ export function useWorkspace(
   function openTask(
     topicId: string,
     taskId: string,
-    attention: boolean | 'compare' = false,
+    attention: boolean | 'compare' | 'checks' = false,
     requestId?: string,
     trigger?: HTMLElement,
     { event, match }: { event?: React.MouseEvent; match?: SearchHit } = {},
@@ -714,7 +715,7 @@ export function useWorkspace(
           onAttention={(task, trigger, event) =>
             openTask(card.id, task.id, true, task.attention?.request_id, trigger, { event })
           }
-          onTask={(task, trigger, event) => openTask(card.id, task.id, false, undefined, trigger, { event })}
+          onTask={(task, trigger, event, checks) => openTask(card.id, task.id, checks ? 'checks' : false, undefined, trigger, { event })}
           onAdd={(source) => {
             setForkSource(source);
             setExecutionHost(workspaceRef(card.id).hostId);
@@ -912,6 +913,8 @@ export function useWorkspace(
       )}
       {(editor === 'topic' || (editor === 'task' && selected)) && (
         <TopicCreateDialog
+          DiscussionView={nav.Discussion}
+          voiceSettings={()=>setView('VOICE_SETTINGS')}
           foldExecution={nav.foldExecution}
           branchSheet={nav.branchSheet}
           multiline={nav.multiline}
@@ -936,6 +939,11 @@ export function useWorkspace(
           }
           initialHost={executionHost}
           close={() => setEditor('')}
+          openExisting={(hostId,topic,task,project)=>{
+            const key=workspaceKey(hostId,project);
+            setScope(key);setView('KANBAN');nav.enterProject?.(key);
+            openTask(workspaceKey(hostId,topic),workspaceKey(hostId,task));
+          }}
           created={finishTopicCreation}
         />
       )}

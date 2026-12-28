@@ -78,25 +78,38 @@ function ControlFlow({ mesh }: { mesh: boolean }) {
   );
 }
 
-export function MeshInfo() {
+export function DeviceHelp({ label, anchor, children }: {
+  label: string;
+  anchor?: React.RefObject<HTMLElement | null>;
+  children: React.ReactNode;
+}) {
   return (
     <Popover.Root>
-      <Popover.Trigger type="button" className="mesh-info" aria-label={t('aboutMesh')}>
+      <Popover.Trigger type="button" className="mesh-info" aria-label={label}>
         <Info size={16} aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal container={document.querySelector('.workspace-app,.mobile-intro')}>
-        <Popover.Positioner className="base-positioner" side="top" sideOffset={6} collisionPadding={12}>
-          <Popover.Popup className="base-popup mesh-help" aria-label={t('aboutMesh')}>
-            <strong>{t('calaMesh')}</strong>
-            <ControlFlow mesh />
-            <p>{t('meshDescription')}</p>
-            <strong>{t('oneWayControl')}</strong>
-            <ControlFlow mesh={false} />
-            <p>{t('oneWayDescription')}</p>
+        <Popover.Positioner className="base-positioner" anchor={anchor}
+          side={anchor ? 'bottom' : 'top'} align={anchor ? 'start' : 'center'} sideOffset={6} collisionPadding={12}>
+          <Popover.Popup className="base-popup mesh-help" aria-label={label}>
+            {children}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+export function MeshInfo() {
+  return (
+    <DeviceHelp label={t('aboutMesh')}>
+      <strong>{t('calaMesh')}</strong>
+      <ControlFlow mesh />
+      <p>{t('meshDescription')}</p>
+      <strong>{t('oneWayControl')}</strong>
+      <ControlFlow mesh={false} />
+      <p>{t('oneWayDescription')}</p>
+    </DeviceHelp>
   );
 }
 

@@ -1,4 +1,5 @@
 import { missingFile, type FilePanel } from './filePanels';
+import { accepted, outstanding, reconcile, type PendingSend } from './delivery';
 import { newId } from '../../ui/newId';
 import { sendTurn } from './sendTurn';
 import { Tooltip } from '@base-ui/react/tooltip';
@@ -112,7 +113,7 @@ type RequestRow = { request: SessionRequestData; pending: boolean; receipt?: Cha
 export interface SessionProps {
   obscured?: boolean;
   visible: boolean;
-  raceAction?: React.ReactNode;
+  raceAction?: (respond:(text:string)=>void) => React.ReactNode;
   adoptionOrigin?: DOMRect;
   raceView?: import('../topics/RaceCompare').RaceView;
   sources?: React.ReactNode;
@@ -342,7 +343,11 @@ export function useSession(
   const [sideRequest, requestSide] = useState(() => sideBySide && (chat.turns.length || chat.draft) ? 1 : 0);
   const attachmentKey = scopedKey('attachments.' + cacheTask);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
-    () => draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]'),
+    () => {
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      return (pending && !pending.filesEdited ? pending.attachments : undefined) ??
+        draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]');
+    },
   );
   useEffect(() => {
     if (attachments.length) draftFiles.set(deliveryKey, attachments);
@@ -359,7 +364,7 @@ export function useSession(
       return;
     }
     setError('');
-    setAttachments(next);
+    editAttachments(next);
   }
 
   const { beforeLayout } = interaction;
@@ -480,21 +485,26 @@ export function useSession(
   }
   const draftKey = scopedKey('cala.session.draft.' + 'host.' + (hostId ? hostId + '.' : '') + task.id);
   const [unconfirmed, setUnconfirmed] = useState(() => Boolean(localStorage.getItem(deliveryKey)));
-  // A late receipt can arrive after the user has moved on to a new draft.
-  function pendingDraft(id: string) {
-    return JSON.stringify({ id, draft, files: attachments.map(({ name, id }) => ({ name, id })) });
-  }
-  function recordDelivery(pending: boolean, id = 'pending') {
+  const draftRevision = useRef(0);
+  function recordDelivery(pending?: PendingSend) {
     if (!samePairing()) return;
-    if (pending) localStorage.setItem(deliveryKey, pendingDraft(id));
+    if (pending) localStorage.setItem(deliveryKey, JSON.stringify(pending));
     else localStorage.removeItem(deliveryKey);
-    setUnconfirmed(pending);
+    setUnconfirmed(!!pending);
+  }
+  function editAttachments(files: DraftAttachment[]) {
+    const pending = outstanding(localStorage.getItem(deliveryKey));
+    if (pending && !pending.filesEdited) recordDelivery({ ...pending, filesEdited: true });
+    setAttachments(files);
   }
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
   function setDraft(value: string) {
+    draftRevision.current++;
     setDrafts((old) => ({ ...old, [draftKey]: value }));
     try {
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      if (pending && !pending.edited) recordDelivery({ ...pending, edited: true });
       if (value) localStorage.setItem(draftKey, value);
       else localStorage.removeItem(draftKey);
     } catch {
@@ -504,13 +514,13 @@ export function useSession(
   useEffect(() => {
     if (!visible || snapshotOnly || delivery || !unconfirmed) return;
     const saved = localStorage.getItem(deliveryKey);
-    if (!saved) return;
+    if (!saved || outstanding(saved)) return;
     const id = saved.startsWith('{') ? JSON.parse(saved).id : saved;
     let active = true;
     void deliveryStatus(apiRef.current, id, hostId).then(status => {
       if (!active || !samePairing() || localStorage.getItem(deliveryKey) !== saved || !status || status >= 500) return;
-      recordDelivery(false);
-      if (status < 300 && saved === pendingDraft(id) && (localStorage.getItem(draftKey) ?? '') === draft) {
+      recordDelivery();
+      if (status < 300 && saved === JSON.stringify({ id, draft, files: attachments.map(({ name, id }) => ({ name, id })) }) && (localStorage.getItem(draftKey) ?? '') === draft) {
         setDraft('');
         setAttachments(current => current === attachments ? [] : current);
         setError('');
@@ -741,6 +751,24 @@ export function useSession(
       savedRequests = key;
       void saveWorkspace(requestsKey, cacheable, pairing).catch(() => { savedRequests = undefined; });
     }
+    async function checkDelivery() {
+      if (deliveries.has(deliveryKey) || !samePairing()) return;
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      if (!pending) return;
+      const result = await reconcile(api, hostId, task.id, pending.key, pending.turn);
+      if (!result || cancelled || !samePairing()) return;
+      const current = outstanding(localStorage.getItem(deliveryKey));
+      if (!current || current.key !== pending.key) return;
+      if (result.error && (current.edited || current.filesEdited)) {
+        queue.add({ task: task.id, topic: topic.id, hostId, prompt: current.prompt,
+          attachments: current.attachments, error: result.error });
+      }
+      recordDelivery();
+      setError(result.error);
+      // Text and attachments can be edited independently while offline.
+      if (!current.edited && (!result.error || current.filesEdited)) setDraft('');
+      if (!current.filesEdited) setAttachments(result.error && !current.edited ? current.attachments : []);
+    }
     let polling = false,
       again = false;
     async function poll() {
@@ -760,6 +788,7 @@ export function useSession(
           received = true;
           receiveRequests(items);
         });
+        if (!cancelled) await checkDelivery();
         // Older hosts only expose approvals on their dedicated endpoint.
         if (!received && !cancelled)
           receiveRequests((await api<{ requests: SessionRequestData[] }>('requests', { id: task.id })).requests);
@@ -896,6 +925,7 @@ export function useSession(
   }, [delivery]);
   async function deliver() {
     const prompt = draft;
+    const revision = draftRevision.current;
     try {
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
@@ -908,29 +938,34 @@ export function useSession(
           ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session.active_turn_id
           : undefined;
         if (!samePairing()) return;
-        const idempotencyKey = newId();
-        recordDelivery(true, idempotencyKey);
+        async function write(op: 'reply' | 'steer', expected_turn_id?: string) {
+          const key = newId();
+          try {
+            recordDelivery({ key, prompt, attachments: uploaded, turn: expected_turn_id, edited: revision !== draftRevision.current });
+          } catch {
+            throw Error(uiText('draftSaveFailed'));
+          }
+          const result = await api<{id?: string; status?: string; turnId?: string}>(op, {
+            ...message, expected_turn_id, expected_idle: true, idempotencyKey: key,
+          });
+          if (!accepted(result, task.id, expected_turn_id)) throw Error(uiText('deliveryUnknown'));
+        }
         await sendTurn(turn, {
-          steer: expected_turn_id => api('steer', { ...message, expected_turn_id, idempotencyKey }),
-          reply: () => {
-            // A rejected steer and its idle fallback are distinct operations.
-            const key = turn ? newId() : idempotencyKey;
-            if (turn) recordDelivery(true, key);
-            return api('reply', { ...message, expected_idle: true, idempotencyKey: key });
-          },
+          steer: expected_turn_id => write('steer', expected_turn_id),
+          reply: () => write('reply'),
           enqueue,
           samePairing,
           workspaceError,
         });
       }
       if (!samePairing()) return;
-      recordDelivery(false);
-      if ((localStorage.getItem(draftKey) ?? '') === draft) setDraft('');
+      recordDelivery();
+      if (revision === draftRevision.current && (localStorage.getItem(draftKey) ?? '') === draft) setDraft('');
       offlineDrafts()?.removeItem(attachmentKey);
       draftFiles.delete(deliveryKey);
     } catch (e) {
       const message = workspaceError(e);
-      if (/^HTTP 4/.test(message)) recordDelivery(false);
+      if (/^HTTP 4/.test(message)) recordDelivery();
       if (message.startsWith('HTTP 409') && samePairing()) await refresh();
       return prompt.trim() === '/compact' ? compactError(message) : message;
     }
@@ -1384,7 +1419,7 @@ export function useSession(
       !snapshotOnly &&
       !inactive && (
         <div className="session-compose-wrap">
-          {verified && raceAction}
+          {verified && raceAction?.(raceFeedback)}
           {unconfirmed && !busy && (
             <div role="status" className="session-queue">
               {uiText('previousDeliveryIsUnconfirmed')}
@@ -1392,7 +1427,7 @@ export function useSession(
                 type="button"
                 disabled={!verified}
                 onClick={(event) => {
-                  recordDelivery(false);
+                  recordDelivery();
                   setError('');
                   if (interaction.focusOnSend || event.detail === 0)
                     composer.current?.focus({ preventScroll: true });
@@ -1420,7 +1455,7 @@ export function useSession(
                     aria-label={uiText('restoreQueuedMessage')}
                     onClick={() => {
                       setDraft([draft, m.prompt].filter(Boolean).join('\n'));
-                      setAttachments((list) => [...list, ...(m.attachments || [])]);
+                      editAttachments([...attachments, ...(m.attachments || [])]);
                       queue.remove(m.id);
                     }}
                   >
@@ -1476,7 +1511,7 @@ export function useSession(
                       onClick={(e) => {
                         if (i === attachments.length - 1) focusBesideAttachment(e.currentTarget);
                         if (error === uiText('upTo8Attachments8MiBEach')) setError('');
-                        setAttachments((list) => list.filter((_, n) => n !== i));
+                        editAttachments(attachments.filter((_, n) => n !== i));
                       }}
                     >
                       <X size={13} />
@@ -1630,6 +1665,10 @@ export function useSession(
     );
   }
 
+  function raceFeedback(text:string){
+    setDraft([draft,text].filter(Boolean).join('\n\n'));
+    requestAnimationFrame(()=>composer.current?.focus());
+  }
   const metadata = (
     <>
       {!snapshotOnly && sources}
@@ -1638,6 +1677,7 @@ export function useSession(
   );
   const image = visible && picture && <SessionImageDialog image={picture} closed={() => setPicture(undefined)} />;
   return {
+    raceFeedback,
     reminderLabel: uiText(replyAction(task, !!change && !!change.dismissed)),
     needsReply: !!change && !!change.dismissed,
     toggleReview: change ? toggleReview : undefined,
