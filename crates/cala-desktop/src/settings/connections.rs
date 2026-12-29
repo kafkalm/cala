@@ -7,6 +7,7 @@ pub(super) use bots::{Avatar, bot_identity};
 #[derive(Default)]
 pub(super) struct Connections {
     routes: routes::Routes,
+    link_focus: Option<FocusHandle>,
     dialog: Option<Connect>,
     collapsed: HashSet<String>,
     profile_attempts: u8,
@@ -37,6 +38,8 @@ pub(super) fn brand_logo(service: &str, size: f32, cx: &App) -> impl IntoElement
     thread_local! {static LOGOS:RefCell<HashMap<&'static str,Arc<RenderImage>>>=RefCell::new(HashMap::new());}
     let (path, format) = match service {
         "slack" => ("slack.svg", ImageFormat::Svg),
+        "puffin" => ("puffin.svg", ImageFormat::Svg),
+        "puffin-dark" => ("puffin-dark.svg", ImageFormat::Svg),
         "gmail" | "x-mail" => ("gmail.svg", ImageFormat::Svg),
         _ => ("feishu.png", ImageFormat::Png),
     };
@@ -91,6 +94,10 @@ fn status(item: &Value, feishu: bool) -> &'static str {
 impl Cala {
     pub(super) fn connections_data(&mut self, w: &mut Window, cx: &mut Cx) {
         self.preferences.connections.profile_attempts = 0;
+        self.preferences
+            .connections
+            .link_focus
+            .get_or_insert_with(|| cx.focus_handle());
         self.load("extensions", &self.setting_path("extensions"), w, cx);
         self.connection_catalog(w, cx)
     }
@@ -393,8 +400,9 @@ impl Cala {
                 .rounded(px(7.))
                 .px(px(10.))
                 .hover(move |v| v.bg(c.selected))
-                .child(brand_logo("feishu", 20., cx))
-                .child(label(brand_name(key), 14., c.text)),
+                .aria_label(brand_name(key))
+                .child(brand_logo("feishu", 18., cx))
+                .child(label(brand_name(key), 12., c.text)),
             )
         }
         view
@@ -608,7 +616,12 @@ impl Cala {
                         .child(label(rows.len().to_string(), 12., c.sub))
                     }),
                 )
-                .child(self.software_info(service, purpose, String::new(), cx))
+                .child(div().ml(px(-4.)).child(self.software_info(
+                    service,
+                    purpose,
+                    String::new(),
+                    cx,
+                )))
                 .child(spacer());
             if !extensions.s("error").is_empty() {
                 head = head.child(button(
@@ -652,19 +665,21 @@ impl Cala {
                         })
                         .h(px(32.))
                         .aria_label(format!("{} · {name}", tr("addRobot")))
-                        .px(px(9.))
+                        .px(px(10.))
+                        .min_w(px(110.))
+                        .shadow_sm()
                         .mr(px(10.))
                         .border_1()
                         .border_color(c.seam)
                         .rounded(px(8.))
-                        .gap(px(5.))
+                        .gap(px(6.))
                         .when(feishu && self.panel == Some(Panel::Brand), |v| {
                             v.bg(c.selected)
                         })
                         .hover(move |v| v.bg(c.selected))
                         .child(icon("plus", 15., c.text))
-                        .child(strong(tr("addRobot"), 13., c.text))
-                        .when(feishu, |v| v.child(icon("chevron-down", 14., c.sub))),
+                        .child(strong(tr("addRobot"), 12., c.text))
+                        .when(feishu, |v| v.child(icon("chevron-down", 14., c.text))),
                     )
                 }
                 if ext.yes("installed") {
@@ -703,6 +718,8 @@ impl Cala {
                 }
             }
             let mut card = box_view(c)
+                .rounded(px(15.))
+                .when(!c.dark, |v| v.shadow_sm())
                 .id(service)
                 .child(head)
                 .children(self.software_error(service, ext));

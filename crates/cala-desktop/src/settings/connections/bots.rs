@@ -325,15 +325,20 @@ impl Cala {
 
     pub(super) fn bot_sections(&self, rows: &[Value], usable: bool, cx: &Cx) -> Div {
         let c = self.colors;
-        let mut body = col().gap(px(12.)).px(px(18.)).pb(px(14.));
+        let mut body = col().gap(px(20.)).px(px(20.)).pt(px(8.)).pb(px(18.));
         let mut head = row()
             .gap(px(8.))
-            .child(icon("puffin", 18., c.accent))
-            .child(strong(tr("calaBot"), 14., c.text))
+            .child(brand_logo(
+                if c.dark { "puffin-dark" } else { "puffin" },
+                18.,
+                cx,
+            ))
+            .child(strong(tr("calaBot"), 13., c.text).font_weight(FontWeight::SEMIBOLD))
             .child(
-                label(tr("personalOnly"), 11., c.accent)
-                    .px(px(7.))
-                    .py(px(3.))
+                strong(tr("personalOnly"), 11., c.accent)
+                    .line_height(px(16.))
+                    .px(px(8.))
+                    .py(px(2.))
                     .rounded_full()
                     .bg(c.accent.opacity(0.12)),
             );
@@ -352,20 +357,44 @@ impl Cala {
                     .children(self.route_error(bot.s("id"))),
             );
         } else if usable {
+            let open = self.panel == Some(Panel::Destination("bot-link"));
             head = head.child(spacer()).child(
-                trigger("link", cx, |a, w, cx| a.bot_menu("bot-link", "", w, cx))
-                    .h(px(32.))
-                    .px(px(10.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(c.seam)
-                    .gap(px(6.))
-                    .hover(move |s| s.bg(c.weak))
-                    .child(icon("plus", 14., c.text))
-                    .child(strong(tr("linkBot"), 13., c.text))
-                    .child(icon("chevron-down", 13., c.sub)),
+                trigger("link", cx, |a, w, cx| {
+                    if let Some(focus) = &a.preferences.connections.link_focus {
+                        focus.focus(w, cx)
+                    }
+                    // Destination anchors at bottom left. Align the link menu with the trailing edge.
+                    let width = menus::link_width(a.data("connection-catalog")["feishu"].items());
+                    let trigger = &mut a.popup.trigger;
+                    trigger.origin.x += trigger.size.width - px(width);
+                    trigger.origin.y += px(1.);
+                    a.bot_menu("bot-link", "", w, cx)
+                })
+                .aria_label(tr("linkBot"))
+                .aria_expanded(open)
+                .when_some(
+                    self.preferences.connections.link_focus.as_ref(),
+                    |v, focus| v.track_focus(focus),
+                )
+                .bg(c.card)
+                .shadow_sm()
+                .focus_visible(move |s| s.shadow(c.focus_outline()))
+                .h(px(32.))
+                .px(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(c.seam)
+                .gap(px(6.))
+                .hover(move |s| s.bg(c.weak))
+                .when(open, |v| {
+                    v.bg(c.text.opacity(0.06))
+                        .border_color(c.text.opacity(0.22))
+                })
+                .child(icon("plus", 14., c.text))
+                .child(strong(tr("linkBot"), 12., c.text))
+                .child(icon("chevron-down", 13., c.text)),
             );
-            body = body.child(home.child(head));
+            body = body.child(home.py(px(14.)).border_dashed().child(head));
         }
         if rows.is_empty() {
             return body;

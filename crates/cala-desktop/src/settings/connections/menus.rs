@@ -1,6 +1,10 @@
 use super::*;
 use routes::{personal, role_patch};
 
+pub(super) fn link_width(rows: &[Value]) -> f32 {
+    if rows.is_empty() { 172. } else { 280. }
+}
+
 fn group_info<'a>(prefs: &'a Preferences, id: &str) -> (usize, &'a str, &'a str) {
     if let Some(group) = prefs.group_of.get(id) {
         for groups in prefs.groups.values() {
@@ -41,7 +45,11 @@ impl Cala {
         let rows = self.data("connection-catalog")["feishu"].items();
         let mut menu = popup(
             "feishu-menu",
-            if kind == "bot-projects" { 356. } else { 288. },
+            match kind {
+                "bot-projects" => 356.,
+                "bot-link" => link_width(rows),
+                _ => 280.,
+            },
             c,
         )
         .gap(px(6.));
@@ -83,6 +91,11 @@ impl Cala {
                 );
         }
         if kind == "bot-link" {
+            menu = menu
+                .p(px(6.))
+                .gap(px(2.))
+                .rounded(px(12.))
+                .border_color(c.seam);
             let mut list = col().id("link-bots").max_h(px(260.)).overflow_y_scroll();
             for (i, bot) in rows.iter().enumerate() {
                 let key = bot.s("id").to_string();
@@ -104,19 +117,24 @@ impl Cala {
                 menu = menu.child(list).child(separator(c))
             }
             for brand in ["feishu", "lark"] {
-                menu = menu.child(option_line(
-                    brand,
-                    Some(brand_logo(brand, 18., cx).into_any_element()),
-                    format!("{} {}", tr("add"), brand_name(brand)),
-                    c,
-                    cx,
-                    move |a, w, cx| {
+                let caption = format!("{} {}", tr("add"), brand_name(brand));
+                menu = menu.child(
+                    action(brand, cx, move |a, w, cx| {
                         a.configure_connection(brand, "", w, cx);
                         if let Some(d) = a.preferences.connections.dialog.as_mut() {
-                            d.personal = true
+                            d.personal = true;
                         }
-                    },
-                ));
+                    })
+                    .aria_label(caption.clone())
+                    .h(px(42.))
+                    .flex_none()
+                    .px(px(10.))
+                    .gap(px(8.))
+                    .rounded(px(8.))
+                    .hover(move |v| v.bg(c.selected))
+                    .child(brand_logo(brand, 30., cx))
+                    .child(label(caption, 12., c.text).line_height(px(18.))),
+                );
             }
             return menu;
         }
