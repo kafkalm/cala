@@ -5,7 +5,14 @@ const {withCore} = require('./core.cjs');
 const {native} = require('./native.cjs');
 const open = 'wait=600 wait=1550 click=65,354 wait=320 click=1150,302 wait=520 wait=350'.split(' ');
 
-withCore(async c=>{
+if(process.argv[2]==='only'){
+  withCore(async c=>{
+    const file=path.join(c.dir,'不带正文的附件.txt');
+    fs.writeFileSync(file,'核对退款');
+    await native(c,[...open,'drop=1172,784,'+file,'until=staged:1,draft:0',
+      'key=enter','until=turns:2,staged:0,draft:0,attachments:1,error:false','wait=500','attachment-only']);
+  }).catch(e=>{console.error(e);process.exitCode=1});
+}else withCore(async c=>{
   const draft = path.join(c.dir,'note.txt');
   fs.writeFileSync(draft,'try again');
   await native(c,[...open,'drop=1172,784,'+draft,'wait=320','expect=staged:1,missing_files:0','probe=move',

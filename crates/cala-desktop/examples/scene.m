@@ -142,6 +142,7 @@ static void findButtons(NSArray *nodes,NSString *title,NSMutableArray *hits) {
     for(id node in nodes) {
         NSString *role=[node accessibilityRole];
         if([role isEqualToString:NSAccessibilityButtonRole] ||
+           [role isEqualToString:NSAccessibilityMenuItemRole] ||
            [role isEqualToString:NSAccessibilityCheckBoxRole]) {
             NSString *s=[node accessibilityTitle];
             if([s isEqualToString:title]||[s hasPrefix:[title stringByAppendingString:@" · "]])[hits addObject:node];
@@ -162,7 +163,31 @@ static NSArray *buttonMatches(NSView *view,NSString *title) {
 }
 int cala_button(void *parent,const char *name,double *x,double *y) {
     NSView *view=(__bridge NSView *)parent;
-    NSArray *hits=buttonMatches(view,[NSString stringWithUTF8String:name]);
+    // Repeated controls in the global toolbar, session and open menu share
+    // their real label. Resolve the optional visual edge in this window only.
+    NSString *title=[NSString stringWithUTF8String:name];
+    NSArray *hits=buttonMatches(view,title);
+    if (!hits.count) {
+        NSArray *parts=[title componentsSeparatedByString:@"|"];
+        NSString *edge=parts.lastObject;
+        if(parts.count==2 && [@[@"top",@"bottom",@"left",@"right"] containsObject:edge]){
+            hits=buttonMatches(view,parts.firstObject);
+            if(hits.count>1){
+                BOOL horizontal=[edge isEqualToString:@"left"]||[edge isEqualToString:@"right"];
+                // AppKit screen Y grows upward.
+                CGFloat sign=([edge isEqualToString:@"top"]||[edge isEqualToString:@"right"])?1:-1;
+                NSMutableArray *nearest=[NSMutableArray array];
+                CGFloat best=-CGFLOAT_MAX;
+                for(id hit in hits){
+                    NSRect frame=[hit accessibilityFrame];
+                    CGFloat pos=sign*(horizontal?NSMidX(frame):NSMidY(frame));
+                    if(pos>best){[nearest removeAllObjects];best=pos;}
+                    if(pos==best)[nearest addObject:hit];
+                }
+                hits=nearest;
+            }
+        }
+    }
     if(hits.count!=1)return (int)hits.count;
     NSRect screen=[hits.firstObject accessibilityFrame];
     NSRect frame=[view convertRect:[view.window convertRectFromScreen:screen] fromView:nil];

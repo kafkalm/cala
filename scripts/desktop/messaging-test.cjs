@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {withCore}=require('./core.cjs');
+const {withCore,through}=require('./core.cjs');
 const {native}=require('./native.cjs');
 const startup=['wait=700','wait=1750','click=65,354','wait=330'];
 const running=['click=768,248','wait=930','anchor=end','expect=turns:1'];
@@ -130,7 +130,62 @@ async function recall(ctx){
   const stored=snapshot(ctx);
   assert.deepEqual(stored.queue.filter(m=>m.task===id).map(m=>m.text),['排队第二条',longNote]);
 }
-const cases={queue,steer,prediction,recall,streaming};
+// Commit through Core, but lose both its response and lookups until restart.
+// No replay is allowed. A later edit is independent of the original receipt.
+async function interrupted(ctx, steer) {
+  const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const id = board.tasks.find(t => t.title === (steer ? '排查重复的支付回调' : '核对退款金额')).id;
+  const route = '/v1/tasks/' + id + (steer ? '/steer' : '/reply');
+  const writes = [];
+  const message = steer ? '补充说明' : '核对完成';
+  const draft = '后写的草稿';
+  let offline = true, missed = 0, resolved = 0;
+  await through(ctx, (req, status) => {
+    if (req.method === 'POST' && req.url === route) {
+      const key = req.headers['idempotency-key'];
+      assert.ok(key);
+      const stored = snapshot(ctx).unknown[id];
+      assert.equal(stored.item.id, key, 'persist before sending');
+      assert.equal(stored.item.text, message);
+      assert.equal(Boolean(stored.turn), steer);
+      assert.ok(status >= 200 && status < 300);
+      writes.push(key);
+      return true;
+    }
+    if (writes.length && req.url === '/v1/operations/' + writes[0]) {
+      assert.equal(status, 200);
+      if (offline) missed++; else resolved++;
+      return offline;
+    }
+    return false;
+  }, async c => {
+    const open = [...startup, steer ? 'click=768,248' : 'click=1150,302', 'until=task_id:' + id, 'wait=800'];
+    await native(c, [...open, 'text=' + message, 'key=enter',
+      'until=send_failed:true,unconfirmed:true,draft:' + message.length,
+      ...(steer ? ['key=cmd-a', 'text=' + draft, 'until=draft:' + draft.length] : []),
+      'wait=540', 'expect=unconfirmed:true,queue:0']);
+    assert.ok(missed > 0);
+    assert.equal(snapshot(ctx).unknown[id].item.id, writes[0]);
+    offline = false;
+    await ctx.until(async () => {
+      const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+      const done = board.tasks.find(t => t.id === id);
+      return done?.status === 'completed' && done.attention?.kind !== 'checking';
+    });
+    const title = steer ? '排查重复的支付回调' : '核对退款金额';
+    const reopen = require('./settings-steps.cjs').tap(title + ' · 已完成', '1150,302');
+    await native(c, [...startup, reopen, 'until=task_id:' + id, 'until=unconfirmed:false,queue:0,draft:' + (steer ? draft.length : 0),
+      'expect=send_failed:false', 'wait=400'], null, null);
+  });
+  assert.ok(resolved > 0);
+  assert.equal(writes.length, 1, 'must never replay a sent message');
+  assert.equal(snapshot(ctx).unknown[id], undefined);
+  assert.equal(snapshot(ctx).drafts[id], steer ? draft : undefined);
+  const {events} = await ctx.api('events?task_id=' + id + '&tail=true');
+  if (steer) assert.ok(JSON.stringify(events).includes('Steered: ' + message));
+  else assert.equal(events.filter(e => e.payload?.prompt === message).length, 1);
+}
+const cases={queue,steer,prediction,recall,streaming,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true)};
 if(require.main===module)(async()=>{
   for(const [name,test]of Object.entries(cases)){
     if(process.argv.length>2&&!process.argv.includes(name))continue;

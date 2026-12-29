@@ -4,7 +4,22 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const {withCore}=require('./core.cjs');
 const {native}=require('./native.cjs');
-const enter=['wait=600','wait=1950','click=65,354','wait=360','click=1150,302','wait=720','anchor=end','click=1403,87','wait=420','key=cmd-t','until=term_ready:true','wait=900'];
+const assert=require('node:assert/strict');
+const {fullscreen,collapse,context,workspace}=require('./tools-fixture.cjs');
+const enter=[...fullscreen,...collapse,'key=cmd-t','until=term_ready:true,term_cols:56,term_rows:36','wait=900'];
+async function folder(c){
+  const {root}=await workspace(c);
+  const dir=path.join(root,'退款 记录','当月 核对');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'ledger.txt'),'本月');
+  const receipt=path.join(c.env.HOME,'terminal-directory');
+  await native(c,[...fullscreen,'tap=退款~记录',...context('当月 核对'),'tap=在终端中打开',
+    'until=tab:terminal,term_ready:true,term_cwd:当月 核对,tabs:1','wait=800','term-folder',
+    'text=pwd -P > ~/terminal-directory','key=enter','wait=550',
+    'text=cat led','until=term_choice:ledger.txt','term-folder-complete','key=ctrl-u',
+    'key=cmd-w','until=tabs:0,tools:true,files:true']);
+  assert.equal(fs.readFileSync(receipt,'utf8'),fs.realpathSync(dir)+'\n');
+}
 function script(c,name,code){
   const file=path.join(c.dir,name+'.py');
   fs.writeFileSync(file,code);
@@ -73,19 +88,20 @@ async function images(c,step=86){
     ...detail,'term-restored','expect=term_images:1,term_image_bytes:294912',...reset,'expect=term_images:0,term_image_bytes:0','term-reset']);
   fs.accessSync(path.join(c.dir,"probe.py.verified"));
   execFileSync('python3',['-c',[
-    'from PIL import Image','def pixel(name,dy=0):',' with Image.open("native-term-"+name+".png") as im:','  return im.getpixel((1474,(204+dy)*2))[:3]',
+    'from PIL import Image','def pixel(name,dy=0):',' with Image.open("native-term-"+name+".png") as im:','  return im.getpixel((1474,(196+dy)*2))[:3]',
     'def green(p):return p[1]>244 and p[0]<15 and p[2]<15',
     'for name in ("kitty","local"):assert green(pixel(name)),(name,pixel(name))',
     'assert not green(pixel("delete"))','assert pixel("sixel")== (255,0,0), pixel("sixel")',
     'assert green(pixel("iip")) and green(pixel("iip",36)),(pixel("iip"),pixel("iip",36))',
     'with Image.open("native-term-restored.png") as pic:',
-    ' colors={pic.getpixel((x,y))[:3] for x in range(1480,1550) for y in range(430,488)}',
+    ' colors={pic.getpixel((x,y))[:3] for x in range(1480,1550) for y in range(414,472)}',
     ' assert {(255,255,255),(0,0,0)}<=colors,sorted(colors)[:10]',
     'with Image.open("native-term-thumbnail.png") as pic:',
-    ' assert 90<pic.getpixel((1474,410))[0]<170',
+    ' assert 90<pic.getpixel((1474,394))[0]<170',
     'colors={pixel("frame-"+str(i),72) for i in range(8)}',
     'assert {(255,0,0),(0,0,255)} <= colors,colors','print("PASS PNG JPEG GIF Kitty direct + host-file + deletion + full-resolution redisplay, SIXEL pixels")'
   ].join('\n')],{cwd:c.out,stdio:'inherit'});
   console.log('PASS image protocol and both GIF frames');
 }
-if(require.main===module)withCore(images).catch(e=>{console.error(e);process.exitCode=1});
+const scenarios={images,folder};
+if(require.main===module)withCore(scenarios[process.argv[2]||'images']).catch(e=>{console.error(e);process.exitCode=1});

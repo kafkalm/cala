@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {botSeed}=require('./bot-test.cjs');
+const {botSeed,pendingQuestion}=require('./bot-test.cjs');
 const {withCore}=require('./core.cjs');
 const {native}=require('./native.cjs');
 
@@ -9,16 +9,7 @@ async function recentSeed(c){
   await c.api('bot/watches',{topic:topic.id});
   await botSeed(c,'question');
   const ask=(await c.api('workspace/activity?tab=chat')).items.find(e=>e.kind==='ask');
-  const form=ask.data.createSurface;
-  const node=form.components.find(v=>v.action?.event?.name==='answer');
-  const question=form.dataModel.question.interaction.questions[0];
-  await c.api('bot/actions',{version:'1.0',action:{
-    sourceComponentId:node.id,surfaceId:form.surfaceId,name:'answer',
-    timestamp:new Date().toISOString(),context:{
-      questionId:node.action.event.context.questionId,
-      reply:{kind:'question',answers:[{question_id:question.id,option_ids:['预发布环境']}]}
-    }
-  }});
+  await c.api('bot/actions',await pendingQuestion(c));
   const decisions=(await c.api('workspace/activity?tab=decisions&limit=3')).items;
   const watches=(await c.api('workspace/activity?tab=following&limit=3')).items;
   assert.equal(watches.length,1);

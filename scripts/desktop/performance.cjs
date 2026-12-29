@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {withCore,scrollbarArgs} = require('./core.cjs');
 const {electron} = require('./electron.cjs');
+const {displaySteps} = require('./native.cjs');
 const fs=require('node:fs');
 const path=require('node:path');
 const {spawn,execFileSync}=require('node:child_process');
@@ -46,7 +47,7 @@ function sample(ctx,phase,processes,window){
 async function nativeRun(ctx){
   const env={...ctx.env};
   fs.writeFileSync(path.join(env.CALA_DATA_DIR,'desktop.json'),JSON.stringify({installed:true,theme:'light',locale:'zh-CN'}));
-  const steps=['wait=650','wait=1450','probe=board','click=68,350','wait=400','click=1152,300','wait=420','wait=1680','anchor=end','probe=session',
+  const steps=[...displaySteps(env),'wait=650','wait=1450','probe=board','click=68,350','wait=400','click=1152,300','wait=420','wait=1680','anchor=end','probe=session',
     'scroll=75','wait=350','scroll=-75','wait=500','anchor=end','probe=scroll','click=995,86','wait=900','wait=2100','anchor=closed','probe=closed'];
   // Match Electron's 1100 ms open + 650 ms after the pointer leaves.
   // Drive layout during the wait even if the host display link is paused.

@@ -1,5 +1,6 @@
 // Boot a private real Core. No existing database, workspace or user GUI is touched.
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
@@ -84,4 +85,35 @@ function scrollbarArgs(){
   if(!['Always','WhenScrolling'].includes(preference))throw Error('Unexpected AppleShowScrollBars value');
   return ['-AppleShowScrollBars',preference];
 }
-module.exports = {withCore,isolated,scrollbarArgs};
+// Forward to the real Core. A test may discard an acknowledged response.
+async function through(a, drop, run) {
+  let failure;
+  const proxy = http.createServer((request, response) => {
+    const forward = http.request(new URL(request.url, a.env.CALA_URL),
+      {method: request.method, headers: request.headers}, async incoming => {
+        let discard;
+        try { discard = await drop(request, incoming.statusCode); }
+        catch (error) { failure ??= error; discard = true; }
+        if (discard) {
+          incoming.resume();
+          incoming.once('end', () => response.destroy());
+        } else {
+          response.writeHead(incoming.statusCode, incoming.headers);
+          incoming.pipe(response);
+        }
+      });
+    forward.on('error', () => response.destroy());
+    request.pipe(forward);
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  try {
+    await run({...a, env: {...a.env, CALA_URL:'http://127.0.0.1:' + proxy.address().port}});
+  } finally {
+    proxy.close();
+    proxy.closeAllConnections();
+    if (failure) throw failure;
+  }
+}
+
+module.exports = {withCore,isolated,scrollbarArgs,through};

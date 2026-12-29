@@ -1,6 +1,7 @@
 const assert=require("node:assert/strict");
 const {withCore}=require("./core.cjs");
 const {native}=require("./native.cjs");
+const streamDigest = require('node:crypto').createHash('sha256').update('正在整理结果。').digest('hex');
 async function botSeed(c,kind="work"){
  const {api,until}=c;
  const send=async(text,extra={})=>{
@@ -37,15 +38,57 @@ async function work(c){
  'click=1375,642 wait=590 bot-plan-new key=escape wait=260 click=1085,92 wait=490 bot-history click=1151,160 text=周报 wait=640 bot-search-hit click=1160,94 wait=470 bot-preferences '+
  'click=1105,256 wait=630 bot-memory key=escape wait=370 click=1352,203 wait=940 bot-models key=escape wait=280 click=1122,93 wait=320 expect=bot_pane:Pulse');
 }
+async function pendingQuestion(c){
+ const ask=(await messages(c)).find(e=>e.kind==="ask"&&e.pending);
+ assert.ok(ask);
+ const {interaction,submit}=ask.data;
+ assert.equal(submit,"继续");
+ assert.equal(interaction.kind,"question");
+ assert.equal(interaction.questions.length,1);
+ const [q]=interaction.questions;
+ assert.equal(q.mode,"single");
+ assert.equal(q.text,"这次回归用哪个环境？");
+ assert.deepEqual(q.options.map(o=>o.label),["预发布环境","本地环境"]);
+ return {id:ask.id,reply:{kind:"question",answers:[{question_id:q.id,option_ids:[q.options[0].id]}]}};
+}
+async function answered(c,action){
+ const reply=await result(c,"已选择预发布环境。");
+ const ask=(await messages(c)).find(e=>e.id===action.id);
+ assert.equal(ask.pending,false);
+ assert.deepEqual(ask.answer,action.reply);
+ assert.equal(reply.flow,ask.flow);
+}
+async function cancelQuestion(c){
+ await botSeed(c,"question");
+ const {id}=await pendingQuestion(c);
+ await run(c,open+"until=bot_questions:1 tap=取消提问 until=bot_questions:0,bot_active:0,bot_error:false bot-question-cancel");
+ const ask=(await messages(c)).find(e=>e.id===id);
+ assert.equal(ask.state,"stopped");
+ assert.equal(ask.pending,false);
+ assert.equal(ask.answer,null);
+}
+async function lists(c){
+ await botSeed(c);
+ const count=async q=>(await c.api("workspace/activity?tab=chat&q="+encodeURIComponent(q))).items.length;
+ const hits=await count("周报");
+ assert.equal(hits,6);
+ await run(c,open+"until=bot_entries:12,bot_questions:1,bot_active:2 click=1103,161 until=bot_pane:Jobs bot-list-jobs "+
+  "key=escape until=bot_pane:Pulse click=1113,452 until=bot_pane:Files,bot_files:2 bot-list-files "+
+  "key=escape until=bot_pane:Pulse click=1122,638 until=bot_pane:Schedules,bot_plans:1 bot-list-plans "+
+  "tap=搜索聊天记录 until=bot_pane:Search,bot_history:12 click=1151,160 text=周报 until=bot_history:"+hits+" bot-list-search "+
+  "key=cmd-a text=zz-no-hit until=bot_history:0 wait=350 expect=bot_history:0,bot_error:false bot-list-empty key=cmd-a key=backspace until=bot_history:12 "+
+  "click=1160,91 until=bot_pane:Settings click=1122,93 until=bot_pane:Pulse,bot_questions:1,bot_active:2,bot_entries:12,bot_error:false bot-list-back");
+ await pendingQuestion(c);
+}
 async function respond(c){
  await botSeed(c);
- await run(c,open+'until=bot_entries:12,bot_questions:1,bot_active:2 click=432,427 wait=180 bot-question click=796,528 until=bot_questions:0 wait=520 bot-answered '+
+ const action=await pendingQuestion(c);
+ await run(c,open+'until=bot_entries:12,bot_questions:1,bot_active:2 tap=预发布环境 wait=180 bot-question tap=继续 until=bot_questions:0,bot_active:1 wait=520 bot-answered '+
  'click=1364,92 move=5,3 wait=550 expect=bot_side:true bot-docked click=1291,91 move=5,3 wait=570 bot-docked-pulse click=1128,257 move=5,3 until=config_loaded:true wait=680 '+
  'expect=session:true,session_full:true,session_project:true,bot:true,bot_docked:true,bot_pane:Pulse,bot_error:false bot-opened '+
  'click=903,88 move=5,3 until=tools:true,bot_docked:false wait=1000 bot-session-tools click=1362,88 move=5,3 until=tools:false,bot_docked:true wait=810 bot-session-back '+
  'click=940,88 move=5,3 wait=650 expect=session:true,session_full:false,bot:false bot-collapsed');
- const chat=await c.api('workspace/activity?tab=chat');
- assert(chat.items.find(it=>it.kind==="ask"&&it.answer?.answers?.[0].option_ids.includes("预发布环境")));
+ await answered(c,action);
 }
 async function delivery(c){
  await botSeed(c,"files");
@@ -53,15 +96,16 @@ async function delivery(c){
   'click=1150,442 wait=310 expect=bot_quote:true text=看一下引用的是哪一版？ key=enter wait=690 until=bot_sent:true,bot_quote:false,bot_idle:true wait=430 bot-delivery-reply');
  await result(c,"这是第一版。");
 }
+const openPlan=open+"tap=定时任务 until=bot_pane:Schedules,bot_plans:1 tap=汇总待合入的改动 until=bot_detail:1 ";
 async function schedules(c){
  await botSeed(c,"plans");
  const route="bot/schedules";
  const list=async()=> (await c.api(route)).items;
  const plan=(await list())[0];
- await run(c,open+'click=1135,397 wait=450 until=bot_plans:1 wait=340 click=1128,247 wait=380 until=bot_detail:1 '+
-  'click=1149,427 until=bot_edit:true,bot_next:true,bot_valid:true wait=240 bot-plan-edit click=1172,276 key=cmd-a text=每日看板 '+
-  'click=1196,452 key=down key=enter wait=650 until=bot_valid:true bot-plan-daily click=1351,778 '+
-  'until=bot_detail:1,bot_writing:false wait=530 expect=bot_error:false bot-plan-saved click=1311,426 wait=650 '+
+ await run(c,openPlan+
+  'tap=编辑任务 until=bot_edit:true,bot_next:true,bot_valid:true wait=240 bot-plan-edit key=cmd-a text=每日看板 '+
+  'tap=重复 key=down key=enter wait=650 until=schedule_rule:daily,bot_valid:true bot-plan-daily tap=保存 '+
+  'until=bot_detail:1,bot_writing:false wait=530 expect=bot_error:false bot-plan-saved tap=立即运行 wait=650 '+
   'until=bot_runs:1,bot_writing:false wait=850 bot-plan-run expect=bot_error:false click=1248,556 until=bot_versions:1 wait=440 bot-run-file expect=bot_error:false');
  const saved=(await list())[0];
  assert.equal(saved.name,"每日看板");
@@ -77,8 +121,8 @@ async function schedules(c){
 }
 async function remove(c){
  await botSeed(c,"plans");
- await run(c,open+"click=1136,396 wait=470 click=1118,249 wait=560 click=1169,661 wait=320 expect=bot_remove:true bot-plan-confirm "+
-    "click=1154,661 wait=230 expect=bot_remove:false click=1136,661 wait=190 click=1367,661 until=bot_detail:0,bot_plans:0,bot_writing:false bot-plans-empty");
+ await run(c,openPlan+"tap=删除 wait=320 expect=bot_remove:true bot-plan-confirm "+
+    "tap=取消 wait=230 expect=bot_remove:false tap=删除 until=bot_remove:true tap=确认删除 until=bot_detail:0,bot_plans:0,bot_writing:false bot-plans-empty");
  assert.equal((await c.api("bot/schedules")).items.length,0);
 }
 async function memory(c){
@@ -154,12 +198,21 @@ async function moved(c){
  assert.equal(delivered.answer.status,"failed");
 }
 async function stream(c){
- await run(c,open+"native=activate window=state "+type("fixture-stream")+"wait=260 bot-reply window=state until=bot_live:1 bot-stream until=bot_live:0,bot_active:0,bot_idle:true wait=500 bot-stream-finished "+
-  type("fixture-stream-stop")+"until=bot_active:1,bot_live:1 wait=470 bot-stop click=462,413 wait=295 bot-stop-expanded click=698,509 wait=980 bot-stop-result until=bot_active:0,bot_idle:true,bot_live:0 bot-stopped");
- const replies=await messages(c);
- assert(replies.some(e=>e.text.includes("正在整理结果")&&e.data?.createSurface?.components?.some(node=>node.text==="完成")));
- const stopping=replies.find(m=>m.text==="fixture-stream-stop");
- assert.equal(stopping.state,"stopped");
+ await run(c,open+"native=activate window=state "+type("fixture-stream")+"wait=260 bot-reply window=state until=bot_live:1,bot_live_digest:"+streamDigest+",bot_entries:1 bot-stream until=bot_live:0,bot_active:0,bot_idle:true,bot_entries:2 wait=500 bot-stream-finished "+
+  type("fixture-stream-stop")+"until=bot_active:1,bot_live:1,bot_live_digest:"+streamDigest+",bot_entries:3 wait=470 bot-stop tap=正在处理… until=bot_expanded:1 bot-stop-expanded tap=停止 wait=980 bot-stop-result until=bot_active:0,bot_idle:true,bot_live:0,bot_entries:3,bot_error:false bot-stopped");
+ await streamResult(c);
+}
+async function streamResult(c){
+ const entries=(await messages(c)).sort((a,b)=>a.seq-b.seq);
+ assert.deepEqual(entries.map(e=>[e.kind,e.text]),[
+  ["user","fixture-stream"],["show","正在整理结果。完成"],["user","fixture-stream-stop"]
+ ]);
+ const stopped=entries[2];
+ assert.equal(stopped.state,"stopped");
+ assert.equal(stopped.flow,entries[0].flow);
+ const live=await c.api("bot/updates?after=0&stream=0");
+ assert.equal(live.replies?.[stopped.flow],undefined);
+ assert.equal(live.reads?.[stopped.flow],undefined);
 }
 async function unread(c){
  await botSeed(c);
@@ -237,16 +290,16 @@ async function version(c){
 }
 async function zone(c){
  await botSeed(c,"plans");
- await run(c,open+"click=1135,397 wait=450 until=bot_plans:1 wait=340 click=1128,247 wait=380 until=bot_detail:1 "+
-  "click=1149,427 until=bot_edit:true,bot_next:true,bot_valid:true wait=240 "+
-  (process.env.CALA_TEST_AX==='1' ? "native=ax:focus:时区 wait=340 key=space wait=350 key=escape wait=320 native=ax:focused:时区 key=space " : "click=1377,410 ")+
+ await run(c,openPlan+
+  "tap=编辑任务 until=bot_edit:true,bot_next:true,bot_valid:true wait=240 "+
+  (process.env.CALA_TEST_AX==='1' ? "native=ax:focus:时区 wait=340 key=space wait=350 key=escape wait=320 native=ax:focused:时区 key=space " : "tap=时区 ")+
   "wait=330 bot-zone key=end wait=210 bot-zone-end "+
-  "text=New_York wait=300 bot-zone-search key=enter wait=590 bot-zone-chosen until=bot_valid:true click=1351,775 wait=640 until=bot_detail:1,bot_writing:false");
+  "text=New_York wait=300 bot-zone-search key=enter wait=590 bot-zone-chosen until=bot_valid:true tap=保存 wait=640 until=bot_detail:1,bot_writing:false");
  const saved=(await c.api("bot/schedules")).items[0];
  assert.equal(saved.zone,"America/New_York");
  assert(!saved.enabled);
 }
-const cases={summary,markup,multiple,zone,version,stream,paging,anchoring,unread,client,navigate,reveal,moved,created,empty,work,respond,delivery,schedules,remove,memory};
+const cases={lists,cancelQuestion,summary,markup,multiple,zone,version,stream,paging,anchoring,unread,client,navigate,reveal,moved,created,empty,work,respond,delivery,schedules,remove,memory};
 if(require.main===module)(async()=>{
  for(const [name,test]of Object.entries(cases)){
   if(process.argv.length>2&&!process.argv.includes(name))continue;
@@ -254,5 +307,5 @@ if(require.main===module)(async()=>{
   console.log("PASS",name);
  }
 })().catch(e=>{console.error(e);process.exitCode=1});
-module.exports={botSeed,summarySeed,exportRecords,result,loginTopic};
+module.exports={pendingQuestion,answered,streamResult,botSeed,summarySeed,exportRecords,result,loginTopic};
 

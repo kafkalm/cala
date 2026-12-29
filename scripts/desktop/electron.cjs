@@ -7,7 +7,9 @@ async function electron({root,dir,env,out},capture,scale=2) {
   const profile = path.join(dir,'electron');
   fs.mkdirSync(profile,{recursive:true});
   if(!process.env.SETUP) fs.writeFileSync(path.join(profile,'setup-complete-v1'),'');
-  const app = await _electron.launch({executablePath:require('../../desktop/node_modules/electron'),args:[path.join(root,'desktop'),...scrollbarArgs(),'--user-data-dir='+profile,'--force-device-scale-factor='+scale,...(process.platform==='linux'?['--lang=zh-CN']:[])],env});
+  // A detached reference checkout keeps Electron out of the GPUI product.
+  const desktop=path.resolve(process.env.CALA_REFERENCE_DESKTOP || path.join(root,'desktop'));
+  const app = await _electron.launch({executablePath:require(path.join(desktop,'node_modules/electron')),args:[desktop,...scrollbarArgs(),'--user-data-dir='+profile,'--force-device-scale-factor='+scale,...(process.platform==='linux'?['--lang=zh-CN']:[])],env});
   try {
     let page=await app.firstWindow();
     // On macOS Chromium can resolve Downloads outside HOME. Keep even

@@ -1,6 +1,6 @@
 // The same private Core histories and mutations as bot-test.cjs, observed
 // through the reference desktop. Use the real controls for each transition.
-const { botSeed, exportRecords, result, loginTopic } = require('./bot-test.cjs');
+const { pendingQuestion, answered, streamResult, botSeed, exportRecords, result, loginTopic } = require('./bot-test.cjs');
 
 function fromPane(kind, run) {
   return {
@@ -20,7 +20,7 @@ async function say({page, one}, prompt) {
 async function schedule({click}) {
   await click('.bot-overview-title [data-pane=schedules]');
   await click('.bot-schedule .bot-record');
-  await click('.bot-section .bot-links .bot-secondary:first-child');
+  await click('.schedule-actions .bot-secondary');
 }
 async function planState(ctx, match) {
   await ctx.until(async () => match((await ctx.api('bot/schedules')).items));
@@ -102,11 +102,13 @@ module.exports = {
   }),
   botRespond:fromPane('work',async a=>{
     const {ctx, tap, shot, page, click}=a;
-    await page.getByText('预发布环境',{exact:true}).first().click();
+    const action=await pendingQuestion(ctx);
+    const request=page.locator('.bot-request');
+    await request.getByText('预发布环境',{exact:true}).click();
     await shot('bot-question');
-    await page.getByRole('button',{name:'继续',exact:true}).first().click();
-    await ctx.until(async()=> (await ctx.api('workspace/activity?tab=chat')).items
-      .some(it=>it.kind==='ask'&&it.answer?.answers?.[0].option_ids.includes('预发布环境')));
+    await request.getByRole('button',{name:'继续',exact:true}).click();
+    await answered(ctx,action);
+    await request.waitFor({state:'detached'});
     await shot('bot-answered');
     await tap(1364,92);
     await shot('bot-docked');
@@ -187,7 +189,7 @@ module.exports = {
     await page.locator('.bot-entry[data-stream]').filter({hasText:'正在整理'}).waitFor();
     await shot('bot-stream');
     await page.locator('.bot-entry[data-stream]').waitFor({state:'detached'});
-    await page.getByText('完成', {exact:true}).last().waitFor();
+    await page.locator('.bot-result .bot-markdown').getByText('正在整理结果。完成',{exact:true}).waitFor();
     await shot('bot-stream-finished');
     await say(actions,'fixture-stream-stop');
     await page.locator('.bot-entry[data-stream]').filter({hasText:'正在整理'}).waitFor();
@@ -199,6 +201,7 @@ module.exports = {
       .some(m=>m.text==='fixture-stream-stop'&&m.state==='stopped'));
     await page.locator('.bot-entry[data-stream]').waitFor({state:'detached'});
     await shot('bot-stop-result',false,590);
+    await streamResult(actions.ctx);
     await shot('bot-stopped');
   }),
   botPlan: fromPane('plans', async a => {
@@ -209,7 +212,7 @@ module.exports = {
     await one('.bot-editor input[maxlength="120"]').fill('每日看板');
     // selectOption changes the value without moving focus from the name.
     // Move to the repeat control as a keyboard user does before changing it.
-    const repeat = one('.bot-editor .bot-links select');
+    const repeat = one('.schedule-time-row select');
     await repeat.focus();
     await repeat.selectOption('daily');
     if (!await repeat.evaluate(el=>el.value==='daily' && el===document.activeElement))
@@ -218,21 +221,21 @@ module.exports = {
     await shot('bot-plan-daily');
     await click('.bot-editor button[type=submit]');
     await planState(ctx, rows => rows[0]?.name === '每日看板' && rows[0].days.length === 7 && !rows[0].enabled);
-    await one('.bot-next').waitFor();
+    await one('.schedule-status').waitFor();
     await shot('bot-plan-saved');
-    await click('.bot-section .bot-links .bot-secondary:last-child');
+    await click('.schedule-actions .bot-primary');
     const plan = (await ctx.api('bot/schedules')).items[0];
     await ctx.until(async () => (await ctx.api('bot/schedules/' + plan.id + '/runs')).items[0]?.file);
-    await one('.bot-section .bot-record[data-state=idle]:visible').waitFor();
+    await one('.schedule-run-row[data-state=idle]:visible').waitFor();
     await shot('bot-plan-run');
-    await click('.bot-section .bot-record[data-state=idle]:visible');
+    await click('.schedule-run-row[data-state=idle]:visible');
     await one('.bot-file-view').waitFor();
     await shot('bot-run-file');
   }),
   botTimezone: fromPane('plans', async a => {
     const {ctx, one, shot, click} = a;
     await schedule(a);
-    const zone = one('.bot-editor .bot-section-heading select');
+    const zone = one('.schedule-field-head select');
     await zone.focus();
     await zone.selectOption('America/New_York');
     if (!await zone.evaluate(el=>el.value==='America/New_York' && el===document.activeElement))
@@ -245,11 +248,11 @@ module.exports = {
   botRemove: fromPane('plans', async ({click, shot, ctx}) => {
     await click('.bot-overview-title [data-pane=schedules]');
     await click('.bot-schedule .bot-record');
-    await click('.bot-links .bot-remove');
+    await click('.schedule-bar .schedule-icon-danger');
     await shot('bot-plan-confirm');
-    await click('.bot-links:has(.bot-remove) button:first-child');
-    await click('.bot-links .bot-remove');
-    await click('.bot-links .bot-remove');
+    await click('.schedule-bar-actions .schedule-bar-btn:first-child');
+    await click('.schedule-bar .schedule-icon-danger');
+    await click('.schedule-bar .schedule-bar-danger');
     await planState(ctx, rows => !rows.length);
     await shot('bot-plans-empty');
   }),

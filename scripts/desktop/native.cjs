@@ -4,10 +4,17 @@ const {spawn} = require('node:child_process');
 const {createInterface}=require('node:readline');
 const {once} = require('node:events');
 const {withCore,scrollbarArgs} = require('./core.cjs');
+// Only the capture process receives these lifecycle events. A locked host
+// can otherwise skip the foreground polls exercised by the scenario.
+function displaySteps(env) {
+  return process.platform === 'darwin' && env.CALA_TEST_DISPLAY === 'active'
+    ? ['wait=120','display=wake','display=unlock','expect=display_paused:false'] : [];
+}
 async function native({dir,env,out,root,captureBinary,timeout=120000},steps,onProbe,preferences={},onTrace){
   const file=path.join(env.CALA_DATA_DIR,'desktop.json');
   if(preferences)fs.writeFileSync(file,JSON.stringify({installed:!process.env.SETUP,theme:process.env.THEME||'light',locale:'zh-CN',...preferences}));
   const args=steps.map(s=>s.includes('=')?s:path.join(out,'native-'+s+'.png'));
+  args.unshift(...displaySteps(env));
   if(process.env.CALA_TEST_AX==='1'&&process.platform==='darwin')args.unshift('native=accessibility');
   args.unshift(...scrollbarArgs());
   const interactive=steps.includes('interactive=1');
@@ -43,5 +50,5 @@ async function native({dir,env,out,root,captureBinary,timeout=120000},steps,onPr
   if(code!==0)throw Error('GPUI exit '+(signal||code));
   return samples;
 }
-module.exports={native};
+module.exports={native,displaySteps};
 if(require.main===module)withCore(opts=>native(opts,process.argv.slice(2))).catch(e=>{console.error(e);process.exitCode=1});

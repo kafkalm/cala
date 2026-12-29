@@ -63,6 +63,32 @@ async function tiers(c){
   assert.ok(!selected.service_tier);
   console.log('Core verified '+(extended?'extended':'three-way')+' tier choice and reset on incompatible model.');
 }
+async function reviewer(c){
+  const project=(await board(c)).projects.find(p=>p.name==='Checkout').id;
+  const draft=()=>Object.values(JSON.parse(require('node:fs').readFileSync(
+    require('node:path').join(c.env.CALA_DATA_DIR,'desktop.json'),'utf8')).creations)[0];
+  const prompt='核对分页导出';
+  const before=(await board(c)).tasks.length;
+  await native(c,[
+    'until=connected:true,scoped:true','key=cmd-n','until=form_kind:Topic','text='+prompt,
+    'until=submit:true','tap=竞赛','until=roster:2,racing:true','tap=先讨论验收',
+    'button=发送','until=busy:false,error:false','tap=编辑','tap=验收',
+    'until=race_picker:4,roster:2','button=fixture-worker','discussion-reviewer',
+    'tap=fixture-worker','move=5,3','wait=350','key=escape','until=config:false,roster:2',
+    'key=cmd-enter','button=发送','until=busy:false,error:false','key=escape','until=form:false',
+  ],null,{project});
+  const saved=draft();
+  assert.equal(saved.discussion.agent.model,'fixture-worker');
+  assert.equal(saved.discussion.context.agent.model,'fixture-worker');
+  assert.equal(saved.discussion.history.length,1);
+  assert.equal(saved.choices.length,4);
+  assert(saved.choices.every(choice=>choice.model!=='fixture-worker'));
+  await native(c,[
+    'until=connected:true,scoped:true','key=cmd-n','until=racing:true,roster:2','button=继续讨论',
+    'tap=继续讨论','button=发送','tap=编辑','tap=关闭验收','button=开始竞赛','key=escape','until=form:false',
+  ],null,null);
+  assert.equal((await board(c)).tasks.length,before);
+}
 async function wide(c){
   await native(c,"wait=600 wait=1550 click=65,354 wait=320 click=1150,302 wait=520 wait=350 click=1400,85 move=5,3 wait=650 config-wide click=622,818 move=5,3 wait=820 config-popup expect=config:true text=worker wait=220 key=down key=enter wait=610 expect=config_model:fixture-worker key=escape wait=360 expect=config:false,error:false".split(' '));
   console.log('Wide control and keyboard model selection OK.');
@@ -125,7 +151,9 @@ module.exports={
   }
 };
 if(require.main===module)(async()=>{
-  for(const [name,test] of Object.entries({change,retry,wide,keys,tiers,extended:tiers})){
+  const tests={change,retry,wide,keys};
+  if(process.platform==='darwin')tests.reviewer=reviewer;
+  for(const [name,test] of Object.entries({...tests,tiers,extended:tiers})){
     if(process.argv.length>2&&!process.argv.includes(name))continue;
     if(test===tiers)process.env.CALA_TEST_DESKTOP_TIERS=name;
     await withCore(test);

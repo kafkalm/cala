@@ -7,17 +7,18 @@ const {longSession}=require('./performance.cjs');
 process.env.CALA_DESKTOP_BENCH='1';
 // Fail the first forward page, after the search has populated the first
 // window. Retry must ask for the same cursor once and leave the reader there.
-async function retry(ctx,electron){
+async function retry(ctx,electron,jump=false){
   const {id}=await longSession(ctx,64);
   const first=await ctx.api('events?task_id='+id+'&after=0');
   const tail=await ctx.api('events?task_id='+id+'&tail=true');
   const http=require('node:http');
   const requests=[];
+  let armed=false;
   const server=http.createServer((req,res)=>{
     const url=new URL(req.url,ctx.env.CALA_URL);
     const after=Number(url.searchParams.get('after'));
     if(url.pathname.endsWith('/events')&&url.searchParams.get('task_id')===id&&
-      after>=first.next_cursor&&after<tail.next_cursor){
+      (jump ? armed&&url.searchParams.get("tail")==="true" : after>=first.next_cursor&&after<tail.next_cursor)){
       requests.push(after);
       if(requests.length===1){
         res.writeHead(503,{'content-type':'application/json'});
@@ -59,6 +60,18 @@ async function retry(ctx,electron){
         await page.waitForFunction(n=>document.querySelectorAll('.turn-navigator button').length>n,count);
         await shot('page-recovered');
       });
+    }else if(jump){
+      const samples=await native(c,[
+        'wait=2150 click=65,354 wait=480 click=1150,302 until=answered_turn:true wait=740',
+        'anchor=end spot=end scroll=5 wait=450 until=away:true tap=回到最新 wait=650 until=away:false anchor=end spot=followed',
+        'key=cmd-f wait=260 text=001 until=hit:true,later:true wait=380 key=escape wait=540',
+        'until=away:true spot=target probe=offline tap=回到最新 until=jump_failed:true,jumping:false,later:true',
+        'spot=retained jump-error tap=重试 until=later:false,jumping:false,jump_failed:false wait=600',
+        'until=away:false spot=latest jump-end'
+      ].join(' ').split(' '),name=>{if(name==='offline')armed=true});
+      assert.equal(samples.followed.visible.at(-1)[0],samples.end.visible.at(-1)[0],'same last message');
+      assert.deepEqual(samples.retained.anchor,samples.target.anchor,'failed jump must keep the reading anchor');
+      assert.equal(samples.latest.anchor[2],true,'jump resumes tail following');
     }else{
       const samples=await native(c,[
         'wait=2150 click=65,354 wait=480 click=1150,302 until=answered_turn:true wait=740',
@@ -72,10 +85,11 @@ async function retry(ctx,electron){
     }
     assert.equal(requests.length,2);
     assert.equal(requests[0],requests[1]);
-    console.log('PASS retry the same page once');
+    console.log(jump?'PASS jump retry preserves position and follows new replies':'PASS retry the same page once');
   }finally{server.close();server.closeAllConnections()}
 }
 withCore(async ctx=>{
+  if(process.argv[2]==='latest')return retry(ctx,false,true);
   if(['retry','electron-retry'].includes(process.argv[2]))return retry(ctx,process.argv[2]==='electron-retry');
   await longSession(ctx,Number(process.env.TURNS||120));
   const reduced=process.argv[2]==='reduced';

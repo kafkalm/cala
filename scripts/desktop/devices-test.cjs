@@ -43,9 +43,9 @@ async function invitation(a){
   await configure(a);
   const probes=[];
   await native(a,[open,
-    'click=1230,116 wait=1060 expect=invite:true,invite_active:true,invite_mesh:true probe=mesh',
-    'click=823,354 wait=830 expect=invite_active:true,invite_mesh:false probe=one',
-    'click=784,577 wait=700 expect=invite:false probe=cancel'
+    'tap=配对码 wait=1060 expect=invite:true,invite_active:true,invite_mesh:true,invite_wave:false probe=mesh',
+    'tap=单向操控 wait=830 expect=invite_active:true,invite_mesh:false,invite_wave:false probe=one',
+    'tap=取消配对 wait=700 expect=invite:false,invite_wave:false probe=cancel'
   ].join(' ').split(' '),async step=>{
     const state=await a.api('pairing/code');
     if(step==='cancel')assert.notEqual(state.state,'active');

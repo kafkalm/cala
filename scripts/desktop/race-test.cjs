@@ -18,7 +18,7 @@ async function recall(c) {
   const prefs=()=>JSON.parse(fs.readFileSync(path.join(c.env.CALA_DATA_DIR,'desktop.json')));
   await native(c,[
     'until=connected:true,done_cards:2','click=814,273','wait=460',
-    'tap=B~·~Codex~·~fixture-worker','until=comparison:true,entry:1,task_id:'+right+',staged:1,status:running',
+    'tap=B~·~Codex~·~fixture-worker~超高','until=comparison:true,entry:1,task_id:'+right+',staged:1,status:running',
     'click=1150,820','text=补充说明','key=enter','until=queue:1,draft:0,staged:0','probe=queued',
     'tap=撤回排队消息','until=queue:0,draft:4,staged:1',
     'tap=移除~review.txt','until=staged:0,draft:4','key=enter','until=queue:1,draft:0',
@@ -110,6 +110,42 @@ async function pending(c){
     server.close();
     server.closeAllConnections();
   }
+}
+async function checks(c){
+  const snapshot=()=>c.api('workspace/spaces/personal/snapshot?cards=true');
+  const {id:project_id}=(await snapshot()).projects.find(p=>p.name==='Checkout');
+  const prompt='为订单列表增加 CSV 导出，保留筛选条件。';
+  const agent={agent:'codex'};
+  const discuss=history=>c.api('race-criteria',{project_id,prompt,agent,history,branches:[],
+    request_id:require('node:crypto').randomUUID(),feedback:history.length?'导出所有分页':''});
+  const first=await discuss([]);
+  const {base,criteria}=await discuss([{user:'',message:first.message,criteria:first.criteria}]);
+  const contestants=['fixture-lead','fixture-worker'].map(model=>({agent:{...agent,model}}));
+  const {topic}=await c.api('topics/start',{project_id,title:'订单导出',prompt,agent:'codex',
+    race:{kind:'individual',contestants,acceptance:{agent,base,criteria}}});
+  const current=async()=>(await snapshot()).topics.find(t=>t.id===topic.id).races[0];
+  const race=await c.until(async()=>{
+    const r=await current();
+    const [a,b]=r.roots.map(id=>r.acceptance.checks[id]);
+    return a?.state==='passed'&&b?.state==='failed'&&r;
+  });
+  const id=race.roots[1];
+  const report=await c.api('races/'+race.id+'/checks/'+id);
+  assert.deepEqual(report.results.map(r=>r.state),['failed','passed']);
+  const feedback=report.criteria[0].description+'\n'+report.results[0].evidence;
+  await native(c,[
+    'until=connected:true','button=验收~·~通过~1/2','tap=验收~·~通过~1/2',
+    'until=race_sheet:true','race-checks-pending','tap=B~·~Codex~·~fixture-worker~超高',
+    'until=race_sheet:false,task_id:'+id,'tap=验收~1/2~·~未通过','button=发回~B','race-checks-evidence',
+    'tap=发回~B','until=draft:'+Array.from(feedback).length,'race-checks-feedback',
+    'key=cmd-a','key=backspace','until=draft:0','tap=采用~B~并继续',
+    'button=确认切换~·~B','race-checks-warning','probe=unconfirmed',
+    'tap=确认切换~·~B','until=busy:false,error:false','race-checks-adopted',
+  ],async()=>assert.equal((await current()).decision,null),{project:project_id});
+  await c.until(async()=>(await current()).decision===id);
+  const sent=await prompts(c,id);
+  assert.equal(sent.filter(text=>text.startsWith('采用这个方案')).length,1);
+  assert(!sent.includes(feedback));
 }
 async function seedTwenty(c){
   const {execFileSync}=require('node:child_process');
@@ -205,7 +241,9 @@ async function keyboard(c){
 }
 if (require.main===module) (async()=>{
   if(process.argv[2]==='electron')return withCore(pending);
-  for(const [key,fn] of Object.entries({routing,adopt,pending,recall,twenty,reverse,keyboard,sheet})){
+  const tests={routing,adopt,pending,recall};
+  if(process.platform==='darwin')tests.checks=checks;
+  for(const [key,fn] of Object.entries({...tests,twenty,reverse,keyboard,sheet})){
     if(process.argv.length>2&&!process.argv.includes(key))continue;
     if(['twenty','reverse','keyboard','sheet'].includes(key))process.env.EMPTY='1';
     await withCore(fn);

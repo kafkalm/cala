@@ -112,7 +112,7 @@ async function through(c, {request, reply}, run) {
     request?.(req, res);
     const forward = http.request(new URL(req.url, c.env.CALA_URL),
       {method:req.method, headers:req.headers}, async incoming => {
-        if (await reply(req, incoming.statusCode)) res.destroy();
+        if (await reply?.(req, incoming.statusCode)) res.destroy();
         if (res.destroyed) return incoming.resume();
         res.writeHead(incoming.statusCode, incoming.headers);
         incoming.pipe(res);
@@ -351,6 +351,59 @@ async function runRetry(c) {
   console.log('PASS runRetry: one task, one started event and the original run receipt.');
 }
 
+async function discussion(c) {
+  const before=await snapshot(c);
+  const prompt='为订单列表增加 CSV 导出，保留筛选条件。';
+  const requests=[],cancelled=[],starts=[];
+  const request=req=>{
+    if(req.method==='DELETE'&&req.url.startsWith('/v1/race-criteria/'))cancelled.push(req.url.split('/').pop());
+    if(req.method!=='POST'||!['/v1/race-criteria','/v1/topics/start'].includes(req.url))return;
+    const chunks=[];
+    req.on('data',chunk=>chunks.push(chunk));
+    req.on('end',()=> (req.url.endsWith('/start')?starts:requests).push(JSON.parse(Buffer.concat(chunks))));
+  };
+  const feedback='全部匹配订单\n空列表仅表头';
+  const saved=()=>drafts(c).find(d=>d.text===prompt).discussion;
+  await through(c,{request},ctx=>native(ctx,[
+    ...select(before).split(' '),'key=tab','text='+prompt,'until=submit:true',
+    'tap=竞赛','until=racing:true,roster:2,submit:true','tap=先讨论验收',
+    'button=发送','until=busy:false,error:false,criteria_count:0','discussion-question',
+    'text=hold','key=enter','until=criteria_pending:true','button=停止','discussion-thinking',
+    'tap=停止','until=busy:false,criteria_pending:false','wait=400','probe=cancelled',
+    'key=cmd-a','text=全部匹配订单','key=shift-enter','text=空列表仅表头',
+    'wait=550','probe=multiline','discussion-multiline','key=enter',
+    'until=busy:false,criteria_count:2,error:false','discussion-standards',
+    'key=enter',submit,'wait=350','expect=form:true,criteria_count:2,busy:false','probe=empty',
+    'text=中文兼容','tap=编辑','button=继续讨论','tap=继续讨论','button=发送',
+    'tap=发送','until=busy:false,criteria_count:3,error:false','discussion-updated',
+    'tap=确认并开赛','until=form:false,busy:false,error:false','discussion-started',
+  ],async step=>{
+    if(step==='cancelled'){
+      await c.until(()=>cancelled.length===1);
+      assert.equal(cancelled[0],requests[1].request_id);
+      assert.equal(saved().feedback,'hold');
+    }else if(step==='multiline'){
+      assert.equal(requests.length,2);
+      assert.equal(saved().feedback,feedback);
+    }else if(step==='empty'){
+      assert.equal(requests.length,3);
+      assert.equal(starts.length,0);
+    }
+  }));
+  assert.deepEqual(requests.map(r=>r.feedback),['','hold',feedback,'中文兼容']);
+  assert.deepEqual(requests.map(r=>r.history.length),[0,1,1,2]);
+  assert.equal(requests[3].history[1].user,feedback);
+  assert.equal(starts.length,1);
+  assert.deepEqual(starts[0].race.acceptance.criteria.map(row=>row.title),['筛选范围','空列表','中文兼容']);
+  const after=await c.until(async()=>{
+    const b=await snapshot(c);
+    return b.topics.find(t=>!before.topics.some(old=>old.id===t.id));
+  });
+  assert.equal(after.races[0].acceptance.total,3);
+  assert.equal(after.races[0].roots.length,2);
+  assert.equal(drafts(c).length,0);
+}
+
 async function duringUpload(c, mode) {
   const race = mode==='raceUpload', retry = mode==='uploadRetry';
   const {project,topic,task}=await singleTopic(c);
@@ -450,6 +503,7 @@ async function files(c){
 module.exports={trayFiles, longDraft, delayedCreation,first,second};
 if(require.main===module)(async()=>{
   const tests={fork,twenty,retry,files,draft,runRetry};
+  if(mac)tests.discussion=discussion;
   for(const name of ['pending','pendingRejected','rejected','replaceFile'])tests[name]=c=>branchRetry(c,name);
   for(const name of ['taskUpload','raceUpload','uploadRetry'])tests[name]=c=>duringUpload(c,name);
   for(const key of process.argv.length>2?process.argv.slice(2):Object.keys(tests)){

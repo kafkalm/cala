@@ -57,6 +57,13 @@ fn main() {
                     commands.extend(line.split_whitespace().map(|s|if s.contains('='){s.to_owned()}else{format!("{prefix}{s}.png")}));
                     continue
                 };
+                #[cfg(target_os = "macos")]
+                if let Some(event) = step.strip_prefix("display=") {
+                    // Process-local only. Never change the Mac's power or lock state.
+                    assert!(matches!(event,"lock"|"unlock"|"sleep"|"wake"));
+                    cx.update(|cx|cala_desktop::display_event(&format!("display:{event}"),cx));
+                    continue
+                }
                 if let Some(pref)=step.strip_prefix("reduce-motion=") {
                     cx.update(|cx|cx.set_reduce_motion(pref.parse().expect("true or false")));
                     continue
@@ -64,7 +71,7 @@ fn main() {
                 if let Some(name)=step.strip_prefix("interactive="){prefix=Some(name.to_owned());continue}
 
                 #[cfg(target_os="macos")]
-                if let Some(arg)=step.strip_prefix("tap=").or_else(||step.strip_prefix("button=")).or_else(||step.strip_prefix("drag_button=")){
+                if let Some(arg)=step.strip_prefix("tap=").or_else(||step.strip_prefix("right_button=")).or_else(||step.strip_prefix("button=")).or_else(||step.strip_prefix("drag_button=")){
                     let (label,dest)=if step.starts_with("drag_button="){
                         let (name,dest)=arg.rsplit_once(':').unwrap();
                         (name,Some(dest))
@@ -97,6 +104,7 @@ fn main() {
                     }
                     println!("{step} {x:.1},{y:.1}");
                     if let Some(dest)=dest{commands.push_front(format!("drag={x},{y},{dest}"))}
+                    else if step.starts_with("right_button="){commands.push_front(format!("right={x},{y}"))}
                     else if step.starts_with("tap="){commands.push_front(format!("click={x},{y}"))}
                     continue
                 }
