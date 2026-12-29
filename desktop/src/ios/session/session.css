@@ -54,9 +54,9 @@
   flex:1;min-width:0;border:0;background:transparent;color:var(--text-main);font-size:16px;outline:none;
 }
 .mobile-topic-sheet-search button {display:grid;place-items:center;width:36px;height:36px;border-radius:999px}
-.mobile-topic-sheet-tabs {display:flex;gap:6px}
+.mobile-topic-sheet-tabs {display:flex;flex-wrap:wrap;gap:6px}
 .mobile-topic-sheet-tabs button {
-  min-height:38px;padding:0 12px;border-radius:10px;font-size:var(--type-control);color:var(--text-secondary);
+  min-height:38px;padding:0 8px;white-space:nowrap;border-radius:10px;font-size:var(--type-control);color:var(--text-secondary);
   background:var(--selected);
 }
 .mobile-topic-sheet-tabs button[aria-pressed=true] {

@@ -3,10 +3,9 @@ import { Check, CheckCircle2, Circle, CircleDashed, Diamond, Plus, Search, X } f
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { currentLocale, uiText } from '../../i18n';
 import { Modal } from '../../ui/Modal';
-import { useSelectionMotion } from '../../ui/useSelectionMotion';
 import { boardTaskStatus, isUnread } from '../../shared/spaces/boardModel';
 import type { RelatedSessions } from '../../shared/session/SessionDelegations';
-import { directoryRows } from '../../shared/topics/SessionDirectory';
+import { directoryRows, SessionFilters, type SessionFilter } from '../../shared/topics/SessionDirectory';
 import type { ExecutionTask } from '../../shared/topics/TopicExecutionCard';
 import { raceBoard } from '../../shared/topics/raceBoard';
 import type { Race } from '../../shared/topics/raceDraft';
@@ -21,9 +20,8 @@ type Props = {
 
 export function MobileTopicSessions({ topic, activeTaskId, related, trigger, close }: Props) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'attention' | 'working'>('all');
+  const [filter, setFilter] = useState<SessionFilter>('all');
   const inputRef = useRef<HTMLInputElement>(null);
-  const tabsRef = useSelectionMotion<HTMLDivElement>(filter, '[aria-pressed=true]');
   const tasks = related.tasks as ExecutionTask[];
   const rounds = useMemo(
     () => (topic.races?.length ? raceBoard(tasks, topic.races) : undefined),
@@ -32,7 +30,6 @@ export function MobileTopicSessions({ topic, activeTaskId, related, trigger, clo
   const races = rounds ? [...rounds.current, ...rounds.history] : [];
   const locale = currentLocale();
   const rows = useMemo(() => directoryRows(topic, tasks, races), [topic, tasks, races, locale]);
-  const showSearch = tasks.length > 6;
   const term = query.trim().toLocaleLowerCase();
   const matched = term ? rows.filter((row) => row.text.includes(term)) : rows;
   const results = filter === 'all' ? matched : matched.filter((row) => row.state === filter);
@@ -61,51 +58,31 @@ export function MobileTopicSessions({ topic, activeTaskId, related, trigger, clo
         </div>
       </header>
 
-      {showSearch && (
-        <div className="mobile-topic-sheet-search-wrap">
-          <label className="mobile-topic-sheet-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              ref={inputRef}
-              value={query}
-              aria-label={uiText('searchSessions')}
-              placeholder={uiText('searchSessions')}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label={uiText('clearSearch')}
-                onClick={() => {
-                  setQuery('');
-                  inputRef.current?.focus();
-                }}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </label>
-          <div className="mobile-topic-sheet-tabs" ref={tabsRef}>
-            {(
-              [
-                ['all', 'all'],
-                ['attention', 'sessionsAttention'],
-                ['working', 'sessionsWorking'],
-              ] as const
-            ).map(([key, labelKey]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-              >
-                {uiText(labelKey)}{' '}
-                <span>{key === 'all' ? matched.length : matched.filter((row) => row.state === key).length}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <div className="mobile-topic-sheet-search-wrap">
+        <label className="mobile-topic-sheet-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            ref={inputRef}
+            value={query}
+            aria-label={uiText('searchSessions')}
+            placeholder={uiText('searchSessions')}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label={uiText('clearSearch')}
+              onClick={() => {
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
+        </label>
+        <SessionFilters className="mobile-topic-sheet-tabs" rows={matched} filter={filter} onChange={setFilter} />
+      </div>
 
       <div className="mobile-topic-sheet-list" role="listbox" aria-label={uiText('allSessions')}>
         {results.map(({ task, name, context, agent, state }) => {

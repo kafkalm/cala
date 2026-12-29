@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Collapsible } from '@base-ui/react/collapsible';
 import {
   ArrowLeft,
@@ -29,7 +29,6 @@ import type { WorkspaceApi } from '../../api/workspace';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { currentLocale, uiText } from '../../i18n';
 import { compactNumber, duration } from '../../i18n/format';
-import { useSelectionMotion } from '../../ui/useSelectionMotion';
 import { useTextSelectionGesture } from '../../ui/useTextSelectionGesture';
 import { gitPresentation } from '../../shared/monitor/MergeQueue';
 import { boardTaskStatus, gitSessions, isUnread, latestSession, type Snapshot } from '../../shared/spaces/boardModel';
@@ -39,7 +38,7 @@ import { GitActions, type GitSelection } from '../../shared/topics/GitActions';
 import { checkState } from '../../shared/topics/RaceChecks';
 import { raceLabel } from '../../shared/topics/RaceFields';
 import { RaceBadge, statusText } from '../../shared/topics/RaceRoster';
-import { directoryRows } from '../../shared/topics/SessionDirectory';
+import { directoryRows, SessionFilters, type SessionFilter } from '../../shared/topics/SessionDirectory';
 import { TopicActions, type TopicMenuAnchor } from '../../shared/topics/TopicActions';
 import { TopicSources } from '../../shared/topics/TopicSources';
 import type { ExecutionTask } from '../../shared/topics/TopicExecutionCard';
@@ -104,12 +103,10 @@ export function TopicSessionRail({
   const [anchor, setAnchor] = useState<TopicMenuAnchor>();
   const [selection, select] = useState<GitSelection>();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'attention' | 'working'>('all');
+  const [filter, setFilter] = useState<SessionFilter>('all');
   const [held, setHeld] = useState<string[]>();
   const searchInput = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const filterId = useId();
-  const filterTabsRef = useSelectionMotion<HTMLDivElement>(filter, '[aria-pressed=true]');
   const titleSelection = useTextSelectionGesture();
 
   const visible = rounds ? [...rounds.ordinary, ...rounds.current.flatMap((r) => r.groups.flat())] : tasks;
@@ -129,14 +126,13 @@ export function TopicSessionRail({
 
   const selected = selection && tasks.find((task) => task.id === selection.id);
   const canFork = selected?.status === 'completed' && selected.race_state !== 'inactive' && topic.device?.state !== 'offline';
-  const showSearch = tasks.length > 6;
   const locale = currentLocale();
   const flatRows = useMemo(
-    () => (showSearch ? directoryRows(topic, tasks, races) : []),
-    [showSearch, topic, tasks, races, locale],
+    () => directoryRows(topic, tasks, races),
+    [topic, tasks, races, locale],
   );
   const term = query.trim().toLocaleLowerCase();
-  const filtering = showSearch && (Boolean(term) || filter !== 'all');
+  const filtering = Boolean(term) || filter !== 'all';
   const matchedRows = useMemo(
     () => (term ? flatRows.filter((row) => row.text.includes(term)) : flatRows),
     [flatRows, term],
@@ -636,60 +632,37 @@ export function TopicSessionRail({
         )}
       </div>
 
-      {showSearch && (
-        <div className="topic-rail-search-wrap">
-          <label className="topic-rail-search">
-            <Search size={13} aria-hidden="true" />
-            <input
-              ref={searchInput}
-              value={query}
-              aria-label={uiText('searchSessions')}
-              placeholder={uiText('searchSessions')}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && query) {
-                  e.stopPropagation();
-                  setQuery('');
-                }
+      <div className="topic-rail-search-wrap">
+        <label className="topic-rail-search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            ref={searchInput}
+            value={query}
+            aria-label={uiText('searchSessions')}
+            placeholder={uiText('searchSessions')}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && query) {
+                e.stopPropagation();
+                setQuery('');
+              }
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label={uiText('clearSearch')}
+              onClick={() => {
+                setQuery('');
+                searchInput.current?.focus();
               }}
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label={uiText('clearSearch')}
-                onClick={() => {
-                  setQuery('');
-                  searchInput.current?.focus();
-                }}
-              >
-                <X size={12} />
-              </button>
-            )}
-          </label>
-          <div className="topic-rail-filters" ref={filterTabsRef} id={filterId}>
-            {(
-              [
-                ['all', 'all'],
-                ['attention', 'sessionsAttention'],
-                ['working', 'sessionsWorking'],
-              ] as const
-            ).map(([key, labelKey]) => {
-              const count = key === 'all' ? matchedRows.length : matchedRows.filter((row) => row.state === key).length;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={filter === key}
-                  onClick={() => setFilter(key)}
-                >
-                  {uiText(labelKey)}
-                  <span>{count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </label>
+        <SessionFilters className="topic-rail-filters" rows={matchedRows} filter={filter} onChange={setFilter} />
+      </div>
 
       <div
         ref={scrollRef}
