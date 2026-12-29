@@ -62,7 +62,7 @@ async function side(ctx){
       'until=tab:side,side_pending:false,side_error:true,questions:22,side_draft:43687','mark=oversize','wait=120',
       primary('a'),'text=fail','key=enter',failure,
       'key=enter',failure,primary('a'),'text=继续','key=enter','until=side_pending:false,side_error:false,questions:23',
-      'text=关闭前',primary('w'),'until=tools:false,tabs:0','mark=closed','wait=180'],stage=>{
+      'window=state','text=关闭前','expect=side_draft:3',primary('w'),'until=tools:false,tabs:0,side_draft:3','mark=closed'],stage=>{
         if(stage==='oversize')assert.ok(draft()===huge+'\n\n保留','Oversized /side question or existing draft lost');
         if(stage==='closed')assert.equal(draft(),'关闭前');
       },{...scope,drafts,side_history:{[id]:history}});

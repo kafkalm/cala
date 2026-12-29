@@ -295,7 +295,9 @@ impl Cala {
         if let Tab::Browser(page) = &tools.tabs[i] {
             page.hide()
         }
-        match tools.tabs.remove(i) {
+        let closed = tools.tabs.remove(i);
+        let closed_side = matches!(closed, Tab::Side);
+        match closed {
             Tab::File(doc) => self.forget_document(&doc, cx),
             Tab::Terminal(n, _) => {
                 let task = self.chat.as_ref().map_or("", |ch| ch.id.as_str());
@@ -316,7 +318,14 @@ impl Cala {
             tools.scroll.scroll_to_item(tools.active);
             self.focus_tool(w, cx)
         }
-        self.save_tabs(cx);
+        if closed_side {
+            // An inactive window may not receive a blur when removing the input.
+            // Commit both changes together, before the draft timer fires.
+            self.collect_tabs(cx);
+            self.save_draft(cx);
+        } else {
+            self.save_tabs(cx);
+        }
         cx.notify()
     }
     pub(crate) fn toggle_terminal(&mut self, w: &mut Window, cx: &mut Cx) {
