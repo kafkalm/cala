@@ -6,7 +6,8 @@ use std::{cell::Cell, rc::Rc};
 mod heading;
 mod preview;
 mod roster;
-use preview::{Attention, Preview};
+pub(crate) use preview::Attention;
+use preview::Preview;
 pub(crate) use roster::RosterMotion;
 
 // Only visible rows keep a clock. A newly mounted card starts at its saved
@@ -164,7 +165,7 @@ pub(crate) fn config_info(cfg: &Value, fallback: &str) -> String {
     }
 }
 
-fn unread_color(c: Colors) -> Hsla {
+pub(crate) fn unread_color(c: Colors) -> Hsla {
     rgb(if c.dark { 0x4c95ff } else { 0x2574f4 }).into()
 }
 fn glow(color: Hsla, blur: f32, spread: f32) -> BoxShadow {

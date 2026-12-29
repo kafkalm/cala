@@ -688,6 +688,17 @@ impl Cala {
     }
 }
 
+const FILTERS: [&str; 4] = ["all", "sessionsAttention", "boardWorking", "boardDone"];
+
+// Unread completions sort ahead of running sessions, but remain in Done.
+fn session_filter(rank: i8) -> usize {
+    match rank {
+        0 | 1 => 1,
+        3 | 4 => 2,
+        _ => 3,
+    }
+}
+
 struct ResultRow {
     id: String,
     name: String,
@@ -697,23 +708,71 @@ struct ResultRow {
     order: SessionOrder,
     search: String,
 }
+impl ResultRow {
+    fn style(&self, task: &Value, c: Colors) -> (&'static str, Hsla) {
+        match self.filter {
+            1 => ("diamond", c.attention),
+            _ if status(task) == "running" => ("circle-dashed", c.work),
+            _ if status(task) == "completed" => ("circle-check", c.done),
+            _ => ("circle", c.sub),
+        }
+    }
+
+    fn subtitle(&self, task: &Value) -> String {
+        if self.context.is_empty() {
+            cards::agent_info(task)
+        } else if self.context.contains(&self.agent) {
+            self.context.clone()
+        } else {
+            format!("{} · {}", self.agent, self.context)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum DirectoryHost {
+    Rail,
+    Dialog,
+}
+
+impl DirectoryHost {
+    fn directory(self, app: &mut Cala) -> Option<&mut Directory> {
+        match self {
+            Self::Rail => app.rail.directory.as_mut(),
+            Self::Dialog => app.popup.directory.as_mut(),
+        }
+    }
+}
+
 pub(super) struct Directory {
+    host: DirectoryHost,
     topic: String,
     field: Entity<InputState>,
     filter: usize,
-    counts: [usize; 3],
+    counts: [usize; FILTERS.len()],
     rows: Vec<ResultRow>,
     shown: Vec<usize>,
     active: usize,
     list: ListState,
 }
 impl Directory {
-    fn new(topic: String, field: Entity<InputState>, board: &Board) -> Self {
+    fn new(host: DirectoryHost, topic: String, board: &Board, w: &mut Window, cx: &mut Cx) -> Self {
+        let field = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
+        cx.subscribe_in(&field, w, move |a, input, event, _, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(d) = host.directory(a).filter(|d| d.field == *input)
+            {
+                d.filter(&input.read(cx).value(), None);
+                cx.notify()
+            }
+        })
+        .detach();
         let mut dir = Self {
+            host,
             topic,
             field,
             filter: 0,
-            counts: [0; 3],
+            counts: [0; FILTERS.len()],
             rows: Vec::new(),
             shown: Vec::new(),
             active: 0,
@@ -731,15 +790,13 @@ impl Directory {
         let term = term.trim().to_lowercase();
         self.shown.clear();
         self.active = 0;
-        self.counts = [0; 3];
+        self.counts = [0; FILTERS.len()];
         for (i, r) in self.rows.iter().enumerate() {
             if !term.is_empty() && !r.search.contains(&term) {
                 continue;
             }
             self.counts[0] += 1;
-            if r.filter != 0 {
-                self.counts[r.filter] += 1
-            }
+            self.counts[r.filter] += 1;
             if self.filter != 0 && self.filter != r.filter {
                 continue;
             }
@@ -748,8 +805,12 @@ impl Directory {
             }
             self.shown.push(i)
         }
+        let height = match self.host {
+            DirectoryHost::Rail => rail::ROW_HEIGHT + rail::ROW_GAP,
+            DirectoryHost::Dialog => 54.,
+        };
         self.list
-            .reset_with_uniform_height(self.shown.len(), px(54.));
+            .reset_with_uniform_height(self.shown.len(), px(height));
         if focus.is_none() {
             self.list.scroll_to(ListOffset {
                 item_ix: 0,
@@ -757,6 +818,79 @@ impl Directory {
             })
         }
     }
+    fn filters(&self, c: Colors, cx: &Cx) -> Stateful<Div> {
+        let host = self.host;
+        let rail = host == DirectoryHost::Rail;
+        let size = if rail { 11. } else { 12. };
+        let button = |i: usize| {
+            let name = FILTERS[i];
+            let active = i == self.filter;
+            let tone = if !active {
+                c.sub
+            } else if rail {
+                c.text
+            } else {
+                c.accent
+            };
+            action(name, cx, move |a, w, cx| {
+                if let Some(d) = host.directory(a) {
+                    d.filter = i;
+                    d.filter(&d.field.read(cx).value(), None);
+                    if !rail {
+                        d.field.update(cx, |s, cx| s.focus(w, cx));
+                    }
+                }
+            })
+            .aria_label(tr(name))
+            .aria_selected(active)
+            .flex_none()
+            .gap(px(if rail { 3. } else { 4. }))
+            .when(rail, |v| {
+                v.h(px(20.))
+                    .my(px(1.))
+                    .px(px(4.))
+                    .rounded(px(6.))
+                    .when(active, |v| {
+                        v.bg(c.selected).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(move |s| s.bg(c.selected))
+            })
+            .when(!rail, |v| {
+                v.h(px(44.))
+                    .px(px(8.))
+                    .border_b_2()
+                    .font_weight(FontWeight::MEDIUM)
+                    .border_color(if active { tone } else { transparent_black() })
+            })
+            .child(label(tr(name), size, tone))
+            .child(
+                label(self.counts[i].to_string(), size, tone)
+                    .font_features(tabular_numbers())
+                    .when(rail, |v| v.opacity(0.72)),
+            )
+        };
+        if rail {
+            // Keep two pairs together when a narrow rail needs a second line.
+            row()
+                .id("rail-filters")
+                .flex_none()
+                .mx(px(-4.))
+                .flex_wrap()
+                .children([0, 2].map(|i| row().flex_none().child(button(i)).child(button(i + 1))))
+        } else {
+            row()
+                .id("directory-filters")
+                .flex_none()
+                .h(px(45.))
+                .mx(px(20.))
+                .overflow_x_scroll()
+                .gap(px(12.))
+                .border_b_1()
+                .border_color(c.line)
+                .children((0..FILTERS.len()).map(button))
+        }
+    }
+
     fn index(&mut self, board: &Board) {
         let topic = board.topic(&self.topic);
         let mut entries = HashMap::new();
@@ -789,11 +923,7 @@ impl Directory {
                 let config = &s["effective_config"];
                 let agent = agent_name(first(config.s("agent"), s.s("agent"))).to_string();
                 let order = session_order(t);
-                let filter = match order.2 {
-                    0 | 1 => 1,
-                    3 | 4 => 2,
-                    _ => 0,
-                };
+                let filter = session_filter(order.2);
                 let entry = entries.get(t.s("id"));
                 let name = session_heading(t, topic, entry.and_then(|e| e.1));
                 let mut context = Vec::new();
@@ -829,6 +959,11 @@ impl Directory {
 }
 impl Cala {
     pub(super) fn directory_state(&self, state: &mut Value) {
+        if let Some(d) = &self.rail.directory {
+            state["rail_filter"] = json!(d.filter);
+            state["rail_results"] = json!(d.shown.len());
+            state["rail_done"] = json!(d.counts[3]);
+        }
         state["directory"] = json!(self.popup.directory.is_some());
         if let Some(v) = &self.popup.directory {
             state["directory_rows"] = json!(v.shown.len());
@@ -845,18 +980,7 @@ impl Cala {
         )
     }
     pub(super) fn open_directory(&mut self, topic: String, w: &mut Window, cx: &mut Cx) {
-        let field = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
-        cx.subscribe_in(&field, w, |a, input, event, _, cx| {
-            let Some(v) = a.popup.directory.as_mut().filter(|v| v.field == *input) else {
-                return;
-            };
-            if matches!(event, InputEvent::Change) {
-                v.filter(&input.read(cx).value(), None);
-                cx.notify()
-            }
-        })
-        .detach();
-        let dir = Directory::new(topic, field, &self.board);
+        let dir = Directory::new(DirectoryHost::Dialog, topic, &self.board, w, cx);
         dir.field.update(cx, |s, cx| s.focus(w, cx));
         self.popup.directory = Some(dir);
     }
@@ -909,12 +1033,7 @@ impl Cala {
         let v = self.popup.directory.as_ref().unwrap();
         let r = &v.rows[v.shown[i]];
         let task = self.board.task(&r.id);
-        let (glyph, tone) = match r.filter {
-            1 => ("diamond", c.attention),
-            _ if status(task) == "running" => ("circle-dashed", c.work),
-            _ if status(task) == "completed" => ("circle-check", c.done),
-            _ => ("circle", c.sub),
-        };
+        let (glyph, tone) = r.style(task, c);
         let caption = if r.filter == 1 {
             if task["attention"].s("kind") == "unknown" {
                 tr("pendingVerification")
@@ -994,6 +1113,7 @@ impl Cala {
             .child(icon("search", 16., c.sub))
             .child(
                 Input::new(&v.field)
+                    .aria_label(tr("searchSessions"))
                     .flex_1()
                     .text_size(px(13.))
                     .appearance(false)
@@ -1001,38 +1121,7 @@ impl Cala {
                     .bordered(false)
                     .cleanable(true),
             );
-        let tabs = row()
-            .h(px(45.))
-            .flex_none()
-            .mx(px(20.))
-            .gap(px(12.))
-            .border_b_1()
-            .border_color(c.line)
-            .children(
-                ["all", "sessionsAttention", "sessionsWorking"]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, name)| {
-                        let tone = if v.filter == i { c.accent } else { c.sub };
-                        action(name, cx, move |a, w, cx| {
-                            let d = a.popup.directory.as_mut().unwrap();
-                            d.filter = i;
-                            d.filter(&d.field.read(cx).value(), None);
-                            d.field.update(cx, |s, cx| s.focus(w, cx));
-                        })
-                        .h_full()
-                        .gap(px(4.))
-                        .px(px(8.))
-                        .border_b_2()
-                        .border_color(if i == v.filter {
-                            tone
-                        } else {
-                            transparent_black()
-                        })
-                        .child(label(tr(name), 12., tone).font_weight(FontWeight::MEDIUM))
-                        .child(label(v.counts[i].to_string(), 12., tone))
-                    }),
-            );
+        let tabs = v.filters(c, cx);
         let results = col()
             .id("session-results")
             .role(gpui::Role::ListBox)
@@ -1134,6 +1223,38 @@ mod tests {
         assert!(parent.working && parent.has_children);
         assert_eq!((parent.done, parent.count), (1, 2));
         assert!(!plan.rows[2].has_children);
+    }
+
+    #[test]
+    fn session_filters_follow_effective_state_even_when_unread_or_inactive() {
+        for (task, expected) in [
+            (json!({"status":"completed","unread_event":1}), "boardDone"),
+            (
+                json!({"status":"failed","attention":{"kind":"issue","dismissed":true}}),
+                "boardDone",
+            ),
+            (
+                json!({"status":"needs_input","race_state":"inactive"}),
+                "boardDone",
+            ),
+            (json!({"status":"running"}), "boardWorking"),
+            (json!({"status":"queued"}), "boardWorking"),
+            (
+                json!({"status":"completed","attention":{"kind":"checking"}}),
+                "boardWorking",
+            ),
+            (
+                json!({"status":"completed","attention":{"kind":"reply"}}),
+                "sessionsAttention",
+            ),
+            (json!({"status":"interrupted"}), "sessionsAttention"),
+        ] {
+            assert_eq!(
+                FILTERS[session_filter(session_order(&task).2)],
+                expected,
+                "{task}"
+            );
+        }
     }
 
     #[test]

@@ -30,7 +30,8 @@ async function deletion(c, tree) {
     'until=session:false,rail_width:240,busy:false', 'button=新建会话|right', name + '-empty',
     'tap=新建会话|right', 'until=form_kind:Task', 'key=escape', 'until=form:false',
     'tap=返回看板', 'until=rail_width:0,session:false', ...fullscreen,
-    'expect=session:false', 'button=新建会话|right', name + '-reopened'], async () => {
+    'expect=session:false', 'button=新建会话|right', name + '-reopened',
+    'expect=rail_results:0,rail_done:0', 'tap=新建会话|left', 'until=form_kind:Task', 'key=escape', 'until=form:false'], async () => {
     assert.deepEqual(await c.api(route), preview);
     assert.equal((await c.api('session-retention')).trashed, 0);
     cancelled = true;
@@ -131,6 +132,10 @@ async function reference(c) {
     await children.getByRole('listitem').filter({hasText: sessions[1].title}).waitFor();
     await dialog.getByRole('button', {name: '确认删除', exact: true}).and(page.locator(':enabled')).waitFor();
     await shot('delete-tree');
+    await dialog.getByRole('button', {name: '确认删除', exact: true}).click();
+    await page.locator('.topic-rail-empty-list button').waitFor();
+    await page.waitForTimeout(480);
+    await shot('delete-tree-empty');
   });
 }
 

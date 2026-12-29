@@ -199,15 +199,41 @@ async function directorySeed(ctx,n=119){
     const title="验收会话 "+String(i).padStart(3,"0");
     tasks.push(await ctx.api("tasks",{topic_id:t.id,title,prompt:"检查支付回调 "+i,agent:"codex",model:i%2===0?"fixture-lead":"fixture-worker"}));
  }
+ // Keep one completed session outside the search term so both the result
+ // and the zero-count state exercise the same live directory.
+ const first='tasks/'+tasks[0].id;
+ await ctx.api(first+'/run',{});
+ await ctx.until(async()=>(await ctx.api(first)).status==='completed');
  return tasks;
 }
 async function directory(c){
   const tasks=await directorySeed(c);
-  const steps="wait=710 wait=1860 click=59,353 move=5,3 wait=660 directory-board scroll=-32,832,406 wait=760 directory-scroll scroll=42,832,406 until=stack_offset:0 wait=250 click=801,561 move=5,3 wait=655 expect=directory:true,directory_rows:120 directory text=验收会话_11 wait=486 expect=directory_rows:10 directory-match key=down wait=350 expect=directory_selected:1 directory-next click=615,284 move=5,3 wait=375 expect=directory_rows:0,directory_filter:1 directory-empty click=682,283 move=5,3 wait=480 expect=directory_rows:10,directory_filter:2 directory-working key=up wait=580 expect=directory_selected:9 key=enter wait=1100 expect=directory:false,session:true,status:queued directory-result";
-  await native(c,(steps+" click=1018,260 until=status:completed,error:false wait=350 directory-started").split(" ").map(x=>x.replace("会话_11","会话 11")));
+  const zh=require('../../desktop/src/i18n/locales/zh-CN.json');
+  const choose=(key,index,count)=>['tap='+zh[key]+'|right','move=5,3',
+    'until=directory_rows:'+count+',directory_filter:'+index,'wait=360'];
+  const project=['until=connected:true','wait=1860','tap=Checkout','until=scoped:true','move=5,3','wait=660'];
+  const open=['tap='+zh.allSessions+'~120','move=5,3','until=directory:true,directory_rows:120','wait=460'];
+  const last=tasks.at(-1);
+  await native(c,[
+    ...project,'directory-board',
+    'scroll=-32,832,406','wait=760','directory-scroll','scroll=42,832,406','until=stack_offset:0',
+    'wait=250',...open,'directory',
+    ...choose('boardDone',3,1),'directory-done',...choose('all',0,120),
+    'text=验收会话 11','wait=486','expect=directory_rows:10','directory-match',
+    'key=down','wait=350','expect=directory_selected:1','directory-next',
+    ...choose('sessionsAttention',1,0),'directory-empty',...choose('boardDone',3,0),'directory-done-empty',
+    ...choose('boardWorking',2,10),'directory-working','key=up','wait=580','expect=directory_selected:9',
+    'key=enter','wait=1100','expect=directory:false,session:true,status:queued,task_id:'+last.id,'directory-result',
+    'click=1018,260','wait=660','expect=error:false',
+  ]);
+  // Confirm the Core result independently, then find it again after restart.
+  await c.until(async()=>(await c.api('tasks/'+last.id)).status==='completed');
+  await native(c,[...project,...open,...choose('boardDone',3,2),'text='+last.title,
+    'until=directory_rows:1','key=enter','until=status:completed,error:false,task_id:'+last.id,
+    'wait=880','directory-started'],null,null);
   const records=(await board(c)).tasks.filter(t=>tasks.some(q=>q.id===t.id));
-  assert.equal(records.filter(t=>t.status==='queued').length,118);
-  assert.equal(records.find(t=>t.status==='completed').id,tasks.at(-1).id);
+  assert.equal(records.filter(t=>t.status==='queued').length,117);
+  assert.deepEqual(records.filter(t=>t.status==='completed').map(t=>t.id).sort(),[tasks[0].id,tasks.at(-1).id].sort());
   console.log('Only the requested last session 119 ran after scrolling, filtering and keyboard wrap.');
 }
 async function changes(c){

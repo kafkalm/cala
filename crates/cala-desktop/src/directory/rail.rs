@@ -2,6 +2,9 @@
 //! Keep its scroll, search and expansion local while moving between siblings.
 use super::*;
 
+pub(super) const ROW_HEIGHT: f32 = 48.;
+pub(super) const ROW_GAP: f32 = 5.;
+
 #[derive(Default)]
 pub(crate) struct SessionRail {
     topic: String,
@@ -11,11 +14,28 @@ pub(crate) struct SessionRail {
     tight: bool,
     auto_closed: bool,
     tree: Option<Stack>,
-    directory: Option<Directory>,
+    pub(super) directory: Option<Directory>,
+    keyboard: Option<(String, FocusHandle)>,
     expanded: HashSet<String>,
 }
 
+impl<'a> race::Round<'a> {
+    fn rail_entries(&self) -> impl Iterator<Item = (usize, &'a Value)> {
+        self.groups
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !self.decided || self.continuation != Some(*index))
+            .map(|(index, group)| (index, group.attention().unwrap_or(group.root)))
+    }
+}
+
 impl SessionRail {
+    fn filtered(&self, cx: &App) -> Option<&Directory> {
+        self.directory
+            .as_ref()
+            .filter(|d| d.filter != 0 || !d.field.read(cx).value().trim().is_empty())
+    }
+
     pub(crate) const MIN: f32 = 188.;
     pub(crate) const MAX: f32 = 300.;
 
@@ -263,42 +283,79 @@ impl Cala {
         }
         if empty {
             self.rail.width = SessionRail::clamp_width(self.prefs.topic_rail_width.unwrap_or(240.));
-            return;
-        }
-        if !active {
-            return;
-        }
-        let id = &self.main_chat().unwrap().id;
-        let topic = self.board.task(id).s("topic_id");
-        if self.rail.current != *id || topic != self.rail.topic {
-            let id = id.clone();
-            if self.rail.topic != topic {
-                self.rail.topic = topic.into();
-                self.rail.tree = None;
-                self.rail.directory = None;
-                self.rail.expanded.clear();
-            }
-            self.rail.current = id;
-            self.rail.reveal(&self.board);
-        }
-        if self.board.tasks(&self.rail.topic).nth(6).is_some() {
-            if self.rail.directory.is_none() {
-                let field = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
-                cx.subscribe_in(&field, w, |a, input, event, _, cx| {
-                    if matches!(event, InputEvent::Change)
-                        && let Some(d) = a.rail.directory.as_mut().filter(|d| d.field == *input)
-                    {
-                        d.filter(&input.read(cx).value(), None);
-                        cx.notify()
-                    }
-                })
-                .detach();
-                self.rail.directory =
-                    Some(Directory::new(self.rail.topic.clone(), field, &self.board));
+        } else if active {
+            let id = &self.main_chat().unwrap().id;
+            let topic = self.board.task(id).s("topic_id");
+            if self.rail.current != *id || topic != self.rail.topic {
+                let id = id.clone();
+                if self.rail.topic != topic {
+                    self.rail.topic = topic.into();
+                    self.rail.tree = None;
+                    self.rail.directory = None;
+                    self.rail.keyboard = None;
+                    self.rail.expanded.clear();
+                }
+                self.rail.current = id;
+                self.rail.reveal(&self.board);
             }
         } else {
-            self.rail.directory = None
+            return;
         }
+        if self.rail.directory.is_none() {
+            self.rail.directory = Some(Directory::new(
+                DirectoryHost::Rail,
+                self.rail.topic.clone(),
+                &self.board,
+                w,
+                cx,
+            ));
+        }
+    }
+
+    // Resolve the visible order on a key press, not on every paint. A single
+    // focus handle can follow a session beyond the virtual list's viewport.
+    fn rail_key(&mut self, id: &str, key: &str, w: &mut Window, cx: &mut Cx) {
+        if !matches!(key, "up" | "down") {
+            return;
+        }
+        let mut targets = Vec::new();
+        let list = if let Some(d) = self.rail.filtered(cx) {
+            targets.extend(d.shown.iter().map(|&i| d.rows[i].id.as_str()).enumerate());
+            &d.list
+        } else if let Some(tree) = &self.rail.tree {
+            let topic = self.board.topic(&self.rail.topic);
+            for (i, row) in tree.rows.iter().enumerate() {
+                let Some(round) = row.round else {
+                    targets.push((i, row.key.as_str()));
+                    continue;
+                };
+                let round = self.board.round(topic, &topic["races"][round]);
+                if round.decided {
+                    if let Some(chosen) = round.continuation {
+                        targets.push((i, round.groups[chosen].root.s("id")));
+                    }
+                    if !self.rail.expanded.contains(&row.key) {
+                        continue;
+                    }
+                }
+                targets.extend(round.rail_entries().map(|(_, t)| (i, t.s("id"))));
+            }
+            &tree.list
+        } else {
+            return;
+        };
+        let Some(index) = targets.iter().position(|(_, task)| *task == id) else {
+            return;
+        };
+        let delta = if key == "up" { targets.len() - 1 } else { 1 };
+        let (row, next) = targets[(index + delta) % targets.len()];
+        list.scroll_to_reveal_item(row);
+        let handle = cx.focus_handle().tab_stop(true);
+        handle.focus(w, cx);
+        self.rail.keyboard = Some((next.to_owned(), handle));
+        w.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
     }
 
     fn rail_expand(&mut self, key: &str, cx: &mut Cx) {
@@ -321,7 +378,8 @@ impl Cala {
         {
             return false;
         }
-        d.field.update(cx, |input, cx| input.set_value("", w, cx));
+        // Use the same edit as the clear button so Change refreshes the results.
+        d.field.update(cx, |input, cx| input.clean(w, cx));
         true
     }
 
@@ -335,20 +393,26 @@ impl Cala {
             .border_b_1()
             .border_color(c.line)
             .pb(px(6.))
-            .gap(px(5.))
+            .gap(px(6.))
             .child(
                 row()
                     .h(px(28.))
                     .gap(px(6.))
-                    .px(px(8.))
-                    .bg(c.weak)
+                    .px(px(7.))
+                    .bg(if selected {
+                        c.card
+                    } else {
+                        c.control_surface()
+                    })
                     .rounded(px(7.))
                     .border_1()
-                    .border_color(if selected { c.accent } else { c.seam })
+                    .border_color(if selected { c.accent } else { c.line })
                     .child(icon("search", 13., c.sub))
                     .child(
                         Input::new(&d.field)
+                            .aria_label(tr("searchSessions"))
                             .flex_1()
+                            .p_0()
                             .appearance(false)
                             .focus_bordered(false)
                             .text_size(px(12.))
@@ -356,51 +420,58 @@ impl Cala {
                             .cleanable(true),
                     ),
             )
-            .child(
-                row().gap(px(2.)).children(
-                    ["all", "sessionsAttention", "sessionsWorking"]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, k)| {
-                            let active = i == d.filter;
-                            let tone = if active { c.accent } else { c.sub };
-                            action(k, cx, move |a, _, cx| {
-                                if let Some(d) = a.rail.directory.as_mut() {
-                                    d.filter = i;
-                                    d.filter(&d.field.read(cx).value(), None);
-                                    cx.notify()
-                                }
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(24.))
-                            .rounded(px(6.))
-                            .justify_center()
-                            .gap(px(3.))
-                            .when(active, |v| v.bg(c.selected))
-                            .hover(move |v| v.bg(c.selected))
-                            .child(label(tr(k), 11., tone))
-                            .child(label(d.counts[i].to_string(), 11., tone).flex_none())
-                        }),
-                ),
-            )
+            .child(d.filters(c, cx))
     }
 
-    fn rail_task(&self, t: &Value, context: Option<&str>, entry: Option<usize>, cx: &Cx) -> Div {
+    fn rail_task(
+        &self,
+        t: &Value,
+        result: Option<&ResultRow>,
+        entry: Option<usize>,
+        cx: &Cx,
+    ) -> Div {
         let c = self.colors;
         let id = t.s("id");
         let current = id == self.rail.current;
-        let attention = rank(t) < 2;
-        let (glyph, description, tone) = cards::task_style(t, c);
-        let topic = self.board.topic(&self.rail.topic);
-        let name = session_heading(t, topic, entry);
-        let session = &t["session"];
+        let unread = !current && unread(t);
+        let alert = if result.is_none() && t.s("race_state") != "inactive" {
+            cards::Attention::new(t, &self.board)
+        } else {
+            None
+        };
+        let attention = alert.is_some() || result.is_some_and(|r| r.filter == 1);
+        let (glyph, tone) = if let Some(r) = result {
+            let (icon, color) = r.style(t, c);
+            (icon, if r.filter == 2 { c.work } else { color })
+        } else if let Some(a) = &alert {
+            (a.icon, a.color(c))
+        } else {
+            let (icon, _, color) = cards::task_style(t, c);
+            (
+                if t.yes("orchestrate") {
+                    "users-round"
+                } else {
+                    icon
+                },
+                color,
+            )
+        };
+        let name = result
+            .map(|r| r.name.clone())
+            .unwrap_or_else(|| session_heading(t, self.board.topic(&self.rail.topic), entry));
         let config = cards::config(t);
-        let agent = first(config.s("agent"), session.s("agent"));
-        let info = if let Some(context) = context.filter(|s| !s.is_empty()) {
-            context.to_owned()
-        } else if attention {
-            first(t["attention"].s("title"), &description).to_owned()
+        let agent = first(config.s("agent"), t["session"].s("agent"));
+        let info = if let Some(r) = result {
+            r.subtitle(t)
+        } else if let Some(a) = &alert {
+            if a.issue
+                && let preview = cards::task_summary(t)
+                && !preview.is_empty()
+            {
+                preview
+            } else {
+                a.label.clone()
+            }
         } else if status(t) == "running"
             && let preview = cards::task_summary(t)
             && !preview.is_empty()
@@ -420,6 +491,8 @@ impl Cala {
         };
         let target = id.to_string();
         let menu = id.to_string();
+        let keyboard = self.rail.keyboard.as_ref().filter(|(task, _)| task == id);
+        let key_target = id.to_string();
         let item = action(format!("rail-session-{id}"), cx, move |a, w, cx| {
             if a.rail.current != target {
                 a.open_race_chat(&target, w, cx)
@@ -431,13 +504,19 @@ impl Cala {
         .px(px(8.))
         .gap(px(5.))
         .aria_label(name.clone())
+        .aria_selected(current)
+        .when_some(keyboard, |v, (_, handle)| v.track_focus(handle))
+        .on_key_down(cx.listener(move |a, e: &KeyDownEvent, w, cx| {
+            a.rail_key(&key_target, &e.keystroke.key, w, cx)
+        }))
         .child(
             col()
                 .flex_1()
                 .min_w_0()
-                .gap(px(4.))
+                .gap(px(2.))
                 .child(
                     row()
+                        .h(px(17.))
                         .gap(px(6.))
                         .when_some(entry, |v, i| {
                             v.child(
@@ -446,53 +525,92 @@ impl Cala {
                                     .text_center(),
                             )
                         })
-                        .when(entry.is_none(), |v| {
-                            v.child(icon(
-                                if t.yes("orchestrate") {
-                                    "users-round"
-                                } else {
-                                    glyph
-                                },
-                                13.,
-                                tone,
-                            ))
-                        })
+                        .when(entry.is_none(), |v| v.child(icon(glyph, 13., tone)))
+                        .when(result.is_none(), |v| v.pr(px(20.)))
                         .child(
-                            label(name, 12.5, c.text)
+                            label(name, 12., c.text)
+                                .line_height(px(17.))
                                 .flex_1()
                                 .min_w_0()
-                                .font_weight(FontWeight::MEDIUM),
+                                .font_weight(if current || unread {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                }),
                         )
-                        .when(unread(t), |v| {
-                            v.child(div().size(px(6.)).flex_none().rounded_full().bg(c.info))
+                        .when(unread, |v| {
+                            v.child(
+                                div()
+                                    .size(px(6.))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .bg(cards::unread_color(c)),
+                            )
                         }),
                 )
                 .child(
                     row()
                         .pl(px(19.))
                         .gap(px(4.))
-                        .when(!attention, |v| v.child(icon(agent_icon(agent), 12., c.sub)))
+                        .when(result.is_none() && alert.is_none(), |v| {
+                            v.child(icon(agent_icon(agent), 12., c.sub))
+                        })
                         .child(
-                            label(info, 11., if attention { tone } else { c.sub })
+                            label(info, 11., if alert.is_some() { tone } else { c.sub })
+                                .line_height(px(15.))
+                                .when(alert.is_some(), |v| v.font_weight(FontWeight::MEDIUM))
                                 .flex_1()
                                 .min_w_0(),
                         )
-                        .when(attention, |v| v.child(icon("arrow-right", 11., tone))),
+                        .when_some(alert.as_ref().and_then(|a| a.wait), |v, ms| {
+                            v.child(
+                                label(duration(ms), 11., tone)
+                                    .flex_none()
+                                    .opacity(0.85)
+                                    .font_features(tabular_numbers()),
+                            )
+                        })
+                        .when(alert.is_some(), |v| v.child(icon("arrow-right", 11., tone))),
                 ),
         );
         row()
-            .h(px(50.))
+            .h(px(ROW_HEIGHT))
             .relative()
             .w_full()
             .rounded(px(8.))
             .group("rail-row")
             .hover(move |s| s.bg(c.weak))
-            .when(attention, |v| v.bg(tone.opacity(0.07)))
-            .when(current, |v| {
-                v.bg(if c.dark { rgb(0x24252c).into() } else { c.card })
+            .when(attention, |v| {
+                v.bg(c
+                    .card
+                    .blend(tone.opacity(if alert.as_ref().is_some_and(|a| a.issue) {
+                        0.07
+                    } else {
+                        0.09
+                    })))
+            })
+            .when(current || unread, |v| {
+                let stripe = if unread {
+                    cards::unread_color(c)
+                } else {
+                    c.accent
+                };
+                let surface = if unread {
+                    c.card
+                        .blend(stripe.opacity(if c.dark { 0.10 } else { 0.06 }))
+                } else if c.dark {
+                    rgb(0x24252c).into()
+                } else {
+                    c.card
+                };
+                v.bg(surface)
                     .border_1()
-                    .border_color(c.line)
-                    .shadow_xs()
+                    .border_color(if unread {
+                        stripe.opacity(if c.dark { 0.26 } else { 0.22 })
+                    } else {
+                        c.line
+                    })
+                    .when(current, |v| v.shadow_xs())
                     .overflow_hidden()
                     .child(
                         div()
@@ -500,25 +618,29 @@ impl Cala {
                             .inset_0()
                             .rounded(px(8.))
                             .border_l(px(2.5))
-                            .border_color(c.accent),
+                            .border_color(stripe),
                     )
             })
             .child(self.task_context(item, t, cx))
-            .child(
-                trigger(format!("rail-actions-{id}"), cx, move |a, w, cx| {
-                    a.show(Panel::Task(menu.clone()), w, cx)
-                })
-                .tool_label(tr("sessionActions"))
-                .size(px(22.))
-                .mr(px(4.))
-                .rounded(px(5.))
-                .justify_center()
-                .hover(move |s| s.bg(c.seam))
-                .opacity(0.)
-                .group_hover("rail-row", |s| s.opacity(1.))
-                .focus(|s| s.opacity(1.))
-                .child(icon("ellipsis", 14., c.sub)),
-            )
+            .when(result.is_none(), |v| {
+                v.child(
+                    trigger(format!("rail-actions-{id}"), cx, move |a, w, cx| {
+                        a.show(Panel::Task(menu.clone()), w, cx)
+                    })
+                    .tool_label(tr("sessionActions"))
+                    .absolute()
+                    .top(px(5.))
+                    .right(px(4.))
+                    .size(px(22.))
+                    .rounded(px(5.))
+                    .justify_center()
+                    .hover(move |s| s.bg(c.seam))
+                    .opacity(0.)
+                    .group_hover("rail-row", |s| s.opacity(1.))
+                    .focus(|s| s.opacity(1.))
+                    .child(icon("ellipsis", 14., c.sub)),
+                )
+            })
     }
 
     fn rail_round(&self, row_data: &Row, i: usize, cx: &Cx) -> Div {
@@ -639,12 +761,8 @@ impl Cala {
                 );
             }
         }
-        for (index, g) in round.groups.iter().enumerate() {
-            if round.decided && round.continuation == Some(index) {
-                continue;
-            }
-            block =
-                block.child(self.rail_task(g.attention().unwrap_or(g.root), None, Some(index), cx));
+        for (index, task) in round.rail_entries() {
+            block = block.child(self.rail_task(task, None, Some(index), cx));
         }
         block
     }
@@ -657,15 +775,19 @@ impl Cala {
             let Some(row) = d.shown.get(i).and_then(|index| d.rows.get(*index)) else {
                 return div();
             };
-            return self
-                .rail_task(self.board.task(&row.id), Some(&row.context), None, cx)
-                .mb(px(4.));
+            // The virtual list measures the root box without its outer margins.
+            return col().pb(px(ROW_GAP)).child(self.rail_task(
+                self.board.task(&row.id),
+                Some(row),
+                None,
+                cx,
+            ));
         }
         let Some(r) = self.rail.tree.as_ref().and_then(|s| s.rows.get(i)) else {
             return div();
         };
         let c = self.colors;
-        let mut unit = col().pb(px(4.)).pl(px(13. * r.depth.min(4) as f32));
+        let mut unit = col().pb(px(ROW_GAP)).pl(px(13. * r.depth.min(4) as f32));
         if let Some(k) = r.round {
             return unit.child(self.rail_round(r, k, cx));
         }
@@ -861,20 +983,37 @@ impl Cala {
             }
             header = header.child(strip.children(sources));
         }
-        let filtered = rail
-            .directory
-            .as_ref()
-            .filter(|d| d.filter != 0 || !d.field.read(cx).value().trim().is_empty());
+        let filtered = rail.filtered(cx);
         let list_state = filtered
             .map(|d| &d.list)
             .or_else(|| rail.tree.as_ref().map(|s| &s.list));
         let filtering = filtered.is_some();
         let mut content = col().relative().flex_1().min_h_0().p(px(8.));
         if filtered.is_some_and(|d| d.shown.is_empty()) {
-            content = content
-                .items_center()
-                .pt(px(24.))
-                .child(label(tr("noResults"), 12., c.sub));
+            content =
+                content
+                    .items_center()
+                    .pt(px(28.))
+                    .child(label(tr("noResults"), 12., c.muted));
+        } else if self.empty_topic_visible() {
+            let topic = rail.topic.clone();
+            content = content.items_center().pt(px(28.)).child(
+                action("rail-empty-add", cx, move |a, w, cx| {
+                    a.add_task(&topic, w, cx)
+                })
+                .aria_label(tr("addTask"))
+                .h(px(38.))
+                .px(px(16.))
+                .gap(px(5.))
+                .border_1()
+                .border_color(c.seam)
+                .bg(c.card)
+                .shadow_xs()
+                .rounded(px(8.))
+                .hover(move |s| s.bg(c.weak))
+                .child(icon("plus", 14., c.text))
+                .child(label(tr("addTask"), 12., c.text)),
+            );
         } else if let Some(state) = list_state {
             content = content
                 .child(

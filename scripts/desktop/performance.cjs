@@ -77,13 +77,14 @@ async function nativeRun(ctx){
     probes[2].dispatchDrawUs=times;
   }finally{if(app.exitCode===null&&app.signalCode===null){app.kill();await done}}
 }
+async function sampleElectron(ctx,app,page,phase){
+  const ids=await app.evaluate(({app})=>app.getAppMetrics().map(p=>[p.pid,p.type]));
+  const window=await page.evaluate(()=>({active:document.hasFocus(),visible:document.visibilityState==='visible'}));
+  return sample(ctx,phase,ids.filter(([p])=>p!==ctx.corePid),window);
+}
 async function electronRun(ctx){
   await electron(ctx,async({app,page,open,one,shot})=>{
-    const take=async phase=>{
-      const ids=await app.evaluate(({app})=>app.getAppMetrics().map(p=>[p.pid,p.type]));
-      const window=await page.evaluate(()=>({active:document.hasFocus(),visible:document.visibilityState==='visible'}));
-      return sample(ctx,phase,ids.filter(([p])=>p!==ctx.corePid),window);
-    };
+    const take=phase=>sampleElectron(ctx,app,page,phase);
     await open();
     await page.waitForTimeout(2100);
     const board=await take('board');
@@ -192,7 +193,7 @@ async function footprintSeries(c, client, run) {
   return {markers, samples};
 }
 
-module.exports={longSession,memory,sample,footprintSeries};
+module.exports={longSession,memory,sample,sampleElectron,footprintSeries};
 if(require.main===module){
 process.env.PROFILE='release';
 process.env.CALA_DESKTOP_BENCH='1';

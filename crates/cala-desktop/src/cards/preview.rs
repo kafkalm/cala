@@ -2,11 +2,11 @@ use super::*;
 
 // A task can need attention without a pending CLI request (e.g. a manual reminder).
 // Derive both lines from the same board snapshot to keep them consistent.
-pub(super) struct Attention {
+pub(crate) struct Attention {
     pub icon: &'static str,
     pub label: String,
     pub issue: bool,
-    wait: Option<i64>,
+    pub wait: Option<i64>,
 }
 impl Attention {
     pub fn new(t: &Value, board: &Board) -> Option<Self> {
@@ -67,7 +67,7 @@ impl Attention {
     pub fn color(&self, c: Colors) -> Hsla {
         if self.issue { c.red } else { c.attention }
     }
-    pub fn line(&self, c: Colors, direct: bool, detail: Option<&Preview>) -> Div {
+    pub(super) fn line(&self, c: Colors, direct: bool, detail: Option<&Preview>) -> Div {
         let color = self.color(c);
         let title = if self.issue && !direct {
             detail.map(|d| d.text.as_str()).unwrap_or(&self.label)

@@ -20,7 +20,7 @@ async function native({dir,env,out,root,captureBinary,timeout=120000},steps,onPr
   const interactive=steps.includes('interactive=1');
   if(interactive)args[args.indexOf('interactive=1')]='interactive='+path.join(out,'native-');
   const child=spawn(captureBinary||path.join(root,'target',process.env.PROFILE||'debug','examples/capture'),args,{cwd:dir,env,stdio:[interactive?'inherit':'ignore','pipe','inherit'],timeout:interactive?300000:timeout});
-  let failure;
+  let failure,windowState;
   const samples={};
   const done=once(child,'close');
   try{
@@ -30,8 +30,11 @@ async function native({dir,env,out,root,captureBinary,timeout=120000},steps,onPr
       if(line.startsWith('ASSERT FAILED'))failure=line;
       if(line.startsWith('held '))(samples.held??=[]).push(JSON.parse(line.slice(5)));
       if(line.startsWith('paging '))(samples.pages??=[]).push(JSON.parse(line.slice(7)));
-      if(line.startsWith('active '))(samples.focus||=[]).push(line.startsWith('active true visible true'));
-      if(onProbe&&line.startsWith('probe '))await onProbe(line.slice(6),child.pid);
+      if(line.startsWith('active ')){
+        windowState={active:line.includes('active true'),visible:line.includes('visible true')};
+        (samples.focus||=[]).push(windowState.active&&windowState.visible);
+      }
+      if(onProbe&&line.startsWith('probe '))await onProbe(line.slice(6),child.pid,windowState);
       if(line.startsWith('AppKit underline '))(samples.underlines??=[]).push(line.split(' ').slice(2).map(Number));
       if(line.startsWith('AppKit composition at ')){
         const info=line.split('bounds ')[1].split(' ').map(Number);
