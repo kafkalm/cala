@@ -8,6 +8,7 @@ import {newId} from '../../ui/newId';
 import React,{createContext,useContext,useEffect,useRef,useState} from 'react';
 
 import {compactError} from './ContextWindow';
+import type {MessageReference} from './references';
 import type {SessionTask} from './transcript';
 // Only a finished receipt can settle a delivery interrupted by a reload.
 export async function deliveryStatus(api:WorkspaceApi,id:string,hostId:string){
@@ -19,7 +20,7 @@ export async function deliveryStatus(api:WorkspaceApi,id:string,hostId:string){
 }
 
 export type SendMode='steer'|'queue';
-export type QueuedMessage={id:string;task:string;topic:string;hostId:string;prompt:string;attachments?:{id:string;name:string}[];state:'queued'|'sending'|'paused';error?:string;restoreFrom?:string;receipt?:string};
+export type QueuedMessage={id:string;task:string;topic:string;hostId:string;prompt:string;attachments?:{id:string;name:string}[];references?:MessageReference[];state:'queued'|'sending'|'paused';error?:string;restoreFrom?:string;receipt?:string};
 const modeKey='cala.session.sendMode';
 export function useSendMode(){const [mode,set]=useState<SendMode>(()=>localStorage.getItem(modeKey)==='queue'?'queue':'steer');useEffect(()=>{const sync=()=>set(localStorage.getItem(modeKey)==='queue'?'queue':'steer');window.addEventListener('cala:send-mode',sync);window.addEventListener('storage',sync);return()=>{window.removeEventListener('cala:send-mode',sync);window.removeEventListener('storage',sync)}},[]);return [mode,(mode:SendMode)=>{localStorage.setItem(modeKey,mode);set(mode);window.dispatchEvent(new Event('cala:send-mode'))}] as const}
 type Delivery={sent:Promise<string|undefined>;ready:Promise<void>};
@@ -77,7 +78,7 @@ export function SessionMessaging({api,children}:{api:WorkspaceApi;children:React
           if(task.status!=='completed'&&task.status!==m.restoreFrom){if(m.error)change(list=>list.map(v=>v.id===m.id?{...v,error:undefined}:v));continue}
           change(list=>list.map(v=>v.id===m.id?{...v,state:'sending',receipt:m.id,error:undefined}:v));
           try{
-            const result=await ref.current<{id:string;status:string}>('reply',{id:m.task,topic:m.topic,hostId:m.hostId,prompt:m.prompt,attachments:m.attachments,expected_idle:true,idempotencyKey:m.id});
+            const result=await ref.current<{id:string;status:string}>('reply',{id:m.task,topic:m.topic,hostId:m.hostId,prompt:m.prompt,attachments:m.attachments,references:m.references,expected_idle:true,idempotencyKey:m.id});
             if(!accepted(result,m.task))throw Error(uiText('deliveryUnknown'));
             change(list=>list.filter(v=>v.id!==m.id));
           }

@@ -7,6 +7,8 @@ pub(super) struct NewTask {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
     #[serde(default)]
+    references: Vec<crate::task::references::MessageReference>,
+    #[serde(default)]
     collaborate: bool,
     #[serde(default)]
     child: bool,
@@ -16,6 +18,7 @@ pub(super) struct NewTask {
     fork_at: Option<i64>,
     topic_id: String,
     title: String,
+    #[serde(default)]
     prompt: String,
     #[serde(flatten)]
     choice: SessionChoice,
@@ -31,8 +34,11 @@ pub(super) async fn task(
     body.choice.check_session(session.is_some())?;
     let key = operation.as_ref().map(|op| op.0 .0.as_str());
     required(&body.title)?;
+    crate::task::references::validate(&body.references)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
-    required(&body.prompt)?;
+    if body.references.is_empty() {
+        required(&body.prompt)?;
+    }
     if body.fork_at.is_some() && body.fork_from.is_none() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -138,12 +144,13 @@ pub(super) async fn task(
     if let Some(commander) = &body.choice.commander {
         validate_choice(&app, commander).await?;
     }
-    let task = app.db.tasks().create_session(
+    let task = app.db.tasks().create_session_with_references(
         &spec,
         key,
         body.collaborate.then_some(&body.choice),
         parent.as_deref(),
         point.as_ref().zip(forks.as_ref().map(|f| f.base.as_str())),
+        &body.references,
     )?;
     if let Some(f) = &mut forks {
         f.publish();
@@ -584,6 +591,9 @@ pub(super) struct Reply {
     expected_idle: bool,
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
+    #[serde(default)]
+    references: Vec<crate::task::references::MessageReference>,
+    #[serde(default)]
     prompt: String,
 }
 pub(super) async fn reply(
@@ -592,8 +602,11 @@ pub(super) async fn reply(
     operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(mut body): Json<Reply>,
 ) -> ApiResult {
+    crate::task::references::validate(&body.references)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
-    required(&body.prompt)?;
+    if body.references.is_empty() {
+        required(&body.prompt)?;
+    }
     let (task, start) = app.db.tasks().reply_target(&id)?;
     let start = || start.ok_or_else(|| ApiError(StatusCode::CONFLICT, "No session turn".into()));
     let prompt = body.prompt.trim();
@@ -601,7 +614,9 @@ pub(super) async fn reply(
         task.status.as_str(),
         "running" | "waiting_for_approval" | "needs_input"
     ) {
-        if body.expected_idle || matches!(prompt, "/clear" | "/compact") {
+        if body.expected_idle
+            || (body.references.is_empty() && matches!(prompt, "/clear" | "/compact"))
+        {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "Task is still active".into(),
@@ -613,6 +628,7 @@ pub(super) async fn reply(
             &id,
             Action::Steer {
                 prompt: body.prompt,
+                references: body.references,
                 expected: task.session.active_turn_id,
             },
         )
@@ -620,9 +636,9 @@ pub(super) async fn reply(
         receipt["start"] = start.into();
         receipt["id"] = id.into();
         Ok(Json(receipt))
-    } else if prompt == "/clear" {
+    } else if body.references.is_empty() && prompt == "/clear" {
         Ok(Json(command(&app, &id, Action::Clear).await?))
-    } else if prompt == "/compact" {
+    } else if body.references.is_empty() && prompt == "/compact" {
         let Json(op) = begin_compact(app, id.clone(), uuid::Uuid::new_v4().to_string())?;
         Ok(Json(
             json!({"id":id,"task_id":id,"status":"compacting","operation":op}),
@@ -638,6 +654,7 @@ pub(super) async fn reply(
         }) {
             let request = crate::task::repository::Continuation {
                 prompt: body.prompt,
+                references: body.references,
                 operation: operation.map(|axum::Extension(op)| op.0),
                 start: start()?,
                 thread: thread.clone(),
@@ -648,13 +665,21 @@ pub(super) async fn reply(
                 command(&app, &id, Action::Continue(Box::new(request))).await?,
             ));
         }
-        Ok(Json(launch(app, id, Some(body.prompt))?))
+        Ok(Json(crate::commands::launch_with_references(
+            app,
+            id,
+            Some(body.prompt),
+            &body.references,
+        )?))
     }
 }
 #[derive(Deserialize)]
 pub(super) struct Steer {
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
+    #[serde(default)]
+    references: Vec<crate::task::references::MessageReference>,
+    #[serde(default)]
     prompt: String,
     expected_turn_id: String,
 }
@@ -663,10 +688,13 @@ pub(super) async fn steer(
     TaskPath(id): TaskPath,
     Json(mut body): Json<Steer>,
 ) -> ApiResult {
+    crate::task::references::validate(&body.references)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
-    required(&body.prompt)?;
+    if body.references.is_empty() {
+        required(&body.prompt)?;
+    }
     required(&body.expected_turn_id)?;
-    if matches!(body.prompt.trim(), "/clear" | "/compact") {
+    if body.references.is_empty() && matches!(body.prompt.trim(), "/clear" | "/compact") {
         return Err(ApiError(
             StatusCode::CONFLICT,
             "Task is still active".into(),
@@ -678,6 +706,7 @@ pub(super) async fn steer(
             &id,
             Action::Steer {
                 prompt: body.prompt,
+                references: body.references,
                 expected: Some(body.expected_turn_id),
             },
         )
@@ -803,6 +832,8 @@ pub(super) async fn switch_agent(
 }
 #[derive(Deserialize, Default)]
 pub(crate) struct HistoryPage {
+    #[serde(default)]
+    pub turns: bool,
     pub q: Option<String>,
     pub after: Option<i64>,
     pub before: Option<i64>,
@@ -823,6 +854,7 @@ pub(super) async fn history(
                 page.after.unwrap_or(0),
                 page.limit.unwrap_or(30),
                 page.before,
+                page.turns,
             )?
         };
         Ok(Json(result).into_response())

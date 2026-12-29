@@ -14,8 +14,9 @@ type Props={
   commandRevision?:string;
   recall?:()=>Promise<string|undefined>;draft:string;setDraft:(value:string)=>void;rows?:number;tabHint?:string;multiline?:boolean;
   disabled:boolean;label:string;placeholder?:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
+  commands?:boolean;
 }&(
-  | {taskId:string;turn?:string;send:()=>void;openSide:()=>void;project?:never}
+  | {taskId:string;turn?:string;send:()=>void;openSide?:()=>void;project?:never}
   | {project:ProjectContext;taskId?:never;turn?:never;send?:never;openSide?:never}
 );
 type Files={entries:{path:string;directory:boolean}[];cursor?:string};
@@ -91,7 +92,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
   return {choices,error,retry};
 }
 
-export function ComposerInput({composer,recall,api,taskId,project,agent,turn,commandRevision,draft,setDraft,send,openSide,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
+export function ComposerInput({composer,recall,api,taskId,project,agent,turn,commandRevision,draft,setDraft,send,openSide,commands:allowCommands=true,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
   const id=useId(),list=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(-1),[dismissed,dismiss]=useState(false),[composing,compose]=useState(false);
   const compositionEnd=useRef(-Infinity),nextCaret=useRef<number|null>(null);
@@ -116,8 +117,8 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,com
       field.focus({preventScroll:true});
   },[ghost,draft,multiline,composer]);
   const lookup=useChoices(api,project?project.id:taskId,agent,token,project,commandRevision);
-  const side=openSide&&commandChoice(token,'side',uiText('sideChat'));
-  const context=send&&token?.end===draft.length?token:undefined;
+  const side=allowCommands&&openSide&&commandChoice(token,'side',uiText('sideChat'));
+  const context=allowCommands&&send&&token?.end===draft.length?token:undefined;
   const clear=commandChoice(context,'clear',uiText('clearContext'));
   const compact=commandChoice(context,'compact',uiText('compact'));
   const commands=[side,clear,compact].filter((item):item is Choice=>!!item);

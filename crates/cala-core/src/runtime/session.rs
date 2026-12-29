@@ -25,6 +25,7 @@ pub enum Action {
     Switch(crate::task::handoff::Switch),
     Steer {
         prompt: String,
+        references: Vec<crate::task::references::MessageReference>,
         expected: Option<String>,
     },
     Respond {
@@ -684,10 +685,17 @@ async fn serve(
                         if reply.is_closed() || *host.shutdown.borrow() {continue}
                         host.db.tasks().accept_reply(&session.task,&request)
                     };
-                    let ok=accepted.is_ok();
-                    let _=reply.send(accepted);
-                    if !ok {continue}
-                    control.action=Action::Start(request.prompt);
+                    let agent_prompt = match accepted {
+                        Ok((result, prompt)) => {
+                            let _ = reply.send(Ok(result));
+                            prompt
+                        }
+                        Err(err) => {
+                            let _ = reply.send(Err(err));
+                            continue;
+                        }
+                    };
+                    control.action = Action::Start(agent_prompt);
                 }
                 fresh=false;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
@@ -1111,7 +1119,11 @@ impl Session {
                 result?;
                 Ok(op)
             }
-            Action::Steer { prompt, expected } => {
+            Action::Steer {
+                prompt,
+                references,
+                expected,
+            } => {
                 let turn = self
                     .turn
                     .as_ref()
@@ -1120,12 +1132,20 @@ impl Session {
                 if expected.as_ref().is_some_and(|id| id != &turn) {
                     return Err(client("Active turn changed; refresh before steering"));
                 }
-                let result=self.rpc.request("turn/steer",json!({"threadId":self.thread,"expectedTurnId":turn,"input":crate::attachments::input(&self.app.data,&prompt)})).await?;
-                self.app.db.tasks().event(
-                    &self.task,
-                    "message.steered",
-                    json!({"turn_id":turn,"prompt":prompt}),
-                )?;
+                let agent_prompt = crate::task::references::format_for_agent(
+                    &references,
+                    &prompt,
+                    |src| self.app.db.tasks().task_exists(src),
+                );
+                let result = self.rpc.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":turn,"input":crate::attachments::input(&self.app.data,&agent_prompt)})).await?;
+                let mut payload = json!({"turn_id":turn,"prompt":prompt});
+                if !references.is_empty() {
+                    payload["references"] = serde_json::to_value(&references)?;
+                }
+                self.app
+                    .db
+                    .tasks()
+                    .event(&self.task, "message.steered", payload)?;
                 Ok(result)
             }
             Action::Interrupt => {

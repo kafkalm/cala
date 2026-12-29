@@ -85,6 +85,7 @@ impl Repository<'_> {
             _worktree: _,
             orchestrate,
             source,
+            ..
         } = input;
         let id = Uuid::new_v4().to_string();
         let worktree = true;
@@ -200,7 +201,8 @@ impl Repository<'_> {
                 params![task.id, payload.to_string()],
             )?;
         }
-        let work = Tasks::claim_on(tx, &task.id, None, false)?;
+        Tasks::save_initial_references(tx, &task.id, &input.references)?;
+        let work = Tasks::claim_on_with_references(tx, &task.id, None, false, &input.references)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());
         let mut response = serde_json::json!({"topic":topic,"task":task});

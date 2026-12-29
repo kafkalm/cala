@@ -204,8 +204,13 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             }
         }
         "task read" => {
+            let turns = data["turns"] == true;
             for row in rows(data, "entries") {
-                println!("{}  {}", text(row, "role"), text(row, "text"));
+                if turns {
+                    println!("{}  {}", row["event_id"], text(row, "text"));
+                } else {
+                    println!("{}  {}", text(row, "role"), text(row, "text"));
+                }
             }
             if let Some(cursor) = data["next_after"].as_i64() {
                 let id = path
@@ -220,7 +225,8 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                     .as_i64()
                     .map(|end| format!(" --before {end}"))
                     .unwrap_or_default();
-                println!("Next page: cala{target} task read {id} --after {cursor}{bound}");
+                let mode = if turns { " --turns" } else { "" };
+                println!("Next page: cala{target} task read {id}{mode} --after {cursor}{bound}");
             }
         }
         "project sessions" => {

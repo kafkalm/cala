@@ -660,3 +660,17 @@ test('a native follow-up preserves the previous reply and does not inherit its p
  assert.equal(children([...history,timed(8,'interrupted')])[1].status,'interrupted');
  assert.equal(children([...history,timed(8,'failed')])[1].status,'unknown');
 });
+
+test('forwarded references attach to started and steered user messages even without extra text',()=>{
+  const quote={source_task_id:'src-1',source_event_id:12,source_title:'OAuth Check',text:'Token refresh race'};
+  const rows=transcript([
+    timed(1,'started',{prompt:'',references:[quote]}),
+    timed(2,'message.steered',{turn_id:'t1',prompt:'Fix item 1',references:[quote]}),
+  ],task);
+  const users=rows.filter(row=>row.kind==='user');
+  assert.equal(users.length,2);
+  assert.equal(users[0].text,'');
+  assert.deepEqual(users[0].references?.map(r=>r.source_task_id),['src-1']);
+  assert.equal(users[1].text,'Fix item 1');
+  assert.equal(users[1].references?.[0]?.text,'Token refresh race');
+});

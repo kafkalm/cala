@@ -4,6 +4,7 @@ pub(crate) mod config;
 pub(crate) mod fork;
 pub(crate) mod handoff;
 mod recovery;
+pub(crate) mod references;
 pub(crate) mod repository;
 mod request;
 mod session;

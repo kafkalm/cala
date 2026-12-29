@@ -43,7 +43,7 @@
 .message-actions button {display:grid;place-items:center;width:28px;height:100%;border-radius:8px}
 .message-actions button:is(:active,:focus-visible) {background:var(--selected);color:var(--text-main)}
 .chat-assistant .message-actions {margin:4px 0 -4px -4px}
-.message-actions[data-state=copied] :is(button,[role=status]) {color:var(--status-green)}
+.message-actions[data-state=copied] :is(button:first-child,[role=status]) {color:var(--status-green)}
 .message-actions [role=alert] {color:var(--status-amber)}
 @media (hover:hover) {
   .chat-user:not(:hover) .message-actions[data-state=copy] button:not(:focus-visible) {opacity:0;pointer-events:none}
@@ -62,7 +62,7 @@
 .message-menu.agent-picker-menu {min-width:124px}
 @media (prefers-reduced-motion:no-preference) {
   .message-actions button {transition:opacity 120ms ease}
-  .message-actions[data-state=copied] svg {animation:copy-state .18s var(--qt-ease)}
+  .message-actions[data-state=copied] :first-child svg {animation:copy-state .18s var(--qt-ease)}
 }
 .chat-markdown {width:100%;max-width:none;margin:0;font-size:var(--type-body);line-height:1.5}
 .chat-markdown>:first-child {margin-top:0}.chat-markdown>:last-child {margin-bottom:0}

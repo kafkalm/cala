@@ -203,6 +203,9 @@ impl Db {
         if version < 16 && !tx.column_exists(None, "tasks", "reply_review")? {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN reply_review TEXT")?;
         }
+        if !tx.column_exists(None, "tasks", "initial_references")? {
+            tx.execute_batch("ALTER TABLE tasks ADD COLUMN initial_references TEXT")?;
+        }
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS session_trash (
                 task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,

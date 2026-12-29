@@ -196,9 +196,9 @@ Use `GET /v1/races/{id}?summary=true` for `{race_id, entries, decision}`. The de
 
 ## Forking a session
 
-For one independent checkout, pass `fork_from` (the source task ID) and optionally `fork_at` (its inclusive `completed_event`) to `POST /v1/tasks`. Run the returned task as usual. For multiple checkouts, use the same fields inside `race` on `POST /v1/topics/{id}/races`. Each contestant can supply a `prompt` before the common instructions. An empty shared prompt requires instructions on every entry. Forks use an existing Topic and leave the parent and the adoption decision untouched.
+For one independent checkout, pass `fork_from` (the source task ID) and optionally `fork_at` (the inclusive event ID of any completed reply in that task) to `POST /v1/tasks`. Run the returned task as usual. For multiple checkouts, use the same fields inside `race` on `POST /v1/topics/{id}/races`. Each contestant can supply a `prompt` before the common instructions. An empty shared prompt requires instructions on every entry. Forks use an existing Topic and leave the parent and the adoption decision untouched.
 
-Core captures the parent checkout once, including dirty tracked and non-ignored untracked files. Each child returns `fork_from` and `fork_at`. A stale completion ID rejects creation. An authenticated session can also fork itself while running, using the current event as its cutoff. Single forks appear as children. Contestants stay in the race group. Changes are relative to the captured Git tree.
+Core captures the **current** parent checkout once, including dirty tracked and non-ignored untracked files. Selecting an earlier reply limits conversation history only. Each child returns `fork_from` and `fork_at`. Unknown, non-completion and other tasks’ event IDs are rejected. Without `fork_at`, the source must be completed and the latest reply is used. An authenticated running session can also fork itself at the current event by omitting `fork_at`. Single forks appear as children. Contestants stay in the race group. Changes are relative to the captured Git tree.
 
 For a completed Codex turn on the same account, Core requests `thread/fork` with the recorded thread and inclusive last turn. Other agents, live callers and rejected native forks use the bounded handoff below. Parent history pages use the parent task ID and `before=fork_at+1` (exclusive). Follow-up turns resume the child thread.
 
@@ -220,7 +220,7 @@ The excerpt does not change stored history. Use `cala task read --limit 20` and 
 
 `GET /v1/tasks/{id}/session/history?q=TEXT` returns `{matches:[{event,count}]}` for case-insensitive literal matches in user messages and final replies, newest message first.
 
-`GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. The raw event stream remains available for UI rendering and diagnostics.
+`GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. Add `turns=true` for completed replies only. Use the returned `event_id` as `fork_at`. The raw event stream remains available for UI rendering and diagnostics.
 
 ## Cala Bot
 

@@ -3,7 +3,7 @@ import {workspaceRef} from '../../api/workspaceSnapshot';
 import {AgentIcon,agentNames} from '../topics/AgentPicker';
 import {ChevronDown, ChevronRight, UsersRound} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
-import type {SessionTask} from './transcript';
+import type {ForkSource,SessionTask} from './transcript';
 
 const statusLabels:Record<string,MessageKey>={
   unknown:'unknown',queued:'spaceQueued',running:'running',completed:'boardDone',failed:'taskFailed',interrupted:'interrupted',
@@ -26,7 +26,7 @@ export function SessionDelegations({tasks,current,openTask}:{
   </details>;
 }
 
-export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void;onAdd?:()=>void};
+export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void;onAdd?:(source?:ForkSource)=>void};
 
 export function ChildSessions({ids,tasks,openTask,selected}:RelatedSessions&{ids:string[];selected?:string}){
   const rows=tasks.filter(t=>ids.includes(workspaceRef(t.id).id));

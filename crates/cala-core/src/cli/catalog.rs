@@ -395,6 +395,10 @@ fn options(c: Command, name: &str, method: &str) -> Command {
                 .value_parser(value_parser!(u64).range(1..)),
         )
     };
+    let fork_from =
+        arg!(--"fork-from" <TASK> "Fork a session into an independent worktree").value_parser(id);
+    let fork_at = arg!(--"fork-at" <EVENT> "Include history through a completed reply from task read --turns")
+        .value_parser(value_parser!(i64).range(1..)).requires("fork-from");
     let assignment = |c: Command| {
         wait(c)
             .arg(arg!(--request <ID> "Stable assignment ID for retries").value_parser(id))
@@ -481,6 +485,7 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(--timeout <SECONDS>).value_parser(value_parser!(u64).range(1..))),
 
         "task read" => c
+            .arg(arg!(--turns "List completed replies with their fork event IDs").conflicts_with("last"))
             .arg(arg!(--last "Return the latest turn and its final reply").conflicts_with_all(["after","limit","CURSOR","before"]))
             .arg(
                 arg!([CURSOR])
@@ -501,6 +506,7 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(<TEXT> "Message or - for stdin"))
             .arg(arg!(--"if-idle" "Send only if the task is idle")),
         "task create" => c
+            .arg(fork_from.clone()).arg(fork_at.clone())
             .arg(context_window())
             .arg(arg!(--parent <TASK> "Nest under this Task or Session ID").value_parser(id))
             .arg(arg!(--child "Nest under the calling session in the same Topic"))
@@ -511,7 +517,7 @@ Read agent installations first. Use null for saved environment values to keep."#
         "task rework" => assignment(c.arg(arg!(<WORKER>).value_parser(id))),
         "task result" | "race get" => wait(c),
         "race start" => assignment(c)
-            .arg(arg!(--"fork-from" <TASK> "Fork a session into independent worktrees").value_parser(id).conflicts_with("commander"))
+            .arg(fork_from.conflicts_with("commander")).arg(fork_at)
             .arg(arg!(--branch <TEXT> "Extra instruction per entry, in agent order").action(ArgAction::Append).requires("fork-from"))
             .arg(arg!(--topic <ID> "Run on this Topic. Defaults to the current Topic outside Commander sessions")
                 .value_parser(id).conflicts_with("commander"))

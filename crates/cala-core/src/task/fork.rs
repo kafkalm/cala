@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub(crate) struct Fork {
     pub source: Task,
     cutoff: i64,
+    captured_at: i64,
     native: Option<(String, String)>,
 }
 
@@ -14,7 +15,7 @@ impl Fork {
         c: &Connection,
         topic: &str,
         parent: &str,
-        expected: Option<i64>,
+        selected: Option<i64>,
         caller: Option<&str>,
     ) -> Result<Self> {
         let source = Repository::task_on(c, parent)?;
@@ -22,30 +23,32 @@ impl Fork {
             source.topic_id == topic,
             "Fork source belongs to another Topic"
         );
-        let live = source.status == "running" && caller == Some(parent);
         ensure!(
             source.race_state.as_deref() != Some("inactive"),
             "Inactive race entry"
         );
-        ensure!(
-            source.status == "completed" || live,
-            "Finish the source turn before forking"
-        );
-        let cutoff = if live {
-            c.query_row(
-                "SELECT max(id) FROM events WHERE task_id=?",
-                [parent],
+        // The history may end well before the checkout we are about to copy.
+        let captured_at: i64 = c.query_row(
+            "SELECT coalesce(max(id),0) FROM events WHERE task_id=?",
+            [parent],
+            |r| r.get(0),
+        )?;
+        let live = selected.is_none() && source.status == "running" && caller == Some(parent);
+        let cutoff = if let Some(id) = selected {
+            let completed: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND task_id=? AND kind='completed')",
+                params![id, parent],
                 |r| r.get(0),
-            )?
+            )?;
+            ensure!(completed, "Choose a completed turn from the fork source");
+            id
+        } else if live {
+            captured_at
         } else {
             source
                 .completed_event
-                .ok_or_else(|| anyhow::anyhow!("No completed turn to fork"))?
+                .ok_or_else(|| anyhow::anyhow!("Finish the source turn before forking"))?
         };
-        ensure!(
-            expected.is_none_or(|id| id == cutoff),
-            "Source changed. Reopen Fork to use the latest turn."
-        );
         let native = if !live && source.session.agent == "codex" {
             c.query_row(
                 "SELECT payload->>'$.thread_id',payload->>'$.turn_id' FROM events
@@ -67,6 +70,7 @@ impl Fork {
         Ok(Self {
             source,
             cutoff,
+            captured_at,
             native,
         })
     }
@@ -76,12 +80,12 @@ impl Fork {
             "SELECT EXISTS(SELECT 1 FROM session_trash WHERE task_id=?1)
              OR EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND id>?2
              AND kind IN ('started','session.agent_switched','session.cleared','completed','message.steered'))",
-            params![parent, self.cutoff],
+            params![parent, self.captured_at],
             |r| r.get(0),
         )?;
         ensure!(
             !changed,
-            "Source changed. Reopen Fork to use the latest turn."
+            "Source changed while preparing the fork. Try again."
         );
         let (thread, turn) = self.native.as_ref().map(|(a, b)| (a, b)).unzip();
         c.execute(

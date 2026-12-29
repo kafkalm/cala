@@ -83,7 +83,7 @@
     background:var(--canvas);box-shadow:none;border-color:transparent;
   }
   .stage-column[data-stage] .content-card.execution-card,
-  .mobile-card,.settings-list,.settings-theme,.token-panel,.connection-panel,.project-editor.topic-create-dialog {
+  .mobile-card,.settings-list,.settings-theme,.token-panel,.connection-panel,.project-editor.topic-create-dialog,.project-editor.forward-dialog {
     background:var(--card);border-color:transparent;box-shadow:none;
   }
   .stage-column[data-stage=SHIPPED] .content-card.execution-card:not([data-unread]) {

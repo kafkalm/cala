@@ -448,11 +448,12 @@ impl Db {
         after: i64,
         limit: usize,
         before: Option<i64>,
+        turns: bool,
     ) -> Result<Value> {
         let start = std::time::Instant::now();
         let result = self.read_session(|c, _| {
             c.query_row("SELECT 1 FROM visible_tasks WHERE id=?", [id], |_| Ok(()))?;
-            history_page(c, id, after, limit, before)
+            history_page(c, id, after, limit, before, turns)
         });
         let elapsed = start.elapsed();
         if elapsed.as_secs() >= 1 {
@@ -573,9 +574,13 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let kind: String = row.get(1)?;
     let payload: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
     let (role, text) = match kind.as_str() {
-        "started" | "message.steered" => {
-            ("user", payload["prompt"].as_str().unwrap_or("").to_owned())
-        }
+        "started" | "message.steered" => (
+            "user",
+            super::references::format_for_history(
+                &payload,
+                payload["prompt"].as_str().unwrap_or(""),
+            ),
+        ),
         "completed" => (
             "assistant",
             payload["summary"].as_str().unwrap_or_default().to_owned(),
@@ -620,13 +625,19 @@ fn history_page(
     after: i64,
     limit: usize,
     before: Option<i64>,
+    turns: bool,
 ) -> Result<Value> {
     ensure!(
         (1..=100).contains(&limit) && after >= 0,
         "Invalid history page"
     );
+    let kinds = if turns {
+        "kind='completed'".to_owned()
+    } else {
+        format!("kind IN ({MESSAGES}) OR ({FRAMES})")
+    };
     let mut q = c.prepare(&format!(
-        "{COLUMNS} AND (kind IN ({MESSAGES}) OR ({FRAMES})) AND id>?2 AND id<?3 ORDER BY id"
+        "{COLUMNS} AND ({kinds}) AND id>?2 AND id<?3 ORDER BY id"
     ))?;
     let mut rows = q.query(params![id, after, before.unwrap_or(i64::MAX)])?;
     let mut entries = Vec::new();
@@ -641,6 +652,9 @@ fn history_page(
         }
     }
     let mut page = json!({"entries":entries,"next_after":next});
+    if turns {
+        page["turns"] = true.into();
+    }
     if let Some(end) = before {
         page["before"] = end.into()
     }
@@ -698,7 +712,7 @@ mod tests {
         tasks.event(&other.id, "session.ready", json!({"agent":"pi"}))?;
         let first = event("started", json!({"prompt":"Goal"}))?;
         assert_eq!(
-            db.read_history(&id, 0, 1, None)?["entries"][0]["agent"],
+            db.read_history(&id, 0, 1, None, false)?["entries"][0]["agent"],
             Value::Null
         );
         event("session.ready", json!({"agent":"claude"}))?;
@@ -712,13 +726,13 @@ mod tests {
         let preview = db.history_preview("inspiration", ready, Some(end))?;
         assert_eq!(preview["messages"].as_array().unwrap().len(), 1);
         assert_eq!(preview["messages"][0]["event_id"], last);
-        let page = db.read_history(&id, first, 2, Some(end))?;
+        let page = db.read_history(&id, first, 2, Some(end), false)?;
         assert_eq!(page["entries"][0]["event_id"], answer);
         assert_eq!(page["entries"][0]["agent"], "claude");
         assert_eq!(page["entries"][1]["role"], "handoff");
         assert_eq!(page["entries"][1]["agent"], "claude");
         assert_eq!(page["next_after"], switch);
-        let tail = db.read_history(&id, switch, 1, Some(end))?;
+        let tail = db.read_history(&id, switch, 1, Some(end), false)?;
         assert_eq!(
             tail,
             json!({"before":end,"next_after":null,"entries":[
@@ -726,7 +740,7 @@ mod tests {
             ]})
         );
         assert_eq!(
-            db.read_history(&id, first, 2, Some(last))?["next_after"],
+            db.read_history(&id, first, 2, Some(last), false)?["next_after"],
             Value::Null
         );
         Ok(())
@@ -953,9 +967,9 @@ mod tests {
         );
         assert_eq!(history[3]["text"], "Keep this constraint");
         assert_eq!(history[4]["text"], OMITTED);
-        let page = db.read_history(id, 0, 1, None).unwrap();
+        let page = db.read_history(id, 0, 1, None, false).unwrap();
         assert_eq!(page["entries"][0]["text"], task.prompt);
-        let page = db.read_history(id, 0, 10, None).unwrap();
+        let page = db.read_history(id, 0, 10, None, false).unwrap();
         assert!(page["entries"]
             .as_array()
             .unwrap()

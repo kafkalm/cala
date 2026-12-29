@@ -39,4 +39,6 @@ pub(crate) struct NewTopic {
     pub _worktree: Option<bool>,
     #[serde(default)]
     pub orchestrate: bool,
+    #[serde(default)]
+    pub references: Vec<crate::task::references::MessageReference>,
 }

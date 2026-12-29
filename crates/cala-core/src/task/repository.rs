@@ -22,6 +22,7 @@ pub(crate) struct Repository<'a>(
 // Captured before any asynchronous checkout or provider I/O.
 pub(crate) struct Continuation {
     pub prompt: String,
+    pub references: Vec<super::references::MessageReference>,
     pub operation: Option<String>,
     pub start: i64,
     pub thread: String,
@@ -69,6 +70,7 @@ impl Repository<'_> {
     ) -> Result<super::Task> {
         self.create_session(spec, key, team, caller, None)
     }
+    #[cfg(test)]
     pub fn create_session(
         &self,
         spec: &NewTask<'_>,
@@ -76,6 +78,17 @@ impl Repository<'_> {
         team: Option<&SessionChoice>,
         caller: Option<&str>,
         fork: Option<(&super::fork::Fork, &str)>,
+    ) -> Result<super::Task> {
+        self.create_session_with_references(spec, key, team, caller, fork, &[])
+    }
+    pub fn create_session_with_references(
+        &self,
+        spec: &NewTask<'_>,
+        key: Option<&str>,
+        team: Option<&SessionChoice>,
+        caller: Option<&str>,
+        fork: Option<(&super::fork::Fork, &str)>,
+        references: &[super::references::MessageReference],
     ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
@@ -89,6 +102,7 @@ impl Repository<'_> {
             spec.topic
         );
         let id = spec.insert_session(&tx, team)?;
+        Self::save_initial_references(&tx, &id, references)?;
         if let Some((point, base)) = fork {
             point.save(&tx, &id, base)?;
         }
@@ -110,6 +124,28 @@ impl Repository<'_> {
         }
         tx.commit()?;
         Ok(task)
+    }
+    pub(crate) fn save_initial_references(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        references: &[super::references::MessageReference],
+    ) -> Result<()> {
+        if !references.is_empty() {
+            tx.execute(
+                "UPDATE tasks SET initial_references=? WHERE id=?",
+                params![serde_json::to_string(references)?, id],
+            )?;
+        }
+        Ok(())
+    }
+    pub fn task_exists(&self, id: &str) -> bool {
+        Self::task_exists_on(&self.0.lock().unwrap(), id)
+    }
+    pub(crate) fn task_exists_on(c: &Connection, id: &str) -> bool {
+        c.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?)", [id], |r| {
+            r.get::<_, bool>(0)
+        })
+        .unwrap_or(false)
     }
     pub(crate) fn record_creation(
         tx: &rusqlite::Transaction<'_>,
@@ -296,7 +332,7 @@ impl Repository<'_> {
         let c = self.0.lock().unwrap();
         Ok((Self::task_on(&c, id)?, Self::turn_start_on(&c, id)?))
     }
-    pub(crate) fn accept_reply(&self, id: &str, request: &Continuation) -> Result<Value> {
+    pub(crate) fn accept_reply(&self, id: &str, request: &Continuation) -> Result<(Value, String)> {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
         let current = Self::task_on(&tx, id)?;
@@ -309,7 +345,13 @@ impl Repository<'_> {
                 && current.session.account == request.account,
             "Session changed while preparing reply"
         );
-        Self::claim_on(&tx, id, Some(&request.prompt), false)?;
+        let (_, agent_prompt, _, _) = Self::claim_on_with_references(
+            &tx,
+            id,
+            Some(&request.prompt),
+            false,
+            &request.references,
+        )?;
         let start = tx.last_insert_rowid();
         let mut result = json!(Self::task_on(&tx, id)?);
         result["start"] = start.into();
@@ -323,7 +365,7 @@ impl Repository<'_> {
             );
         }
         tx.commit()?;
-        Ok(result)
+        Ok((result, agent_prompt))
     }
 
     pub fn claim(
@@ -332,9 +374,18 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<(String, String, String, Option<String>)> {
+        self.claim_with_references(id, reply, dispatch, &[])
+    }
+    pub fn claim_with_references(
+        &self,
+        id: &str,
+        reply: Option<&str>,
+        dispatch: bool,
+        references: &[super::references::MessageReference],
+    ) -> Result<(String, String, String, Option<String>)> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let work = Self::claim_on(&tx, id, reply, dispatch)?;
+        let work = Self::claim_on_with_references(&tx, id, reply, dispatch, references)?;
         tx.commit()?;
         Ok(work)
     }
@@ -373,9 +424,18 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
+        Self::claim_on_with_references(tx, id, reply, dispatch, &[])
+    }
+    pub(crate) fn claim_on_with_references(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        reply: Option<&str>,
+        dispatch: bool,
+        references: &[super::references::MessageReference],
+    ) -> Result<super::handoff::Work> {
         Self::ensure_runnable(tx, id)?;
         super::compact::ensure_idle(tx, id)?;
-        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM visible_tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        let (workdir,prompt,status,provider,stored_refs): (String,String,String,Option<String>,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id,t.initial_references FROM visible_tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
@@ -389,32 +449,59 @@ impl Repository<'_> {
         // A stop before session.ready leaves no native thread carrying the original goal.
         let cleared = provider.is_none() && Self::last_clear(tx, id, i64::MAX)? > 0;
         let first_reply = reply
-            .filter(|_| !dispatch && status == "interrupted" && provider.is_none() && !cleared)
-            .map(|message| format!("{prompt}\n\n{message}"));
+            .filter(|_| {
+                !dispatch
+                    && matches!(status.as_str(), "queued" | "interrupted")
+                    && provider.is_none()
+                    && !cleared
+            })
+            .map(|message| {
+                if prompt.trim().is_empty() {
+                    message.to_owned()
+                } else if message.trim().is_empty() {
+                    prompt.clone()
+                } else {
+                    format!("{prompt}\n\n{message}")
+                }
+            });
         let continuing = provider.is_some() || cleared;
         let resume = reply.is_some() && first_reply.is_none() && (!dispatch || continuing);
         super::validate_start(&status, resume, continuing)?;
+        let effective_refs: Vec<super::references::MessageReference> = if !references.is_empty() {
+            references.to_vec()
+        } else if reply.is_none() {
+            stored_refs
+                .as_deref()
+                .and_then(|raw| serde_json::from_str(raw).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let (access, provider) = Self::apply_next_config(tx, id)?;
         tx.execute(
             "UPDATE tasks SET status='running',reply_review=NULL,unread_event=NULL WHERE id=?1",
             [id],
         )?;
-        let message = reply.unwrap_or(&prompt);
-        let mut started = json!({"prompt":message,"resumed":provider.is_some()});
+        let user_prompt = reply.unwrap_or(&prompt);
+        let mut started_payload = json!({"prompt":user_prompt,"resumed":provider.is_some()});
         if let Some(input) = &first_reply {
             // Keep the displayed reply separate from the full input needed on restart.
-            started["input"] = json!(input);
+            started_payload["input"] = json!(input);
+        }
+        if !effective_refs.is_empty() {
+            started_payload["references"] = serde_json::to_value(&effective_refs)?;
         }
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
-            params![id, started.to_string()],
+            params![id, started_payload.to_string()],
         )?;
-        Ok((
-            workdir,
-            first_reply.unwrap_or_else(|| message.to_owned()),
-            access,
-            provider,
-        ))
+        let raw_agent_prompt = first_reply.unwrap_or_else(|| user_prompt.to_owned());
+        let agent_prompt = super::references::format_for_agent(
+            &effective_refs,
+            &raw_agent_prompt,
+            |src| Self::task_exists_on(tx, src),
+        );
+        Ok((workdir, agent_prompt, access, provider))
     }
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {
         self.finish_with_frame(id, status, payload, None)

@@ -265,7 +265,19 @@ def test_forks():
     (origin/"draft").write_text("initial")
     fork=dict(fork_from=source["id"],fork_at=source["completed_event"])
     body=dict(topic_id=source["topic_id"],title="Review",prompt="Review",**agent,**fork)
+    path="tasks/"+source["id"]
+    call(path+"/reply",dict(prompt="later parent message"))
+    latest=done(source["id"])
+    turns=call(path+"/session/history?turns=true&limit=1")
+    assert turns["entries"][0]["event_id"]==turns["next_after"]==fork["fork_at"]
+    assert turns["entries"][0]["text"]=="Research complete"
+    tail=call(path+"/session/history?turns=true&after="+str(turns["next_after"]))
+    assert [row["event_id"] for row in tail["entries"]]==[latest["completed_event"]]
+    assert latest["completed_event"]!=fork["fork_at"]
+    first=call(path+"/session/history?limit=1")["entries"][0]
+    call("tasks",dict(body,fork_at=first["event_id"]),expected=400)
     child=call("tasks",body)
+    assert child["fork_at"]==fork["fork_at"]
     assert child["parent_task_id"]==source["id"]
     copy=checkout(child["id"])
     assert copy!=origin and (copy/"draft").read_text()=="initial"
@@ -285,9 +297,9 @@ def test_forks():
         (checkout(task)/"draft").write_text(task)
         assert len(call("tasks/"+task+"/changes")["entries"])==1
     assert (origin/"draft").read_text()=="initial"
-    call("tasks/"+source["id"]+"/reply",dict(prompt="later parent message"))
+    call("tasks",dict(body,fork_at=done(a)["completed_event"]),expected=400)
+    call(path+"/reply",dict(prompt="another parent message"))
     done(source["id"])
-    call("tasks",body,expected=400)
     for task in (child,delayed):
         call("tasks/"+task["id"]+"/run",{})
         result=done(task["id"])

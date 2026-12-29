@@ -325,6 +325,10 @@ pub(super) struct StartTopic {
 impl StartTopic {
     fn with_attachments(self, app: &App) -> Result<(NewTopic, SessionChoice)> {
         let mut topic = self.topic;
+        crate::task::references::validate(&topic.references)?;
+        if !topic.references.is_empty() && topic.prompt.is_none() {
+            topic.prompt = Some(String::new());
+        }
         if !self.attachments.is_empty() {
             let prompt = topic.prompt.get_or_insert_with(|| topic.title.clone());
             crate::attachments::attach(&app.data, prompt, &self.attachments)?;
@@ -376,11 +380,16 @@ pub(super) async fn start_topic(
     }
     // Capture only the original request, before attachment paths are appended.
     let title_prompt = body
-        .topic
-        .prompt
-        .as_ref()
-        .filter(|p| body.auto_title && !p.trim().is_empty())
-        .cloned();
+        .auto_title
+        .then(|| {
+            body.topic
+                .prompt
+                .as_deref()
+                .filter(|p| !p.trim().is_empty())
+                .or_else(|| body.topic.references.first().map(|r| r.text.as_str()))
+                .map(str::to_owned)
+        })
+        .flatten();
     let race = body.race.take();
     let branch = body.base_branch.take();
     let (mut topic, agent) = body.with_attachments(&app)?;

@@ -19,6 +19,16 @@ type CommandResult = Result<serde_json::Value, CommandError>;
 pub(crate) fn launch(app: Arc<App>, id: String, prompt: Option<String>) -> CommandResult {
     launch_turn(app, id, prompt, false)
 }
+pub(crate) fn launch_with_references(
+    app: Arc<App>,
+    id: String,
+    prompt: Option<String>,
+    references: &[crate::task::references::MessageReference],
+) -> CommandResult {
+    launch_claim(app, id, |repo, id| {
+        repo.claim_with_references(id, prompt.as_deref(), false, references)
+    })
+}
 pub(crate) fn launch_turn(
     app: Arc<App>,
     id: String,

@@ -173,7 +173,7 @@ mod tests {
         }
         sync(&db, &task.id, "t", &path)?;
         sync(&db, &task.id, "t", &path)?;
-        let history = db.read_history(&task.id, 0, 20, None)?;
+        let history = db.read_history(&task.id, 0, 20, None, false)?;
         let texts: Vec<_> = history["entries"]
             .as_array()
             .unwrap()

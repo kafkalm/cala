@@ -23,10 +23,12 @@ import {ContextMenu} from '@base-ui/react/context-menu';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {CalendarClock,Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {ArrowUpRight,CalendarClock,Check,ChevronDown,Copy,Forward,Globe,ExternalLink,FileText,GitFork,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
+import {SentReferences} from './QuotedReferences';
+import type {ForwardReceipt,MessageReference} from './references';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={forkTurn?:(event:number,text:string)=>void;fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>;onForward?:(entry:ChatEntry,selectionText?:string,trigger?:HTMLElement)=>void;onOpenReference?:(reference:MessageReference,trigger:HTMLElement)=>void;forwardReceipt?:ForwardReceipt;onOpenForwardTarget?:(receipt:ForwardReceipt,trigger:HTMLElement)=>void};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function MarkdownProse({text,reveal,...props}:ContentProps&{text:string;reveal?:boolean}){
   const container=useRef<HTMLDivElement>(null);
@@ -407,7 +409,7 @@ function useReplyText(text:string,live:boolean){
 }
 
 function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEntry;children:React.ReactNode;live:boolean}){
-  const {text,sentAt}=entry;
+  const {text,sentAt,completionEvent}=entry;
   const user=entry.kind==='user';
   const [animate]=useState(!user&&live);
   const body=useReplyText(text,animate);
@@ -437,32 +439,58 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
     setState('pending');
     try{await copyText(user?text:copyAnswer(text,entry.automationTitles));setState('copied')}catch{setState('copyFailed')}
   }
+  const canForward=Boolean(props.onForward&&(text.trim()||entry.references?.length));
+  const receipt=props.forwardReceipt?.entryId===entry.id?props.forwardReceipt:undefined;
+  const receiptText=receipt&&uiText(
+    receipt.mode==='queued'?'queuedTo':receipt.mode==='draft'?'draftedTo':receipt.mode==='created'?'forwardCreated':'forwardedTo',
+    {target:receipt.targetTitle},
+  );
   const message=<article tabIndex={user&&!holdToCopy?-1:undefined}
-    data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
+    data-chat-entry-id={entry.id}
+    data-pictures-only={!text&&!entry.references?.length&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
     {entry.scheduleName&&<div className="schedule-source"><CalendarClock size={14}/>{entry.scheduleName}</div>}
-    <Markdown assistant={!user} automationTitles={entry.automationTitles} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
+    {entry.references?.length?<SentReferences references={entry.references} onOpenReference={props.onOpenReference}/>:null}
+    {body&&<Markdown assistant={!user} automationTitles={entry.automationTitles} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>}
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
-    {!entry.pendingReply&&body===text&&(time||text)&&<div className="message-actions" data-state={state}>
+    {!entry.pendingReply&&body===text&&(time||text||entry.references?.length)&&<div className="message-actions" data-state={state} data-receipt={receipt?receipt.mode:undefined}>
       {text&&!longPress&&<button type="button" title={label} aria-label={label} aria-busy={state==='pending'} onClick={copy}>
         <Icon size={user?14:17} className={state==='pending'?'status-spin':undefined}/>
       </button>}
+      {completionEvent!=null&&props.forkTurn&&<button type="button" title={uiText('forkSession')} aria-label={uiText('forkSession')}
+        onClick={()=>props.forkTurn?.(completionEvent,text)}>
+        <GitFork size={17}/>
+      </button>}
+      {canForward&&!longPress&&<button type="button" className="message-forward-btn" title={uiText('forward')} aria-label={uiText('forward')}
+        onClick={e=>props.onForward?.(entry,undefined,e.currentTarget)}>
+        <Forward size={user?14:17}/>
+      </button>}
+      {receipt&&<span className="forward-receipt-pill" role="status">
+        <Check size={13} aria-hidden="true"/>
+        <span>{receiptText}</span>
+        {props.onOpenForwardTarget&&<button type="button" className="forward-receipt-go" onClick={e=>props.onOpenForwardTarget?.(receipt,e.currentTarget)}>
+          {uiText('goToTarget')}<ArrowUpRight size={12} aria-hidden="true"/>
+        </button>}
+      </span>}
       {state==='copyFailed'?<span role="alert">{uiText('copyFailed')}</span>:
         longPress&&state!=='copy'?<span role="status">{state==='pending'?<LoaderCircle size={13} className="status-spin"/>:label}</span>:time}
     </div>}
   </article>;
-  if(!longPress||!text)return message;
+  if(!longPress||(!text&&!canForward))return message;
   return <ContextMenu.Root>
     <ContextMenu.Trigger render={message}/>
     <ContextMenu.Portal container={document.querySelector('.workspace-app')}>
       <ContextMenu.Positioner className="base-positioner">
         <ContextMenu.Popup className="base-popup agent-picker-menu message-menu">
-          <ContextMenu.Item nativeButton render={<button type="button"/>} onClick={copy}>
+          {text&&<ContextMenu.Item nativeButton render={<button type="button"/>} onClick={copy}>
             <Copy size={16}/>{uiText('copy')}
-          </ContextMenu.Item>
+          </ContextMenu.Item>}
+          {canForward&&<ContextMenu.Item nativeButton render={<button type="button"/>} onClick={e=>props.onForward?.(entry,undefined,e.currentTarget)}>
+            <Forward size={16}/>{uiText('forward')}
+          </ContextMenu.Item>}
         </ContextMenu.Popup>
       </ContextMenu.Positioner>
     </ContextMenu.Portal>
