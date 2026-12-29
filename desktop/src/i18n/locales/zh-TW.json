@@ -721,6 +721,8 @@
   "queue": "排隊傳送",
   "hideTools": "收起工具區",
   "showTools": "顯示工具區",
+  "forkSession": "Fork",
+  "trashSessions": "將 {count} 個工作階段移到垃圾桶？",
   "deleteSession": "刪除工作階段",
   "sessionActions": "工作階段操作",
   "processCpu": "CPU",

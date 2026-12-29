@@ -198,19 +198,35 @@ pub(super) async fn stop_resource(
     Ok(Json(json!({"force":force})))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(super) struct DeleteQuery {
+    cascade: bool,
+    expected: Option<String>,
+}
+
 pub(super) async fn delete_session(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
+    Query(query): Query<DeleteQuery>,
 ) -> ApiResult {
-    // Serialize with turn claims and drop the idle runtime's command sender.
+    // Serialize with turn claims. Drop idle runtimes only after commit.
     let mut sessions = app.sessions.lock().unwrap();
-    app.db
+    let targets = app
+        .db
         .tasks()
-        .delete_session(&id)
+        .delete_sessions(&id, query.cascade, query.expected.as_deref())
         .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
-    sessions.remove(&id);
+    for target in &targets {
+        sessions.remove(&target.id);
+    }
+    drop(sessions);
     super::bot::job_changed(&app);
-    Ok(Json(json!({"deleted":true,"task_id":id})))
+    let mut result = json!({"deleted":true,"task_id":id});
+    if query.cascade {
+        result["sessions"] = json!(targets);
+    }
+    Ok(Json(result))
 }
 
 pub(super) async fn restore_session(
@@ -421,6 +437,8 @@ pub(super) async fn agents() -> Json<Value> {
 #[derive(Deserialize)]
 pub(super) struct TaskQuery {
     #[serde(default)]
+    delete_preview: bool,
+    #[serde(default)]
     metrics: bool,
 }
 pub(super) async fn get_task(
@@ -429,6 +447,9 @@ pub(super) async fn get_task(
     Query(query): Query<TaskQuery>,
 ) -> ApiResult {
     report(app, move |db| {
+        if query.delete_preview {
+            return db.tasks().delete_preview(&id);
+        }
         if query.metrics {
             return db.task_metrics(&id);
         }
@@ -932,7 +953,7 @@ pub(super) async fn retention(State(app): State<Arc<App>>) -> ApiResult {
         .prepare(
             "SELECT t.id,t.title,o.title,d.deleted_at FROM recoverable_sessions d
         JOIN tasks t ON t.id=d.task_id JOIN topics o ON o.id=t.topic_id
-        ORDER BY d.deleted_at DESC,t.rowid DESC",
+        ORDER BY d.deleted_at DESC,t.rowid ASC",
         )
         .map_err(anyhow::Error::from)?
         .query_map([], |r| {

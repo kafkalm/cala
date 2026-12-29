@@ -2,73 +2,140 @@ use super::repository::Repository;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 fn refresh_watch(tx: &Connection, topic: &str) -> Result<()> {
     tx.execute("UPDATE bot_watches SET status=(SELECT status FROM topic_states WHERE id=topic) WHERE topic=?", [topic])?;
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct TrashTarget {
+    pub id: String,
+    title: String,
+    fork: bool,
+    schedule_count: i64,
+    blocked: Option<String>,
+}
+
+// Ordinary forks have both links. Race forks can have only the fork link.
+// UNION deduplicates by task ID, and creation order puts parents before children.
+fn targets(c: &Connection, id: &str) -> Result<Vec<TrashTarget>> {
+    let mut q = c.prepare(
+        "WITH RECURSIVE family(id) AS (
+           SELECT id FROM visible_tasks WHERE id=?1
+           UNION SELECT e.payload->>'$.task_id' FROM family p JOIN events e ON e.task_id=p.id
+             WHERE e.kind='session.child'
+           UNION SELECT f.task FROM family p JOIN session_forks f ON f.parent=p.id
+         )
+         SELECT t.id,t.title,f.task IS NOT NULL,
+           (SELECT count(*) FROM bot_schedules WHERE task=t.id),
+           CASE
+             WHEN EXISTS(SELECT 1 FROM orchestration_roots WHERE task_id=t.id)
+               OR EXISTS(SELECT 1 FROM delegations WHERE task_id=t.id AND rework=0)
+               THEN 'Commander and worker sessions cannot be deleted separately'
+             WHEN EXISTS(SELECT 1 FROM racers WHERE task=t.id)
+               OR EXISTS(SELECT 1 FROM task_execution e JOIN race_checkouts r ON r.tree=e.worktree
+                         WHERE e.task_id=t.id AND r.state IS NOT NULL)
+               THEN 'Race entries cannot be deleted separately'
+             WHEN t.status NOT IN ('queued','completed','failed','interrupted')
+               THEN 'Stop the session before deleting it'
+             WHEN EXISTS(SELECT 1 FROM session_switches WHERE task_id=t.id AND state='pending')
+               THEN 'Agent switch pending'
+             WHEN (SELECT payload->>'$.status' FROM events WHERE task_id=t.id
+                   AND kind='session.compact' ORDER BY id DESC LIMIT 1)='running'
+               THEN 'Session compaction in progress'
+           END
+         FROM family JOIN visible_tasks t ON t.id=family.id
+         LEFT JOIN session_forks f ON f.task=t.id
+         WHERE t.topic_id=(SELECT topic_id FROM tasks WHERE id=?1)
+         ORDER BY t.rowid",
+    )?;
+    let rows = q.query_map([id], |r| {
+        Ok(TrashTarget {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            fork: r.get(2)?,
+            schedule_count: r.get(3)?,
+            blocked: r.get(4)?,
+        })
+    })?;
+    let sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    anyhow::ensure!(!sessions.is_empty(), "Task not found");
+    Ok(sessions)
+}
+
+fn revision(sessions: &[TrashTarget]) -> Result<String> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(sessions)?)
+    ))
+}
+
 impl Repository<'_> {
+    pub(crate) fn delete_preview(&self, id: &str) -> Result<Value> {
+        let sessions = targets(&self.0.lock().unwrap(), id)?;
+        Ok(json!({"sessions": sessions, "revision": revision(&sessions)?}))
+    }
+
+    #[cfg(test)]
     pub fn delete_session(&self, id: &str) -> Result<()> {
+        self.delete_sessions(id, false, None).map(drop)
+    }
+
+    pub(crate) fn delete_sessions(
+        &self,
+        id: &str,
+        cascade: bool,
+        expected: Option<&str>,
+    ) -> Result<Vec<TrashTarget>> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let task = Self::task_on(&tx, id)?;
+        let sessions = targets(&tx, id)?;
         anyhow::ensure!(
-            task.orchestration_id.is_none(),
-            "Commander and worker sessions cannot be deleted separately"
+            cascade || sessions.len() == 1,
+            "{} sessions including descendants. Preview with cala task delete {id} --dry-run, then use --cascade",
+            sessions.len()
         );
-        anyhow::ensure!(
-            task.race_state.is_none()
-                && !tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM racers WHERE task=?)",
-                    [id],
-                    |r| r.get::<_, bool>(0)
-                )?,
-            "Race entries cannot be deleted separately"
-        );
-        anyhow::ensure!(
-            matches!(
-                task.status.as_str(),
-                "queued" | "completed" | "failed" | "interrupted"
-            ),
-            "Stop the session before deleting it"
-        );
-        super::compact::ensure_idle(&tx, id)?;
-        let busy: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=?1 AND state='pending')",
-            [id],
-            |r| r.get(0),
-        )?;
-        anyhow::ensure!(!busy, "Agent switch pending");
-        let has_children: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND kind='session.child'
-                AND json_extract(payload,'$.task_id') NOT IN (SELECT task_id FROM session_trash))
-             OR EXISTS(SELECT 1 FROM session_forks WHERE parent=?1 AND task NOT IN (SELECT task_id FROM session_trash))",
-            [id],
-            |r| r.get(0),
-        )?;
-        anyhow::ensure!(!has_children, "Delete child sessions and forks first");
-        // Allow a fresh run without losing the old entry's history.
-        let was_entry = tx.execute(
-            "UPDATE topics SET entry_task_id=NULL WHERE id=? AND entry_task_id=?",
-            params![task.topic_id, id],
+        for target in &sessions {
+            if let Some(reason) = &target.blocked {
+                anyhow::bail!("{reason}: {} ({})", target.title, target.id);
+            }
+        }
+        if let Some(expected) = expected {
+            anyhow::ensure!(
+                revision(&sessions)? == expected,
+                "Sessions changed. Review the deletion again."
+            );
+        }
+        // A single insert gives the entire selection one retention deadline.
+        let ids = serde_json::to_string(&sessions.iter().map(|s| &s.id).collect::<Vec<_>>())?;
+        let topic: String =
+            tx.query_row("SELECT topic_id FROM tasks WHERE id=?", [id], |r| r.get(0))?;
+        tx.execute(
+            "INSERT INTO session_trash(task_id,was_entry)
+             SELECT value, value IS entry_task_id FROM topics, json_each(?1) WHERE topics.id=?2",
+            params![ids, topic],
         )?;
         tx.execute(
-            "INSERT INTO session_trash(task_id,was_entry) VALUES(?,?)",
-            params![id, was_entry],
+            "UPDATE topics SET entry_task_id=NULL WHERE id=? AND entry_task_id IN (SELECT value FROM json_each(?))",
+            params![topic,ids],
         )?;
         // Restoring history must never restart a turn on a quota reset.
-        tx.execute("DELETE FROM quota_wait WHERE task_id=?", [id])?;
-        refresh_watch(&tx, &task.topic_id)?;
+        tx.execute(
+            "DELETE FROM quota_wait WHERE task_id IN (SELECT value FROM json_each(?))",
+            [&ids],
+        )?;
+        refresh_watch(&tx, &topic)?;
         tx.commit()?;
-        Ok(())
+        Ok(sessions)
     }
 
     pub(crate) fn deleted_sessions(c: &Connection, topic: &str) -> Result<Value> {
         let mut q = c.prepare(
             "SELECT t.id,s.id,t.title,d.deleted_at,d.purge_at FROM recoverable_sessions d
             JOIN tasks t ON t.id=d.task_id JOIN sessions s ON s.task_id=t.id
-            WHERE t.topic_id=?1 ORDER BY d.deleted_at DESC,t.rowid DESC",
+            WHERE t.topic_id=?1 ORDER BY d.deleted_at DESC,t.rowid ASC",
         )?;
         let rows = q.query_map([topic], |row| {
             let deleted_at = row.get::<_, i64>(3)?;

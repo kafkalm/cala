@@ -136,7 +136,34 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
         ),
         "task purge" => println!("Queued for permanent deletion: {}", data["queued"]),
         "task restore" => println!("Restored session {}", text(data, "task_id")),
-        "task delete" => println!("Deleted session {}", text(data, "task_id")),
+        "task delete" if data["sessions"].is_array() => {
+            let sessions = rows(data, "sessions");
+            if data["deleted"] == true {
+                println!("Moved {} sessions to trash", sessions.len());
+            } else {
+                println!(
+                    "Preview: {} sessions · revision {}",
+                    sessions.len(),
+                    text(data, "revision")
+                );
+            }
+            for item in sessions {
+                let kind = if item["fork"] == true {
+                    "Fork"
+                } else {
+                    "Session"
+                };
+                print!("{}  {kind}  {}", text(item, "id"), text(item, "title"));
+                if let Some(blocked) = item["blocked"].as_str() {
+                    print!("  · {blocked}");
+                }
+                println!();
+            }
+        }
+        "task delete" if data["deleted"] == true => {
+            println!("Deleted session {}", text(data, "task_id"))
+        }
+        "task delete" => println!("Deletion preview unavailable on this Core"),
         "task search" => {
             for item in rows(data, "items") {
                 println!(

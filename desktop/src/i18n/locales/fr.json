@@ -721,6 +721,8 @@
   "queue": "File d’attente",
   "hideTools": "Masquer les outils",
   "showTools": "Afficher les outils",
+  "forkSession": "Fork",
+  "trashSessions": "Mettre {count} sessions à la corbeille ?",
   "deleteSession": "Supprimer la session",
   "sessionActions": "Actions de session",
   "processCpu": "CPU",

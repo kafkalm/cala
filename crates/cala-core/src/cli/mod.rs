@@ -431,7 +431,22 @@ mod tests {
             both.body.unwrap(),
             json!({"model":"model-a","reasoning_effort":"high"})
         );
-        assert!(parse(&["task", "delete"], ctx).is_err());
+        assert!(parse(&["task", "delete"], ctx.clone()).is_err());
+        assert!(parse(&["task", "delete", "--cascade"], ctx.clone()).is_err());
+        let preview = parse(
+            &["task", "delete", "a", "--dry-run", "--cascade"],
+            ctx.clone(),
+        )
+        .unwrap();
+        assert_eq!(preview.method, Method::GET);
+        assert_eq!(preview.path, "/v1/tasks/a?delete_preview=true");
+        let cascade = parse(
+            &["task", "delete", "a", "--cascade", "--expected", "rev"],
+            ctx,
+        )
+        .unwrap();
+        assert_eq!(cascade.method, Method::DELETE);
+        assert_eq!(cascade.path, "/v1/tasks/a?cascade=true&expected=rev");
     }
 
     #[test]

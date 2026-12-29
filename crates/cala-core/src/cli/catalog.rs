@@ -36,7 +36,7 @@ pub const ROUTES: &[Route] = &[
     ("task files", "GET", "/v1/tasks/{task}/files", "Browse, find by name or search file contents"),
     ("task get", "GET", "/v1/tasks/{task}", "Show a task and its session"),
     ("task config", "GET", "/v1/tasks/{task}/session/config", "Show or change model, reasoning effort and speed for the next turn"),
-    ("task delete", "DELETE", "/v1/tasks/{task}", "Delete an idle session without children, keeping its Topic and files. Recoverable until the retention deadline"),
+    ("task delete", "DELETE", "/v1/tasks/{task}", "Move an idle session to trash. Keeps its Topic and files"),
     ("task retention","GET","/v1/session-retention","View or change how long deleted sessions stay recoverable"),
     ("task purge","POST","/v1/session-trash/purge","Permanently purge a trashed session or empty this executor's trash"),
     ("task restore", "POST", "/v1/tasks/{task}/restore", "Restore a deleted session without starting it"),
@@ -451,6 +451,10 @@ Read agent installations first. Use null for saved environment values to keep."#
         "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)).arg(arg!(--deleted "List recoverable sessions only")),
         "task search" => c.arg(arg!(<TEXT>)).arg(project).arg(space).arg(before.allow_negative_numbers(true).value_parser(value_parser!(i64))).arg(limit).arg(arg!(--topic <ID>).value_parser(id)),
         "task retention"=>c.arg(arg!(--days <DAYS>).value_parser(value_parser!(u64).range(1..=3650))),
+        "task delete"=>c
+            .arg(arg!(--"dry-run" "Preview the session, descendants, forks and blockers without deleting"))
+            .arg(arg!(--cascade "Include all child sessions and dependent forks recursively"))
+            .arg(arg!(--expected <REVISION> "Require the previewed selection").requires("cascade").conflicts_with("dry-run")),
         "task purge"=>c.arg(arg!([ID]).value_parser(id).required_unless_present("all")).arg(arg!(--all).conflicts_with("ID")).arg(arg!(--yes "Confirm permanent deletion").required(true)),
         "task restore"|"task mark-read"|"bot run-schedule"=>c,
         "task handled"=>c.arg(arg!(--undo "Reopen the reminder")).arg(arg!(--review <ID> "Only update this reminder")),

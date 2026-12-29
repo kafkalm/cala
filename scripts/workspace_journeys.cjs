@@ -319,6 +319,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await p.locator('.remote-form .settings-primary').click();
  await p.locator('.remote-connect [role=alert]').waitFor();
  await button('关闭').click();
+ const gateway=await api('/v1/providers',{kind:'api',source:'custom',protocol:'openai-responses',
+   name:'Offline gateway',base_url:'http://127.0.0.1:43921/no-catalog',api_key:'fixture-only'});
  await nav.getByRole('button',{name:'Agent',exact:true}).click();
  const agentPanel=p.locator('.agent-models-page .am-installed');
  await agentPanel.locator('.am-row').first().waitFor();
@@ -340,7 +342,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await codex.locator('.combined-agent-trigger').click();
  const menu=p.locator('.combined-agent-panel');
  await menu.locator('.agent-model-search input').fill('fixture-lead');
- await menu.locator('.agent-model-option').filter({hasText:'fixture-lead'}).press('ArrowRight');
+ await menu.locator('.agent-model-option[aria-haspopup=menu]').filter({hasText:'fixture-lead'}).press('ArrowRight');
  await p.getByRole('menuitemradio',{name:'高',exact:true}).click();
  await p.keyboard.press('Escape');
  await codex.locator('.combined-agent-trigger:enabled').waitFor();
@@ -348,7 +350,24 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const modelDefault=await api('/v1/agents/codex/defaults');
  assert.equal(modelDefault.selection.model,'fixture-lead');
  assert.equal(modelDefault.selection.reasoning_effort,'high');
+ await codex.locator('.am-route-trigger').click();
+ await p.locator('.am-routing').getByRole('button',{name:/Offline gateway/}).click();
+ await codex.locator('.am-route-trigger:enabled').filter({hasText:gateway.name}).waitFor();
+ const selected=(await api('/v1/agents/codex/defaults')).selection;
+ assert.equal(selected.provider_id,gateway.id);
+ assert.equal(selected.model,null);
+ assert.equal(selected.reasoning_effort,null);
+ await p.keyboard.press('Escape');
+ await codex.locator('.combined-agent-trigger').click();
+ await menu.locator('.agent-model-search input').fill('fixture-lead');
+ await menu.locator('.agent-model-search input').press('Enter');
+ await codex.locator('.combined-agent-trigger:enabled').filter({hasText:'fixture-lead'}).waitFor();
+ const manual=(await api('/v1/agents/codex/defaults')).selection;
+ assert.equal(manual.provider_id,gateway.id);
+ assert.equal(manual.model,'fixture-lead');
+ await p.keyboard.press('Escape');
  await api('/v1/agents/codex/defaults',priorDefault??undefined,priorDefault?'PUT':'DELETE');
+ await api('/v1/providers/'+gateway.id,undefined,'DELETE');
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  if(await plan.locator('.am-source-title').getAttribute('aria-expanded')==='false')await plan.locator('.am-source-title').click();

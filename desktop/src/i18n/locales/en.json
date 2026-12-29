@@ -721,6 +721,8 @@
   "queue": "Queue",
   "hideTools": "Hide Tools",
   "showTools": "Show Tools",
+  "forkSession": "Fork",
+  "trashSessions": "Move {count} sessions to trash?",
   "deleteSession": "Delete Session",
   "sessionActions": "Session Actions",
   "processCpu": "CPU",

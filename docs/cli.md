@@ -35,7 +35,9 @@ flowchart LR
 | 管理本机 Agent | `cala agent installations`、`versions AGENT`、`update AGENT`、`install-log AGENT`、`executable AGENT PATH`、`launch AGENT JSON` |
 | 查看或调整回收站保留时间 | `cala task retention`，修改加 `--days 7`（1–3650 天，适用于本机回收站已有会话） |
 | 永久删除回收站中的会话 | `cala task purge ID --yes`，清空用 `cala task purge --all --yes` |
-| 删除普通会话或子会话 | `cala task delete ID` |
+| 将单个会话移入回收站 | `cala task delete ID` |
+| 预览含多级子会话和 Fork 的范围与阻塞原因 | `cala task delete ID --dry-run` |
+| 确认整组移入回收站 | `cala task delete ID --cascade`，可加 `--expected REVISION` 锁定预览范围 |
 | 查看和恢复已删会话 | `cala task list TOPIC --deleted` → `cala task restore ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
@@ -114,7 +116,7 @@ cala schedule delete ID
 
 `task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
 
-`task delete ID` 会立即隐藏会话。默认 30 天内可以恢复，期限按删除时间算，父子会话都被删除时先恢复父会话。恢复不会自动运行会话，也不会替换后来新建的入口会话。到期后 Core 在后台分批清除会话和消息事件。归档不会触发删除。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。运行中的会话需先停止，有下级的会话需从最下层开始删除。竞赛选手、指挥和执行会话不支持单独删除。
+`task delete ID` 会立即隐藏会话。默认 30 天内可以恢复，期限按删除时间算，父子会话都被删除时先恢复父会话。恢复不会自动运行会话，也不会替换后来新建的入口会话。到期后 Core 在后台分批清除会话和消息事件。归档不会触发删除。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。默认只删除没有下级的会话。级联只沿子会话和 Fork 关系向下查找，同级接续会话不受影响。任一成员仍在运行、等待输入或审批、压缩、切换 Agent，或属于受保护的竞赛、指挥或执行会话，整组都保留。
 
 在会话或本机 Cala Bot 中，Agent 可执行 `cala provider add custom "Gravity Claude" --protocol messages --base-url https://gateway.example`。用户核对地址，在密码框里输入密钥。Core 保存密钥，Agent 只收到连接信息。终端里仍由 CLI 提示输入。
 

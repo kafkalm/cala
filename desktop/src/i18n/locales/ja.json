@@ -721,6 +721,8 @@
   "queue": "キュー",
   "hideTools": "ツールを隠す",
   "showTools": "ツールを表示",
+  "forkSession": "Fork",
+  "trashSessions": "{count} 件のセッションをゴミ箱に移動しますか？",
   "deleteSession": "セッションを削除",
   "sessionActions": "セッション操作",
   "processCpu": "CPU",

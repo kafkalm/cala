@@ -42,15 +42,40 @@ export function GitChanges({api, id, topic, close}: {api: WorkspaceApi; id: stri
   </Modal>;
 }
 
-export function GitActions({canDelete,onFork,session,selection, name, git, running, api, refresh, close, enabled}: {
-  canDelete: boolean; onFork?:()=>void; session: ExecutionTask; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
+type DeletePreview = {
+  revision: string;
+  sessions: {id: string; title: string; fork: boolean; schedule_count: number; blocked: string | null}[];
+};
+
+export function GitActions({deleteScope,onFork,session,selection, name, git, running, api, refresh, close, enabled}: {
+  deleteScope: false | 'single' | 'tree'; onFork?:()=>void; session: ExecutionTask; selection: GitSelection; name: string; git?: TopicGit|null; running: number; api: WorkspaceApi;
   refresh: () => Promise<void>; close: () => void; enabled: boolean;
 }) {
   const {anchor, whole} = selection;
   const isolated = session.race_state === 'candidate' || (session.fork_from && session.parent_task_id);
-  const [dialog, setDialog] = useState<'changes' | 'delete'>();
+  const [dialog, setDialog] = useState<'changes' | 'preview' | 'delete'>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState<DeletePreview>();
+  async function previewDelete() {
+    setDialog('preview');
+    setPreview(undefined);
+    setError('');
+    try {
+      const result = await api<DeletePreview>('previewSessionDelete', workspaceRef(session.id));
+      if (!result.revision) throw Error(t('unsupportedOperation', {name: t('deleteSession')}));
+      setPreview(result);
+    } catch (e) {
+      setError(workspaceError(e));
+    } finally {
+      setDialog('delete');
+    }
+  }
+  const targets = preview?.sessions ?? [];
+  const children = targets.slice(1);
+  const blocked = targets.find(target => target.blocked);
+  const schedules = preview ? targets.reduce((sum, target) => sum + target.schedule_count, 0) : session.schedule_count;
+  const title = children.length ? t('trashSessions', {count: targets.length}) : t('deleteSession');
   const focusTarget = busy === 'delete'
     ? anchor.closest('.execution-card')?.querySelector<HTMLElement>('.execution-heading')
     : anchor;
@@ -73,21 +98,29 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
     await refresh();
   }
   if (dialog === 'changes') return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
-  if (dialog === 'delete') return <Modal className="project-editor project-sheet session-delete-dialog"
-    aria-label={t('deleteSession') + ' · ' + name} finalFocus={() => focusTarget ?? anchor} onClose={() => { if (!busy) close() }}>
-    <header className="project-sheet-heading"><h1>{t('deleteSession')}</h1></header>
+  if (dialog === 'delete' || dialog === 'preview') return <Modal className="project-editor project-sheet session-delete-dialog"
+    aria-label={title + ' · ' + name} finalFocus={() => focusTarget ?? anchor} onClose={() => { if (!busy) close() }}>
+    <header className="project-sheet-heading"><h1>{title}</h1></header>
     <div className="project-fields">
       <p>{name}</p>
-      {!!session.schedule_count && <small>{t('botSchedules')} · {session.schedule_count}</small>}
+      {dialog === 'preview' && <small role="status">{t('loading')}</small>}
+      {!!children.length && <ul aria-label={t('subSessions')}>
+        {children.map(child => <li key={child.id}>{child.fork && <b>{t('forkSession')} · </b>}{child.title}</li>)}
+      </ul>}
+      {!!schedules && <small>{t('botSchedules')} · {schedules}</small>}
+      {blocked && <p role="alert">{blocked.title} · {blocked.blocked}</p>}
       {error && <p role="alert">{error}</p>}
     </div>
     <footer>
       <button type="button" disabled={!!busy} onClick={close}>{t('cancelEdit')}</button>
-      <button type="button" className="settings-button settings-destructive" disabled={!!busy || !canDelete}
-        onClick={() => void perform('delete', () => api('deleteSession', workspaceRef(session.id)))}>
-        {busy && <LoaderCircle className="spin" size={15}/>}
-        {t('confirmDelete')}
-      </button>
+      {error || blocked ? <button type="button" onClick={previewDelete}>{t('retry')}</button> :
+        <button type="button" className="settings-button settings-destructive" disabled={!!busy || !deleteScope || dialog === 'preview'}
+          onClick={() => void perform('delete', () => api('deleteSession', {
+            ...workspaceRef(session.id), expected: children.length ? preview?.revision : undefined,
+          }))}>
+          {busy && <LoaderCircle className="spin" size={15}/>}
+          {t('confirmDelete')}
+        </button>}
     </footer>
   </Modal>;
   function command(Icon: typeof GitMerge, label: string, merge = false) {
@@ -113,7 +146,7 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
             {busy === 'reminder' ? <LoaderCircle className="spin" size={15}/> : <Diamond size={15}/>}
             {t(replyAction(session,!!change.dismissed))}
           </Menu.Item>}
-          {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
+          {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>{t('forkSession')}</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
           {(whole || isolated) && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
             disabled={!!busy} onClick={() => setDialog('changes')}><FileDiff size={15}/>{t(whole ? 'gitViewChanges' : 'gitViewWorkspaceChanges')}</Menu.Item>}
@@ -123,10 +156,14 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
             {!git.local && command(ArrowUpFromLine,t(dirty?'gitCommitBranch':'gitPushBranch'))}
             {command(GitMerge,t(git.local?'gitMergeLocal':dirty?'gitCommitTarget':'gitPushTarget',{branch}), true)}
           </>}
-          {canDelete && <>
+          {deleteScope && <>
             <Menu.Separator/>
             <Menu.Item nativeButton render={<button type="button"/>} className="session-delete" closeOnClick={false}
-              aria-haspopup="dialog" disabled={!!busy} onClick={() => { setError(''); setDialog('delete') }}>
+              aria-haspopup="dialog" disabled={!!busy} onClick={() => {
+                setError('');
+                if (deleteScope === 'tree') void previewDelete();
+                else setDialog('delete');
+              }}>
               <Trash2 size={15}/>{t('deleteSession')}
             </Menu.Item>
           </>}

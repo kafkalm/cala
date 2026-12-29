@@ -512,6 +512,9 @@
 .git-actions button svg {flex:none}
 .git-actions button[aria-disabled=true] {opacity:.45;cursor:default;background:transparent}
 .session-delete-dialog .project-fields {padding-top:12px;font-size:var(--type-title);overflow-wrap:anywhere}
+.session-delete-dialog .project-fields>p:first-child {max-height:12vh;overflow:auto}
+.session-delete-dialog ul {margin-top:8px;max-height:32vh;overflow:auto;overscroll-behavior:contain;list-style:disc;padding-inline-start:20px;color:var(--text-secondary);font-size:var(--type-body)}
+.session-delete-dialog li {padding-block:3px}
 .session-delete-dialog small {display:block;margin-top:8px;color:var(--text-secondary);font-size:var(--type-body)}
 .session-delete-dialog footer {flex-wrap:wrap}
 .project-editor.project-sheet.git-changes {display:flex;flex-direction:column;width:min(740px,calc(100vw - 24px));height:min(640px,80dvh);overflow:hidden}

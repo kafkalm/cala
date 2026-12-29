@@ -126,6 +126,21 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert cli('task','restore',deleted['session_id'])['task_id']==child['id']
         assert cli('task','list',topic,'--deleted')==[]
         assert cli('task','get',child['id'])['parent_task_id']==task['id']
+        nested=cli('task','create',topic,'Nested','--parent',child['id'])
+        assert cli('task','delete',sid,fail=True)['status']==409
+        preview=cli('task','delete',sid,'--dry-run')
+        assert [s['id'] for s in preview['sessions']]==[task['id'],child['id'],nested['id']]
+        assert cli('task','list',topic,'--deleted')==[]
+        peer=cli('task','create',topic,'Continuation')
+        cascade=cli('task','delete',sid,'--cascade','--expected',preview['revision'])
+        assert cascade['deleted'] and cascade['sessions']==preview['sessions']
+        assert [t['id'] for t in cli('task','list',topic)]==[peer['id']]
+        assert cli('task','restore',nested['id'],fail=True)['status']==409
+        for t in (task,child,nested):
+            assert cli('task','restore',t['session']['id'])['task_id']==t['id']
+        assert cli('task','delete',peer['id'])['deleted']
+        assert cli('task','delete',nested['id'])['deleted']
+        print('PASS: preview, explicit cascade, sibling and parent-first restore')
         assert cli('task','delete',child['id'])['deleted']
         assert cli('task','config',sid,'--model','nonexistent-model',fail=True)['status']==400
         assert cli('task','config',sid,'--provider','native-codex')['selected']['provider_id']=='native-codex'

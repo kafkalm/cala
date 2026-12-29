@@ -781,6 +781,190 @@ fn deleting_a_child_preserves_its_family() -> Result<()> {
 }
 
 #[test]
+fn cascade_moves_only_the_selected_tree_and_restores_parents_first() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Build")?;
+    let root = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let tasks = db.tasks();
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&topic.id)?;
+    let create = |name: &str, parent: Option<&str>| {
+        let spec = choice.spec(&defaults, &topic.id, name, "check", None)?;
+        tasks.create(&spec, None, None, parent)
+    };
+    let front = create("Frontend", Some(&root.id))?;
+    let back = create("Backend", Some(&root.id))?;
+    let nested = create("Review", Some(&back.id))?;
+    let fork = create("Experiment", None)?;
+    let sibling = create("Continue", None)?;
+    let old = create("Previous", Some(&root.id))?;
+    tasks.delete_session(&old.id)?;
+    let file = tmp.path().join("keep.txt");
+    std::fs::write(&file, "local changes")?;
+    for (t, status) in [
+        (&root, "failed"),
+        (&front, "interrupted"),
+        (&back, "interrupted"),
+    ] {
+        tasks.claim(&t.id, None, false)?;
+        tasks.finish(&t.id, status, json!({}))?;
+    }
+    {
+        let c = db.0.lock().unwrap();
+        // Ordinary forks also have a child event. A fork-only edge must still be followed.
+        c.execute(
+            "INSERT INTO session_forks(task,parent,cutoff,base) VALUES(?1,?2,1,'a'),(?3,?1,2,'b')",
+            [&nested.id, &back.id, &fork.id],
+        )?;
+        c.execute(
+            "UPDATE session_trash SET deleted_at=unixepoch()-1000 WHERE task_id=?",
+            [&old.id],
+        )?;
+        c.execute(
+            "INSERT INTO quota_wait(task_id,account,resets_at) VALUES(?,'default',1)",
+            [&front.id],
+        )?;
+    }
+    let preview = tasks.delete_preview(&root.id)?;
+    assert_eq!(preview["sessions"].as_array().unwrap().len(), 5);
+    assert_eq!(preview["sessions"][3]["fork"], true);
+    assert!(tasks.delete_session(&root.id).is_err());
+    let moved = tasks.delete_sessions(&root.id, true, preview["revision"].as_str())?;
+    let expected = [&root, &front, &back, &nested, &fork];
+    assert_eq!(
+        moved.iter().map(|t| &t.id).collect::<Vec<_>>(),
+        expected.map(|t| &t.id)
+    );
+    assert!(expected.iter().all(|t| tasks.get_task(&t.id).is_err()));
+    assert_eq!(tasks.get_task(&sibling.id)?.topic_id, topic.id);
+    assert_eq!(std::fs::read_to_string(file)?, "local changes");
+    {
+        let c = db.0.lock().unwrap();
+        assert_eq!(
+            c.query_row(
+                "SELECT count(DISTINCT deleted_at) FROM session_trash",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            2
+        );
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM quota_wait", [], |r| r
+                .get::<_, i64>(0))?,
+            0
+        );
+        assert!(c.query_row(
+            "SELECT entry_task_id IS NULL FROM topics WHERE id=?",
+            [&topic.id],
+            |r| r.get::<_, bool>(0)
+        )?);
+    }
+    for child in [&front, &nested, &fork] {
+        assert!(tasks.restore_session(&child.id).is_err());
+    }
+    for t in expected {
+        tasks.restore_session(&t.session.id)?;
+    }
+    assert_eq!(tasks.get_task(&root.id)?.status, "failed");
+    assert_eq!(tasks.get_task(&front.id)?.status, "interrupted");
+    assert_eq!(tasks.get_task(&nested.id)?.parent_task_id, Some(back.id));
+    assert_eq!(tasks.get_task(&fork.id)?.fork_from, Some(nested.id));
+    assert!(tasks.get_task(&old.id).is_err());
+    assert_eq!(
+        db.topics()
+            .entry(&topic.id, &Default::default(), tmp.path())?
+            .id,
+        root.id
+    );
+    Ok(())
+}
+
+#[test]
+fn cascade_rechecks_every_member_and_rolls_back_late_failures() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let tasks = db.tasks();
+    let topic = db.topics().topic("inspiration", "Atomic")?;
+    let root = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&topic.id)?;
+    let spec = choice.spec(&defaults, &topic.id, "check", "run", None)?;
+    let child = tasks.create(&spec, None, None, Some(&root.id))?;
+    let preview = tasks.delete_preview(&root.id)?;
+    let leaf = tasks.create(&spec, None, None, Some(&child.id))?;
+    let rejected = |expected: Option<&str>, reason: &str| -> Result<()> {
+        let err = tasks
+            .delete_sessions(&root.id, true, expected)
+            .err()
+            .expect("must reject");
+        assert!(err.to_string().contains(reason), "{err}");
+        for task in [&root, &child, &leaf] {
+            tasks.get_task(&task.id)?;
+        }
+        assert_eq!(
+            db.topics()
+                .entry(&topic.id, &Default::default(), tmp.path())?
+                .id,
+            root.id
+        );
+        Ok(())
+    };
+    rejected(preview["revision"].as_str(), "Sessions changed")?;
+    let preview = tasks.delete_preview(&root.id)?;
+    tasks.claim(&leaf.id, None, false)?;
+    rejected(preview["revision"].as_str(), &leaf.id)?;
+    for state in ["needs_input", "waiting_for_approval"] {
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE tasks SET status=? WHERE id=?", [state, &leaf.id])?;
+        rejected(None, "Stop the session")?;
+    }
+    tasks.finish(&leaf.id, "interrupted", json!({}))?;
+    tasks.event(&leaf.id, "session.compact", json!({"status":"running"}))?;
+    rejected(None, "compaction")?;
+    tasks.event(&leaf.id, "session.compact", json!({"status":"completed"}))?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO session_switches(task_id,request_id,provider,state) VALUES(?,'a','codex','pending')",
+        [&leaf.id],
+    )?;
+    rejected(None, "switch pending")?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute("DELETE FROM session_switches WHERE task_id=?", [&leaf.id])?;
+        c.execute(
+            "INSERT INTO quota_wait(task_id,account,resets_at) VALUES(?,'default',1)",
+            [&leaf.id],
+        )?;
+        c.execute_batch("CREATE TEMP TRIGGER fail_cleanup BEFORE DELETE ON quota_wait BEGIN SELECT RAISE(ABORT,'late failure'); END;")?;
+    }
+    rejected(None, "late failure")?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute_batch("DROP TRIGGER fail_cleanup")?;
+        c.execute(
+            "INSERT INTO races(id,topic,kind,base) VALUES('r',?,'individual','base')",
+            [&topic.id],
+        )?;
+        c.execute(
+            "INSERT INTO racers(race,task,tree) VALUES('r',?,'tree')",
+            [&leaf.id],
+        )?;
+    }
+    rejected(None, "Race entries")?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO orchestration_roots(task_id,provider,permission_mode) VALUES(?,'codex','ask_for_approval')",
+        [&child.id],
+    )?;
+    rejected(None, "Commander")?;
+    Ok(())
+}
+
+#[test]
 fn expiry_only_purges_manually_deleted_sessions_in_pages() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().join("db");

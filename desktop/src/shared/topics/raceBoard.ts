@@ -112,6 +112,15 @@ export function pendingRaces({cards,topicsById,tasksByTopic,projectsById}:Return
   return items;
 }
 
+// The board only decides whether a preview is needed. Core resolves the complete tree.
+export function sessionDeletion(task:ExecutionTask,tasks:ExecutionTask[],rounds:BoardRace[]){
+  const id=workspaceRef(task.id).id;
+  if(!id||task.orchestration_id||task.orchestrate||task.race_state||
+    !['queued','completed','failed','interrupted'].includes(task.status)||
+    rounds.some(({race})=>race.roots.includes(id)))return false;
+  return tasks.some(t=>t.parent_task_id===id||t.fork_from===id)?'tree':'single';
+}
+
 export type SessionNode={task:ExecutionTask}|{round:BoardRace};
 
 // Use the first contestant's position for a round, even after adoption.

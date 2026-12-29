@@ -447,6 +447,17 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
             }
             body = Some(task);
         }
+        "task delete" if args.get_flag("dry-run") => {
+            return Ok(Request {
+                method: Method::GET,
+                path: format!("{path}?delete_preview=true"),
+                body: None,
+            });
+        }
+        "task delete" if args.get_flag("cascade") => {
+            param("cascade", Some("true"));
+            param("expected", get("expected"));
+        }
         "task purge" => {
             body = Some(if args.get_flag("all") {
                 json!({"all":true})

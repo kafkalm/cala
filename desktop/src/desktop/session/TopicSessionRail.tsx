@@ -49,6 +49,7 @@ import {
   orderSessions,
   raceAttention,
   raceStatus,
+  sessionDeletion,
   sessionTree,
   type BoardRace,
   type SessionNode,
@@ -127,21 +128,7 @@ export function TopicSessionRail({
   const topicGit = gitPresentation(topic.git);
 
   const selected = selection && tasks.find((task) => task.id === selection.id);
-  const selectedId = selected && workspaceRef(selected.id).id;
   const canFork = selected?.status === 'completed' && selected.race_state !== 'inactive' && topic.device?.state !== 'offline';
-  const canDelete =
-    !!selected &&
-    !!selectedId &&
-    !selection?.whole &&
-    topic.device?.state !== 'offline' &&
-    !selected.orchestration_id &&
-    !selected.orchestrate &&
-    !selected.race_state &&
-    ['queued', 'completed', 'failed', 'interrupted'].includes(selected.status) &&
-    !races.some(({ race }) => race.roots.includes(selectedId)) &&
-    !branches.has(selectedId) &&
-    !tasks.some((task) => task.fork_from === selectedId);
-
   const showSearch = tasks.length > 6;
   const locale = currentLocale();
   const flatRows = useMemo(
@@ -814,7 +801,7 @@ export function TopicSessionRail({
       {selection && selected && (
         <GitActions
           key={selected.id}
-          canDelete={canDelete}
+          deleteScope={!selection.whole && topic.device?.state !== 'offline' && sessionDeletion(selected, tasks, races)}
           onFork={
             canFork
               ? () => {

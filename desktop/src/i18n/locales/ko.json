@@ -721,6 +721,8 @@
   "queue": "대기열",
   "hideTools": "도구 숨기기",
   "showTools": "도구 표시",
+  "forkSession": "Fork",
+  "trashSessions": "세션 {count}개를 휴지통으로 이동할까요?",
   "deleteSession": "세션 삭제",
   "sessionActions": "세션 작업",
   "processCpu": "CPU",

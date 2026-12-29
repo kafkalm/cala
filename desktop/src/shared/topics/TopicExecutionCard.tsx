@@ -16,7 +16,7 @@ import {SessionDirectory} from './SessionDirectory';
 import {taskHeading} from './raceDraft';
 import {RaceBadge} from './RaceRoster';
 import {RaceRound,type RowOptions} from './RaceRound';
-import {nodeKey,orderSessions,raceAttention,sessionTree,type BoardRace,type SessionNode} from './raceBoard';
+import {nodeKey,orderSessions,raceAttention,sessionDeletion,sessionTree,type BoardRace,type SessionNode} from './raceBoard';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 
@@ -108,12 +108,6 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
   const races=rounds?[...rounds.current,...rounds.history]:[];
   const {top,branches,large}=sessionTree(tasks,races);
-  const selectedId=selected&&workspaceRef(selected.id).id;
-  const canDelete=!!selected&&!!selectedId&&!selection?.whole&&topic.device?.state!=='offline'
-    &&!selected.orchestration_id&&!selected.orchestrate&&!selected.race_state
-    &&['queued','completed','failed','interrupted'].includes(selected.status)
-    &&!races.some(({race})=>race.roots.includes(selectedId))
-    &&!branches.has(selectedId)&&!tasks.some(task=>task.fork_from===selectedId);
   function renderNode(node:SessionNode,child=false,history=false):React.ReactNode{
     if('task' in node)return row(node.task,{history,child});
     const {round}=node;
@@ -256,7 +250,8 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>
     </details>
-    {selection&&selected&&<GitActions key={selected.id} canDelete={canDelete} onFork={canFork?()=>{select(undefined);onAdd(selected)}:undefined} session={selected} selection={selection} name={taskHeading(selected,undefined,topic)} git={finishedIds.has(selected.id)?topic.git:undefined} api={api} refresh={refresh}
+    {selection&&selected&&<GitActions key={selected.id} deleteScope={!selection.whole&&topic.device?.state!=='offline'&&sessionDeletion(selected,tasks,races)}
+      onFork={canFork?()=>{select(undefined);onAdd(selected)}:undefined} session={selected} selection={selection} name={taskHeading(selected,undefined,topic)} git={finishedIds.has(selected.id)?topic.git:undefined} api={api} refresh={refresh}
       enabled={finishedIds.has(selected.id)&&topic.device?.state!=='offline'}
       running={checkout.filter(t=>t.status==='running').length} close={()=>select(undefined)}/>}
   </article>;

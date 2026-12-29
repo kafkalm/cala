@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild');
 const code=buildSync({entryPoints:[require('node:path').join(__dirname,'../src/shared/topics/raceBoard.ts')],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text;
 const loaded={exports:{}};
 new Function('module','exports',code)(loaded,loaded.exports);
-const {pendingRaces,pickTopicSession,siblingRailStatus,raceBoard,sessionTree,orderSessions,nodeKey,complete,raceAttention,racePreview,raceStatus,rosterLayout}=loaded.exports;
+const {pendingRaces,pickTopicSession,siblingRailStatus,raceBoard,sessionDeletion,sessionTree,orderSessions,nodeKey,complete,raceAttention,racePreview,raceStatus,rosterLayout}=loaded.exports;
 const task=(id,parent,status='completed')=>({title:id,id:JSON.stringify(['host',id]),orchestration_id:parent,status});
 const main={id:'race',kind:'team',roots:['a','b','c'],decision:null};
 const worker={id:'sub',kind:'worker',roots:['x','y'],commander:'b',decision:null};
@@ -138,6 +138,20 @@ test('global race decisions keep executor identity and wait for nested rounds on
   assert.deepEqual(decisions(),[tasks[1].id]);
   topic.races=[{...main,decision:'b'}];
   assert.deepEqual(decisions(),[]);
+});
+
+test('board and fullscreen rail preview parents and forks but retain single-session deletion for peers',()=>{
+ const parent=task('parent',null,'failed'),peer=task('next'),child={...task('child',null,'interrupted'),parent_task_id:'parent'};
+ const tasks=[parent,peer,child];
+ assert.equal(sessionDeletion(parent,tasks,[]),'tree');
+ assert.equal(sessionDeletion(peer,tasks,[]),'single');
+ assert.equal(sessionDeletion(child,tasks,[]),'single');
+ assert.equal(sessionDeletion(parent,[parent,{...peer,fork_from:'parent'}],[]),'tree');
+ for(const status of ['running','needs_input','waiting_for_approval']){
+   assert.equal(sessionDeletion({...parent,status},tasks,[]),false);
+ }
+ assert.equal(sessionDeletion(task('worker','parent'),tasks,[]),false);
+ assert.equal(sessionDeletion(task('a'),tasks,[{race:main}]),false);
 });
 
 test('ordinary session children nest under their creator, independent sessions stay on top',()=>{

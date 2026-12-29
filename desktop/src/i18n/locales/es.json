@@ -721,6 +721,8 @@
   "queue": "Cola",
   "hideTools": "Ocultar herramientas",
   "showTools": "Mostrar herramientas",
+  "forkSession": "Fork",
+  "trashSessions": "¿Mover {count} sesiones a la papelera?",
   "deleteSession": "Eliminar sesión",
   "sessionActions": "Acciones de sesión",
   "processCpu": "CPU",

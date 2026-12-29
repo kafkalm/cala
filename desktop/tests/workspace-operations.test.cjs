@@ -19,6 +19,17 @@ test('deleting one session targets only its own executor and task', async () => 
   ]);
 });
 
+test('cascade confirms the preview revision on the same executor', async () => {
+  const {run,calls}=bridge();
+  const ref={id:'parent',hostId:'mini'};
+  await run('previewSessionDelete',ref);
+  await run('deleteSession',{...ref,expected:'revision'});
+  assert.deepEqual(calls.map(c=>[new URL(c.url).pathname+new URL(c.url).search,c.method]),[
+    ['/v1/hosts/mini/tasks/parent?delete_preview=true','GET'],
+    ['/v1/hosts/mini/tasks/parent?cascade=true&expected=revision','DELETE']
+  ]);
+});
+
 test('Pi component actions keep the selected host and package', async () => {
   const {run,calls}=bridge();
   await run('installAgent',{hostId:'mini',agent:'pi',component:'openma-pi-acp'});

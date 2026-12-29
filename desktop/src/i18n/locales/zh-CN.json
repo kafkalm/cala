@@ -721,6 +721,8 @@
   "queue": "排队发送",
   "hideTools": "收起工具区",
   "showTools": "显示工具区",
+  "forkSession": "Fork",
+  "trashSessions": "将 {count} 个会话移入回收站？",
   "deleteSession": "删除会话",
   "sessionActions": "会话操作",
   "processCpu": "CPU",
