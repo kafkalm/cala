@@ -49,6 +49,68 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 - Linux 需要系统 C/C++ 工具链、Clang、CMake、pkg-config、ALSA、OpenSSL、fontconfig、X11/XCB、xkbcommon、Wayland 和 Vulkan 开发包。嵌入预览需要 WebKitGTK 4.1、GTK 3、Poppler GLib、JSON-GLib 和 XComposite。运行 `sh scripts/desktop/package-linux.sh` 会检查动态库。测试机安装了 Noto CJK、Noto Color Emoji 和 DejaVu 字体。
 - 用 `node scripts/desktop/bootstrap.cjs` 验证发布包在空数据目录自行启动 Core、调用 CLI、重开复用和清理。Mac 与 Linux 均可用 `CALA_TEST_DESKTOP_BIN` 指向解压后的桌面可执行文件，后者优先于 `CALA_X11_TEST_BIN`。额外设置 `CALA_CHROMIUM_BIN` 指向本机 Chrome 或 Chromium，可验证 Core 驱动本地页面填表、点击和截图。
 
+## 追平 main 的增量验收
+
+[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 55 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
+
+```sh
+python3 -B scripts/desktop/recheck-main.py fullscreen-menu history-copy agents-detail
+```
+
+需要复测界面时，选择受影响的用例。下例只测工具菜单和文件树，包含焦点、宽度和偏好。Mac 在解锁状态运行。使用与截图一致的「始终」滚动条。各组脚本自动开关独立实例，请串行运行。
+
+```sh
+export CALA_TEST_OUTPUT="$PWD/.cala/qa/main-review" CALA_TEST_SCROLLBARS=Always
+bash scripts/desktop/dev.sh ui fullscreen/rail fullscreen/tools fullscreen/preferences
+```
+
+需要刷新 Electron 参照时，在单独目录准备 `main` 桌面。测试脚本和 Core 仍取当前工作树。两份代码使用相同的假名项目和真实隔离 Core，参照应用不会随 GPUI 打包。
+
+```sh
+ref=$(mktemp -d)
+git archive 34bba033 | tar -x -C "$ref"
+export CALA_REFERENCE_DESKTOP="$ref/desktop"
+npm ci --prefix "$CALA_REFERENCE_DESKTOP"
+npm --prefix "$CALA_REFERENCE_DESKTOP" run build:desktop
+npm ci --prefix crates/cala-core/browser
+node scripts/desktop/fullscreen-test.cjs reference
+python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" fullscreen-menu fullscreen-document
+```
+
+下表给出其他场景的命令参数。左列传给 `bash scripts/desktop/dev.sh ui`，右列接在 `node scripts/desktop/` 后。每次只跑需要的一行，分开的命令分别执行。截图名和用例对应关系见 [ui.json](../../docs/desktop-gpui/main-sync/ui.json)。
+
+| GPUI 用例 | 参照脚本及参数 |
+| --- | --- |
+| `history-actions/tree` | `history-actions-test.cjs reference` |
+| `history-actions/history` | `history-actions-test.cjs historyReference` |
+| `archive/retention` | `references.cjs --run sessionTrash` |
+| `requests/question requests/approval` | `references.cjs --run req` |
+| `native-agents` | `native-agents-test.cjs reference` |
+| `schedules/botInterval schedules/sessionInterval` | `schedules-test.cjs reference` |
+| `configuration/change` | `references.cjs --run moreConfig` |
+| `configuration/context` | `configuration-test.cjs reference` |
+| `radar/sources` | `references.cjs --run radar` |
+| `feishu` | `feishu-test.cjs electron` |
+
+`feishu` 需要本地构建的连接器，测试止于账号授权前。`native-agents` 通过测试提供方上报事件，再从真实 Core 读取，验证与 Cala 子会话的区别。分屏另有 `related/split` 和 `related/filePending`。后者等临时工作区实际完成改名后，延迟响应至子会话取得焦点。
+
+### 复测内存
+
+参照目录沿用上面的设置。打开会话测试和隐藏窗口测试都用 Release。独立脚本需要不同输出目录，`performance.json` 在各自目录下覆盖写入。
+
+```sh
+cargo build --locked --release -p cala-core --bin cala-core
+bash scripts/desktop/gpui-cargo.sh build --locked --release --manifest-path crates/cala-desktop/Cargo.toml --target-dir target --example capture --bin cala-desktop
+export PROFILE=release TRIALS=3 TURNS=120
+export CALA_TEST_OUTPUT="$PWD/.cala/qa/main-memory"
+node scripts/desktop/performance.cjs
+python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" long
+CALA_TEST_OUTPUT="$PWD/.cala/qa/main-hidden" node scripts/desktop/background-memory.cjs
+CALA_TEST_OUTPUT="$PWD/.cala/qa/main-history" DIFFERENT=8 HISTORY_TURNS=4 PASSES=3 CLOSE_MS=20000 TRIALS=1 node scripts/desktop/history-memory.cjs
+```
+
+本轮机器锁屏。为驱动可见状态下的轮询，交互、长会话和历史切换测试给 GPUI 采集进程设置了 `CALA_TEST_DISPLAY=active`，只在采集进程内发送唤醒和解锁事件。独立隐藏窗口测试移除该变量，不启动 Playwright。正常前台复测时保持环境变量未设置，先核对原始数据中双方的焦点与可见性。焦点不一致时不要换算前台节省比例。
+
 ## 重新采集历史参照
 
 下方双端比对使用任务起点 `68b9ac734ad91ca63d1e658dd47d71c31edd945e` 的 Core、桌面和锁文件。当前分支已移除 Electron。只在需要新参照时，准备独立工作树，将 GPUI 和测试脚本放入其中。
