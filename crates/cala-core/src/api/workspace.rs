@@ -286,7 +286,13 @@ use crate::topic::NewTopic;
 
 async fn validate_topic(app: &App, body: &NewTopic) -> Result<()> {
     required(&body.title)?;
-    if let Some(prompt) = &body.prompt {
+    // A validated quote can be the entire first message. Keep the empty
+    // string so the title is not sent as an additional instruction.
+    if let Some(prompt) = body
+        .prompt
+        .as_deref()
+        .filter(|s| !s.is_empty() || body.references.is_empty())
+    {
         required(prompt)?;
     }
     let workdir: String = app.db.0.lock().unwrap().query_row(

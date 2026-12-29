@@ -120,6 +120,8 @@ pub(in crate::api) struct Draft {
     fork_at: Option<i64>,
     commander: Option<String>,
     prompt: String,
+    #[serde(default)]
+    references: Vec<references::MessageReference>,
     branches: Vec<String>,
     agent: Value,
     #[serde(default)]
@@ -131,7 +133,20 @@ pub(in crate::api) struct Draft {
     feedback: String,
 }
 
+impl Draft {
+    fn objective(&self) -> Result<String> {
+        references::validate(&self.references)?;
+        // The read-only coordinator has no task CLI. Include the snapshots on every round.
+        Ok(references::format_for_agent(
+            &self.references,
+            &self.prompt,
+            |_| false,
+        ))
+    }
+}
+
 async fn propose(app: &Arc<App>, input: Draft) -> Result<Value> {
+    let objective = input.objective()?;
     let _work = app.awake.work();
     reviewer(app, &input.agent).await?;
     if let Some(topic) = &input.topic_id {
@@ -219,7 +234,7 @@ If a material decision is missing, ask one focused question and return an empty 
         "Discuss the shared branch goals"
     };
     let answer: Proposal = ask(app, &input.agent, dir.path(), guide,
-        json!({"files":files,"branches":input.branches,"objective":input.prompt,"discussion":input.history}), prompt).await?;
+        json!({"files":files,"branches":input.branches,"objective":objective,"discussion":input.history}), prompt).await?;
     required(&answer.message)?;
     answer.criteria.iter().try_for_each(Criterion::validate)?;
     Ok(json!({"base":base,"message":answer.message,"criteria":answer.criteria}))
@@ -451,4 +466,23 @@ pub(super) fn reason(
         "failed" => Some("failed"),
         _ => Some("unverified"),
     })
+}
+
+#[test]
+fn forwarded_criteria_use_the_snapshot_even_during_feedback() -> Result<()> {
+    let mut draft: Draft = serde_json::from_value(json!({
+        "project_id":"project", "request_id":"review", "agent":{"agent":"codex"},
+        "branches":[], "prompt":"", "feedback":"补充验收场景",
+        "references":[{"source_task_id":"source", "text":"退款不得重复入账"}]
+    }))?;
+    let objective = draft.objective()?;
+    assert!(objective.contains("退款不得重复入账"));
+    assert!(!objective.contains("cala task read"));
+    draft.prompt = "核对流水".into();
+    assert_eq!(draft.objective()?, format!("{objective}\n\n核对流水"));
+    draft.references[0].text.clear();
+    assert!(draft.objective().is_err());
+    draft.references.clear();
+    assert_eq!(draft.objective()?, draft.prompt);
+    Ok(())
 }

@@ -72,7 +72,10 @@ pub fn format_for_agent(
         let local = is_local(&item.source_task_id);
         let mut attrs = Vec::new();
         if !item.source_title.trim().is_empty() {
-            attrs.push(format!("source_title=\"{}\"", escape_attr(item.source_title.trim())));
+            attrs.push(format!(
+                "source_title=\"{}\"",
+                escape_attr(item.source_title.trim())
+            ));
         }
         if let Some(role) = item.source_role.as_deref().filter(|r| !r.trim().is_empty()) {
             attrs.push(format!("role=\"{}\"", escape_attr(role.trim())));
@@ -223,7 +226,7 @@ mod tests {
             &target.id,
             Some("先修第 1 项"),
             false,
-            &[local_ref.clone()],
+            std::slice::from_ref(&local_ref),
         )?;
         assert!(agent_prompt.contains(&format!("cala task read {} --before 8", source.id)));
         assert!(agent_prompt.contains("1. Token 刷新竞态"));
@@ -241,9 +244,10 @@ mod tests {
 
         // Verify handoff / side context includes quoted text.
         let history = db.side_context(&target.id)?;
-        assert!(history
-            .iter()
-            .any(|item| item["text"].as_str().unwrap_or("").contains("1. Token 刷新竞态")));
+        assert!(history.iter().any(|item| item["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("1. Token 刷新竞态")));
         Ok(())
     }
 }
