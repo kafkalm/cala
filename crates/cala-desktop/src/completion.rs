@@ -368,9 +368,6 @@ impl Cala {
             && let Some(ch) = self.chat.as_mut()
         {
             ch.dismissed = false;
-            if !ch.suggestion.is_empty() {
-                input.update(cx, |s, cx| s.set_placeholder("", w, cx))
-            }
         }
         let Some(token) = token_at(&value, input.read(cx).cursor()) else {
             return;
@@ -612,7 +609,6 @@ impl Cala {
                 "tab" | "right" if has_ghost => self.apply_ghost(w, cx),
                 "escape" if has_ghost => {
                     ch.dismissed = true;
-                    input.update(cx, |s, cx| s.set_placeholder(tr("chatMessage"), w, cx));
                 }
                 "up" if value.is_empty() => {
                     if let Some(last) = ch
@@ -762,15 +758,40 @@ impl Cala {
         };
         (text, inset)
     }
-    pub(crate) fn chat_textarea(&self, ch: &session::Chat, w: &Window, cx: &Cx) -> Stateful<Div> {
+    pub(crate) fn chat_textarea(
+        &self,
+        ch: &session::Chat,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Stateful<Div> {
         let c = self.colors;
         let field = ch.input.read(cx);
         let value = field.value();
+        let ghost = if self.has_completion() || self.board.task(&ch.id).s("status") == "queued" {
+            None
+        } else {
+            suggestion_tail(ch, field, &value)
+        };
+        // Both the session and comparison panes use this field. Derive its
+        // hint from the visible prediction and quote chips, including when
+        // the user restores a queued message without changing the text.
+        if value.is_empty() {
+            let hint = if ghost.is_some() {
+                String::new()
+            } else if ch.references.is_empty() {
+                tr("chatMessage")
+            } else {
+                tr("composeOrForwardQuote")
+            };
+            if field.presentation().placeholder().as_str() != hint {
+                ch.input.update(cx, |s, cx| s.set_placeholder(hint, w, cx));
+            }
+        }
         let owner = cx.weak_entity();
         let comparing = self.comparing();
         let size = self.prefs.chat_size as f32;
         let line = size * 1.5;
-        let (style, inset) = self.composer_style(field, comparing, w);
+        let (style, inset) = self.composer_style(ch.input.read(cx), comparing, w);
         let text = |input: Textarea| {
             style(input)
                 .disabled(self.board.task(&ch.id).s("status") == "queued")
@@ -802,10 +823,7 @@ impl Cala {
             .min_h(px(if comparing { 32. } else { 46. }))
             .flex_none()
             .textarea(&ch.input, text);
-        if !self.has_completion()
-            && self.board.task(&ch.id).s("status") != "queued"
-            && let Some(rest) = suggestion_tail(ch, field, &value)
-        {
+        if let Some(rest) = ghost {
             let ghost = row()
                 .absolute()
                 .top(px(inset))

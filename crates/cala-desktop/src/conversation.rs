@@ -512,8 +512,6 @@ impl Cala {
         ch.predicting = turn.clone();
         ch.suggestion.clear();
         ch.dismissed = false;
-        ch.input
-            .update(cx, |s, cx| s.set_placeholder(tr("chatMessage"), w, cx));
         if turn.is_empty()
             || t["session"].s("agent") != "codex"
             || !t.s("race_state").is_empty()
@@ -528,13 +526,12 @@ impl Cala {
             w,
             cx,
             move |api| api.request("POST", &route, payload),
-            move |a, r, w, cx| {
+            move |a, r, _, cx| {
                 if let Some(ch) = a.chat_by_field(id).filter(|c| c.predicting == turn)
                     && let Ok(result) = r
                 {
                     ch.suggestion = result.s("text").to_owned();
                     if !ch.suggestion.is_empty() && !ch.dismissed {
-                        ch.input.update(cx, |s, cx| s.set_placeholder("", w, cx));
                         cx.notify();
                     }
                 }
