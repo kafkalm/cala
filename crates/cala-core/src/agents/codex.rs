@@ -99,7 +99,7 @@ pub(super) fn history_item(method: &str, p: &Value) -> Option<(&'static str, Str
     }
 }
 pub fn validate_response(method: &str, params: &Value, response: &Value) -> Result<()> {
-    if method.ends_with("requestApproval") {
+    if super::interaction::is_approval(method) {
         anyhow::ensure!(
             super::interaction::actions(method, params)
                 .iter()

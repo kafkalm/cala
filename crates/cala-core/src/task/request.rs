@@ -80,7 +80,12 @@ impl Repository<'_> {
         Ok(id)
     }
     pub(crate) fn waiting_state(c: &Connection, task: &str) -> Result<()> {
-        c.execute("UPDATE tasks SET status=CASE WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering') AND method LIKE '%requestApproval') THEN 'waiting_for_approval' WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering') AND COALESCE(json_extract(params,'$.isBlocking'),1)!=0) THEN 'needs_input' ELSE 'running' END WHERE id=?1 AND status IN ('running','waiting_for_approval','needs_input')",[task])?;
+        c.execute("UPDATE tasks SET status=CASE
+            WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering')
+                AND (method LIKE '%requestApproval' OR method='mcpServer/elicitation/request')) THEN 'waiting_for_approval'
+            WHEN EXISTS(SELECT 1 FROM requests WHERE task_id=?1 AND status IN ('pending','answering')
+                AND COALESCE(json_extract(params,'$.isBlocking'),1)!=0) THEN 'needs_input'
+            ELSE 'running' END WHERE id=?1 AND status IN ('running','waiting_for_approval','needs_input')",[task])?;
         Ok(())
     }
     pub fn expire_request(&self, task: &str, id: &str) -> Result<()> {

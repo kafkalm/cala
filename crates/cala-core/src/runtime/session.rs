@@ -1126,7 +1126,7 @@ impl Session {
                 self.rpc.send(json!({"id":id,"error":{"code":-32602,"message":"No matching active Cala turn"}})).await?;
                 return Ok(());
             }
-            if !crate::agents::interaction::supported(method) {
+            if !crate::agents::interaction::supported(method, params) {
                 self.rpc.send(json!({"id":id,"error":{"code":-32601,"message":"Cala does not support this server request"}})).await?;
                 self.app
                     .db

@@ -719,6 +719,16 @@ for line in sys.stdin:
                 if kind=='resolved':
                     waiting.pop(rid)
                     event('serverRequest/resolved',{'threadId':thread,'requestId':rid})
+        elif prompt == 'computer-use':
+            waiting['computer-use'] = (turn, prompt)
+            send({'id':prompt, 'method':'mcpServer/elicitation/request', 'params':{
+                'threadId':thread, 'turnId':turn, 'serverName':'cua_repl', 'mode':'form',
+                'message':'Allow Computer Use to use "Electron"?',
+                'requestedSchema':{'type':'object','properties':{}},
+                '_meta':{'codex_approval_kind':'mcp_tool_call','tool_name':'get_app_state',
+                         'tool_params':{'app':'com.github.Electron'},
+                         'tool_params_display':[{'name':'app','display_name':'App','value':'Electron'}],
+                         'persist':['session','always']}}})
         elif prompt == 'unsupported':
             waiting['unsupported'] = (turn,'unsupported')
             send({'id':'unsupported','method':'item/unsupported/request','params':{'threadId':thread,'turnId':turn}})
@@ -768,6 +778,9 @@ for line in sys.stdin:
         turn_id, kind = waiting.pop(req['id'])
         if kind == 'unsupported':
             assert req['error']['code'] == -32601
+        elif kind == 'computer-use':
+            assert req['result'] == {'action':'accept','content':None,'_meta':{'persist':'session'}}
+            event('serverRequest/resolved',{'threadId':thread,'requestId':req['id']})
         elif kind == 'permissions':
             assert req['result']['scope'] in ('turn','session')
             assert req['result']['permissions'] in ({},{'network':{'enabled':True}})

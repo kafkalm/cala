@@ -123,7 +123,9 @@ impl Repository<'_> {
             "INSERT INTO events(task_id,kind,payload) VALUES (?,'request.answered',?)",
             params![task, json!({"id":request,"reply":reply}).to_string()],
         )?;
-        let cancel = response["decision"] == "cancel" || response["cancelled"] == true;
+        let cancel = response["decision"] == "cancel"
+            || response["action"] == "cancel"
+            || response["cancelled"] == true;
         let mut notify = false;
         let resume = if cancel {
             notify = Self::finish_on(
