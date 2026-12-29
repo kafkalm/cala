@@ -1,5 +1,6 @@
 {
   "modelSpeed": "速度",
+  "usableWindow": "可用 {tokens}",
   "standardSpeed": "标准",
   "historyLoadError": "会话读取失败",
   "historyChanged": "来源已变化，请重新查看会话。",

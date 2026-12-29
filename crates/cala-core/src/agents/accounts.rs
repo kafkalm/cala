@@ -58,6 +58,11 @@ fn merge(rows: Vec<(String, Value)>) -> anyhow::Result<Value> {
                 .cloned()
                 .unwrap_or_default();
             let mut offer = json!({"id":account,"reasoning_efforts":levels});
+            for field in ["context_window", "effective_context_window_percent"] {
+                if let Some(n) = entry.get(field) {
+                    offer[field] = n.clone();
+                }
+            }
             if let Some(tiers) = entry["service_tiers"].as_array() {
                 offer["service_tiers"] = json!(tiers);
                 offer["default_service_tier"] = entry["default_service_tier"].clone();

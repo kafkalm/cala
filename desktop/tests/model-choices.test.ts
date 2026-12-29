@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {projectAgentChoice,topicAgentChoice} from '../src/shared/projects/project.ts';
-import {availableSpeeds,modelChoices,matchingOffers,switchModelSource,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
+import {availableWindow,customWindow,windowChoices,availableSpeeds,modelChoices,matchingOffers,switchModelSource,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
 
 const subscription:SourceCatalog={
   id:'pool',name:'ChatGPT',api:false,models:[
@@ -76,4 +76,29 @@ test('new topics use the complete Agent default without copying it into project 
   assert.deepEqual(projectAgentChoice(inherited),projectAgentChoice(project));
   const pinned={...project,default_model:'codex-model',default_service_tier:'default'};
   assert.deepEqual(topicAgentChoice(pinned),projectAgentChoice(pinned));
+});
+
+test('window presets use the model standard and the active account limits',()=>{
+  const wide={raw:922000,auto_tokens:922000,standard:272000,percent:95};
+  const small={raw:200000,auto_tokens:190000,standard:128000,percent:95};
+  const model={id:'chat',name:'Chat',accounts:[
+    {id:'first',context_options:small,reasoning_efforts:['low']},
+    {id:'second',context_options:wide,reasoning_efforts:['high']},
+  ]};
+  assert.deepEqual(windowChoices(availableWindow(model,'high')),{standard:272000,presets:[128000,200000,500000]});
+  assert.deepEqual(windowChoices(availableWindow(model,'low')),{standard:128000,presets:[]});
+  assert.equal(availableWindow(model)?.raw,200000);
+  assert.equal(availableWindow(model)?.auto_tokens,undefined);
+  assert.equal(availableWindow(subscription.models[0]),undefined);
+  assert.equal(windowChoices({...wide,standard:wide.raw}).standard,undefined);
+});
+
+test('a custom window is a positive, strictly smaller raw token count',()=>{
+  const opts={raw:922000,auto_tokens:922000,percent:95};
+  assert.equal(customWindow('272',opts),272000);
+  assert.equal(customWindow('201.506',opts),201506);
+  assert.equal(customWindow('201,5',opts),201500);
+  for(const value of ['', '0','0.001','-128','922','1250','5e1','1.0004','Infinity']){
+    assert.equal(customWindow(value,opts),undefined);
+  }
 });

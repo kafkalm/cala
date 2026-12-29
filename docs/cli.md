@@ -22,7 +22,7 @@ flowchart LR
 | 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
 | 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
 | 查找和比较会话 | `cala task search 关键词` → `cala task read ID --last` → `cala task changes ID` |
-| 查看或切换模型、推理强度和速度档位 | `cala task config ID`，按需加 `--provider ID`、`--model MODEL`、`--effort high`、`--service-tier ID` |
+| 查看或切换模型、推理强度、速度和上下文窗口 | `cala task config ID`，按需加 `--provider ID`、`--model MODEL`、`--effort high`、`--service-tier ID`、`--context-window 272k` |
 | 查看与切换账号 | `cala provider accounts chatgpt` → `cala task account ID ACCOUNT`，自动切换用 `--auto-switch true` |
 | 设定 Agent 默认值 | `cala agent set-defaults codex PROVIDER --model MODEL --effort high`，可用 `agent defaults` 查看或 `agent reset-defaults` 清除 |
 | 在终端创建子会话 | `cala task create TOPIC TITLE --parent TASK`，在会话内可用 `--child` 挂到当前会话下 |
@@ -116,6 +116,17 @@ cala schedule delete ID
 ## 会话协作
 
 `task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
+
+Codex 会话默认使用 Auto。可在 `task config`、`task create` 或 `topic start` 中传入 `--context-window`，单位为原始 token 数，`1k` 等于 1000。只有已知窗口的模型可手动收小。
+
+```sh
+cala task config ID --context-window 272k
+cala task config ID --context-window auto
+```
+
+例如模型有效比例为 95% 时，选择 272k 可用 258.4k。如果 API 已将输入限制为 922k，Auto 保留这 922k。切换到更小的模型会按实际能力收小，切回后恢复已选值。切换供应商时默认恢复 Auto，可在同一条命令指定新窗口。
+
+已有会话下一轮生效。已用量超出新窗口时先让 Codex 压缩原线程，再发送新消息。失败时可调大窗口或恢复 Auto 后重试。原会话记录保留，已经生成的摘要不会自动展开。
 
 `task delete ID` 会立即隐藏会话。默认 30 天内可以恢复，期限按删除时间算，父子会话都被删除时先恢复父会话。恢复不会自动运行会话，也不会替换后来新建的入口会话。到期后 Core 在后台分批清除会话和消息事件。归档不会触发删除。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。默认只删除没有下级的会话。级联只沿子会话和 Fork 关系向下查找，同级接续会话不受影响。任一成员仍在运行、等待输入或审批、压缩、切换 Agent，或属于受保护的竞赛、指挥或执行会话，整组都保留。
 

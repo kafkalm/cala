@@ -13,6 +13,7 @@ pub(crate) struct Context {
     thread: String,
     cursor: i64,
     model: Option<String>,
+    window: Option<u64>,
     task_turn: bool,
     rate_sample: Option<crate::agents::output_rate::Sample>,
     turn: Option<String>,
@@ -92,6 +93,11 @@ impl Context {
         if kind == "session.ready" {
             if data["thread_id"] == self.thread {
                 self.observe_model(data["configuration"]["model"].as_str());
+                let window = data["configuration"]["context_window"].as_u64();
+                if self.window != window {
+                    self.sample = None;
+                    self.window = window;
+                }
             }
             return;
         }

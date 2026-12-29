@@ -108,6 +108,15 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
         ),
         "agent install-log" => println!("{}", text(data, "log")),
         "task config" => {
+            let window = |config: &Value| {
+                config["context_window"]
+                    .as_u64()
+                    .map(|n| match config["context_limit_tokens"].as_u64() {
+                        Some(limit) => format!("{n} ({limit} usable)"),
+                        None => n.to_string(),
+                    })
+                    .unwrap_or_else(|| "auto".into())
+            };
             let selected = &data["selected"];
             println!(
                 "{}  {}",
@@ -115,18 +124,20 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 text(selected, "provider_id")
             );
             println!(
-                "Next turn  {}  effort {}  tier {}",
+                "Next turn  {}  effort {}  tier {}  window {}",
                 selected["model"].as_str().unwrap_or("auto"),
                 selected["reasoning_effort"].as_str().unwrap_or("auto"),
-                selected["service_tier"].as_str().unwrap_or("auto")
+                selected["service_tier"].as_str().unwrap_or("auto"),
+                window(selected)
             );
             let effective = &data["effective"];
             if !effective.is_null() {
                 println!(
-                    "Effective  {}  effort {}  tier {}",
+                    "Effective  {}  effort {}  tier {}  window {}",
                     effective["model"].as_str().unwrap_or("unknown"),
                     effective["reasoning_effort"].as_str().unwrap_or("unknown"),
-                    effective["service_tier"].as_str().unwrap_or("unknown")
+                    effective["service_tier"].as_str().unwrap_or("unknown"),
+                    window(effective)
                 );
             }
         }

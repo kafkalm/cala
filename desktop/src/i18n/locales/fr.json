@@ -1,5 +1,6 @@
 {
   "modelSpeed": "Vitesse",
+  "usableWindow": "{tokens} utilisables",
   "standardSpeed": "Standard",
   "historyLoadError": "Chargement des sessions impossible",
   "historyChanged": "La source a changé. Vérifiez à nouveau la session.",

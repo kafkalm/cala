@@ -1,5 +1,6 @@
 {
   "modelSpeed": "速度",
+  "usableWindow": "可用 {tokens}",
   "standardSpeed": "標準",
   "historyLoadError": "無法讀取對話",
   "historyChanged": "來源已變更，請重新查看對話。",

@@ -329,6 +329,7 @@ function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>})
     value.model&&value.model!=='default'?value.model:uiText('defaultModel'),
     value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort'),
     from.service_tier!==to.service_tier&&speedLabel(value.service_tier),
+    (from.context_window??null)!==(to.context_window??null)&&(value.context_window?value.context_window/1000+'k':'Auto'),
     permission&&(value.permission_mode?permissionLabel(value.permission_mode):uiText('default')),
   ].filter(Boolean).join(' · ');
   const before=label(from),after=label(to);

@@ -10,11 +10,13 @@ pub(crate) struct AgentChoice {
     pub(crate) permission_mode: Option<String>,
     pub(crate) reasoning_effort: Option<String>,
     pub(crate) service_tier: Option<String>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    pub(crate) context_window: Option<Option<u64>>,
 }
-pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>>(
+pub(crate) fn optional_selection<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
-) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
+) -> Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Default, Deserialize)]
@@ -88,6 +90,7 @@ impl AgentChoice {
             permission_mode: access,
             reasoning_effort: self.reasoning_effort.as_deref(),
             service_tier: self.service_tier.as_deref(),
+            context_window: self.context_window.flatten(),
         })
     }
 }

@@ -109,21 +109,30 @@ pub(super) async fn task(
         Some(f) => Some(f.trees[0].clone()),
         None => app.db.topics().worktree(&body.topic_id, &app.data)?,
     };
-    let spec = body.choice.worker.spec(
+    let mut spec = body.choice.worker.spec(
         &default,
         &body.topic_id,
         &body.title,
         &body.prompt,
         tree.as_deref(),
     )?;
+    // Copy the active setting once. A queued edit belongs to the parent's next turn.
+    if spec.agent == "codex" && body.choice.worker.context_window.is_none() {
+        if let Some(source) = &point {
+            spec.context_window = source.source.session.context_window;
+        } else if let Some(id) = &parent {
+            spec.context_window = app.db.tasks().get_task(id)?.session.context_window;
+        }
+    }
     verify_account(&app, spec.provider_id, spec.agent)?;
-    validate_model_options(
+    validate_selection(
         &app,
         spec.agent,
         spec.provider_id,
         spec.model,
         spec.reasoning_effort,
         spec.service_tier,
+        ModelCheck::for_choice(spec.provider_id, spec.context_window),
     )
     .await?;
     if let Some(commander) = &body.choice.commander {
@@ -286,6 +295,8 @@ pub(super) struct ModelPatch {
     reasoning_effort: Option<Option<String>>,
     #[serde(default, deserialize_with = "optional_selection")]
     service_tier: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    context_window: Option<Option<u64>>,
 }
 
 pub(super) async fn patch_config(
@@ -297,10 +308,11 @@ pub(super) async fn patch_config(
         && patch.model.is_none()
         && patch.reasoning_effort.is_none()
         && patch.service_tier.is_none()
+        && patch.context_window.is_none()
     {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
-            "Specify a provider, model, reasoning effort or service tier".into(),
+            "Specify a provider, model, reasoning effort, service tier or context window".into(),
         ));
     }
     let task = app.db.tasks().get_task(&id)?;
@@ -312,6 +324,7 @@ pub(super) async fn patch_config(
             config.model = None;
             config.reasoning_effort = None;
             config.service_tier = None;
+            config.context_window = None;
         }
     }
     if let Some(model) = patch.model {
@@ -323,7 +336,8 @@ pub(super) async fn patch_config(
     } else if config.provider_id == previous.provider_id
         && config.model.is_none()
         && task.session.next_config.is_none()
-        && matches!(patch.reasoning_effort, Some(Some(_)))
+        && (matches!(patch.reasoning_effort, Some(Some(_)))
+            || matches!(patch.context_window, Some(Some(_))))
     {
         config.model = task
             .session
@@ -331,6 +345,9 @@ pub(super) async fn patch_config(
             .as_ref()
             .and_then(|v| v["model"].as_str())
             .map(str::to_owned);
+    }
+    if let Some(window) = patch.context_window {
+        config.context_window = window;
     }
     if let Some(tier) = patch.service_tier {
         config.service_tier = tier;
@@ -365,10 +382,18 @@ pub(super) async fn patch_config(
 pub(super) async fn save_config(
     app: &Arc<App>,
     id: &str,
-    config: Config,
+    mut config: Config,
     expected: Option<&Config>,
 ) -> ApiResult {
     config.validate()?;
+    // PUT may omit the existing connection. Check the same catalog the
+    // session will use, including when the current provider is an API.
+    if config.context_window.is_some() && config.provider_id.is_none() {
+        let previous = Config::selected(&app.db.tasks().get_task(id)?)?;
+        if config.agent == previous.agent {
+            config.provider_id = previous.provider_id;
+        }
+    }
     verify_account(app, config.provider_id.as_deref(), &config.agent)?;
     validate_selection(
         app,
@@ -377,7 +402,13 @@ pub(super) async fn save_config(
         config.model.as_deref(),
         config.reasoning_effort.as_deref(),
         config.service_tier.as_deref(),
-        expected.is_some(),
+        if config.context_window.is_some() {
+            ModelCheck::Window
+        } else if expected.is_some() {
+            ModelCheck::Model
+        } else {
+            ModelCheck::Options
+        },
     )
     .await?;
     Ok(Json(
@@ -825,7 +856,35 @@ pub(super) async fn validate_model_options(
     effort: Option<&str>,
     tier: Option<&str>,
 ) -> Result<(), ApiError> {
-    validate_selection(app, agent, provider_id, model, effort, tier, false).await
+    validate_selection(
+        app,
+        agent,
+        provider_id,
+        model,
+        effort,
+        tier,
+        ModelCheck::Options,
+    )
+    .await
+}
+
+// A project default is resolved transactionally at creation. Only check
+// a specific source here when the caller has actually selected one.
+#[derive(PartialEq)]
+pub(super) enum ModelCheck {
+    Options,
+    Model,
+    Window,
+}
+
+impl ModelCheck {
+    fn for_choice(provider: Option<&str>, window: Option<u64>) -> Self {
+        if window.is_some() && provider.is_some() {
+            Self::Window
+        } else {
+            Self::Options
+        }
+    }
 }
 
 pub(super) async fn validate_selection(
@@ -835,10 +894,10 @@ pub(super) async fn validate_selection(
     model: Option<&str>,
     effort: Option<&str>,
     tier: Option<&str>,
-    check_model: bool,
+    check: ModelCheck,
 ) -> Result<(), ApiError> {
-    if effort.is_none() && tier.is_none() {
-        if !check_model || model.is_none() {
+    if check != ModelCheck::Window && effort.is_none() && tier.is_none() {
+        if check == ModelCheck::Options || model.is_none() {
             return Ok(());
         }
         // Custom endpoints can accept manually entered IDs outside their catalog.
@@ -874,7 +933,25 @@ pub(super) async fn validate_selection(
                 || (model.is_some() && entry["resolved_model"].as_str() == model)
         })
     });
-    if check_model
+    if check == ModelCheck::Window {
+        let supports = |record: &Value| record["context_options"]["raw"].as_u64().is_some();
+        let available = entry.is_some_and(|m| {
+            supports(m)
+                || m["accounts"].as_array().is_some_and(|offers| {
+                    offers
+                        .iter()
+                        .filter(|a| crate::agents::accounts::supports_options(a, effort, tier))
+                        .all(supports)
+                })
+        });
+        if !available {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Unknown context window. Select a supported Codex model or use Auto.".into(),
+            ));
+        }
+    }
+    if check == ModelCheck::Model
         && model.is_some()
         && entry.is_none()
         && catalog["models"].as_array().is_some_and(|m| !m.is_empty())
@@ -916,13 +993,17 @@ pub(super) async fn validate_session(
     Ok(())
 }
 pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Result<(), ApiError> {
-    validate_model_options(
+    validate_selection(
         app,
         choice.agent.as_deref().unwrap_or("codex"),
         choice.provider_id.as_deref(),
         choice.model.as_ref().and_then(|m| m.as_deref()),
         choice.reasoning_effort.as_deref(),
         choice.service_tier.as_deref(),
+        ModelCheck::for_choice(
+            choice.provider_id.as_deref(),
+            choice.context_window.flatten(),
+        ),
     )
     .await
 }

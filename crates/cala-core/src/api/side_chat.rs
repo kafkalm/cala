@@ -45,6 +45,20 @@ pub(super) async fn standalone(
     let (service, model) =
         crate::model_providers::Service::selection(app, kind, provider, model).await?;
     let model = model.as_deref();
+    let context_window = if let Some(n) = session.context_window {
+        Some(
+            crate::model_providers::codex::session_window(
+                app,
+                provider.unwrap_or("native-codex"),
+                &session.account,
+                model,
+                Some(n),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let dir = tempfile::tempdir()?;
     let mut agent = Agent::spawn(
         kind,
@@ -52,6 +66,7 @@ pub(super) async fn standalone(
         dir.path().to_str().context("Invalid temporary directory")?,
         crate::agents::SessionOptions {
             tools: kind.context_only(app),
+            context_window,
             model,
             instructions: crate::agents::Instructions::new(guide, data),
             env,

@@ -349,6 +349,7 @@ async fn open<'a>(
                 instructions: instructions.clone(),
                 env: env.clone(),
                 service: service.as_ref().map(|service| (app, service)),
+                context_window: None,
                 bot_pool: Some(pool),
             },
         )

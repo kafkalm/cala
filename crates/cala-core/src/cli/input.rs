@@ -127,6 +127,44 @@ pub fn context(scope: &Value) -> Value {
     result
 }
 
+fn context_window(value: &str) -> Result<Value> {
+    if value.eq_ignore_ascii_case("auto") {
+        return Ok(Value::Null);
+    }
+    let digits = if let Some(k) = value.strip_suffix(['k', 'K']) {
+        let (whole, fraction) = k.split_once('.').unwrap_or((k, ""));
+        ensure!(
+            !whole.is_empty() && fraction.len() <= 3,
+            "Expected a window such as 272k or 128.5k"
+        );
+        format!("{whole}{fraction:0<3}")
+    } else {
+        value.to_owned()
+    };
+    let tokens = digits
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 1)
+        .context("Expected a positive token count, 272k or auto")?;
+    Ok(tokens.into())
+}
+
+#[test]
+fn cli_window_accepts_raw_tokens_or_decimal_thousands() {
+    assert_eq!(context_window("auto").unwrap(), Value::Null);
+    for (v, digits) in [
+        ("272000", 272000),
+        ("272k", 272000),
+        ("200.504K", 200504),
+        ("200.5k", 200500),
+    ] {
+        assert_eq!(context_window(v).unwrap(), digits);
+    }
+    for v in ["0", "-1", "1.2345k", "random", "9223372036854776k"] {
+        assert!(context_window(v).is_err(), "{v}");
+    }
+}
+
 pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     let get = |key| args.get_one::<String>(key).map(String::as_str);
     let required = |key| get(key).unwrap();
@@ -488,6 +526,9 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     patch[field] = json!((value != "auto").then_some(value));
                 }
             }
+            if let Some(value) = get("context-window") {
+                patch["context_window"] = context_window(value)?;
+            }
             if patch != json!({}) {
                 return Ok(Request {
                     method: Method::PATCH,
@@ -728,6 +769,14 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     }
     if name == "memory forget" && required("revision").parse::<u64>().is_err() {
         bail!("Expected a numeric revision")
+    }
+    if matches!(name, "task create" | "topic start") {
+        if let Some(value) = get("context-window") {
+            body.as_mut()
+                .and_then(Value::as_object_mut)
+                .context("Expected an object")?
+                .insert("context_window".into(), context_window(value)?);
+        }
     }
     Ok(Request {
         method: Method::from_bytes(method.as_bytes())?,

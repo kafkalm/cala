@@ -1,5 +1,6 @@
 {
   "modelSpeed": "Velocidad",
+  "usableWindow": "{tokens} disponibles",
   "standardSpeed": "Estándar",
   "historyLoadError": "No se pudieron cargar las sesiones",
   "historyChanged": "El origen ha cambiado. Revisa la sesión de nuevo.",

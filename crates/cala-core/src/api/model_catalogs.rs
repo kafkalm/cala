@@ -205,6 +205,18 @@ fn prioritize_verified(
 }
 
 async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
+    let Json(mut catalog) = discover_models(app, provider, id).await?;
+    if provider == AgentKind::Codex {
+        crate::model_providers::codex::describe_windows(
+            &mut catalog,
+            crate::model_providers::native(id),
+        )
+        .await;
+    }
+    Ok(Json(catalog))
+}
+
+async fn discover_models(app: &App, provider: AgentKind, id: &str) -> ApiResult {
     if let Some(s) = crate::subscriptions::pool(id) {
         let catalog = crate::agents::accounts::pool_catalog(app, s).await?;
         return Ok(Json(catalog));
