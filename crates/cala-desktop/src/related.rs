@@ -3,10 +3,13 @@
 use super::*;
 use session::Chat;
 use transcript::Message;
+mod native;
 
 #[derive(Default)]
 pub(crate) struct Related {
-    path: Vec<String>,
+    native: HashMap<i64, native::Group>,
+    inspector: Option<native::Inspector>,
+    pub(crate) path: Vec<String>,
     team_open: bool,
     children: HashMap<i64, bool>,
 }

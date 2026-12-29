@@ -40,6 +40,20 @@ fn git_guide(platform: &str) -> String {
     };
     format!("https://git-scm.com/install/{suffix}")
 }
+// Only probing inputs should restart a check. Launch/default edits and
+// unrelated installation polling can arrive while a version read is pending.
+fn probe_changed(previous: &Value, current: &Value) -> bool {
+    ["installed", "path", "version", "components"]
+        .iter()
+        .any(|k| previous[*k] != current[*k])
+        || previous["operation"]["status"] != current["operation"]["status"]
+}
+
+pub(super) fn version_failed(data: &Value) -> bool {
+    let failed = |v: &Value| v.yes("error") || !v.s("error").is_empty();
+    failed(data) || data["components"].items().first().is_some_and(failed)
+}
+
 fn still_running(items: &Value) -> bool {
     items["agents"]
         .items()
@@ -67,6 +81,7 @@ impl Cala {
     pub(super) fn load_installed(&mut self, refresh: bool, w: &mut Window, cx: &mut Cx) {
         self.preferences.software.generation += 1;
         self.preferences.software.loading = true;
+        cx.notify();
         let gen_id = self.preferences.software.generation;
         let path = self.setting_path(if refresh {
             "agents/installations?refresh=true"
@@ -85,7 +100,14 @@ impl Cala {
                 let mut data = match answer {
                     Ok(data) => data,
                     Err(e) => {
-                        a.error = e.to_string();
+                        if a.data("installed").is_null()
+                            || !a.data("installed").s("error").is_empty()
+                        {
+                            a.queries
+                                .insert("installed".into(), json!({"error":e.to_string()}));
+                        } else {
+                            a.error = e.to_string();
+                        }
                         cx.notify();
                         return;
                     }
@@ -113,14 +135,16 @@ impl Cala {
                                 .is_some_and(|parts| parts.values().any(|v| v.yes("installed")))
                         {
                             if refresh
-                                || old != Some(&*row)
-                                || a.data(&format!("version-{id}")).is_null()
+                                || old.is_none_or(|prior| probe_changed(prior, row))
+                                || !a.queries.loaded(&format!("version-{id}"))
                             {
                                 check.push(id.to_owned())
                             }
                             if installed {
                                 a.preferences.software.selected.remove(id);
                             }
+                        } else {
+                            a.queries.remove(&format!("version-{id}"));
                         }
                     }
                 }
@@ -135,9 +159,11 @@ impl Cala {
             },
         )
     }
-    fn check_version(&mut self, id: &str, refresh: bool, w: &mut Window, cx: &mut Cx) {
+    pub(super) fn check_version(&mut self, id: &str, refresh: bool, w: &mut Window, cx: &mut Cx) {
         let key = format!("version-{id}");
-        self.queries.remove(&key);
+        // A loaded null marks an in-flight check, distinct from an unseen agent.
+        self.queries.insert(key.clone(), Value::Null);
+        cx.notify();
         self.load(
             &key,
             &self.setting_path(&format!("agents/{}/versions?refresh={refresh}", enc(id))),
@@ -364,14 +390,34 @@ impl Cala {
                     return;
                 }
                 a.preferences.software.running.remove(&id);
-                if let Err(e) = res {
-                    a.preferences.software.failures.insert(id, e.to_string());
-                } else if !install
-                    && matches!(a.panel,Some(Panel::Uninstall(service)) if service==id)
-                {
-                    a.dismiss(w, cx);
+                match res {
+                    Ok(mut result) => {
+                        // Core upgrades installed workers on startup. A change
+                        // returns all services, but only this one belongs to us.
+                        let mut current = a.data("extensions").clone();
+                        if !current.is_object() || !current.s("error").is_empty() {
+                            current = result;
+                        } else {
+                            current[&id] = result[&id].take();
+                        }
+                        if install && !current[&id].yes("ready") {
+                            a.preferences
+                                .software
+                                .failures
+                                .insert(id.clone(), tr("installationFailedRetry"));
+                        }
+                        a.queries.insert("extensions".into(), current);
+                        if !install
+                            && matches!(a.panel,Some(Panel::Uninstall(service)) if service==id)
+                        {
+                            a.dismiss(w, cx);
+                        }
+                    }
+                    Err(e) => {
+                        a.preferences.software.failures.insert(id, e.to_string());
+                        a.load("extensions", &a.setting_path("extensions"), w, cx)
+                    }
                 }
-                a.load("extensions", &a.setting_path("extensions"), w, cx);
                 cx.notify()
             },
         );
@@ -460,7 +506,7 @@ impl Cala {
                 };
                 line = line.child(label(tr(state), 12., c.sub).mr(px(23.)))
             } else {
-                let install = !ext.yes("installed") || setup;
+                let install = !ext.yes("ready") || setup;
                 line = line.child(
                     action(format!("connector-{service}"), cx, move |a, w, cx| {
                         a.change_connector(service, install, w, cx)
@@ -593,15 +639,15 @@ impl Cala {
             slot = slot.child(label(
                 tr(if !running {
                     "checking"
-                } else if installed {
-                    "updating"
-                } else {
+                } else if state["operation"].s("stage") == "installing" || !installed {
                     "installing"
+                } else {
+                    "updating"
                 }),
                 11.,
                 c.sub,
             ));
-        } else if !data.s("error").is_empty()
+        } else if installed && version_failed(data)
             || !installed
                 && (state.yes("custom")
                     || !state.s("path").is_empty() && !state.s("error").is_empty())
@@ -880,6 +926,26 @@ impl Cala {
     }
     pub(super) fn software_list(&self, setup: bool, cx: &Cx) -> Div {
         let installed = self.data("installed");
+        if !installed.s("error").is_empty() {
+            return col()
+                .gap(px(8.))
+                .child(
+                    label(
+                        installed.s("error").to_string(),
+                        13.,
+                        self.setup_or_workspace_colors().red,
+                    )
+                    .whitespace_normal(),
+                )
+                .child(button(
+                    "retry-installed",
+                    tr("retryCheck"),
+                    false,
+                    self.setup_or_workspace_colors(),
+                    cx,
+                    |a, w, cx| a.load_installed(true, w, cx),
+                ));
+        }
         if installed.is_null() {
             return col().child(label(tr("checkingLocalTools"), 13., self.colors.sub).py(px(16.)));
         }
@@ -896,6 +962,18 @@ impl Cala {
 mod tests {
     use super::*;
     use ::core::prelude::v1::test;
+    #[test]
+    fn probe_follows_installation_but_ignores_launch_changes() {
+        let old = json!({"installed":true,"version":"1.0.0","operation":{"status":"running"}});
+        let mut row = old.clone();
+        row["launch"] = json!({"arguments":"--test"});
+        assert!(!probe_changed(&old, &row));
+        row["operation"]["status"] = json!("complete");
+        assert!(probe_changed(&old, &row));
+        assert!(version_failed(&json!({"error":"timeout"})));
+        assert!(version_failed(&json!({"components":[{"error":true}]})));
+        assert!(!version_failed(&json!({"components":[]})));
+    }
     #[test]
     fn installation_link_uses_the_selected_device_platform() {
         assert_eq!(git_guide("macos"), "https://git-scm.com/install/mac");

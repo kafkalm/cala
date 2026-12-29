@@ -1,6 +1,7 @@
 use super::*;
 use gpui_base::FocusTrapElement;
 mod speed;
+mod window;
 use speed::available_speeds;
 #[derive(Clone)]
 struct OptionRow {
@@ -70,6 +71,14 @@ impl Cala {
         let Some(picker) = self.form.take_nested_picker() else {
             return false;
         };
+        if let Pick::Agent(slot) = &picker
+            && self.form.reviewing(*slot)
+        {
+            self.form.choices.pop();
+            self.panel_focus.focus(w, cx);
+            cx.notify();
+            return true;
+        }
         if matches!(picker, Pick::Project | Pick::Host)
             && let Some(trigger) = self
                 .form
@@ -472,8 +481,18 @@ impl Cala {
         let k = &e.keystroke;
         let key = k.key.as_str();
         let f = &self.form;
+        if f.dropdown == Some(Pick::WindowSize)
+            && key != "escape"
+            && f.fields
+                .get("window")
+                .is_some_and(|s| s.focus_handle(cx).is_focused(w))
+        {
+            return false;
+        }
         if key == "enter" && k.modifiers == Modifiers::secondary_key(cx) {
-            if f.picker.is_none() || f.kind == Kind::Session {
+            if self.race_discussion_open() {
+                self.send_criteria(w, cx)
+            } else if f.picker.is_none() || f.kind == Kind::Session {
                 self.submit_form(w, cx)
             }
         } else if let Some(which) = f.picker.clone() {
@@ -604,7 +623,12 @@ impl Cala {
         }
     }
     fn model_max_height(&self, w: &Window) -> Pixels {
-        let height = w.viewport_size().height;
+        let mut height = w.viewport_size().height;
+        if let Some(Pick::Agent(slot)) = self.form.picker
+            && self.has_window_control(slot)
+        {
+            height -= px(41.);
+        }
         if self.form.kind == Kind::Session {
             (height - px(440.)).max(px(36.))
         } else {
@@ -649,40 +673,44 @@ impl Cala {
         let choice = self.form.choices[slot].clone();
         self.queries.remove("models");
         self.queries.remove("agent-providers");
-        // Opening the Settings picker writes its merged catalog to "models".
-        // That write must also supersede a slow response from another picker.
+        // Sources must remain selectable while the model catalog is loading.
+        let agent = enc(choice.s("agent"));
+        let route = routed(&host, &format!("providers?agent={agent}"));
         self.latest_job(
-            "models",
+            "agent-providers",
             w,
             cx,
-            move |core| {
-                let agent = enc(choice.s("agent"));
-                let accounts = core
-                    .get(&routed(&host, &format!("providers?agent={agent}")))
-                    .unwrap_or_else(|e| json!({"error":e.to_string()}));
+            move |core| core.get(&route),
+            move |a, answer, w, cx| {
+                if a.form.picker != Some(Pick::Agent(slot)) {
+                    return;
+                }
+                let accounts = answer.unwrap_or_else(|e| json!({"error":e.to_string()}));
                 let account = account_id(&choice, &accounts);
                 let mut path = format!("agents/{agent}/models");
                 if !account.is_empty() {
                     path += &format!("?provider_id={}", enc(account))
                 }
-                let models = core
-                    .get(&routed(&host, &path))
-                    .unwrap_or_else(|e| json!({"error":e.to_string()}));
-                Ok((accounts, models))
-            },
-            move |a, answer, w, cx| {
-                if a.form.picker != Some(Pick::Agent(slot)) {
-                    return;
+                a.queries.insert("agent-providers".into(), accounts);
+                if let Some(input) = &a.form.picker_search {
+                    let hint = tr(a.model_placeholder(slot));
+                    input.update(cx, |field, cx| field.set_placeholder(hint, w, cx));
                 }
-                if let Ok((accounts, models)) = answer {
-                    a.queries.insert("agent-providers".into(), accounts);
-                    a.queries.insert("models".into(), models);
-                    if let Some(input) = &a.form.picker_search {
-                        let hint = tr(a.model_placeholder(slot));
-                        input.update(cx, |field, cx| field.set_placeholder(hint, w, cx));
-                    }
-                    a.center_model(slot, w, cx);
-                }
+                a.latest_job(
+                    "models",
+                    w,
+                    cx,
+                    move |core| core.get(&routed(&host, &path)),
+                    move |a, answer, w, cx| {
+                        if a.form.picker != Some(Pick::Agent(slot)) {
+                            return;
+                        }
+                        let models = answer.unwrap_or_else(|e| json!({"error":e.to_string()}));
+                        a.queries.insert("models".into(), models);
+                        a.center_model(slot, w, cx);
+                        cx.notify()
+                    },
+                );
                 cx.notify()
             },
         )
@@ -927,6 +955,8 @@ impl Cala {
     fn detail_options(&self, slot: usize) -> Vec<OptionRow> {
         if self.form.dropdown == Some(Pick::Speed) {
             return self.speed_options(slot);
+        } else if self.form.dropdown == Some(Pick::WindowSize) {
+            return self.window_rows(slot);
         }
         if self.form.dropdown.is_some() {
             return self.account_options(slot);
@@ -964,6 +994,9 @@ impl Cala {
             self.collapse_detail(w, cx);
             return self.choose_speed(slot, key, w, cx);
         }
+        if self.form.dropdown == Some(Pick::WindowSize) {
+            return self.choose_window(slot, key.parse().ok(), w, cx);
+        }
         if self.form.dropdown.is_some() {
             let agent = self.form.choices[slot]["agent"].clone();
             let mode = self.form.choices[slot]["permission_mode"].clone();
@@ -978,6 +1011,9 @@ impl Cala {
     }
     fn choose_agent_source(&mut self, slot: usize, choice: Value, w: &mut Window, cx: &mut Cx) {
         self.form.choices[slot] = choice;
+        if self.form.reviewing(slot) {
+            self.form.discussion.agent = self.form.choices[slot].clone();
+        }
         // A session refreshes its catalog after Core accepts the switch.
         // Other pickers let the user choose a model before saving.
         if self.form.kind == Kind::Session {
@@ -994,6 +1030,9 @@ impl Cala {
         w: &mut Window,
         cx: &mut Cx,
     ) {
+        if self.form.reviewing(slot) {
+            self.form.discussion.agent = self.form.choices[slot].clone();
+        }
         match self.form.kind {
             Kind::Session => self.apply_configuration(None, w, cx),
             Kind::BotAgent => self.save_bot_agent(w, cx),
@@ -1015,7 +1054,11 @@ impl Cala {
         let speeds = available_speeds(info, level);
         let no_speeds = speeds.tiers.is_empty();
         let keep_tier = speeds.supports(self.form.choices[slot].s("service_tier"));
+        let clear_window = selected.is_empty() && info.is_null();
         let choice = &mut self.form.choices[slot];
+        if clear_window && choice["context_window"].is_number() {
+            choice["context_window"] = Value::Null;
+        }
         choice["model"] = if selected.is_empty() {
             Value::Null
         } else {
@@ -1133,6 +1176,11 @@ impl Cala {
                 .map(|b| f32::from(b.size.width))
                 .unwrap_or(322.)
         };
+        let width = if drop == Pick::WindowSize {
+            width.max(224.)
+        } else {
+            width
+        };
         let mut sub = popup("options-detail", width, c)
             .max_w(px(width))
             .max_h(px(338.))
@@ -1172,6 +1220,9 @@ impl Cala {
                 .child(label(row.name, if compact { 12. } else { 13. }, c.text).flex_1())
                 .when(row.selected, |v| v.child(icon("check", 15., c.accent))),
             );
+        }
+        if drop == Pick::WindowSize {
+            sub = sub.children(self.custom_window(slot, cx))
         }
         if let Some(key) = &f.cascade {
             let key = key.clone();
@@ -1351,7 +1402,9 @@ impl Cala {
             if installed.peek().is_none() {
                 return body.child(label(tr("noInstalledAgentsDetected"), 12., c.sub).p(px(10.)));
             }
-            body = body.child(tabs);
+            if !f.reviewing(slot) {
+                body = body.child(tabs);
+            }
             if !installed.any(|p| p.s("id") == choice.s("agent")) {
                 return body;
             }
@@ -1557,6 +1610,10 @@ impl Cala {
         if let Some(speed) = self.speed_picker(slot, cx) {
             body = body.child(speed)
         }
+        if f.reviewing(slot) {
+            return body;
+        }
+        body = body.children(self.window_picker(slot, cx));
         let key = if f.host.is_empty() {
             "agents"
         } else {

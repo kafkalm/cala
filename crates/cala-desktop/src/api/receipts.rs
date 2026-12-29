@@ -82,6 +82,64 @@ pub(crate) fn unsupported_peer_route(error: &anyhow::Error) -> bool {
         .is_some_and(|e| e.status == 404 && e.message == UNSUPPORTED_PEER_ROUTE)
 }
 
+pub(crate) fn transient(error: &anyhow::Error) -> bool {
+    error.is::<reqwest::Error>()
+        || error
+            .downcast_ref::<HttpError>()
+            .is_some_and(|e| matches!(e.status, 408 | 429 | 500..))
+}
+
+pub(crate) fn message_accepted(result: &Value, task: &str, turn: Option<&str>) -> bool {
+    result["error"].is_null()
+        && match turn {
+            Some(id) => !id.is_empty() && result.s("turnId") == id,
+            None => {
+                !result.s("status").is_empty()
+                    && result.s("id") == super::super::forms::native_id(task)
+            }
+        }
+}
+
+fn finished(mut receipt: Value, key: &str) -> Option<(u16, Value)> {
+    if receipt.s("operation_id") != key || receipt.s("state") != "finished" {
+        return None;
+    }
+    let status = u16::try_from(receipt["status"].as_u64()?).ok()?;
+    let value = receipt.get_mut("result")?.take();
+    ((200..600).contains(&status) && !pending(status, &value)).then_some((status, value))
+}
+
+fn session_result(
+    receipt: Value,
+    key: &str,
+    task: &str,
+    turn: Option<&str>,
+) -> Result<Option<Value>> {
+    match finished(receipt, key) {
+        Some((200..=299, value)) if message_accepted(&value, task, turn) => Ok(Some(value)),
+        Some((status @ 400..=499, value)) => Err(failure(status, &value, Source::Receipt).into()),
+        _ => Ok(None),
+    }
+}
+
+impl Core {
+    /// A missing or expired receipt is not permission to replay the prompt.
+    pub(crate) fn session_receipt(
+        &self,
+        task: &str,
+        key: &str,
+        turn: Option<&str>,
+    ) -> Result<Option<Value>> {
+        let route = routed(&owner(task), &format!("operations/{}", enc(key)));
+        let (status, value) = self.exchange("GET", &self.target(&route), &Value::Null, None)?;
+        match status {
+            200 => session_result(value, key, task, turn),
+            404 => Ok(None),
+            _ => Err(failure(status, &value, Source::Lookup).into()),
+        }
+    }
+}
+
 fn pending(status: u16, value: &Value) -> bool {
     // Ordinary resources can have their own "pending" state. Core only
     // uses HTTP 202 for operations. Never accept a foreign envelope as data.
@@ -107,14 +165,10 @@ pub(super) fn resolve(
 
     // Never replay a write here. A missing receipt may still be in flight.
     match lookup() {
-        Ok((200, mut receipt))
-            if receipt.s("operation_id") == key
-                && receipt.s("state") == "finished"
-                && let Some(status @ 200..=599) = receipt["status"].as_u64()
-                && receipt.get("result").is_some()
-                && !pending(status as u16, &receipt["result"]) =>
-        {
-            return decode(status as u16, receipt["result"].take(), Source::Receipt);
+        Ok((200, receipt)) => {
+            if let Some((status, value)) = finished(receipt, key) {
+                return decode(status, value, Source::Receipt);
+            }
         }
         Ok((status @ 400..=499, value)) if status != 404 => {
             // A denied lookup is useful feedback but does not reject the write.
@@ -132,6 +186,7 @@ pub(super) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::core::prelude::v1::test;
     use serde_json::json;
 
     fn resolve_with(write: Response, receipt: Response) -> Result<Value> {
@@ -266,5 +321,21 @@ mod tests {
         assert!(!unsupported_peer_route(&anyhow!(
             "HTTP 404 · Unsupported peer route"
         )));
+    }
+
+    #[test]
+    fn recovered_messages_require_the_original_operation_and_destination() {
+        let task = r#"["peer","local"]"#;
+        let mut receipt = json!({"state":"finished","operation_id":"key","status":200,"result":{"id":"local","status":"running"}});
+        let check = |r: &Value, t| session_result(r.clone(), "key", task, t);
+        assert!(check(&receipt, None).unwrap().is_some());
+        assert!(check(&receipt, Some("turn")).unwrap().is_none());
+        receipt["result"] = json!({"turnId":"turn"});
+        assert!(check(&receipt, Some("turn")).unwrap().is_some());
+        assert!(check(&receipt, Some("other")).unwrap().is_none());
+        receipt["status"] = json!(403);
+        assert!(is_rejected(&check(&receipt, None).unwrap_err()));
+        receipt["operation_id"] = json!("other");
+        assert!(check(&receipt, None).unwrap().is_none());
     }
 }

@@ -281,9 +281,10 @@ impl Cala {
         .hover(move |s| s.bg(c.selected))
         .child(line)
         .when(active, |v| v.child(super::navigation::badges(counts, c)))
-        .when(rail && !id.is_empty() && counts.badges() > 0, |v| {
-            v.child(super::navigation::indicator(counts, c))
-        });
+        .when(
+            rail && !id.is_empty() && counts.attention + counts.unread + counts.active > 0,
+            |v| v.child(super::navigation::indicator(counts, c)),
+        );
         self.enable_project(entry, id, name, target, cx)
     }
 
@@ -493,6 +494,8 @@ impl Cala {
                 let scroll = &lane.list;
                 let tone = c.lane(i);
                 let n = self.board_layout.topic_count(i);
+                let filtered = i == 2 && self.board_layout.filtered();
+                let unmerged = self.board_layout.unmerged;
                 let gutter = if scroll.max_offset_for_scrollbar().y > px(0.) {
                     scrollbar_gutter(cx)
                 } else {
@@ -527,7 +530,7 @@ impl Cala {
                             Card::Undo(k) => (app.receipts[k].id.as_str(), app.receipt(k, cx)),
                         };
                         motion::Row {
-                            key: format!("column-{i}-{id}").into(),
+                            key: format!("column-{i}-{filtered}-{id}").into(),
                             easing: motion::BOARD,
                             index: ix,
                             receipt: matches!(index, Card::Undo(_)),
@@ -577,11 +580,49 @@ impl Cala {
                                 .child(icon(ICONS[i], 19., tone))
                                 .child(strong(tr(LANES[i]), 17., c.text))
                                 .child(spacer())
-                                .child(div().id(("lane-count", i)).child(RollingCount {
-                                    value: n,
-                                    color: c.text,
-                                    stage: Some(tone),
-                                })),
+                                .when(i == 2 && unmerged > 0, |v| {
+                                    let color = if filtered { c.text } else { c.sub };
+                                    v.child(
+                                        action("unmerged-filter", cx, |a, _, _| {
+                                            a.board_layout.toggle_done(&a.board, &a.prefs.project);
+                                        })
+                                        .tool_label(tr("gitUnmerged"))
+                                        .switch_label(
+                                            format!("{} {unmerged}", tr("gitUnmerged")),
+                                            filtered,
+                                        )
+                                        .min_w_0()
+                                        .h(px(26.))
+                                        .gap(px(4.))
+                                        .px(px(8.))
+                                        .rounded(px(7.))
+                                        .border_1()
+                                        .border_color(if filtered {
+                                            c.seam
+                                        } else {
+                                            transparent_black()
+                                        })
+                                        .when(filtered, |v| v.bg(c.selected))
+                                        .hover(move |v| v.bg(c.selected))
+                                        .child(icon("git-branch", 14., color))
+                                        .child(
+                                            label(tr("gitUnmerged"), 12., color)
+                                                .min_w_0()
+                                                .truncate(),
+                                        )
+                                        .child(label(unmerged.to_string(), 12., color).flex_none()),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .id(("lane-count", i))
+                                        .when(filtered, |v| v.opacity(0.65))
+                                        .child(RollingCount {
+                                            value: n,
+                                            color: c.text,
+                                            stage: Some(tone),
+                                        }),
+                                ),
                         )
                         .child({
                             let lane = col()

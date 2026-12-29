@@ -417,6 +417,14 @@ impl Cala {
         v["resource_error"] = json!(!m.error.is_empty() || !m.stop_error.is_empty())
     }
     pub(super) fn sample_usage(&mut self, w: &mut Window, cx: &mut Cx) {
+        // A pending ports refresh can run after the display went to sleep.
+        #[cfg(target_os = "macos")]
+        if application::display::paused(cx) {
+            return;
+        }
+        if !w.is_visible() {
+            return;
+        }
         let m = &mut self.monitor;
         if m.reading {
             m.dirty = true;
@@ -1184,6 +1192,27 @@ mod tests {
             },
         );
         assert_eq!(m.current().kib, 0);
+    }
+
+    #[test]
+    fn memory_alert_combines_core_and_client_once() {
+        let mut m = Monitor::default();
+        let local = Local::new(0., 300, 1000);
+        m.sample(
+            json!({"processes":[
+                {"pid":std::process::id(),"rss_kib":300,"group":"cala"},
+                {"pid":-1,"rss_kib":499,"group":"agent"}
+            ]}),
+            local,
+        );
+        assert_eq!(m.current().kib, 799);
+        assert!(!m.hot());
+        m.sample(
+            json!({"processes":[{"pid":-1,"rss_kib":500,"group":"agent"}]}),
+            Local::new(0., 300, 1000),
+        );
+        assert!(m.hot());
+        assert_eq!(m.share, [300, 500, 0, 0]);
     }
 
     #[test]

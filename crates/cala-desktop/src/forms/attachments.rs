@@ -63,7 +63,10 @@ impl Cala {
             .when(!available, |v| {
                 v.tab_stop(false).opacity(0.45).cursor_default()
             });
-        let tools = row().flex_none().child(add);
+        let tools = row().flex_none().child(add).when(
+            f.kind == Kind::Topic && f.target.is_empty() && f.fork.is_empty(),
+            |v| v.child(self.project_history_button(cx)),
+        );
         let focused = handles.read(cx).iter().any(|h| h.is_focused(w));
         let files = f.files.paths();
         if files.is_empty() {

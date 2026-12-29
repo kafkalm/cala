@@ -215,6 +215,8 @@ pub(super) struct Statistics {
     project: String,
     name: String,
     request: u64,
+    revision: i64,
+    stale_since: Option<Instant>,
     loading: bool,
     error: String,
     details: bool,
@@ -260,7 +262,46 @@ pub(super) fn selected(c: Colors) -> Hsla {
     }
 }
 
+// Topic totals already include their child tasks. Only the open report
+// needs this comparison, including corrections when a round completes.
+fn usage_revision(board: &Value) -> i64 {
+    board["topics"]
+        .items()
+        .iter()
+        .map(|t| t["usage"].n("total_tokens"))
+        .sum()
+}
+impl Statistics {
+    fn refresh_due(&mut self, day: Date, board: &Value, now: Instant) -> bool {
+        if self.loading {
+            return false;
+        }
+        if self.period.preset != 6 && self.period != Period::new(self.period.preset, day) {
+            return true;
+        }
+        if !self.error.is_empty() || self.period.to != day || self.revision == usage_revision(board)
+        {
+            self.stale_since = None;
+            return false;
+        }
+        now.duration_since(*self.stale_since.get_or_insert(now)) >= Duration::from_secs(4)
+    }
+}
 impl Cala {
+    pub(crate) fn poll_usage(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.page == Page::Stats
+            && self
+                .stats
+                .refresh_due(today(), &self.board.data, Instant::now())
+        {
+            self.reload_stats(w, cx);
+        }
+        if self.brief.visible && self.panel.is_none() {
+            self.poll_brief(w, cx)
+        }
+        self.retry_settings_quota(w, cx);
+    }
+
     pub(super) fn stats_state(&self, v: &mut Value) {
         let s = &self.stats;
         v["statistics"] = json!(self.page == Page::Stats);
@@ -320,6 +361,8 @@ impl Cala {
             s.selected = s.selected.min(range.days() - 1);
             s.report = Report::default()
         }
+        s.revision = usage_revision(&self.board.data);
+        s.stale_since = None;
         s.request += 1;
         s.loading = true;
         s.error.clear();
@@ -582,6 +625,27 @@ impl Cala {
 mod tests {
     use super::*;
     use ::core::prelude::v1::test;
+    #[test]
+    fn stream_coalesces_without_postponing_a_refresh_or_canceling_a_read() {
+        let day = today();
+        let now = Instant::now();
+        let board = |n| json!({"topics":[{"usage":{"total_tokens":n}},{"usage":{"total_tokens":3}}],"tasks":[{"usage":{"total_tokens":42}}]});
+        let mut stats = Statistics {
+            revision: 13,
+            ..Default::default()
+        };
+        assert!(!stats.refresh_due(day, &board(10), now));
+        assert!(!stats.refresh_due(day, &board(40), now));
+        assert!(!stats.refresh_due(day, &board(50), now + Duration::from_secs(3)));
+        assert!(stats.refresh_due(day, &board(8), now + Duration::from_secs(4)));
+        stats.loading = true;
+        assert!(!stats.refresh_due(day, &board(60), now + Duration::from_secs(5)));
+        stats.loading = false;
+        stats.period = Period::new(5, day);
+        assert!(!stats.refresh_due(day, &board(60), now + Duration::from_secs(6)));
+        stats.period = Period::new(1, day);
+        assert!(stats.refresh_due(day + Days::new(1), &board(10), now));
+    }
     #[test]
     fn calendar_boundaries() {
         let date = Date::from_ymd_opt(2025, 1, 1).unwrap();

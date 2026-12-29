@@ -1,6 +1,8 @@
 //! Markdown stays in the GPUI text engine. Interactive HTML fragments use
 //! a clipped, isolated web surface with no application API bridge.
 use super::*;
+mod automation;
+mod reveal;
 use browser::{FrameEvent, Surface};
 use gpui_component::text::{RangeHighlight, TextView, TextViewState};
 use markdown::mdast::Node;
@@ -17,6 +19,8 @@ pub(crate) fn file_route(task: &str, path: &str, event: Option<i64>) -> String {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Embed {
+    Automation(String),
+    PartialCard,
     Html(String),
     Ref { path: String, wide: bool },
     Diagram(String),
@@ -157,7 +161,7 @@ fn special(text: &str) -> Vec<Block> {
             let tail = line.trim_start_matches(['~', '`']);
             line.len() - tail.len() >= 3
         })
-        || text.contains("visualize"))
+        || text.contains('\u{e200}'))
     {
         return vec![];
     }
@@ -213,10 +217,12 @@ fn special(text: &str) -> Vec<Block> {
                 source: Embed::Heading,
                 title: String::new(),
             }),
-            Node::Paragraph(_) if raw.contains("\u{e200}visualize") => {
+            Node::Paragraph(_) if raw.contains('\u{e200}') => {
                 let mut offset = span.start;
                 for line in raw.split_inclusive('\n') {
-                    if let Some((source, title)) = reference(line) {
+                    if let Some((source, title)) =
+                        reference(line).or_else(|| automation::reference(line))
+                    {
                         blocks.push(Block {
                             span: offset..offset + line.len(),
                             source,
@@ -304,7 +310,7 @@ pub(crate) fn cached_source(
     w: &mut Window,
     cx: &mut Cx,
 ) -> SharedString {
-    if !text.contains(['\n', '[']) {
+    if text.len() < 512 && !text.contains(['\n', '[']) {
         return text.to_owned().into();
     }
     // Parse each visible revision once, including same-length replacements.
@@ -1018,7 +1024,9 @@ impl Media {
                     .1,
                 )?,
                 Embed::Html(html) => html,
-                Embed::Diagram(_)
+                Embed::Automation(_)
+                | Embed::PartialCard
+                | Embed::Diagram(_)
                 | Embed::Pending
                 | Embed::Markdown(_)
                 | Embed::Table(_)
@@ -1510,30 +1518,61 @@ impl Cala {
             }
             let key = format!("message-{}-{}", m.event, span.start);
             let linked = links::chat_text(ch, &key, m.source, text, w, cx);
-            let view = search_view(key, &linked, search, w, cx);
-            // Only newly appended prose animates. Keep layout and hit testing
-            // on the full text, including during a pause in a streamed reply.
-            let live = !ch.transcript.ended && !ch.later && search.is_none();
-            let view = view.when(live && !cx.reduce_motion(), |v| {
-                v.motion(
-                    gpui_base::text::TextViewMotion::default()
-                        .with_stream_fade(Duration::from_millis(90))
-                        .with_stream_fade_stagger(Duration::from_millis(16)),
+            let live = search.is_none()
+                && !ch.later
+                && ch.transcript.live_reply(m)
+                && !cx.reduce_motion()
+                && fence_body(text).is_none()
+                && !text.starts_with("```")
+                && !text.starts_with("~~~");
+            let (view, soft) = if live {
+                reveal::stream(key, &linked, font, w, cx)
+            } else {
+                (
+                    search_view(key, &linked, search, w, cx)
+                        .motion(gpui_base::text::TextViewMotion::default()),
+                    None,
                 )
-            });
-            let view = finish(self.markdown(view, m.source, width, cx), text);
-            out.child(
-                view.when(cfg!(target_os = "linux") && contains_han(text), |v| {
+            };
+            let view = finish(self.markdown(view, m.source, width, cx), text)
+                .when(cfg!(target_os = "linux") && contains_han(text), |v| {
                     v.relative().bottom(px(2.))
-                }),
-            )
+                });
+            if live {
+                out.child(col().relative().w_full().child(view).children(soft))
+            } else {
+                out.child(view)
+            }
         };
         let mut code_end = 0;
         let mut baseline = px(turn.map_or(0., |t| (t + 1) as f32 * conversation::AUTHOR_HEIGHT));
         for block in blocks.iter() {
             out = prose(out, offset..block.span.start, w, cx);
             offset = block.span.end;
-            if let Embed::Heading = block.source {
+            if let Embed::Automation(id) = &block.source {
+                let c = self.colors;
+                out = out.child(
+                    row()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(8.))
+                        .bg(c.panel)
+                        .border_1()
+                        .border_color(c.seam)
+                        .child(icon("calendar-clock", 16., c.sub))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .text_size(px(13.))
+                                .text_color(c.text)
+                                .child(m.automation_title(id)),
+                        ),
+                );
+            } else if let Embed::PartialCard = block.source {
+                continue;
+            } else if let Embed::Heading = block.source {
                 // TextView's heading line is shorter than the 1.4em line box.
                 let extra = font * 0.05;
                 out = out.child(prose(col().pb(px(extra)), block.span.clone(), w, cx));

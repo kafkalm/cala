@@ -1,4 +1,4 @@
-//! The application menu binds a space to a Base, or a project to a chat.
+//! The application menu binds a project to a chat.
 //! Read the clipboard only after selecting the matching native menu command.
 use super::*;
 const PATH: &str = "connectors/feishu/bindings";
@@ -7,64 +7,28 @@ struct Row {
     name: String,
     id: String,
     space: String,
-    base: bool,
     linked: bool,
 }
 impl Row {
-    fn label(&self) -> String {
-        tr(if self.base {
-            "feishuBase"
-        } else {
-            "projectGroup"
-        })
-    }
-    fn kind(&self) -> &'static str {
-        if self.base { "base" } else { "chat" }
-    }
     fn entries(&self) -> Vec<String> {
-        let mut out = vec![tr("bindFromClipboard").replace("{target}", &self.label())];
+        let mut out = vec![tr("bindFromClipboard").replace("{target}", &tr("projectGroup"))];
         if self.linked {
-            out.push(tr("unlinkTarget").replace("{target}", &self.label()))
+            out.push(tr("unlinkTarget").replace("{target}", &tr("projectGroup")))
         }
         out
     }
 }
-fn target(input: &str, base: bool) -> Option<(&str, &str)> {
+fn target(input: &str) -> Option<&str> {
     let value = input.trim();
-    if !base {
-        let id = value.strip_prefix("oc_")?;
-        return (!id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric()))
-            .then_some((value, ""));
-    }
-    let rest = value.strip_prefix("https://")?;
-    let (domain, path) = rest.split_once("/base/")?;
-    let brand = if domain.ends_with(".larksuite.com") {
-        "lark"
-    } else if domain.ends_with(".feishu.cn") {
-        "feishu"
-    } else {
-        return None;
-    };
-    let subdomain = domain.split('.').next()?;
-    if subdomain.is_empty()
-        || domain.matches('.').count() != 2
-        || !subdomain
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-    {
-        return None;
-    }
-    let token = path.split(['?', '#', '/']).next()?;
-    (!token.is_empty() && token.bytes().all(|c| c.is_ascii_alphanumeric()))
-        .then_some((token, brand))
+    let id = value.strip_prefix("oc_")?;
+    (!id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric())).then_some(value)
 }
-fn allowed(account: &Value, space: &Value, brand: &str) -> bool {
-    (brand.is_empty() || first(account.s("brand"), "feishu") == brand)
-        && (space["feishu_connections"].is_null()
-            || space["feishu_connections"]
-                .items()
-                .iter()
-                .any(|id| id == account.s("id")))
+fn allowed(account: &Value, space: &Value) -> bool {
+    space["feishu_connections"].is_null()
+        || space["feishu_connections"]
+            .items()
+            .iter()
+            .any(|id| id == account.s("id"))
 }
 struct Catalog {
     spaces: Value,
@@ -78,36 +42,23 @@ impl Catalog {
         let spaces = core.get("spaces")?;
         let accounts = core.get("connection-catalog")?;
         let mut rows = Vec::new();
-        for (base, items) in [
-            (true, spaces.items()),
-            (false, projects["projects"].items()),
-        ] {
-            for item in items {
-                let id = item.s("id");
-                let space = if base { id } else { item.s("space_id") };
-                let name = if base {
-                    item.s("name").to_string()
-                } else {
-                    let Some(s) = spaces.items().iter().find(|s| s.s("id") == space) else {
-                        continue;
-                    };
-                    format!("{} / {}", s.s("name"), item.s("name"))
-                };
-                let linked = links["bindings"].items().iter().any(|v| {
-                    if base {
-                        v.s("kind") == "base" && v.s("space_id") == id
-                    } else {
-                        v.s("kind") == "chat" && v.s("project_id") == id
-                    }
-                });
-                rows.push(Row {
-                    name,
-                    id: id.to_string(),
-                    space: space.into(),
-                    base,
-                    linked,
-                })
-            }
+        for item in projects["projects"].items() {
+            let id = item.s("id");
+            let space = item.s("space_id");
+            let Some(s) = spaces.items().iter().find(|s| s.s("id") == space) else {
+                continue;
+            };
+            let name = format!("{} / {}", s.s("name"), item.s("name"));
+            let linked = links["bindings"]
+                .items()
+                .iter()
+                .any(|v| v.s("kind") == "chat" && v.s("project_id") == id);
+            rows.push(Row {
+                name,
+                id: id.into(),
+                space: space.into(),
+                linked,
+            });
         }
         Ok(Self {
             accounts,
@@ -186,7 +137,7 @@ impl Cala {
                 let Some(row) = catalog.rows.get(index / 2) else {
                     return;
                 };
-                let route = format!("{PATH}/{}/{}", enc(&row.id), row.kind());
+                let route = format!("{PATH}/{}/chat", enc(&row.id));
                 if index % 2 == 1 && row.linked {
                     let _ = weak.update_in(cx, |a, w, cx| {
                         a.mutate("DELETE", route, json!({}), w, cx, |_, _, _, _| {})
@@ -198,9 +149,9 @@ impl Cala {
                     .ok()
                     .flatten()
                     .unwrap_or_default();
-                let Some((target, brand)) = target(&text, row.base) else {
+                let Some(target) = target(&text) else {
                     let _ = weak.update(cx, |a, cx| {
-                        a.error = tr(if row.base { "copyBase" } else { "copyGroupId" });
+                        a.error = tr("copyGroupId");
                         cx.notify()
                     });
                     return;
@@ -216,7 +167,7 @@ impl Cala {
                 let available = catalog.accounts["feishu"]
                     .items()
                     .iter()
-                    .filter(|a| allowed(a, space, brand))
+                    .filter(|a| allowed(a, space))
                     .collect::<Vec<_>>();
                 let account = match available.as_slice() {
                     [] => {
@@ -254,7 +205,7 @@ impl Cala {
                 };
                 let title = tr("confirmBinding")
                     .replace("{name}", &row.name)
-                    .replace("{target}", &row.label());
+                    .replace("{target}", &tr("projectGroup"));
                 let buttons = [
                     PromptButton::Cancel(tr("cancelEdit").into()),
                     PromptButton::new(tr("bindTarget")),
@@ -267,8 +218,9 @@ impl Cala {
                 if confirm.await.ok() != Some(1) {
                     return;
                 }
-                let mut body = json!({"account":account.s("id"),"kind":row.kind(),"target":target});
-                body[if row.base { "space_id" } else { "project_id" }] = json!(row.id);
+                let body = json!({
+                    "project_id":row.id, "account":account.s("id"), "kind":"chat", "target":target
+                });
                 let _ = weak.update_in(cx, |a, w, cx| {
                     a.mutate("POST", PATH.into(), body, w, cx, |_, _, _, _| {})
                 });
@@ -283,32 +235,12 @@ mod tests {
     use ::core::prelude::v1::test;
     #[test]
     fn clipboard_targets_and_space_scope() {
-        assert_eq!(target("oc_Ab12\n", false), Some(("oc_Ab12", "")));
-        assert_eq!(target("oc_", false), None);
-        assert_eq!(
-            target("https://org.feishu.cn/base/table2?view=1", true),
-            Some(("table2", "feishu"))
-        );
-        assert_eq!(
-            target("https://org.larksuite.com/base/table2#x", true),
-            Some(("table2", "lark"))
-        );
-        assert_eq!(
-            target("https://org.larksuite.com.evil/base/table2", true),
-            None
-        );
+        assert_eq!(target("oc_Ab12\n"), Some("oc_Ab12"));
+        assert_eq!(target("oc_"), None);
+        assert_eq!(target("https://org.feishu.cn/base/table2"), None);
         let account = json!({"id":"work","brand":"lark"});
-        assert!(allowed(&account, &json!({}), "lark"));
-        assert!(!allowed(&account, &json!({}), "feishu"));
-        assert!(!allowed(
-            &account,
-            &json!({"feishu_connections":[]}),
-            "lark"
-        ));
-        assert!(allowed(
-            &account,
-            &json!({"feishu_connections":["work"]}),
-            ""
-        ));
+        assert!(allowed(&account, &json!({})));
+        assert!(!allowed(&account, &json!({"feishu_connections":[]})));
+        assert!(allowed(&account, &json!({"feishu_connections":["work"]})));
     }
 }

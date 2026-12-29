@@ -5,12 +5,15 @@ use sha2::{Digest, Sha256};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
+    time::Instant,
 };
 use uuid::Uuid;
 
 #[derive(Default)]
 pub(super) struct Remote {
     via: HashSet<String>,
+    catalogs: HashMap<String, Vec<Value>>,
+    directory: Value,
     // Only an operation digest and UUID survive a request. Configuration
     // bodies may contain secrets or large uploads.
     pending: HashMap<[u8; 32], String>,
@@ -22,6 +25,39 @@ fn path(route: &str) -> Option<(&str, &str)> {
 }
 
 impl Remote {
+    fn update_directory(&mut self, data: &Value) {
+        let targets = data["targets"].items();
+        self.via = targets
+            .iter()
+            .filter(|t| !t.s("via").is_empty())
+            .map(|t| enc(t.s("host_id")))
+            .collect();
+        self.catalogs.retain(|host, _| {
+            data.yes("personal") && targets.iter().any(|t| t.s("host_id") == host.as_str())
+        });
+        self.directory = data.clone();
+    }
+
+    fn catalog(&mut self, host: &str, response: Option<Result<Value>>) -> &[Value] {
+        if !self.directory["targets"]
+            .items()
+            .iter()
+            .any(|t| t.s("host_id") == host)
+        {
+            return &[];
+        }
+        match response {
+            Some(Ok(Value::Array(items))) => {
+                self.catalogs.insert(host.to_owned(), items);
+            }
+            Some(Err(e)) if !receipts::transient(&e) => {
+                self.catalogs.remove(host);
+            }
+            _ => (),
+        }
+        self.catalogs.get(host).map_or(&[], Vec::as_slice)
+    }
+
     fn target<'a>(&self, route: &'a str) -> Cow<'a, str> {
         if let Some((host, resource)) = path(route)
             && (self.via.contains(host)
@@ -48,19 +84,38 @@ impl Core {
     }
 
     pub(crate) fn directory(&self) -> Result<Value> {
-        let data = self.get("workspace/v2")?;
-        let via = data["targets"]
-            .items()
-            .iter()
-            .filter(|v| !v.s("via").is_empty())
-            .map(|v| v.s("host_id").to_owned())
-            .collect();
-        self.0.remote.lock().unwrap().via = via;
-        Ok(data)
+        // Serialize discovery, not ordinary reads: discovery also refreshes
+        // Core's hop table, so competing replies must not reorder its state.
+        let mut expires = self.0.directory_expiry.lock().unwrap();
+        if expires.is_some_and(|expiry| expiry > Instant::now()) {
+            return Ok(self.0.remote.lock().unwrap().directory.clone());
+        }
+        let result = self.get("workspace/v2");
+        let mut remote = self.0.remote.lock().unwrap();
+        match result {
+            Ok(data) => {
+                *expires = Some(Instant::now() + Duration::from_secs(5));
+                remote.update_directory(&data);
+                Ok(data)
+            }
+            Err(error) if receipts::transient(&error) && !remote.directory.is_null() => {
+                *expires = Some(Instant::now() + Duration::from_millis(1500));
+                Ok(remote.directory.clone())
+            }
+            Err(error) => {
+                remote.update_directory(&Value::Null);
+                Err(error)
+            }
+        }
     }
 
-    /// The board API is already federated, whereas /spaces returns only
-    /// one Core's catalog. Keep the local choice first if names differ.
+    pub(crate) fn refresh_routes(&self) {
+        *self.0.directory_expiry.lock().unwrap() = None;
+        let _ = self.directory();
+    }
+
+    /// The board is federated by Core. Only the Space catalog needs a
+    /// per-executor read. Preserve local names when two computers share an ID.
     pub(crate) fn spaces(&self) -> Result<Value> {
         let mut spaces = self.get("spaces")?;
         let Ok(directory) = self.directory() else {
@@ -75,18 +130,25 @@ impl Core {
             let peers: Vec<_> = directory["targets"]
                 .items()
                 .iter()
-                .filter(|t| t.yes("available"))
-                .map(|t| scope.spawn(move || self.get(&routed(t.s("host_id"), "spaces"))))
+                .map(|t| {
+                    let host = t.s("host_id");
+                    (
+                        host,
+                        t.yes("available")
+                            .then(|| scope.spawn(move || self.get(&routed(host, "spaces")))),
+                    )
+                })
                 .collect();
-            for peer in peers {
-                // An offline device should not hide the other workspaces.
-                if let Ok(Value::Array(items)) = peer.join().unwrap() {
-                    local.extend(
-                        items
-                            .into_iter()
-                            .filter(|s| seen.insert(s.s("id").to_owned())),
-                    );
-                }
+            for (host, peer) in peers {
+                let response = peer.map(|job| job.join().unwrap());
+                let mut remote = self.0.remote.lock().unwrap();
+                let items = remote.catalog(host, response);
+                local.extend(
+                    items
+                        .iter()
+                        .filter(|s| seen.insert(s.s("id").to_owned()))
+                        .cloned(),
+                );
             }
         });
         Ok(spaces)
@@ -111,7 +173,14 @@ impl Core {
         if method == "GET" || (!peer && key.is_none()) {
             let generated = (method != "GET").then(|| Uuid::new_v4().to_string());
             let (status, v) = self.exchange(method, &target, &body, generated.as_deref())?;
-            return receipts::result(status, v);
+            let value = receipts::result(status, v)?;
+            if method != "GET"
+                && (route.starts_with("devices/")
+                    || route.starts_with("peers/") && route != "peers/code/preview")
+            {
+                *self.0.directory_expiry.lock().unwrap() = None;
+            }
+            return Ok(value);
         }
 
         // Explicit keys belong to their workflow (e.g. the draft on disk).
@@ -151,6 +220,37 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::core::prelude::v1::test;
+    use serde_json::json;
+
+    #[test]
+    fn catalogs_survive_offline_but_not_revocation_or_authoritative_removal() {
+        let mut remote = Remote::default();
+        let directory = json!({"personal":true,"targets":[{"host_id":"b"}]});
+        let saved = || Some(Ok(json!([{"id":"space"}])));
+        remote.update_directory(&directory);
+        remote.catalog("b", saved());
+        assert_eq!(remote.catalog("b", None).len(), 1);
+        assert_eq!(
+            remote
+                .catalog("b", Some(receipts::result(503, Value::Null)))
+                .len(),
+            1
+        );
+        assert!(remote.catalog("b", Some(Ok(json!([])))).is_empty());
+        remote.catalog("b", saved());
+        assert!(
+            remote
+                .catalog("b", Some(receipts::result(403, Value::Null)))
+                .is_empty()
+        );
+        remote.catalog("b", saved());
+        remote.update_directory(&json!({"targets":[]}));
+        assert!(remote.catalog("b", saved()).is_empty());
+        remote.update_directory(&directory);
+        assert!(remote.catalog("b", None).is_empty());
+    }
+
     #[test]
     fn relay_routes_apply_to_indirect_devices_and_bot_activity_only() {
         let mut remote = Remote::default();

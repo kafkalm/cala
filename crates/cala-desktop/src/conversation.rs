@@ -219,7 +219,7 @@ pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut A
                 } else {
                     CopyKind::Answer
                 },
-                m.text.clone().into(),
+                m.copy_text(w, cx),
                 c,
                 w,
                 cx,
@@ -404,8 +404,12 @@ impl Chat {
             24.
         } else if i == 0 || i == 1 && comparing && self.transcript.prompts.first() == Some(&0) {
             gap
-        } else if prev.is_some_and(|p| matches!(p.role, Role::User | Role::Children | Role::Image))
-        {
+        } else if prev.is_some_and(|p| {
+            matches!(
+                p.role,
+                Role::User | Role::Children | Role::Subagents | Role::Image
+            )
+        }) {
             2.
         } else {
             24.
@@ -676,7 +680,7 @@ impl Cala {
                             .iter()
                             .rev()
                             .find(|m| m.role == Role::Agent && !m.text.trim().is_empty())
-                            .map(|m| m.text.chars().take(180).collect::<String>())
+                            .map(|m| m.answer_preview().chars().take(180).collect::<String>())
                             .unwrap_or_default();
                         Some(
                             action(("turn", i), cx, move |a, w, cx| {
@@ -776,7 +780,7 @@ impl Cala {
         if !matches!(git.s("state"), "" | "checking") && task.s("race_state").is_empty() {
             let key = topic.s("id").to_owned();
             let (glyph, tone) = match git.s("state") {
-                "dirty" => ("pen-line", c.attention),
+                "dirty" => ("pen-line", c.sub),
                 "pending" => ("git-branch", c.attention),
                 "merged" => ("git-merge", c.done),
                 "unpushed" => ("arrow-up-from-line", c.attention),
@@ -836,22 +840,19 @@ impl Cala {
         .rounded(px(7.))
         .justify_center()
         .hover(move |s| s.bg(c.selected))
-        .child(icon("x", 21., c.sub));
-        let left = row().gap(px(8.)).flex_1().child(close).child(
-            label(
-                if entry.is_some() || name != title(topic) {
-                    title(topic).to_owned()
-                } else {
-                    self.project_label(p)
-                },
-                12.,
-                c.sub,
-            )
-            .flex_1(),
-        );
-        let mut actions = row().gap(px(4.)).justify_end().when(full, |v| {
-            v.flex_1().child(self.session_meta(ch, cx).mr(px(8.)))
-        });
+        .child(icon("x", if full { 18. } else { 21. }, c.sub));
+        let context = if entry.is_some() || name != title(topic) {
+            title(topic).to_owned()
+        } else {
+            self.project_label(p)
+        };
+        let mut actions = row().gap(px(4.)).justify_end();
+        if t.s("race_state") != "inactive" {
+            actions = actions.child(self.schedule_button(&ch.id, false, t.n("schedule_count"), cx));
+        }
+        if full {
+            actions = actions.child(self.session_meta(ch, cx));
+        }
         if can_review {
             actions = actions.child(
                 action("reminder", cx, move |a, w, cx| a.review(&key, w, cx))
@@ -879,26 +880,22 @@ impl Cala {
             );
         }
         if full {
-            let open = ch.show_tools;
-            actions = actions.child(
-                tool(
-                    "tools",
-                    if open {
-                        "panel-right-close"
-                    } else {
-                        "panel-right"
-                    },
-                    c,
-                    cx,
-                    move |a, w, cx| {
-                        a.release_child(cx);
-                        a.toggle_tools(w, cx)
-                    },
-                )
-                .tool_label(tr(if open { "hideTools" } else { "showTools" }))
-                .size(px(32.))
-                .when(open, |v| v.bg(c.selected)),
-            );
+            actions = actions
+                .child(div().flex_none().mx(px(2.)).w(px(1.)).h(px(14.)).bg(c.seam))
+                .child(
+                    trigger("tools", cx, |a, w, cx| a.show(Panel::NewTool, w, cx))
+                        .tool_label(tr("toolsWorkspace"))
+                        .flex_none()
+                        .rounded(px(8.))
+                        .h(px(32.))
+                        .gap(px(2.))
+                        .px(px(6.))
+                        .justify_center()
+                        .when(self.panel == Some(Panel::NewTool), |v| v.bg(c.selected))
+                        .hover(move |s| s.bg(c.selected))
+                        .child(icon("panels-top-left", 15., c.sub))
+                        .child(icon("chevron-down", 11., c.sub.opacity(0.65))),
+                );
         }
         actions = actions.child(
             tool(
@@ -913,6 +910,7 @@ impl Cala {
                     let ch = a.chat.as_mut().unwrap();
                     ch.full = !ch.full;
                     if !ch.full {
+                        ch.related.close_inspector();
                         ch.show_tools = false;
                         if let Some(r) = a.race.as_mut() {
                             r.comparing = false
@@ -927,7 +925,6 @@ impl Cala {
         let heading = row()
             .min_w_0()
             .gap(px(8.))
-            .when(full, |v| v.justify_center())
             .children(entry.map(|index| {
                 strong(race::letter(index), 12., c.info)
                     .flex_none()
@@ -941,27 +938,82 @@ impl Cala {
             .child(Heading(name, c));
         let head = col().flex_none();
         if full {
-            let inner = (width - 32.).max(0.);
-            let track = (inner - 672.).clamp(inner * 0.25, inner * 0.5);
+            let open = self.session_rail_width() > 0.;
+            let mut toggle = tool(
+                "rail-toggle",
+                if open {
+                    "panel-left-close"
+                } else {
+                    "panel-left"
+                },
+                c,
+                cx,
+                |a, w, cx| {
+                    a.resize_session(w, cx);
+                    a.toggle_session_rail(cx);
+                },
+            )
+            .size(px(32.))
+            .relative()
+            .tool_label(tr(if open {
+                "collapseTopicSidebar"
+            } else {
+                "expandTopicSidebar"
+            }));
+            if !open {
+                let mut badge = None;
+                for sibling in self
+                    .board
+                    .tasks(t.s("topic_id"))
+                    .filter(|s| s.s("id") != ch.id && s.s("race_state") != "inactive")
+                {
+                    if matches!(status(sibling), "waiting_for_approval" | "needs_input") {
+                        badge = Some(c.attention);
+                        break;
+                    }
+                    if unread(sibling) {
+                        badge = Some(c.info)
+                    }
+                }
+                toggle = toggle.when_some(badge, |v, tone| {
+                    v.child(
+                        div()
+                            .absolute()
+                            .top(px(5.))
+                            .right(px(5.))
+                            .rounded_full()
+                            .size(px(6.))
+                            .bg(tone),
+                    )
+                });
+            }
             let head = head.child(
                 row()
-                    .h(px(56.))
-                    .px(px(16.))
-                    .gap(px(16.))
-                    .child(left)
-                    .child(heading.w(px(track)).flex_none())
-                    .child(actions),
+                    .h(px(48.))
+                    .px(px(14.))
+                    .gap(px(8.))
+                    .child(toggle)
+                    .when(!open && !context.is_empty(), |v| {
+                        v.child(label(context, 12., c.muted).max_w(px((width * 0.24).min(220.))))
+                            .child(label("/", 12., c.muted))
+                    })
+                    .child(heading.flex_1())
+                    .child(actions)
+                    .child(close),
             );
             if self.race.is_some() {
                 return head;
             }
-            let sources = self.topic_source_line(topic, cx);
             let team = self.delegations(ch, cx);
             head.border_b_1()
                 .border_color(c.line)
-                .when_some(sources, |v, s| v.child(s.mx(px(16.)).mb(px(12.))))
                 .when_some(team, |v, team| v.child(team.mx(px(16.)).mb(px(12.))))
         } else {
+            let left = row()
+                .gap(px(8.))
+                .flex_1()
+                .child(close)
+                .child(label(context, 12., c.sub).flex_1());
             let sources = self.topic_source_line(topic, cx);
             let team = self.delegations(ch, cx);
             head.border_b_1()
@@ -1173,6 +1225,17 @@ impl Cala {
         }
         let event = m.event;
         if m.role == Role::User {
+            if !m.schedule_name.is_empty() {
+                body = body.child(
+                    row()
+                        .justify_end()
+                        .w_full()
+                        .mb(px(6.))
+                        .gap(px(4.))
+                        .child(icon("calendar-clock", 13., c.sub))
+                        .child(label(m.schedule_name.clone(), 12., c.sub)),
+                );
+            }
             let search = ch.find.hit().is_some_and(|id| m.contains(id)).then_some(ch);
             let ink = if parent {
                 Colors { text: c.sub, ..c }
@@ -1248,6 +1311,13 @@ impl Cala {
         }
         if m.role == Role::Plan {
             return body.child(self.plan_view(ch, m));
+        }
+        if m.role == Role::Subagents {
+            let side =
+                ch.full && !self.comparing() && self.split.is_none() && self.stage_width(w) >= 720.;
+            return body
+                .pb(px(22.))
+                .child(self.native_agents(ch, m, available, w, cx, side));
         }
         if m.role == Role::Children {
             return body.pb(px(22.)).child(self.children_view(ch, m, i, cx));
@@ -1342,10 +1412,9 @@ impl Cala {
     }
     fn session_tail(&self, ch: &Chat, w: &Window, cx: &Cx) -> Option<Div> {
         if ch.later {
-            let tail = row()
-                .w_full()
-                .justify_center()
-                .pb(px(if ch.full { 24. } else { 20. }));
+            // Reserve the jump button's hit area for both the busy and retry
+            // states. The retry control must stay clickable at the end.
+            let tail = row().w_full().justify_center().pb(px(56.));
             return Some(if let Some(error) = &ch.later_error {
                 let id = ch.id.clone();
                 tail.child(
@@ -1505,7 +1574,10 @@ impl Cala {
             .occlude()
             .overflow_hidden()
             .w(px(clip))
-            .when(ch.full && clip == width, |v| v.w_full())
+            .when(
+                ch.full && clip == width && self.session_rail_width() == 0.,
+                |v| v.w_full(),
+            )
             .when(!ch.full, |v| {
                 v.shadow_lg()
                     .rounded_tl(px(16.))
@@ -1582,15 +1654,33 @@ impl Cala {
                     .left(px(width)),
             )
         } else {
-            body = body
-                .child(self.timeline(ch, w, cx))
-                .when(ch.show_tools, |v| v.child(self.tools_view(w, cx)))
+            let inspector = self.native_pane_width(ch, w).and_then(|width| {
+                self.native_inspector(ch, width, w, cx)
+                    .map(|panel| (width, panel))
+            });
+            body = body.child(self.timeline(ch, w, cx));
+            if let Some((width, panel)) = inspector {
+                body = body.child(
+                    panel
+                        .w(px(width))
+                        .flex_none()
+                        .border_l_1()
+                        .border_color(c.seam),
+                )
+            } else if ch.show_tools {
+                body = body.child(self.tools_view(w, cx))
+            }
         }
         shell.child(content.child(body)).when(
             self.session_motion.as_ref().is_some_and(|s| s.closing()),
             |panel| panel.child(div().absolute().inset_0().occlude()),
         )
     }
+    fn native_pane_width(&self, ch: &Chat, w: &Window) -> Option<f32> {
+        (ch.full && self.split.is_none() && ch.related.inspecting())
+            .then(|| (self.stage_width(w) * 0.44).round())
+    }
+
     fn messages(&self, ch: &Chat, track: &HistoryTrack, w: &mut Window, cx: &mut Cx) -> Div {
         let id = ch.id.clone();
         // A list's bounds still describe its previous frame during expand/collapse.
@@ -1606,7 +1696,9 @@ impl Cala {
             self.session_width(false, w) - 1.
         } else {
             self.stage_width(w)
-                - if ch.show_tools {
+                - if let Some(width) = self.native_pane_width(ch, w) {
+                    width
+                } else if ch.show_tools {
                     self.session_tool_width(w)
                 } else {
                     0.
@@ -1735,6 +1827,61 @@ impl Cala {
         if ch.transcript.prompts.len() > 1 {
             reading = reading.child(self.turn_nav(ch, w, cx))
         }
+        let away = ch.away_from_latest();
+        let count = track.unread(&ch.transcript.rows, away && !ch.later);
+        if away {
+            let id = ch.id.clone();
+            let (glyph, mut caption) = if ch.latest == session::Latest::Loading {
+                ("loader-circle", tr("loading"))
+            } else if ch.latest == session::Latest::Retry {
+                ("rotate-cw", tr("retry"))
+            } else {
+                ("arrow-down", tr("botLatest"))
+            };
+            if count > 0 {
+                caption.push_str(&format!(
+                    " · {}",
+                    tr("botUnread").replace("{count}", &count.to_string())
+                ))
+            }
+            let c = self.colors;
+            let busy = session::active(self.board.task(&ch.id));
+            reading = reading.child(
+                row()
+                    .absolute()
+                    .bottom(px(12.))
+                    .left_0()
+                    .right_0()
+                    .justify_center()
+                    .child(
+                        action("session-latest", cx, move |a, w, cx| {
+                            a.jump_to_latest(id.clone(), w, cx)
+                        })
+                        .tool_label(caption)
+                        .h(px(32.))
+                        .min_w(px(32.))
+                        .justify_center()
+                        .gap(px(5.))
+                        .px(px(if busy || count > 0 { 11. } else { 6. }))
+                        .rounded_full()
+                        .shadow_md()
+                        .border_1()
+                        .border_color(c.seam)
+                        .bg(c.card.opacity(0.96))
+                        .hover(move |s| s.bg(c.card))
+                        .when(busy, |v| {
+                            v.child(div().size(px(6.)).rounded_full().bg(c.text))
+                        })
+                        .child(icon(glyph, 17., c.text))
+                        .when(count > 0, |v| {
+                            v.child(
+                                strong(count.to_string(), 12., c.text)
+                                    .font_features(tabular_numbers()),
+                            )
+                        }),
+                    ),
+            );
+        }
         reading
     }
 
@@ -1758,6 +1905,7 @@ impl Cala {
                     .clone()
                     .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
             )
+            .children(self.race_session_actions(ch, cx))
             .child(
                 row()
                     .w_full()
@@ -1774,6 +1922,24 @@ impl Cala {
 struct HistoryTrack {
     list: ListState,
     changed: std::rc::Rc<std::cell::Cell<bool>>,
+    last_seen: std::cell::Cell<Option<i64>>,
+}
+impl HistoryTrack {
+    // A streamed reply keeps the same id. Only count later user/assistant
+    // messages, never tool output or older pages inserted above the reader.
+    fn unread(&self, rows: &[Message], away: bool) -> usize {
+        let mut messages = rows
+            .iter()
+            .rev()
+            .filter(|m| matches!(m.role, Role::Agent | Role::User));
+        if !away || self.last_seen.get().is_none() {
+            self.last_seen.set(messages.next().map(|m| m.event));
+            return 0;
+        }
+        messages
+            .position(|m| Some(m.event) == self.last_seen.get())
+            .unwrap_or_default()
+    }
 }
 impl ScrollbarHandle for HistoryTrack {
     fn viewport_bounds(&self) -> Bounds<Pixels> {
@@ -1816,7 +1982,11 @@ impl Messages {
             Self {
                 owner: owner.downgrade(),
                 id: id.to_owned(),
-                track: HistoryTrack { list, changed },
+                track: HistoryTrack {
+                    list,
+                    changed,
+                    last_seen: Default::default(),
+                },
             }
         })
     }

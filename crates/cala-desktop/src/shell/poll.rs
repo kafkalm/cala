@@ -59,14 +59,11 @@ impl Cala {
             self.poll_software(w, cx)
         }
         self.poll_bot(tick, w, cx);
-        if tick.is_multiple_of(3)
-            && self.page == Page::Board
-            && w.is_window_active()
-            && (tick.is_multiple_of(30) || self.board.data.s("revision").is_empty())
-        {
+        if tick.is_multiple_of(5) && self.page == Page::Board && w.is_visible() {
             self.refresh_meter(w, cx);
         }
         if w.is_visible() {
+            self.poll_usage(w, cx);
             self.update_quota(false, w, cx)
         }
         if tick.is_multiple_of(if self.panel == Some(Panel::Resources) {

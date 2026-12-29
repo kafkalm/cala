@@ -1,0 +1,990 @@
+//! Fullscreen topic navigation shares the board tree and session directory.
+//! Keep its scroll, search and expansion local while moving between siblings.
+use super::*;
+
+#[derive(Default)]
+pub(crate) struct SessionRail {
+    topic: String,
+    current: String,
+    width: f32,
+    closed: bool,
+    tight: bool,
+    auto_closed: bool,
+    tree: Option<Stack>,
+    directory: Option<Directory>,
+    expanded: HashSet<String>,
+}
+
+impl SessionRail {
+    pub(crate) const MIN: f32 = 188.;
+    pub(crate) const MAX: f32 = 300.;
+
+    pub(crate) fn clamp_width(width: f32) -> f32 {
+        width.round().clamp(Self::MIN, Self::MAX)
+    }
+
+    fn layout(&mut self, full: bool, tight: bool, width: Option<f32>) {
+        // An explicit expansion in a tight workspace lasts until the next transition.
+        if self.tight != tight {
+            self.auto_closed = tight;
+            self.tight = tight;
+        }
+        self.width = if full && !self.auto_closed && !self.closed {
+            Self::clamp_width(width.unwrap_or(240.))
+        } else {
+            0.
+        };
+    }
+
+    fn toggle(&mut self) {
+        self.closed = self.width > 0.;
+        self.auto_closed = false;
+    }
+
+    fn rebuild_tree(&mut self, board: &Board) {
+        let topic = board.topic(&self.topic);
+        let s = self.tree.get_or_insert_with(|| Stack {
+            rows: Vec::new(),
+            hovered: false,
+            list: ListState::new(0, ListAlignment::Top, px(120.)),
+        });
+        let held = if s.held() { &s.rows[..] } else { &[] };
+        let rows = Plan::make(board, topic, &self.expanded, held).rows;
+        if s.rows != rows {
+            let prefix = s.rows.iter().zip(&rows).take_while(|(a, b)| a == b).count();
+            s.list.splice(prefix..s.rows.len(), rows.len() - prefix);
+            s.rows = rows;
+        }
+        s.list.remeasure();
+    }
+
+    pub(super) fn refresh(&mut self, board: &Board, cx: &App) {
+        if self.topic.is_empty() {
+            return;
+        }
+        self.rebuild_tree(board);
+        if let Some(d) = &mut self.directory {
+            d.index(board);
+            d.filter(&d.field.read(cx).value(), Some(&self.current));
+        }
+    }
+
+    fn reveal(&mut self, board: &Board) {
+        let topic = board.topic(&self.topic);
+        let host = owner(&self.topic);
+        let mut ancestor = parent(board.task(&self.current));
+        let mut opened = false;
+        while !ancestor.is_empty() {
+            let id = forms::qualified(&host, &ancestor);
+            if !self.expanded.insert(id.clone()) {
+                break;
+            }
+            opened = true;
+            ancestor = parent(board.task(&id));
+        }
+        if opened || self.tree.is_none() {
+            self.rebuild_tree(board);
+        }
+        if let Some(tree) = &self.tree
+            && let Some(index) = tree.rows.iter().position(|row| {
+                row.key == self.current
+                    || row.round.is_some_and(|i| {
+                        board
+                            .round(topic, &topic["races"][i])
+                            .groups
+                            .iter()
+                            .any(|g| g.members().any(|t| t.s("id") == self.current))
+                    })
+            })
+        {
+            tree.list.scroll_to_reveal_item(index);
+        }
+    }
+}
+
+impl Cala {
+    pub(crate) fn empty_topic_visible(&self) -> bool {
+        self.chat.is_none() && !self.rail.topic.is_empty() && self.rail.current.is_empty()
+    }
+
+    pub(crate) fn clear_topic_rail(&mut self) {
+        self.rail = SessionRail {
+            closed: self.rail.closed,
+            ..Default::default()
+        };
+    }
+
+    pub(crate) fn open_empty_topic(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.close_chat(cx);
+        self.dismiss(w, cx);
+        self.clear_topic_rail();
+        self.rail.topic = id.to_owned();
+        self.focus.focus(w, cx);
+        cx.notify()
+    }
+
+    pub(crate) fn close_topic_rail(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.empty_topic_visible() {
+            self.clear_topic_rail();
+            self.focus.focus(w, cx);
+            cx.notify()
+        } else {
+            self.release_child(cx);
+            if let Some(ch) = &mut self.chat {
+                ch.related.path.clear()
+            }
+            self.leave_session(w, cx);
+        }
+    }
+
+    pub(crate) fn empty_topic_view(&self, cx: &Cx) -> Div {
+        let id = self.rail.topic.clone();
+        let topic = self.board.topic(&id);
+        let c = self.colors;
+        col()
+            .size_full()
+            .pl(px(self.session_rail_width()))
+            .bg(c.surface)
+            .items_center()
+            .justify_center()
+            .gap(px(14.))
+            .child(
+                strong(title(topic).to_owned(), 16., c.text)
+                    .max_w(px(360.))
+                    .text_center(),
+            )
+            .child(button(
+                "empty-topic-add",
+                tr("addTask"),
+                true,
+                c,
+                cx,
+                move |a, w, cx| a.add_task(&id, w, cx),
+            ))
+    }
+
+    pub(super) fn refresh_topic_rail(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.rail.topic.is_empty() {
+            return;
+        }
+        let topic = self.board.topic(&self.rail.topic);
+        if topic.is_null() || topic.s("status") == "archived" {
+            self.close_chat(cx);
+            self.clear_topic_rail();
+        } else if self.empty_topic_visible()
+            || (!self.rail.current.is_empty() && self.board.task(&self.rail.current).is_null())
+        {
+            let id = self.rail.topic.clone();
+            if self.board.topic_session(topic).is_some() || !self.empty_topic_visible() {
+                self.open_topic_fullscreen(&id, w, cx)
+            }
+        }
+        self.rail.refresh(&self.board, cx)
+    }
+
+    pub(crate) fn after_session_delete(&mut self, ids: &[String], w: &mut Window, cx: &mut Cx) {
+        if self.main_chat().is_some_and(|ch| ids.contains(&ch.id)) {
+            let ch = self.main_chat().unwrap();
+            let topic_id = self.board.task(&ch.id).s("topic_id").to_string();
+            let next = ch.full.then(|| {
+                self.board
+                    .remaining_session(self.board.topic(&topic_id), ids)
+                    .map(|t| t.s("id").to_owned())
+            });
+            self.close_chat(cx);
+            match next {
+                Some(Some(target)) => self.open_race_chat(&target, w, cx),
+                Some(None) => self.open_empty_topic(&topic_id, w, cx),
+                None => self.clear_topic_rail(),
+            }
+        } else if self.child_chat().is_some_and(|ch| ids.contains(&ch.id)) {
+            self.close_child(w, cx)
+        }
+        if let Some(ch) = self.chat.as_mut() {
+            ch.related.path.retain(|id| !ids.contains(id))
+        }
+        for id in ids {
+            self.expanded.remove(id);
+            self.side_questions.remove(id);
+            self.prefs.reading.remove(id);
+            self.prefs.tabs.remove(id);
+            self.prefs.active_file.remove(id);
+            self.prefs.unknown.remove(id);
+        }
+        self.prefs.queue.retain(|m| !ids.contains(&m.task));
+        self.prefs.save();
+        cx.notify()
+    }
+
+    pub(crate) fn session_rail_width(&self) -> f32 {
+        self.rail.width
+    }
+
+    pub(crate) fn toggle_session_rail(&mut self, cx: &mut Cx) {
+        self.rail.toggle();
+        cx.notify()
+    }
+
+    pub(crate) fn sync_session_rail(&mut self, w: &mut Window, cx: &mut Cx) {
+        let empty = self.empty_topic_visible();
+        let full = self.page == Page::Board
+            && (empty || self.main_chat().is_some_and(|ch| ch.full))
+            && !self.full_bot();
+        let active = full && !self.comparing();
+        let width = self.workspace_width(w);
+        let inspecting = self.chat.as_ref().is_some_and(|ch| ch.related.inspecting());
+        let enabled = active
+            && !inspecting
+            && self.split.is_none()
+            && width >= 1000.
+            && self.prefs.topic_explorer_open.unwrap_or(true);
+        self.sync_default_explorer(enabled, w, cx);
+        let tools = self
+            .chat
+            .as_ref()
+            .is_some_and(|ch| ch.show_tools && !ch.tools.tabs.is_empty());
+        let tight = (tools || self.split.is_some() || inspecting) && width < 1140.;
+        let previous = self.rail.width;
+        self.rail.layout(active, tight, self.prefs.topic_rail_width);
+        if previous != self.rail.width {
+            if let Some(ch) = self.main_chat() {
+                ch.list.remeasure()
+            }
+            if let Some(ch) = self.child_chat() {
+                ch.list.remeasure()
+            }
+            self.chat_layer.update(cx, |_, cx| cx.notify());
+        }
+        if !full {
+            if !self.rail.topic.is_empty() {
+                self.clear_topic_rail();
+            }
+            return;
+        }
+        if empty {
+            self.rail.width = SessionRail::clamp_width(self.prefs.topic_rail_width.unwrap_or(240.));
+            return;
+        }
+        if !active {
+            return;
+        }
+        let id = &self.main_chat().unwrap().id;
+        let topic = self.board.task(id).s("topic_id");
+        if self.rail.current != *id || topic != self.rail.topic {
+            let id = id.clone();
+            if self.rail.topic != topic {
+                self.rail.topic = topic.into();
+                self.rail.tree = None;
+                self.rail.directory = None;
+                self.rail.expanded.clear();
+            }
+            self.rail.current = id;
+            self.rail.reveal(&self.board);
+        }
+        if self.board.tasks(&self.rail.topic).nth(6).is_some() {
+            if self.rail.directory.is_none() {
+                let field = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
+                cx.subscribe_in(&field, w, |a, input, event, _, cx| {
+                    if matches!(event, InputEvent::Change)
+                        && let Some(d) = a.rail.directory.as_mut().filter(|d| d.field == *input)
+                    {
+                        d.filter(&input.read(cx).value(), None);
+                        cx.notify()
+                    }
+                })
+                .detach();
+                self.rail.directory =
+                    Some(Directory::new(self.rail.topic.clone(), field, &self.board));
+            }
+        } else {
+            self.rail.directory = None
+        }
+    }
+
+    fn rail_expand(&mut self, key: &str, cx: &mut Cx) {
+        if !self.rail.expanded.remove(key) {
+            self.rail.expanded.insert(key.to_string());
+        }
+        self.rail.rebuild_tree(&self.board);
+        cx.notify()
+    }
+
+    pub(crate) fn clear_rail_search(&self, w: &mut Window, cx: &mut Cx) -> bool {
+        let Some(d) = &self.rail.directory else {
+            return false;
+        };
+        let field = d.field.read(cx);
+        if self.rail.width == 0.
+            || !field.focus_handle(cx).is_focused(w)
+            || field.is_composing()
+            || field.value().is_empty()
+        {
+            return false;
+        }
+        d.field.update(cx, |input, cx| input.set_value("", w, cx));
+        true
+    }
+
+    fn rail_search(&self, d: &Directory, w: &Window, cx: &Cx) -> Div {
+        let c = self.colors;
+        let selected = d.field.focus_handle(cx).is_focused(w);
+        col()
+            .flex_none()
+            .px(px(8.))
+            .pt(px(8.))
+            .border_b_1()
+            .border_color(c.line)
+            .pb(px(6.))
+            .gap(px(5.))
+            .child(
+                row()
+                    .h(px(28.))
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .bg(c.weak)
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(if selected { c.accent } else { c.seam })
+                    .child(icon("search", 13., c.sub))
+                    .child(
+                        Input::new(&d.field)
+                            .flex_1()
+                            .appearance(false)
+                            .focus_bordered(false)
+                            .text_size(px(12.))
+                            .bordered(false)
+                            .cleanable(true),
+                    ),
+            )
+            .child(
+                row().gap(px(2.)).children(
+                    ["all", "sessionsAttention", "sessionsWorking"]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, k)| {
+                            let active = i == d.filter;
+                            let tone = if active { c.accent } else { c.sub };
+                            action(k, cx, move |a, _, cx| {
+                                if let Some(d) = a.rail.directory.as_mut() {
+                                    d.filter = i;
+                                    d.filter(&d.field.read(cx).value(), None);
+                                    cx.notify()
+                                }
+                            })
+                            .flex_1()
+                            .min_w_0()
+                            .h(px(24.))
+                            .rounded(px(6.))
+                            .justify_center()
+                            .gap(px(3.))
+                            .when(active, |v| v.bg(c.selected))
+                            .hover(move |v| v.bg(c.selected))
+                            .child(label(tr(k), 11., tone))
+                            .child(label(d.counts[i].to_string(), 11., tone).flex_none())
+                        }),
+                ),
+            )
+    }
+
+    fn rail_task(&self, t: &Value, context: Option<&str>, entry: Option<usize>, cx: &Cx) -> Div {
+        let c = self.colors;
+        let id = t.s("id");
+        let current = id == self.rail.current;
+        let attention = rank(t) < 2;
+        let (glyph, description, tone) = cards::task_style(t, c);
+        let topic = self.board.topic(&self.rail.topic);
+        let name = session_heading(t, topic, entry);
+        let session = &t["session"];
+        let config = cards::config(t);
+        let agent = first(config.s("agent"), session.s("agent"));
+        let info = if let Some(context) = context.filter(|s| !s.is_empty()) {
+            context.to_owned()
+        } else if attention {
+            first(t["attention"].s("title"), &description).to_owned()
+        } else if status(t) == "running"
+            && let preview = cards::task_summary(t)
+            && !preview.is_empty()
+        {
+            preview
+        } else {
+            let model = match config.s("model") {
+                "" | "default" => agent_name(agent),
+                name => name,
+            };
+            let effort = cards::effort_label(config);
+            if effort.is_empty() {
+                model.to_owned()
+            } else {
+                format!("{model} · {effort}")
+            }
+        };
+        let target = id.to_string();
+        let menu = id.to_string();
+        let item = action(format!("rail-session-{id}"), cx, move |a, w, cx| {
+            if a.rail.current != target {
+                a.open_race_chat(&target, w, cx)
+            }
+        })
+        .min_w_0()
+        .flex_1()
+        .h_full()
+        .px(px(8.))
+        .gap(px(5.))
+        .aria_label(name.clone())
+        .child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
+                .child(
+                    row()
+                        .gap(px(6.))
+                        .when_some(entry, |v, i| {
+                            v.child(
+                                strong(race::letter(i), 11., tone)
+                                    .min_w(px(13.))
+                                    .text_center(),
+                            )
+                        })
+                        .when(entry.is_none(), |v| {
+                            v.child(icon(
+                                if t.yes("orchestrate") {
+                                    "users-round"
+                                } else {
+                                    glyph
+                                },
+                                13.,
+                                tone,
+                            ))
+                        })
+                        .child(
+                            label(name, 12.5, c.text)
+                                .flex_1()
+                                .min_w_0()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .when(unread(t), |v| {
+                            v.child(div().size(px(6.)).flex_none().rounded_full().bg(c.info))
+                        }),
+                )
+                .child(
+                    row()
+                        .pl(px(19.))
+                        .gap(px(4.))
+                        .when(!attention, |v| v.child(icon(agent_icon(agent), 12., c.sub)))
+                        .child(
+                            label(info, 11., if attention { tone } else { c.sub })
+                                .flex_1()
+                                .min_w_0(),
+                        )
+                        .when(attention, |v| v.child(icon("arrow-right", 11., tone))),
+                ),
+        );
+        row()
+            .h(px(50.))
+            .relative()
+            .w_full()
+            .rounded(px(8.))
+            .group("rail-row")
+            .hover(move |s| s.bg(c.weak))
+            .when(attention, |v| v.bg(tone.opacity(0.07)))
+            .when(current, |v| {
+                v.bg(if c.dark { rgb(0x24252c).into() } else { c.card })
+                    .border_1()
+                    .border_color(c.line)
+                    .shadow_xs()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(8.))
+                            .border_l(px(2.5))
+                            .border_color(c.accent),
+                    )
+            })
+            .child(self.task_context(item, t, cx))
+            .child(
+                trigger(format!("rail-actions-{id}"), cx, move |a, w, cx| {
+                    a.show(Panel::Task(menu.clone()), w, cx)
+                })
+                .tool_label(tr("sessionActions"))
+                .size(px(22.))
+                .mr(px(4.))
+                .rounded(px(5.))
+                .justify_center()
+                .hover(move |s| s.bg(c.seam))
+                .opacity(0.)
+                .group_hover("rail-row", |s| s.opacity(1.))
+                .focus(|s| s.opacity(1.))
+                .child(icon("ellipsis", 14., c.sub)),
+            )
+    }
+
+    fn rail_round(&self, row_data: &Row, i: usize, cx: &Cx) -> Div {
+        let c = self.colors;
+        let topic = self.board.topic(&self.rail.topic);
+        let record = &topic["races"][i];
+        let round = self.board.round(topic, record);
+        let active = round
+            .groups
+            .iter()
+            .position(|g| g.members().any(|t| t.s("id") == self.rail.current));
+        let label_key = if record.s("kind") == "worker" {
+            "workerRace"
+        } else {
+            "race"
+        };
+        let mut block = col().gap(px(3.)).w_full();
+        if round.decided {
+            let key = row_data.key.clone();
+            let open = self.rail.expanded.contains(&key);
+            if let Some(index) = round.continuation {
+                block =
+                    block.child(self.rail_task(round.groups[index].root, None, Some(index), cx));
+            }
+            let picked = record["roots"]
+                .items()
+                .iter()
+                .position(|v| v.as_str() == Some(record.s("decision")));
+            let decision = picked.map_or_else(
+                || tr("noSelection"),
+                |i| format!("{} {}", tr("selected"), race::letter(i)),
+            );
+            block = block.child(
+                action(format!("rail-history-{key}"), cx, move |a, _, cx| {
+                    a.rail_expand(&key, cx)
+                })
+                .h(px(28.))
+                .px(px(8.))
+                .rounded(px(6.))
+                .gap(px(5.))
+                .hover(move |s| s.bg(c.selected))
+                .child(icon("trophy", 12., c.sub))
+                .child(label(tr(label_key), 11., c.sub).flex_1())
+                .child(label(decision, 11., c.sub))
+                .child(icon(
+                    if open {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    13.,
+                    c.sub,
+                )),
+            );
+            if !open {
+                return block;
+            }
+        } else if let Some(target) = round.groups.get(active.unwrap_or(0)) {
+            let key = target.root.s("id").to_owned();
+            let done = round.groups.iter().filter(|g| g.complete()).count();
+            let total = round.groups.len();
+            let tone = if round.needs_decision {
+                c.attention
+            } else {
+                c.sub
+            };
+            let checks = key.clone();
+            block = block
+                .px(px(6.))
+                .py(px(5.))
+                .rounded(px(9.))
+                .border_1()
+                .border_color(c.seam)
+                .child(
+                    row()
+                        .gap(px(5.))
+                        .h(px(24.))
+                        .child(icon("trophy", 13., tone))
+                        .child(strong(tr(label_key), 12., c.text).flex_1())
+                        .child(label(format!("{done}/{total}"), 11., tone))
+                        .child(
+                            action(format!("rail-compare-{key}"), cx, move |a, w, cx| {
+                                a.open_race_compare(&key, w, cx)
+                            })
+                            .px(px(5.))
+                            .h(px(22.))
+                            .rounded(px(6.))
+                            .hover(move |s| s.bg(c.selected))
+                            .child(label(
+                                tr("compareRace"),
+                                11.,
+                                c.info,
+                            )),
+                        ),
+                );
+            if let Some(plan) = &round.acceptance {
+                let passed = round
+                    .groups
+                    .iter()
+                    .filter(|g| race::check_state(plan, g.root.s("id")) == "passed")
+                    .count();
+                block = block.child(
+                    action(format!("rail-checks-{checks}"), cx, move |a, w, cx| {
+                        a.open_race_checks(&checks, w, cx)
+                    })
+                    .h(px(23.))
+                    .rounded(px(5.))
+                    .gap(px(6.))
+                    .px(px(7.))
+                    .bg(c.weak)
+                    .child(icon("list-checks", 12., c.sub))
+                    .child(label(
+                        format!("{} · {passed}/{total}", tr("acceptance")),
+                        11.,
+                        c.sub,
+                    ))
+                    .child(icon("chevron-right", 12., c.sub)),
+                );
+            }
+        }
+        for (index, g) in round.groups.iter().enumerate() {
+            if round.decided && round.continuation == Some(index) {
+                continue;
+            }
+            block =
+                block.child(self.rail_task(g.attention().unwrap_or(g.root), None, Some(index), cx));
+        }
+        block
+    }
+
+    fn rail_item(&self, i: usize, filtered: bool, cx: &Cx) -> Div {
+        if filtered {
+            let Some(d) = &self.rail.directory else {
+                return div();
+            };
+            let Some(row) = d.shown.get(i).and_then(|index| d.rows.get(*index)) else {
+                return div();
+            };
+            return self
+                .rail_task(self.board.task(&row.id), Some(&row.context), None, cx)
+                .mb(px(4.));
+        }
+        let Some(r) = self.rail.tree.as_ref().and_then(|s| s.rows.get(i)) else {
+            return div();
+        };
+        let c = self.colors;
+        let mut unit = col().pb(px(4.)).pl(px(13. * r.depth.min(4) as f32));
+        if let Some(k) = r.round {
+            return unit.child(self.rail_round(r, k, cx));
+        }
+        unit = unit.child(self.rail_task(self.board.task(&r.key), None, None, cx));
+        if r.has_children {
+            let key = r.key.clone();
+            let expanded = self.rail.expanded.contains(&key);
+            unit = unit.child(
+                action(format!("rail-children-{key}"), cx, move |a, _, cx| {
+                    a.rail_expand(&key, cx)
+                })
+                .ml(px(18.))
+                .gap(px(5.))
+                .rounded(px(6.))
+                .px(px(8.))
+                .h(px(26.))
+                .hover(move |s| s.bg(c.selected))
+                .child(icon("users-round", 13., c.sub))
+                .child(label(tr("subSessions"), 11., c.sub))
+                .when(r.count > 0, |v| {
+                    v.child(label(format!("{}/{}", r.done, r.count), 11., c.sub))
+                })
+                .child(spacer())
+                .child(icon(
+                    if expanded {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    13.,
+                    c.sub,
+                )),
+            );
+            if !expanded && let Some(target) = r.pending.clone() {
+                let task = self.board.task(&target);
+                unit = unit.child(
+                    action(format!("rail-pending-{target}"), cx, move |a, w, cx| {
+                        a.open_session(&target, true, w, cx)
+                    })
+                    .ml(px(18.))
+                    .gap(px(5.))
+                    .rounded(px(6.))
+                    .px(px(8.))
+                    .h(px(24.))
+                    .bg(c.attention.opacity(0.1))
+                    .child(icon("diamond", 12., c.attention))
+                    .child(
+                        label(
+                            first(task["attention"].s("title"), title(task)).to_string(),
+                            11.,
+                            c.attention,
+                        )
+                        .flex_1(),
+                    )
+                    .child(icon("arrow-right", 12., c.attention)),
+                );
+            }
+        }
+        unit
+    }
+
+    pub(crate) fn session_rail(&self, w: &mut Window, cx: &mut Cx) -> Div {
+        let c = self.colors;
+        let rail = &self.rail;
+        let topic = self.board.topic(&rail.topic);
+        let project = self.board.project(topic.s("project_id"));
+        let (tasks, show_progress) = self.board.card_tasks(topic);
+        let schedules = tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
+        let add = rail.topic.clone();
+        let menu = rail.topic.clone();
+        let bar = row()
+            .pl(px(8.))
+            .pr(px(6.))
+            .gap(px(3.))
+            .h(px(48.))
+            .border_b_1()
+            .border_color(c.line)
+            .flex_none()
+            .child(
+                tool("rail-back", "arrow-left", c, cx, |a, w, cx| {
+                    a.close_topic_rail(w, cx)
+                })
+                .tool_label(tr("backToBoard")),
+            )
+            .child(row().flex_1().min_w_0().when(!project.is_null(), |v| {
+                v.child(
+                    row()
+                        .px(px(7.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .gap(px(5.))
+                        .min_w_0()
+                        .bg(c.selected.opacity(0.72))
+                        .when(project.s("icon").is_empty(), |v| {
+                            v.child(icon("folder", 13., c.sub))
+                        })
+                        .when(!project.s("icon").is_empty(), |v| {
+                            v.child(label(project.s("icon").to_string(), 12., c.sub).flex_none())
+                        })
+                        .child(
+                            label(self.project_label(project), 12., c.sub)
+                                .line_height(px(15.))
+                                .font_weight(FontWeight::MEDIUM),
+                        ),
+                )
+            }))
+            .when(schedules > 0, |v| {
+                v.child(self.schedule_button(&rail.topic, true, schedules, cx))
+            })
+            .child(
+                tool_sized("rail-add", "plus", 15., c, cx, move |a, w, cx| {
+                    a.add_task(&add, w, cx)
+                })
+                .size(px(26.))
+                .tool_label(tr("addTask")),
+            )
+            .child(
+                trigger("rail-menu", cx, move |a, w, cx| {
+                    a.show(Panel::Topic(menu.clone()), w, cx)
+                })
+                .tool_label(tr("topicActions"))
+                .size(px(26.))
+                .rounded(px(7.))
+                .justify_center()
+                .hover(move |s| s.bg(c.selected))
+                .child(icon("ellipsis", 15., c.sub)),
+            );
+        let mut header = col()
+            .flex_none()
+            .pt(px(10.))
+            .px(px(10.))
+            .pb(px(8.))
+            .gap(px(7.))
+            .border_b_1()
+            .border_color(c.line)
+            .child(
+                row()
+                    .gap(px(5.))
+                    .child(
+                        selectable_label("rail-title", title(topic).to_string(), 14., c.text)
+                            .flex_1()
+                            .min_w_0()
+                            .line_height(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .when(show_progress, |v| {
+                        let done = tasks.iter().filter(|t| status(t) == "completed").count();
+                        v.child(
+                            row()
+                                .gap(px(3.))
+                                .flex_none()
+                                .child(icon("list-checks", 12., c.sub))
+                                .child(label(format!("{done}/{}", tasks.len()), 11., c.sub)),
+                        )
+                    }),
+            );
+        let git = &topic["git"];
+        let sources = self.topic_source_line(topic, cx);
+        if !matches!(git.s("state"), "" | "checking") || sources.is_some() {
+            let mut strip = col().items_start().gap(px(6.)).overflow_hidden();
+            if !matches!(git.s("state"), "" | "checking") {
+                let text = navigation::git_detail(git);
+                let target = tasks
+                    .iter()
+                    .find(|t| status(t) == "completed")
+                    .map(|t| t.s("id").to_owned());
+                let tone = match git.s("state") {
+                    "merged" => c.done,
+
+                    _ => c.sub,
+                };
+                let detail = label(text, 12., tone)
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::MEDIUM);
+                strip = if let Some(id) = target {
+                    strip.child(
+                        trigger("rail-git", cx, move |a, w, cx| {
+                            a.show(Panel::Git(id.clone()), w, cx)
+                        })
+                        .rounded(px(6.))
+                        .px(px(7.))
+                        .h(px(20.))
+                        .gap(px(3.))
+                        .min_w_0()
+                        .bg(tone.opacity(0.10))
+                        .hover(move |s| s.bg(c.selected))
+                        .child(detail)
+                        .child(icon("chevron-down", 11., c.sub)),
+                    )
+                } else {
+                    strip.child(detail)
+                };
+            }
+            header = header.child(strip.children(sources));
+        }
+        let filtered = rail
+            .directory
+            .as_ref()
+            .filter(|d| d.filter != 0 || !d.field.read(cx).value().trim().is_empty());
+        let list_state = filtered
+            .map(|d| &d.list)
+            .or_else(|| rail.tree.as_ref().map(|s| &s.list));
+        let filtering = filtered.is_some();
+        let mut content = col().relative().flex_1().min_h_0().p(px(8.));
+        if filtered.is_some_and(|d| d.shown.is_empty()) {
+            content = content
+                .items_center()
+                .pt(px(24.))
+                .child(label(tr("noResults"), 12., c.sub));
+        } else if let Some(state) = list_state {
+            content = content
+                .child(
+                    list(
+                        state.clone(),
+                        cx.processor(move |a, i: usize, _, cx| {
+                            a.rail_item(i, filtering, cx)
+                                .w(px(a.session_rail_width() - 16.))
+                                .into_any_element()
+                        }),
+                    )
+                    .flex_1()
+                    .w_full(),
+                )
+                .vertical_scrollbar(state);
+        }
+        let device = &topic["device"];
+        let muted = if device.s("state") == "offline" {
+            c.red
+        } else {
+            c.sub
+        };
+        let footer =
+            row()
+                .h(px(36.))
+                .flex_none()
+                .border_t_1()
+                .border_color(c.line)
+                .px(px(12.))
+                .gap(px(9.))
+                .child(row().flex_1().min_w_0().gap(px(4.)).when(
+                    !device.s("name").is_empty(),
+                    |v| {
+                        v.child(icon("monitor", 12., muted))
+                            .child(label(device.s("name").to_string(), 11., muted).flex_1())
+                    },
+                ))
+                .when_some(topic["timing"]["elapsed_ms"].as_i64(), |v, n| {
+                    v.child(
+                        row()
+                            .gap(px(4.))
+                            .child(icon("clock", 12., c.sub))
+                            .child(label(duration(n), 11., c.sub)),
+                    )
+                })
+                .when_some(topic["usage"]["total_tokens"].as_i64(), |v, n| {
+                    v.child(
+                        row()
+                            .gap(px(4.))
+                            .child(icon("coins", 12., c.sub))
+                            .child(label(extensions::compact(n), 11., c.sub)),
+                    )
+                });
+        col()
+            .absolute()
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .w(px(rail.width))
+            .occlude()
+            .bg(c.panel)
+            .child(bar)
+            .child(header)
+            .when_some(rail.directory.as_ref(), |v, d| {
+                v.child(self.rail_search(d, w, cx))
+            })
+            .child(
+                content
+                    .id("rail-scroll")
+                    .on_hover(cx.listener(|a, on: &bool, _, cx| {
+                        if let Some(tree) = a.rail.tree.as_mut() {
+                            tree.hovered = *on;
+                            if !tree.held() {
+                                a.rail.rebuild_tree(&a.board);
+                                cx.notify()
+                            }
+                        }
+                    })),
+            )
+            .child(footer)
+            .child(
+                self.splitter(tools::Resize::Rail, w, cx)
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0(),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionRail;
+    #[test]
+    fn explicit_visibility_overrides_tight_layout_and_survives_session_changes() {
+        let mut rail = SessionRail::default();
+        rail.layout(true, false, None);
+        assert_eq!(rail.width, 240.);
+        rail.layout(true, true, None);
+        assert_eq!(rail.width, 0.);
+        rail.toggle();
+        rail.layout(true, true, Some(165.));
+        assert_eq!(rail.width, 188.);
+        rail.toggle();
+        rail.layout(true, false, None);
+        assert_eq!(rail.width, 0.);
+        rail.toggle();
+        rail.layout(true, false, Some(380.));
+        assert_eq!(rail.width, 300.);
+        rail.layout(false, false, None);
+        assert_eq!(rail.width, 0.);
+    }
+}

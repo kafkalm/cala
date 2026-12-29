@@ -42,7 +42,13 @@ fn merge_catalogs(providers: &[Value], results: &[Value]) -> Value {
             }
         }
     }
-    json!({"models":models,"error":errors.join("\n")})
+    let api_catalogs = providers
+        .iter()
+        .zip(results)
+        .filter(|(p, _)| p.s("kind") == "api")
+        .map(|(p, v)| (p.s("id").to_owned(), v.clone()))
+        .collect::<serde_json::Map<_, _>>();
+    json!({"models":models,"error":errors.join("\n"),"api_catalogs":api_catalogs})
 }
 fn compatible(offer: &Value, selection: &Value) -> bool {
     let level = selection.s("reasoning_effort");
@@ -57,6 +63,39 @@ fn compatible(offer: &Value, selection: &Value) -> bool {
                 .items()
                 .iter()
                 .any(|v| tier == "default" || v.s("id") == tier || v == tier))
+}
+// A provider can be selected before its catalog has loaded. Only retain
+// settings supported by one and the same offer on the destination.
+fn switch_source(choice: &Value, model: &Value, key: &str) -> Value {
+    let mut next = choice.clone();
+    next["provider_id"] = json!(key);
+    let offers = model["offers"]
+        .items()
+        .iter()
+        .filter(|o| o.s("provider") == key && !choice.s("model").is_empty());
+    let mut effort = choice.clone();
+    effort["service_tier"] = Value::Null;
+    let keep = offers.clone().any(|o| compatible(o, &effort));
+    if !keep {
+        next["reasoning_effort"] = Value::Null;
+    }
+    let mut candidates = offers.filter(|o| !keep || compatible(o, &effort));
+    let matched = candidates.clone().find(|o| compatible(o, &next));
+    if matched.is_none() {
+        next["service_tier"] = Value::Null;
+    }
+    next["model"] = matched
+        .or_else(|| candidates.next())
+        .map_or(Value::Null, |o| o["model"].clone());
+    next
+}
+fn picker_catalog(data: &Value, choice: &Value) -> Value {
+    let api = &data["api_catalogs"][choice.s("provider_id")];
+    if api.is_object() {
+        api.clone()
+    } else {
+        data.clone()
+    }
 }
 fn match_model<'a>(catalog: &'a Value, choice: &Value) -> &'a Value {
     let id = choice.s("model");
@@ -146,7 +185,8 @@ impl Cala {
                 }
                 if let Ok(data) = res {
                     if a.form.kind == Kind::DefaultModel && a.form.target == agent {
-                        a.queries.insert("models".into(), data.clone());
+                        let visible = picker_catalog(&data, &a.form.choices[0]);
+                        a.queries.insert("models".into(), visible);
                         a.center_model(0, w, cx)
                     }
                     a.queries.insert(key, data);
@@ -174,16 +214,21 @@ impl Cala {
     fn edit_default(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
         let models = self.data(&format!("catalog-{id}")).clone();
         let mut choice = self.default_choice(id);
-        if !choice.s("model").is_empty() {
+        let providers = self.providers_for(id);
+        let custom_route = providers
+            .iter()
+            .any(|p| p.s("kind") == "api" && p.s("id") == choice.s("provider_id"));
+        if !custom_route && !choice.s("model").is_empty() {
             let model = match_model(&models, &choice);
             if !model.is_null() {
                 choice["model"] = model["id"].clone()
             }
         }
-        self.queries.insert("models".into(), models);
+        self.queries
+            .insert("models".into(), picker_catalog(&models, &choice));
         self.queries.insert(
             "agent-providers".into(),
-            json!({"providers":self.providers_for(id)}),
+            json!({"providers":providers.iter().filter(|p|!custom_route||p.s("id")==choice.s("provider_id")).collect::<Vec<_>>()}),
         );
         self.form = Default::default();
         self.form.kind = Kind::DefaultModel;
@@ -227,7 +272,7 @@ impl Cala {
             {
                 ("DELETE", format!("{base}/defaults"), Value::Null)
             } else {
-                if !model.is_null() {
+                if !choice.s("model").is_empty() && provider == native && !model.is_null() {
                     let Some(offer) = model["offers"]
                         .items()
                         .iter()
@@ -392,7 +437,7 @@ impl Cala {
                 active.truncate(1)
             }
             let status = if primary.is_some() {
-                choice.s("model").to_owned()
+                first(choice.s("model"), &tr("defaultModel")).to_owned()
             } else if active.is_empty() {
                 tr(if catalog.is_null() {
                     "loadingModels"
@@ -496,8 +541,7 @@ impl Cala {
                 .child(toggle(auto, c)),
             )
         }
-        let mut seen = HashSet::new();
-        let mut apis = vec![];
+        let apis = self.providers_for(id);
         let accounts = model["offers"]
             .items()
             .iter()
@@ -505,29 +549,21 @@ impl Cala {
             .map(|o| o.s("name"))
             .collect::<Vec<_>>()
             .join(" · ");
-        for offer in model["offers"]
-            .items()
-            .iter()
-            .filter(|o| compatible(o, &choice))
-        {
-            let key = offer.s("provider");
-            if !seen.insert(key) {
-                continue;
-            }
-            let mut value = choice.clone();
-            value["provider_id"] = json!(key);
-            if !choice.s("model").is_empty() || offer.yes("api") {
-                value["model"] = offer["model"].clone()
-            }
-            let name = if offer.yes("api") {
-                apis.push(offer);
-                format!("{} · API", offer.s("name"))
+        for source in &apis {
+            let key = source.s("id");
+            let value = switch_source(&choice, model, key);
+            let api = source.s("kind") == "api";
+            let name = if api {
+                format!("{} · API", source.s("name"))
             } else {
                 source_name(pool)
             };
+            let selected = primary == key;
             card = card.child(
                 action(format!("select-{key}"), cx, move |a, w, cx| {
-                    a.save_default(value.clone(), false, w, cx)
+                    if !selected {
+                        a.save_default(value.clone(), false, w, cx)
+                    }
                 })
                 .h(px(37.))
                 .flex_none()
@@ -550,30 +586,26 @@ impl Cala {
                         .font_weight(FontWeight::MEDIUM)
                         .flex_1(),
                 )
-                .when(!offer.yes("api"), |s| {
+                .when(!api, |s| {
                     s.child(label(accounts.clone(), 12., c.sub).max_w(relative(0.48)))
                 }),
             )
         }
-        if seen.is_empty() {
-            card = card.child(
-                label(
-                    tr(if catalog.is_null() {
-                        "loadingModels"
-                    } else {
-                        "unavailable"
-                    }),
-                    13.,
-                    c.sub,
-                )
-                .p(px(12.)),
-            )
-        }
+        let apis = apis
+            .iter()
+            .filter(|p| {
+                p.s("kind") == "api"
+                    && model["offers"]
+                        .items()
+                        .iter()
+                        .any(|o| o.s("provider") == p.s("id") && compatible(o, &choice))
+            })
+            .collect::<Vec<_>>();
         if auto && primary == pool.s("id") && !apis.is_empty() {
             card = card.child(strong(tr("apiFallbacks"), 13., c.text).p(px(8.)));
             for api in apis {
-                let is_on = enabled.contains(&api["provider"]);
-                let key = api.s("provider").to_string();
+                let is_on = enabled.contains(&api["id"]);
+                let key = api.s("id").to_string();
                 let s = source.clone();
                 card = card.child(
                     action(format!("backup-{key}"), cx, move |a, w, cx| {
@@ -604,6 +636,23 @@ impl Cala {
 #[cfg(test)]
 mod tests {
     use super::{Fields, Value, compatible, json, match_model, merge_catalogs};
+    #[test]
+    fn select_source_before_models_and_drop_unsupported_settings() {
+        let choice =
+            json!({"agent":"codex","model":"a","reasoning_effort":"high","service_tier":"fast"});
+        let empty = super::switch_source(&choice, &Value::Null, "api");
+        assert_eq!(empty["provider_id"], "api");
+        assert!(
+            empty["model"].is_null()
+                && empty["reasoning_effort"].is_null()
+                && empty["service_tier"].is_null()
+        );
+        let model = json!({"offers":[{"provider":"api","model":"low","levels":["low"],"tiers":["fast"]},{"provider":"api","model":"hi","levels":["high"]}]});
+        let selected = super::switch_source(&choice, &model, "api");
+        assert_eq!(selected["model"], "hi");
+        assert_eq!(selected["reasoning_effort"], "high");
+        assert!(selected["service_tier"].is_null());
+    }
     #[test]
     fn combines_model_aliases_without_using_unknown_tiers() {
         let sources = [

@@ -21,10 +21,11 @@ pub(crate) enum Page {
 pub(crate) enum Panel {
     Form,
     NewTool,
+    SessionDelete,
+    ProjectHistory,
     Lightbox,
     Context,
     Account,
-    FilePath(String),
     FileMenu,
     FileReview,
     RaceEntries,
@@ -85,6 +86,9 @@ impl Cala {
             self.reindex()
         }
         self.close_chat(cx);
+        self.clear_topic_rail();
+        self.session_delete = Default::default();
+        self.project_history = Default::default();
         if matches!(self.page, Page::Setup(_) | Page::Settings(2..=4)) {
             self.leave_host(w, cx)
         }
@@ -139,12 +143,14 @@ impl Cala {
         if self.panel == Some(Panel::Account) {
             self.cancel_account(w, cx)
         }
-        if self.panel == Some(Panel::Form) {
+        if matches!(self.panel, Some(Panel::Form | Panel::ProjectHistory)) {
             self.close_form(cx)
         }
         self.popup.emoji = None;
         self.popup.image = None;
         self.popup.selection = None;
+        self.session_delete = Default::default();
+        self.project_history = Default::default();
         self.popup.sources = Default::default();
         self.popup.changes = Default::default();
         self.popup.directory = None;
@@ -159,6 +165,14 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy
+            && matches!(
+                self.panel,
+                Some(Panel::SessionDelete | Panel::ProjectHistory)
+            )
+        {
+            return;
+        }
         if self.close_install_info(cx) {
             return;
         }
@@ -205,6 +219,9 @@ impl Cala {
             return;
         }
         if self.panel == Some(Panel::Form) && self.form.prompt.is_some() {
+            if self.close_race_discussion(w, cx) {
+                return;
+            }
             // Cancelling a new topic or task ends this draft. Only an
             // interrupted editor should offer it again on restart.
             self.complete_form(w, cx)
@@ -216,10 +233,18 @@ impl Cala {
             self.cancel_removal(w, cx)
         } else if self.chat.as_ref().is_some_and(|ch| ch.find.open) {
             self.toggle_find(false, w, cx)
+        } else if self.empty_topic_visible() {
+            self.close_topic_rail(w, cx)
         } else if self.bot && self.chat.is_none() {
             self.bot_back(w, cx)
         } else if self.split.is_some() {
             self.close_child(w, cx)
+        } else if self
+            .chat
+            .as_mut()
+            .is_some_and(|ch| ch.related.close_inspector())
+        {
+            cx.notify()
         } else if self.chat.is_some() {
             self.leave_session(w, cx)
         } else if self.back_project_settings(w, cx) {

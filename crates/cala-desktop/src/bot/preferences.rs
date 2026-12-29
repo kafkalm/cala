@@ -3,12 +3,13 @@ use gpui_component::label::Label;
 
 #[derive(Default)]
 pub(super) struct Settings {
-    revision: Option<i64>,
+    editing: Option<String>,
     edit: Option<Entity<TextareaState>>,
 }
 impl Cala {
     pub(crate) fn load_bot_agent(&mut self, w: &mut Window, cx: &mut Cx) {
         let host = owner(&self.prefs.project);
+        self.switch_bot_draft(&host, w, cx);
         if host != self.assistant.agent_host {
             self.queries.remove("bot-agent");
             self.assistant.agent_host = host.clone()
@@ -57,7 +58,6 @@ impl Cala {
         );
     }
     fn edit_bot_memory(&mut self, item: &Value, erase: bool, w: &mut Window, cx: &mut Cx) {
-        let revision = item.n("revision");
         let input = if erase {
             None
         } else {
@@ -72,7 +72,7 @@ impl Cala {
             Some(field)
         };
         self.assistant.settings = Settings {
-            revision: Some(revision),
+            editing: Some(item.s("id").to_owned()),
             edit: input,
         };
     }
@@ -142,8 +142,7 @@ impl Cala {
             )
             .child(self.bot_search_box(w, cx));
         for (i, item) in rows.iter().enumerate() {
-            let revision = item.n("revision");
-            let editing = b.revision == Some(revision);
+            let editing = b.editing.as_deref() == Some(item.s("id"));
             let owner = match item.s("scope") {
                 "global" => tr("botGlobal"),
                 "space" => tr("botSpace"),
@@ -153,6 +152,17 @@ impl Cala {
                         .project(&qualified(item.s("source"), item.s("owner")));
                     first(p.s("name"), item.s("owner")).into()
                 }
+            };
+            let owner = if item.s("scope") != "project"
+                && let Some(source) = bot
+                    .feed
+                    .sources
+                    .get(item.s("source"))
+                    .filter(|s| !s.name.is_empty())
+            {
+                format!("{owner} · {}", source.name)
+            } else {
+                owner
             };
             let mut section = col()
                 .id(("memory", i))

@@ -90,6 +90,7 @@ pub struct Assistant {
     failed: Option<(String, Value)>,
     pub(crate) sending: bool,
     agent_host: String,
+    host_drafts: HashMap<String, (Entity<TextareaState>, Value)>,
     expanded: Option<String>,
     focus: Option<FocusHandle>,
     overview: overview::Overview,
@@ -225,6 +226,34 @@ impl Cala {
                     .as_ref()
                     .is_some_and(|f| f.contains_focused(w, cx))
     }
+    fn switch_bot_draft(&mut self, host: &str, w: &mut Window, cx: &mut Cx) {
+        let b = &mut self.assistant;
+        if b.agent_host != host
+            && let Some(input) = b.draft.take()
+        {
+            b.host_drafts
+                .insert(b.agent_host.clone(), (input, b.quote.take()));
+            if let Some((input, quote)) = b.host_drafts.remove(host) {
+                b.draft = Some(input);
+                b.quote = quote;
+            }
+        }
+        if self.assistant.draft.is_none() {
+            let input = cx.new(|cx| {
+                TextareaState::new(w, cx)
+                    .auto_grow(1, 10)
+                    .placeholder(tr("botAsk"))
+            });
+            cx.subscribe(&input, |a, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    a.voice.clear_bot_error()
+                }
+                cx.notify()
+            })
+            .detach();
+            self.assistant.draft = Some(input)
+        }
+    }
     fn focus_bot(&self, w: &mut Window, cx: &mut Cx) {
         if let Some(input) = &self.assistant.draft {
             input.update(cx, |s, cx| s.focus(w, cx))
@@ -279,21 +308,7 @@ impl Cala {
             self.assistant.feed.reset();
             self.assistant.focus = Some(cx.focus_handle());
             self.init_bot_list(cx);
-            if self.assistant.draft.is_none() {
-                let input = cx.new(|cx| {
-                    TextareaState::new(w, cx)
-                        .auto_grow(1, 10)
-                        .placeholder(tr("botAsk"))
-                });
-                cx.subscribe(&input, |a, _, ev: &InputEvent, cx| {
-                    if matches!(ev, InputEvent::Change) {
-                        a.voice.clear_bot_error()
-                    }
-                    cx.notify()
-                })
-                .detach();
-                self.assistant.draft = Some(input)
-            }
+            self.rebuild_bot(cx);
             self.load_bot_agent(w, cx);
             self.refresh_bot(w, cx);
             self.refresh_bot_panel(true, w, cx)
@@ -403,8 +418,13 @@ impl Cala {
         }
         if let Some((host, body)) = &bot.failed
             && body.s("text") == text
-            && body.s("flow") == bot.quote.s("flow")
-            && body.s("reference") == bot.quote.s("reference")
+            && body.s("flow") == native_id(bot.quote.s("flow"))
+            && body.s("reference") == native_id(bot.quote.s("reference"))
+            && *host
+                == owner(first(
+                    bot.quote.s("flow"),
+                    first(bot.quote.s("reference"), &self.prefs.project),
+                ))
         {
             self.post_bot(host.clone(), body.clone(), true, w, cx);
             return;
@@ -436,7 +456,11 @@ impl Cala {
         if flow.is_empty() {
             body["space"] = json!(self.prefs.space);
             if !project.is_empty() {
-                body["project"] = json!(native_id(project))
+                body["project"] = json!(native_id(project));
+                let project_host = owner(project);
+                if project_host != host {
+                    body["host"] = json!(first(&project_host, &self.assistant.feed.home));
+                }
             }
         } else {
             body["flow"] = json!(native_id(flow))
@@ -454,12 +478,20 @@ impl Cala {
         if self.assistant.sending {
             return;
         }
+        if self.assistant.feed.offline(&host) {
+            self.assistant.error = tr("deviceOffline");
+            self.assistant.failed = Some((host, body));
+            cx.notify();
+            return;
+        }
         self.assistant.failed = None;
         self.assistant.error.clear();
         self.assistant.sending = true;
         let route = routed(&host, "bot/send");
         let key = body.s("id").to_owned();
         let payload = body.clone();
+        let draft_host = self.assistant.agent_host.clone();
+        let original_quote = self.assistant.quote.clone();
         self.job(
             w,
             cx,
@@ -468,16 +500,28 @@ impl Cala {
                 a.assistant.sending = false;
                 match res {
                     Ok(_) => {
-                        if clear
-                            && let Some(input) = &a.assistant.draft
-                            && input.read(cx).value() == body.s("text")
-                        {
-                            input.update(cx, |s, cx| s.set_value("", w, cx));
-                            a.assistant.quote = Value::Null;
+                        if clear {
+                            let bot = &mut a.assistant;
+                            let draft = if bot.agent_host == draft_host {
+                                bot.draft.as_ref().map(|input| (input, &mut bot.quote))
+                            } else {
+                                bot.host_drafts
+                                    .get_mut(&draft_host)
+                                    .map(|(input, quote)| (&*input, quote))
+                            };
+                            if let Some((input, quote)) = draft
+                                && *quote == original_quote
+                                && input.read(cx).value() == body.s("text")
+                                && native_id(quote.s("flow")) == body.s("flow")
+                                && native_id(quote.s("reference")) == body.s("reference")
+                            {
+                                input.update(cx, |s, cx| s.set_value("", w, cx));
+                                *quote = Value::Null;
+                            }
                         }
                         a.wake_bot_client(host, w, cx);
                         a.refresh_bot(w, cx);
-                        if a.bot {
+                        if a.bot && a.assistant.agent_host == draft_host {
                             a.bot_latest(w, cx);
                             a.focus_bot(w, cx)
                         }
@@ -686,7 +730,7 @@ impl Cala {
             .line_height(px(21.))
             .child(self.bot_heading(width, cx));
         let mut body = row().flex_1().min_h_0().items_stretch();
-        if bot.chat_visible() {
+        if bot.chat_visible() || self.schedule_open() {
             body = body.child(
                 col()
                     .flex_1()
@@ -696,7 +740,9 @@ impl Cala {
                     .child(self.bot_composer(w, cx)),
             )
         }
-        if let Some(p) = bot.nav.shown() {
+        if let Some(p) = bot.nav.shown()
+            && !self.schedule_open()
+        {
             body = body.child(
                 col()
                     .bg(pane_bg(c))
@@ -838,7 +884,12 @@ impl Cala {
         let c = self.colors;
         let bot = &self.assistant;
         let draft = bot.draft.as_ref().unwrap();
-        let empty = draft.read(cx).value().trim().is_empty();
+        let target = first(
+            bot.quote.s("flow"),
+            first(bot.quote.s("reference"), &self.prefs.project),
+        );
+        let offline = bot.feed.offline(&owner(target));
+        let empty = draft.read(cx).value().trim().is_empty() || offline;
         let focused = draft.focus_handle(cx).is_focused(w);
         let mut bar = row()
             .gap(px(6.))
@@ -846,7 +897,10 @@ impl Cala {
             .pl(px(4.))
             .flex_none()
             .child(mark(22., c, cx))
-            .child(strong("Cala Bot", 13., c.sub).flex_none());
+            .child(strong("Cala Bot", 13., c.sub).flex_none())
+            .when(offline, |v| {
+                v.child(label(tr("deviceOffline"), 12., c.attention))
+            });
         if !bot.quote.is_null() {
             bar = bar.child(
                 action("bot-unquote", cx, |a, w, cx| {
@@ -873,6 +927,7 @@ impl Cala {
                 v.child(
                     action("bot-send", cx, Self::send_bot)
                         .aria_label(tr("botSend"))
+                        .tab_stop(!empty && !bot.sending)
                         .size(px(32.))
                         .flex_none()
                         .rounded_full()
@@ -950,6 +1005,7 @@ pub(crate) fn state(a: &Cala, state: &mut Value, cx: &App) {
     let b = &a.assistant;
     a.bot_client_state(state);
     state["bot_unread"] = b.feed.unread().into();
+    schedules::state(a, state, cx);
     if !a.bot {
         return;
     }
@@ -979,7 +1035,6 @@ pub(crate) fn state(a: &Cala, state: &mut Value, cx: &App) {
     state["bot_history"] = a.results("history").len().into();
     state["bot_memory"] = a.results("memories").len().into();
     state["bot_plans"] = a.results("plans").len().into();
-    schedules::state(a, state, cx);
     state["bot_versions"] = a.results("versions").len().into();
     state["bot_watching"] = b
         .nav
@@ -989,6 +1044,10 @@ pub(crate) fn state(a: &Cala, state: &mut Value, cx: &App) {
         .into();
     state["bot_rows"] = b.rows.len().into();
     state["bot_live"] = b.feed.drafts.len().into();
+    if let Some(draft) = b.feed.drafts.values().next() {
+        use sha2::{Digest, Sha256};
+        state["bot_live_digest"] = json!(format!("{:x}", Sha256::digest(draft.as_bytes())));
+    }
     state["bot_active"] = b.feed.active().count().into();
     state["bot_summary"] = b.summary().map_or(0, |(_, n)| n).into();
     state["bot_expanded"] = usize::from(b.expanded.is_some()).into();
@@ -1033,7 +1092,7 @@ fn bot_button(
 ) -> Stateful<Div> {
     let fg = if primary {
         c.ink
-    } else if matches!(key, "delete" | "botConfirmDelete" | "botForget") {
+    } else if matches!(key, "delete" | "confirmDelete" | "botForget") {
         c.red
     } else {
         c.text

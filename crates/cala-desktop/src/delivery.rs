@@ -3,18 +3,22 @@
 use super::*;
 use session::active;
 
+mod receipts;
+pub(crate) use receipts::{Pending, read_unknown};
+
 #[derive(Clone, Serialize, Deserialize, Default, PartialEq, Eq, Debug)]
 enum Stage {
     #[default]
     Waiting,
     Sending,
+    Unconfirmed,
     Paused,
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct Queued {
     id: String,
-    task: String,
+    pub(crate) task: String,
     text: String,
     uploads: Vec<Value>,
     restore_from: Option<String>,
@@ -55,7 +59,7 @@ impl Preferences {
     pub(crate) fn recover_queue(&mut self) {
         for item in &mut self.queue {
             if item.stage == Stage::Sending {
-                item.stage = Stage::Paused;
+                item.stage = Stage::Unconfirmed;
                 item.error = tr("deliveryUnknown");
             }
         }
@@ -65,40 +69,37 @@ impl Preferences {
     }
 }
 impl Queued {
-    fn submit(&self, core: &Core, steer: bool) -> anyhow::Result<Value> {
-        let mut payload = json!({"prompt":self.text,"attachments":self.uploads});
-        if steer {
-            let task = core.get(&format!(
-                "{}?metrics=true",
-                resource("tasks", &self.task, "")
-            ))?;
-            let turn = task["session"].s("active_turn_id");
-            if !turn.is_empty() {
-                payload["expected_turn_id"] = json!(turn);
-                match core.request(
-                    "POST",
-                    &resource("tasks", &self.task, "steer"),
-                    payload.clone(),
-                ) {
-                    Err(e)
-                        if conflict(
-                            &e.to_string(),
-                            &["No active turn", "No live session", "Active turn changed"],
-                        ) =>
-                    {
-                        payload.as_object_mut().unwrap().remove("expected_turn_id");
-                    }
-                    result => return result,
-                }
-            }
-        }
-        payload["expected_idle"] = json!(true);
+    fn submit(&self, core: &Core, turn: Option<&str>) -> anyhow::Result<Value> {
+        let mut payload =
+            json!({"prompt":self.text, "attachments":self.uploads, "expected_idle":true});
+        let op = if let Some(turn) = turn {
+            payload["expected_turn_id"] = json!(turn);
+            "steer"
+        } else {
+            "reply"
+        };
         core.send(
             "POST",
-            &resource("tasks", &self.task, "reply"),
+            &resource("tasks", &self.task, op),
             payload,
             Some(&self.id),
         )
+    }
+
+    fn settle_failure(&mut self, err: &anyhow::Error) {
+        let message = err.to_string();
+        if busy(&message) {
+            self.id = uuid::Uuid::new_v4().to_string();
+            self.stage = Stage::Waiting;
+            self.error.clear();
+        } else {
+            self.stage = if api::is_rejected(err) {
+                Stage::Paused
+            } else {
+                Stage::Unconfirmed
+            };
+            self.error = message;
+        }
     }
 }
 const RESTORE_DELAY: Duration = Duration::from_millis(150);
@@ -175,7 +176,11 @@ impl Cala {
             command |= m.uploads.is_empty() && between_turns(&m.text)
         }
         if !active(t) {
-            return if pending || self.outbox.restoring.contains_key(id) || chat.context.running() {
+            return if pending
+                || self.outbox.restoring.contains_key(id)
+                || chat.context.running()
+                || chat.compact_operation(t).is_some()
+            {
                 Delivery::Queue
             } else {
                 Delivery::Reply
@@ -191,7 +196,7 @@ impl Cala {
             .iter()
             .find(|v| v.s("id") == t["session"].s("agent"))
             .is_some_and(|v| v["capabilities"].yes("steer"));
-        if command || self.prefs.queue_default || !can_steer {
+        if command || Self::scheduled_turn(t) || self.prefs.queue_default || !can_steer {
             Delivery::Queue
         } else {
             Delivery::Steer
@@ -221,15 +226,16 @@ impl Cala {
         let task = self.board.task(&ch.id);
         if ch.config.saving
             || self.outbox.sending.contains(&ch.id)
-            || self.prefs.unknown.contains(&ch.id)
+            || self.prefs.unknown.contains_key(&ch.id)
             || ch.input.read(cx).is_composing()
+            || !ch.files.missing().is_empty()
             || task.s("race_state") == "inactive"
             || task.s("status") == "queued"
         {
             return;
         }
         let draft = ch.input.read(cx).value().to_string();
-        if draft.trim().is_empty() {
+        if draft.trim().is_empty() && ch.attachment_count() == 0 {
             return;
         }
         let id = ch.id.clone();
@@ -259,11 +265,11 @@ impl Cala {
             cx.notify();
             return;
         }
-        let mut item = Queued {
+        let item = Queued {
             id: uuid::Uuid::new_v4().to_string(),
             task: id.clone(),
-            text: draft.clone(),
-            uploads: uploads.clone(),
+            text: draft,
+            uploads,
             restore_from: topic_state,
             ..Default::default()
         };
@@ -271,95 +277,17 @@ impl Cala {
         self.error.clear();
         self.save_draft(cx);
         cx.notify();
-        let paths = files.clone();
         self.job(
             w,
             cx,
-            move |api| {
-                item.uploads
-                    .extend(attachment::upload(&api, &owner(&item.task), &paths)?);
-                Ok(item)
-            },
-            move |a, result, w, cx| {
-                let item = match result {
-                    Ok(item) => item,
-                    Err(e) => {
-                        a.outbox.sending.remove(&id);
-                        // Retain the selected file on a transient read error. On
-                        // reopening a draft, missing paths offer a new selection.
-                        a.outbox.failed.insert(id, e.to_string());
-                        cx.notify();
-                        return;
-                    }
-                };
-                let finish = move |a: &mut Self,
-                                   result: anyhow::Result<Option<Value>>,
-                                   item: Queued,
-                                   w: &mut Window,
-                                   cx: &mut Cx| {
+            move |api| Pending::prepare(item, files, mode, &api),
+            move |a, result, w, cx| match result {
+                Ok((pending, true)) => a.enqueue_message(pending, w, cx),
+                Ok((pending, false)) => a.issue_message(pending, w, cx),
+                Err(e) => {
                     a.outbox.sending.remove(&id);
-                    let received = match result {
-                        Ok(v) => v,
-                        Err(e) if busy(&e.to_string()) => None,
-                        Err(e) => {
-                            let message = e.to_string();
-                            if api::is_rejected(&e) {
-                                a.prefs.unknown.remove(&id);
-                            }
-                            a.outbox.failed.insert(id, message);
-                            a.prefs.save();
-                            cx.notify();
-                            return;
-                        }
-                    };
-                    a.prefs.unknown.remove(&id);
-                    if received.is_none() {
-                        a.prefs.queue.push(item)
-                    }
-                    let current = a.chat.as_ref().is_some_and(|c| c.id == id);
-                    if let Some(chat) = a.chat_mut(&id) {
-                        let same = chat.input.read(cx).value().as_ref() == draft;
-                        if same {
-                            chat.input.update(cx, |s, cx| s.set_value("", w, cx));
-                        }
-                        chat.files.clear_sent(&files);
-                        if chat.uploads.starts_with(&uploads) {
-                            chat.uploads.drain(..uploads.len());
-                        }
-                    }
-                    if current {
-                        a.save_draft(cx)
-                    } else {
-                        if a.prefs.drafts.get(&id) == Some(&draft) {
-                            a.prefs.drafts.remove(&id);
-                        }
-                        if a.prefs.draft_files.get(&id) == Some(&files) {
-                            a.prefs.draft_files.remove(&id);
-                        }
-                        if a.prefs.draft_uploads.get(&id) == Some(&uploads) {
-                            a.prefs.draft_uploads.remove(&id);
-                        }
-                        a.prefs.save();
-                    }
-                    if let Some(v) = received {
-                        a.after_send(&id, &v, w, cx)
-                    } else {
-                        a.drain_queue(w, cx)
-                    }
-                    cx.notify()
-                };
-                if mode == Delivery::Queue {
-                    finish(a, Ok(None), item, w, cx);
-                } else {
-                    a.prefs.unknown.insert(item.task.clone());
-                    a.prefs.save();
-                    let send = item.clone();
-                    a.job(
-                        w,
-                        cx,
-                        move |core| send.submit(&core, mode == Delivery::Steer),
-                        move |a, r, w, cx| finish(a, r.map(Some), item, w, cx),
-                    )
+                    a.outbox.failed.insert(id, e.to_string());
+                    cx.notify();
                 }
             },
         );
@@ -384,13 +312,15 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn drain_queue(&mut self, w: &mut Window, cx: &mut Cx) {
-        if !self.sync.connected || self.prefs.queue.is_empty() {
+        if !self.sync.connected {
             return;
         }
+        self.reconcile_deliveries(w, cx);
         let mut first = HashSet::new();
         for m in &self.prefs.queue {
             if !first.insert(&m.task)
                 || m.stage != Stage::Waiting
+                || self.prefs.unknown.contains_key(&m.task)
                 || self.outbox.restoring.contains_key(&m.task)
                 || self.outbox.sending.contains(&m.task)
                 || !self.outbox.checking.insert(m.task.clone())
@@ -406,7 +336,10 @@ impl Cala {
                 move |api| api.get(&route),
                 move |a, result, w, cx| {
                     a.outbox.checking.remove(&task);
-                    if a.outbox.restoring.contains_key(&task) || a.outbox.sending.contains(&task) {
+                    if a.outbox.restoring.contains_key(&task)
+                        || a.outbox.sending.contains(&task)
+                        || a.prefs.unknown.contains_key(&task)
+                    {
                         return;
                     }
                     let Some(m) = a
@@ -437,34 +370,20 @@ impl Cala {
                     m.stage = Stage::Sending;
                     m.error.clear();
                     let message = m.clone();
-                    a.prefs.save();
+                    if !a.persist_drafts(cx) {
+                        let item = a.prefs.queue.iter_mut().find(|m| m.id == id).unwrap();
+                        item.stage = Stage::Paused;
+                        item.error = tr("draftSaveFailed");
+                        cx.notify();
+                        return;
+                    }
                     a.job(
                         w,
                         cx,
-                        move |api| message.submit(&api, false),
+                        move |api| message.submit(&api, None),
                         move |a, result, w, cx| {
-                            let Some(idx) = a.prefs.queue.iter().position(|m| m.id == id) else {
-                                return;
-                            };
-                            match result {
-                                Ok(v) => {
-                                    a.prefs.queue.remove(idx);
-                                    a.after_send(&task, &v, w, cx)
-                                }
-                                Err(e) => {
-                                    let msg = e.to_string();
-                                    let item = &mut a.prefs.queue[idx];
-                                    if busy(&msg) {
-                                        item.stage = Stage::Waiting;
-                                        item.id = uuid::Uuid::new_v4().to_string()
-                                    } else {
-                                        item.stage = Stage::Paused;
-                                        item.error = msg
-                                    }
-                                }
-                            }
-                            a.prefs.save();
-                            cx.notify()
+                            let result = receipts::accepted(result, &task, None);
+                            a.settle_queued(&id, result, true, w, cx);
                         },
                     );
                     cx.notify()
@@ -526,7 +445,7 @@ impl Cala {
                     )),
             )
         }
-        if self.prefs.unknown.contains(&ch.id) && !self.outbox.sending.contains(&ch.id) {
+        if self.prefs.unknown.contains_key(&ch.id) && !self.outbox.sending.contains(&ch.id) {
             show = true;
             let key = ch.id.clone();
             panel = panel.child(
@@ -675,7 +594,7 @@ mod tests {
         p.recover_queue();
         assert_eq!(
             p.queued("a").map(|m| m.stage.clone()).collect::<Vec<_>>(),
-            vec![Stage::Waiting, Stage::Paused, Stage::Paused]
+            vec![Stage::Waiting, Stage::Unconfirmed, Stage::Paused]
         );
         assert_eq!(p.queued("b").count(), 0)
     }

@@ -72,6 +72,20 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
         "error":!a.error.is_empty(),"busy":a.busy,"session":a.chat.is_some(),"bot":a.bot});
     state["chat_percent"] = json!((t.chat_share.unwrap_or(0.5) * 100.).round() as u32);
     state["files_percent"] = json!((t.files_share.unwrap_or(2. / 3.) * 100.).round() as u32);
+    #[cfg(target_os = "macos")]
+    {
+        state["display_paused"] = json!(application::display::paused(cx));
+    }
+    state["delete_targets"] = json!(if a.panel == Some(Panel::SessionDelete) {
+        a.session_delete.target_count()
+    } else {
+        0
+    });
+    state["project_history_rows"] = json!(a.project_history_rows());
+    state["trash_count"] = json!(a.trash_count());
+    state["rail_width"] = json!(a.session_rail_width() as u32);
+    state["tool_menu"] = json!(matches!(a.panel, Some(Panel::NewTool)));
+    state["explorer_preferred"] = json!(a.prefs.topic_explorer_open.unwrap_or(true));
     state["explorer_width"] = json!(t.width.map(|v| v as u32));
     state["working_cards"] = json!(a.board_layout.row_count(1));
     state["done_cards"] = json!(a.board_layout.row_count(2));
@@ -101,6 +115,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
         state["queue"] = json!(a.prefs.queued(&ch.id).count());
         state["draft"] = json!(ch.input.read(cx).value().chars().count());
         state["prediction"] = json!(!ch.suggestion.is_empty() && !ch.dismissed);
+        state["unconfirmed"] = json!(a.prefs.unknown.contains_key(&ch.id));
         state["draft_unsaved"] = json!(a.outbox.draft_unsaved);
         state["restoring"] = json!(a.outbox.show_restore(&ch.id));
         state["missing_files"] = json!(ch.files.missing().len());
@@ -117,6 +132,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
         state["send_failed"] = json!(a.outbox.failed.contains_key(&ch.id));
         let t = a.board.task(&ch.id);
         state["status"] = t["status"].clone();
+        state["active_schedule"] = t["session"]["active_schedule"].clone();
         state["display_status"] = json!(status(t));
         state["review"] = json!(t["attention"].s("kind"));
         state["dismissed"] = json!(t["attention"].yes("dismissed"));
@@ -147,6 +163,10 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
             );
         }
         state["turns"] = json!(ch.transcript.prompts.len());
+        state["away"] = json!(ch.away_from_latest());
+        state["jumping"] = json!(ch.latest == session::Latest::Loading);
+        state["jump_failed"] = json!(ch.latest == session::Latest::Retry);
+        state["compact_stop"] = json!(ch.compact_operation(a.board.task(&ch.id)).is_some());
         state["session_full"] = json!(ch.full);
         state["session_project"] = json!(
             a.prefs.project

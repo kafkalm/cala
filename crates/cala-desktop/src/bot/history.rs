@@ -83,7 +83,7 @@ fn metadata(e: &Value, detail: bool, c: Colors) -> Div {
 }
 impl Cala {
     pub(super) fn load_bot_record(&mut self, e: &Value, w: &mut Window, cx: &mut Cx) {
-        if e.s("kind") == "notice" && w.is_window_active() {
+        if e.s("kind") == "notice" && w.is_visible() && w.is_window_active() {
             self.mark_bot_seen(vec![e.s("id").into()], w, cx)
         }
         if !e.s("flow").is_empty() {

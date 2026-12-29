@@ -117,9 +117,9 @@ impl Panes {
     pub fn new(
         parent: WeakEntity<Cala>,
         core: Core,
-        task: String,
-        number: usize,
+        (task, number): (String, usize),
         layout: Option<Layout>,
+        directory: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -143,14 +143,30 @@ impl Panes {
         let mut ids = vec![];
         this.layout.ids(&mut ids);
         for id in ids {
-            this.add(id, w, cx)
+            this.add(id, directory.clone(), w, cx)
         }
         this.focus(w, cx);
         this
     }
-    fn add(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+    fn add(
+        &mut self,
+        id: usize,
+        directory: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let owner = cx.weak_entity();
-        let shell = cx.new(|cx| Shell::new(owner, id, self.core.clone(), self.task.clone(), w, cx));
+        let shell = cx.new(|cx| {
+            Shell::new(
+                owner,
+                id,
+                self.core.clone(),
+                self.task.clone(),
+                directory,
+                w,
+                cx,
+            )
+        });
         self.shells.insert(id, shell);
     }
     pub fn focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -191,7 +207,7 @@ impl Panes {
         match op {
             Op::Right | Op::Down => {
                 let next = self.shells.keys().last().copied().unwrap_or(0) + 1;
-                self.add(next, w, cx);
+                self.add(next, None, w, cx);
                 self.layout.replace(
                     id,
                     Some(Layout::Split {
@@ -242,6 +258,16 @@ enum Phase {
 }
 
 type Pos = (u16, u16);
+
+fn terminal_hello((rows, cols): Pos, after: u32, session: &str, directory: Option<&str>) -> Value {
+    let mut hello = json!({"cols":cols,"rows":rows,"after":after});
+    if !session.is_empty() {
+        hello["resume"] = json!(session);
+    } else if let Some(directory) = directory {
+        hello["directory"] = json!(directory);
+    }
+    hello
+}
 type ShellCx<'a> = Context<'a, Shell>;
 struct Shell {
     suggestions: suggestions::Suggestions,
@@ -255,6 +281,7 @@ struct Shell {
     id: usize,
     core: Core,
     task: String,
+    directory: Option<String>,
     focus: FocusHandle,
     pty: Link,
     received: u32,
@@ -328,6 +355,7 @@ impl Shell {
         id: usize,
         core: Core,
         task: String,
+        directory: Option<String>,
         w: &mut Window,
         cx: &mut ShellCx,
     ) -> Self {
@@ -361,6 +389,7 @@ impl Shell {
             id,
             core,
             task,
+            directory,
             focus,
             pty: Link::default(),
             received: 0,
@@ -409,10 +438,14 @@ impl Shell {
         self.phase = Phase::Connecting;
         self.pending_link = None;
         self.status.clear();
-        let mut hello = json!({"cols":cols,"rows":rows,"after":self.received});
-        if !self.session.s("id").is_empty() {
-            hello["resume"] = self.session["id"].clone()
-        } else {
+        let session = self.session.s("id");
+        let hello = terminal_hello(
+            (rows, cols),
+            self.received,
+            session,
+            self.directory.as_deref(),
+        );
+        if session.is_empty() {
             self.graphics.release(cx);
             self.parser = parser((rows, cols))
         }
@@ -1661,6 +1694,25 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::{Ansi, Keystroke, Layout, Palette, marked_byte, sequence};
+    #[test]
+    fn directory_applies_only_when_starting_a_terminal() {
+        let start = super::terminal_hello((24, 80), 0, "", Some("src/测试 目录"));
+        assert_eq!(
+            start,
+            serde_json::json!({"cols":80,"rows":24,"after":0,"directory":"src/测试 目录"})
+        );
+        let resume = super::terminal_hello((32, 113), 9, "pty", Some("src/测试 目录"));
+        assert_eq!(
+            resume,
+            serde_json::json!({"cols":113,"rows":32,"after":9,"resume":"pty"})
+        );
+        assert!(
+            super::terminal_hello((24, 80), 0, "", None)
+                .get("directory")
+                .is_none()
+        );
+    }
+
     #[test]
     fn history_wheel_keeps_fractional_rows_and_reverses() {
         use gpui::{ScrollDelta, ScrollEvent, point, px};

@@ -722,8 +722,8 @@ pub(crate) fn badges(counts: Counts, c: Colors) -> Div {
         [
             (counts.attention, "diamond", c.attention),
             (counts.active, "circle-dashed", c.work),
-            (counts.merge, "git-merge", c.attention),
             (counts.unread, "dot", c.info),
+            (counts.merge, "git-branch", c.sub),
         ]
         .into_iter()
         .filter(|x| x.0 > 0)
@@ -746,12 +746,14 @@ pub(crate) fn indicator(counts: Counts, c: Colors) -> Div {
         .top(px(4.))
         .size(px(7.))
         .rounded_full()
-        .bg(if counts.attention + counts.merge > 0 {
+        .bg(if counts.attention > 0 {
             c.attention
+        } else if counts.unread > 0 {
+            c.info
         } else if counts.active > 0 {
             c.work
         } else {
-            c.info
+            transparent_black()
         })
 }
 impl Cala {
@@ -978,15 +980,20 @@ pub(crate) fn git_branch(git: &Value) -> String {
     branch
 }
 pub(crate) fn git_detail(git: &Value) -> String {
-    tr(match git.s("state") {
+    let mut label = tr(match git.s("state") {
         "dirty" => "gitDirty",
-        "pending" => "gitAwaitingMerge",
+        "pending" => "gitUnmergedInto",
         "unpushed" => "gitUnpushed",
         "unknown" => "gitUnknown",
         "merged" => "gitMergedInto",
-        _ => "pendingMerge",
+        _ => "gitUnknown",
     })
-    .replace("{branch}", &git_branch(git))
+    .replace("{branch}", &git_branch(git));
+    if git.yes("stale") {
+        label.push_str(" · ");
+        label.push_str(&tr("cached"));
+    }
+    label
 }
 fn preview_row<'a>(board: &'a Board, t: &'a Value) -> Option<(usize, &'a str, String)> {
     let tasks = || {
@@ -1026,14 +1033,20 @@ fn preview_row<'a>(board: &'a Board, t: &'a Value) -> Option<(usize, &'a str, St
                 .or_else(|| tasks().next())
                 .map(cards::task_summary)
                 .unwrap_or_default();
-            Some((1, main, detail))
+            Some((2, main, detail))
         }
-        "done" if !t["git"].is_null() && !matches!(t["git"].s("state"), "merged" | "checking") => {
-            Some((2, main, git_detail(&t["git"])))
+        "done" => {
+            let detail = model::pending_git(t).then(|| git_detail(&t["git"]));
+            if let Some(task) = tasks().find(|task| unread(task)) {
+                Some((
+                    1,
+                    first(title(task), main),
+                    detail.unwrap_or_else(|| tr("unread")),
+                ))
+            } else {
+                detail.map(|text| (3, main, text))
+            }
         }
-        "done" => tasks()
-            .find(|task| unread(task))
-            .map(|task| (3, first(title(task), main), tr("unread"))),
         _ => None,
     }
 }
@@ -1112,9 +1125,9 @@ impl Cala {
         let counts = self.board.counts.get(id).copied().unwrap_or_default();
         let mut summary = [
             ("boardNeedsYou", counts.attention),
-            ("boardWorking", counts.active),
-            ("pendingMerge", counts.merge),
             ("unread", counts.unread),
+            ("boardWorking", counts.active),
+            ("gitUnmerged", counts.merge),
         ]
         .into_iter()
         .filter(|(_, n)| *n > 0)
@@ -1168,9 +1181,9 @@ impl Cala {
                         .children(items.into_iter().map(|(rank, name, detail)| {
                             let (symbol, color) = [
                                 ("diamond", c.attention),
-                                ("circle-dashed", c.work),
-                                ("git-branch", c.attention),
                                 ("dot", c.info),
+                                ("circle-dashed", c.work),
+                                ("git-branch", c.sub),
                             ][rank];
                             row()
                                 .items_start()

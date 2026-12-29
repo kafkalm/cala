@@ -1,5 +1,5 @@
-//! Markdown in bot replies and file previews is read-only. Only catalog
-//! nodes may create controls. Images show their alt text, links go to the web.
+//! Markdown in bot replies and file previews is read-only. Only structured message
+//! fields may create controls. Images show their alt text, links go to the web.
 use super::*;
 use gpui_base::{TextView, TextViewStyle};
 use markdown::mdast::Node;

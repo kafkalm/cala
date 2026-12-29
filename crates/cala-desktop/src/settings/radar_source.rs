@@ -1,5 +1,5 @@
 use super::*;
-use radar::{key_name, source_icon, state_mark};
+use radar::{key_name, source_icon, source_name, source_tile, state_mark};
 use std::net::TcpListener;
 use std::sync::{
     Arc,
@@ -22,7 +22,6 @@ pub(super) struct Dialog {
     folder: String,
     connecting: bool,
     discovery: Value,
-    project_group: bool,
     checked: bool,
     sample: String,
     loading: bool,
@@ -44,7 +43,6 @@ fn mail(kind: &str) -> bool {
 fn hint(kind: &str) -> String {
     match kind {
         "github" => "owner/repository".into(),
-        "feishu" => "oc_…".into(),
         "reddit" => "your_community".into(),
         "x" => "\"Cala\" -is:retweet".into(),
         _ => tr("productFeedback"),
@@ -88,6 +86,7 @@ fn input_group(
                 .child(
                     div().flex_1().min_w_0().child(
                         Input::new(input)
+                            .aria_label(tr(name))
                             .readonly(name == "API")
                             .when(name == "API", |v| v.font_weight(FontWeight::NORMAL))
                             .appearance(false)
@@ -115,29 +114,25 @@ impl Dialog {
                 && !self.folder.is_empty()
                 && (self.kind != "x-mail" || self.checked);
         }
-        if self.kind == "feishu" {
-            return !self.accounts.is_empty()
-                && (self.project_group || !self.target.read(cx).value().trim().is_empty());
-        }
         !self.target.read(cx).value().trim().is_empty()
     }
     fn request(&self, cx: &App) -> Value {
         let mut data = json!({"kind":if self.kind=="x-mail"{"gmail"}else{self.kind}});
-        if !self.project_group {
-            data["target"] = if mail(self.kind) {
-                json!(self.folder)
-            } else {
-                json!(self.target.read(cx).value().trim())
-            };
-            if !self.account.is_empty() {
-                data["account"] = json!(self.account)
-            }
+
+        data["target"] = if mail(self.kind) {
+            json!(self.folder)
+        } else {
+            json!(self.target.read(cx).value().trim())
+        };
+        if !self.account.is_empty() {
+            data["account"] = json!(self.account)
         }
         data
     }
 }
 impl Cala {
     pub(crate) fn close_radar_dialog(&mut self) {
+        self.close_radar_groups();
         self.preferences.radar.dialog = None;
         self.queries.remove("radar-dialog");
     }
@@ -209,7 +204,6 @@ impl Cala {
             folders: vec![],
             connecting: false,
             discovery: Value::Null,
-            project_group: false,
             checked: false,
             sample: String::new(),
             loading: false,
@@ -241,6 +235,9 @@ impl Cala {
         if !d.id.is_empty() {
             return;
         }
+        if d.kind == "feishu" {
+            return self.save_radar_groups(w, cx);
+        }
         if !d.ready(cx) {
             if !mail(d.kind) && !d.loading {
                 d.target.update(cx, |s, cx| s.focus(w, cx))
@@ -259,7 +256,11 @@ impl Cala {
         self.panel_focus.focus(w, cx);
         d.target
             .update(cx, |s, cx| s.set_placeholder(hint(kind), w, cx));
-        self.load_source_accounts(w, cx)
+        if mail(kind) || kind == "feishu" {
+            self.load_source_accounts(w, cx)
+        } else {
+            d.target.update(cx, |s, cx| s.focus(w, cx))
+        }
     }
     fn source_request(
         &mut self,
@@ -313,7 +314,6 @@ impl Cala {
             move |a, data, w, cx| {
                 let default_account = a.space().s("feishu_account").to_owned();
                 let allowed = &a.space()["feishu_connections"];
-                let project = a.data("radar").s("project_group_account").to_string();
                 let options = if kind == "feishu" {
                     data["feishu"]
                         .items()
@@ -337,7 +337,7 @@ impl Cala {
                 };
                 let d = a.preferences.radar.dialog.as_mut().unwrap();
                 d.accounts = options;
-                if d.account.is_empty() {
+                if kind == "feishu" && d.account.is_empty() {
                     d.account = default_account
                 }
                 if !d.accounts.iter().any(|(k, _)| k == &d.account) {
@@ -347,8 +347,12 @@ impl Cala {
                         .map(|(k, _)| k.to_string())
                         .unwrap_or_default()
                 }
-                d.project_group = kind == "feishu" && d.accounts.iter().any(|(k, _)| k == &project);
-                if mail(kind) {
+                if kind == "feishu" {
+                    let account = d.account.clone();
+                    if !account.is_empty() {
+                        a.open_radar_groups(&account, w, cx)
+                    }
+                } else {
                     d.connecting = d.accounts.is_empty();
                     a.load_mail_folders(w, cx)
                 }
@@ -631,10 +635,13 @@ impl Cala {
         } else {
             lookup(&d.folders, &d.folder)
         };
+        let single = d.kind == "feishu" && d.accounts.len() == 1;
         field(
             label_id,
             trigger(label_id, cx, move |a, w, cx| {
-                a.show(Panel::RadarChoice(account), w, cx)
+                if !a.busy && !single {
+                    a.show(Panel::RadarChoice(account), w, cx)
+                }
             })
             .h(px(40.))
             .border_1()
@@ -643,7 +650,8 @@ impl Cala {
             .px(px(12.))
             .bg(c.card)
             .child(label(value, 13., c.text).flex_1())
-            .child(icon("chevrons-up-down", 15., c.sub)),
+            .when(!single, |v| v.child(icon("chevrons-up-down", 15., c.sub)))
+            .when(single, |v| v.cursor_default()),
             c,
         )
         .flex_none()
@@ -667,7 +675,11 @@ impl Cala {
                     }
                     a.panel = Some(Panel::RadarDialog);
                     if account && !active {
-                        a.load_mail_folders(w, cx)
+                        if d.kind == "feishu" {
+                            a.open_radar_groups(&key, w, cx)
+                        } else {
+                            a.load_mail_folders(w, cx)
+                        }
                     }
                 })
                 .h(px(36.))
@@ -833,6 +845,7 @@ impl Cala {
                         }
                     })
                     .gap(px(8.))
+                    .aria_label(key_name(kind))
                     .h(px(48.))
                     .flex_1()
                     .min_w_0()
@@ -871,35 +884,9 @@ impl Cala {
                     c.sub,
                 ))
             } else {
-                let existing = d
-                    .accounts
-                    .iter()
-                    .any(|(key, _)| key == self.data("radar").s("project_group_account"));
-                let mut group = row().h(px(38.)).rounded(px(10.)).bg(c.weak).p(px(4.));
-                for (flag, key) in [(true, "projectGroup"), (false, "otherGroup")] {
-                    group = group.child(
-                        segment(
-                            key,
-                            tr(key),
-                            flag == d.project_group,
-                            c,
-                            cx,
-                            move |a, _, _| {
-                                if !flag || existing {
-                                    a.preferences.radar.dialog.as_mut().unwrap().project_group =
-                                        flag
-                                }
-                            },
-                        )
-                        .when(flag && !existing, |s| s.opacity(0.4)),
-                    )
-                }
-                section = section.child(group);
-                if !d.project_group {
-                    section = section
-                        .child(self.source_picker(d, true, cx))
-                        .child(input_group("chatID", &d.target, 46., false, c, w, cx))
-                }
+                section = section
+                    .child(self.source_picker(d, true, cx))
+                    .child(self.feishu_group_picker(cx))
             }
         } else {
             let key = match d.kind {
@@ -936,6 +923,21 @@ impl Cala {
         if !self.error.is_empty() {
             section = section.child(label(self.error.clone(), 13., c.red).whitespace_normal())
         }
+        let count = if d.kind == "feishu" {
+            self.feishu_selection_count()
+        } else {
+            0
+        };
+        let mut submit = tr(if self.busy {
+            "adding"
+        } else if self.error.is_empty() {
+            "addSource"
+        } else {
+            "retryAddingSource"
+        });
+        if count > 0 {
+            submit.push_str(&format!(" ({count})"))
+        }
         col()
             .gap(px(20.))
             .pt(px(24.))
@@ -954,27 +956,15 @@ impl Cala {
                     .pb(px(8.))
                     .px(px(28.))
                     .child(
-                        button(
-                            "save-source",
-                            tr(if self.busy {
-                                "adding"
-                            } else if self.error.is_empty() {
-                                "addSource"
-                            } else {
-                                "retryAddingSource"
-                            }),
-                            true,
-                            c,
-                            cx,
-                            Self::add_source,
-                        )
-                        .h(px(38.))
-                        .when(
-                            d.loading
-                                || self.busy
-                                || (mail(d.kind) || d.kind == "feishu") && !d.ready(cx),
-                            |v| v.opacity(0.48),
-                        ),
+                        button("save-source", submit, true, c, cx, Self::add_source)
+                            .h(px(38.))
+                            .when(
+                                d.loading
+                                    || self.busy
+                                    || mail(d.kind) && !d.ready(cx)
+                                    || d.kind == "feishu" && count == 0,
+                                |v| v.opacity(0.48),
+                            ),
                     ),
             )
     }
@@ -989,7 +979,7 @@ impl Cala {
             let path = format!("channels/{}/{}", enc(kind), enc(&id));
             let direct = d.direct;
             return view
-                .child(strong(record.s("target").to_string(), 15., c.text))
+                .child(strong(source_name(record).to_string(), 15., c.text))
                 .child(label(tr("existingFeedbackWillBeKept"), 13., c.sub))
                 .child(
                     row()
@@ -1017,11 +1007,11 @@ impl Cala {
         view = view.child(
             row()
                 .gap(px(12.))
-                .h(px(21.))
-                .child(source_icon(kind, 20., c, cx))
+                .h(px(32.))
+                .child(source_tile(record, c, cx))
                 .child(strong(key_name(kind), 14., c.text))
                 .child(spacer())
-                .child(state_mark(enabled, false, c)),
+                .child(state_mark(enabled, !record.s("error").is_empty(), c)),
         );
         for field in ["target", "account"] {
             if record.s(field).is_empty() {
@@ -1035,10 +1025,19 @@ impl Cala {
                             .w(px(86.)),
                     )
                     .child(
-                        label(record.s(field).to_owned(), 12., c.text)
-                            .line_height(px(20.5))
-                            .whitespace_normal()
-                            .flex_1(),
+                        label(
+                            if field == "target" {
+                                source_name(record)
+                            } else {
+                                record.s(field)
+                            }
+                            .to_owned(),
+                            12.,
+                            c.text,
+                        )
+                        .line_height(px(20.5))
+                        .whitespace_normal()
+                        .flex_1(),
                     ),
             )
         }
@@ -1121,7 +1120,7 @@ impl Cala {
         } else if d.remove {
             tr("removeSource")
         } else {
-            self.source(&d.id).s("target").to_string()
+            source_name(self.source(&d.id)).to_string()
         };
         let header = row()
             .px(px(28.))

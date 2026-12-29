@@ -2,6 +2,8 @@
 //! backwards page needs replay, even when a tool or streamed answer spans pages.
 use super::*;
 use std::sync::Arc;
+mod native;
+pub(super) use native::NativeAgent;
 
 /// Prepare folded command outputs on the network worker. Keep the raw
 /// control events for the reducer (including page-boundary replay), but
@@ -77,6 +79,7 @@ pub enum Role {
     File,
     Browser,
     Children,
+    Subagents,
     Plan,
     Receipt,
 }
@@ -95,6 +98,9 @@ pub struct Message {
     pub agent: String,
     pub path: String,
     pub status: String,
+    pub schedule_name: String,
+    pub subagents: Vec<NativeAgent>,
+    pub(super) automation_titles: Option<Arc<HashMap<String, String>>>,
     pub attachments: Vec<String>,
     pub files: Vec<execution::FilePatch>,
     pub command: String,
@@ -126,6 +132,7 @@ impl Message {
     /// file patches, counted just once in the underlying diff steps.
     pub fn bytes(&self) -> usize {
         std::mem::size_of::<Self>()
+            + self.subagents.iter().map(NativeAgent::bytes).sum::<usize>()
             + self.text.capacity()
             + self.command.capacity()
             + self.path.capacity()
@@ -156,7 +163,10 @@ impl Message {
         matches!(self.role, Role::Tool | Role::Diff)
     }
     pub fn contains(&self, event: i64) -> bool {
-        event == self.event || event == self.source || self.steps.iter().any(|m| m.contains(event))
+        event == self.event
+            || event == self.source
+            || self.subagents.iter().any(|a| a.contains(event))
+            || self.steps.iter().any(|m| m.contains(event))
     }
 }
 #[derive(Default)]
@@ -194,6 +204,8 @@ pub struct Transcript {
     partial: bool,
     clock: String,
     now_ms: Option<i64>,
+    compact: Option<(String, bool)>,
+    automation_titles: Arc<HashMap<String, String>>,
 }
 fn text_items(v: &Value) -> String {
     if let Some(s) = v.as_str() {
@@ -209,7 +221,7 @@ fn text_items(v: &Value) -> String {
 fn file_name(s: &str) -> &str {
     s.rsplit(['/', '\\']).next().unwrap_or(s)
 }
-fn split_files(prompt: &str) -> (&str, Vec<String>) {
+pub(super) fn split_files(prompt: &str) -> (&str, Vec<String>) {
     let mut text = prompt;
     let mut files = vec![];
     while let Some((before, path)) = text.rsplit_once("\nCala attachment: ") {
@@ -230,9 +242,32 @@ fn split_files(prompt: &str) -> (&str, Vec<String>) {
         text = before;
     }
     files.reverse();
-    (text, files)
+    (
+        if !files.is_empty() && text.trim().is_empty() {
+            ""
+        } else {
+            text
+        },
+        files,
+    )
 }
 impl Transcript {
+    pub(crate) fn compact_id<'a>(&'a self, panel: Option<&'a str>) -> Option<&'a str> {
+        let Some((id, active)) = &self.compact else {
+            return panel;
+        };
+        panel
+            .filter(|value| *value != id.as_str())
+            .or_else(|| (*active && !id.is_empty()).then_some(id.as_str()))
+    }
+    pub(super) fn live_reply(&self, m: &Message) -> bool {
+        !self.ended
+            && self
+                .turn
+                .last_agent
+                .and_then(|i| self.rows.get(i))
+                .is_some_and(|row| row.event == m.event && row.source == m.source)
+    }
     fn put(
         &mut self,
         key: &str,
@@ -270,6 +305,9 @@ impl Transcript {
             row.text = value.into()
         }
         if role == Role::Agent && !row.text.is_empty() {
+            if value.contains('\u{e200}') || row.automation_titles.is_some() {
+                row.automation_titles = Some(self.automation_titles.clone());
+            }
             self.turn.last_agent = Some(i)
         }
         row
@@ -285,6 +323,7 @@ impl Transcript {
         self.put("", Role::User, "", text, false).attachments = files;
     }
     fn finish(&mut self, p: &Value, kind: &str) {
+        self.finish_native(kind);
         self.ended = true;
         let start = self.turn.start;
         let elapsed = self
@@ -530,6 +569,7 @@ impl Transcript {
                     "running"
                 };
                 match it.s("type") {
+                    "subAgentActivity" | "collabAgentToolCall" => self.codex_agents(params, &key),
                     "agentMessage" => {
                         let acp = format!("acp-{turn}-{}", self.turn.acp_segment);
                         let key = if self.turn.keys.contains_key(&acp) {
@@ -601,6 +641,20 @@ impl Transcript {
                     "reasoning" if it["summary"].is_null() => (),
                     "" => (),
                     what => {
+                        if what == "mcpToolCall" && it.s("tool").starts_with("automations.") {
+                            let result = &it["result"]["structuredContent"];
+                            let data = result.get("structuredContent").unwrap_or(result);
+                            for card in data["automations"]
+                                .as_array()
+                                .map(Vec::as_slice)
+                                .unwrap_or_else(|| std::slice::from_ref(&data["automation"]))
+                            {
+                                if !card.s("id").is_empty() && card["title"].is_string() {
+                                    Arc::make_mut(&mut self.automation_titles)
+                                        .insert(card.s("id").into(), card.s("title").into());
+                                }
+                            }
+                        }
                         let blocks = &it["result"]["content"];
                         let msg = self.put(&key, Role::Tool, "", "", false);
                         let command = it.s("command");
@@ -637,6 +691,9 @@ impl Transcript {
     }
     fn claude(&mut self, p: &Value) {
         let blocks = &p["message"]["content"];
+        if self.claude_progress(p) {
+            return;
+        }
         let key = format!("claude-{}", self.turn.claude_segment);
         match p.s("type") {
             "stream_event" => {
@@ -656,6 +713,7 @@ impl Transcript {
                     let input = &b["input"];
                     let path = input.s("file_path");
                     match b.s("name") {
+                        "Agent" | "Task" => self.claude_spawn(b),
                         "TodoWrite" => self.plan(&input["todos"], ""),
                         "Edit" | "Write" | "MultiEdit" => {
                             let edits = if input["edits"].is_array() {
@@ -705,6 +763,9 @@ impl Transcript {
                     .filter(|b| b.s("type") == "tool_result")
                 {
                     let id = b.s("tool_use_id");
+                    if self.claude_result(b, &p["tool_use_result"]) {
+                        continue;
+                    }
                     if !self
                         .turn
                         .keys
@@ -812,6 +873,16 @@ impl Transcript {
             self.last = id;
             let kind = e.s("kind");
             let p = &e["payload"];
+            if matches!(
+                kind,
+                "session.compact" | "session.compact.turn" | "turn.started"
+            ) {
+                self.compact = Some((
+                    p.s("id").into(),
+                    kind == "session.compact.turn"
+                        || (kind == "session.compact" && p.s("status") == "running"),
+                ));
+            }
             if kind == "started" {
                 self.partial = false;
                 if self.turn.start != self.rows.len() {
@@ -882,6 +953,11 @@ impl Transcript {
                             .push((self.rows.len(), p.s("turn_id").into()))
                     }
                     self.prompt(p.s("prompt"));
+                    if !p.s("prompt").is_empty()
+                        && let Some(row) = self.rows.last_mut()
+                    {
+                        row.schedule_name = p.s("schedule_name").into();
+                    }
                 }
                 "session.external" => {
                     let role = if p.s("role") == "user" {
@@ -948,6 +1024,7 @@ impl Transcript {
                     let text = match p.s("status") {
                         "running" => tr("compacting"),
                         "succeeded" => tr("compacted"),
+                        "cancelled" => tr("cancelled"),
                         _ => first(p.s("error"), &tr("compactionFailed")).to_owned(),
                     };
                     self.put(
@@ -1133,6 +1210,7 @@ impl Transcript {
         }
         self.last = self.rows[end - 1].closed;
         self.agent.clone_from(&self.rows[end - 1].agent);
+        self.compact = None;
         self.applied = Value::Null;
         self.prediction_turn.clear();
         self.rows.truncate(end);
@@ -1165,6 +1243,7 @@ impl Transcript {
             *self = prev;
             return (removed, added);
         }
+        self.compact = self.compact.take().or(prev.compact);
         self.cleared |= prev.cleared;
         self.head = prev.head;
         self.first = prev.first;
@@ -1214,6 +1293,16 @@ fn configuration_change(from: &Value, to: &Value) -> Option<String> {
         if speed {
             parts.push(speed_label(v.s("service_tier")))
         }
+        if from["context_window"] != to["context_window"] {
+            let tokens = v.n("context_window");
+            parts.push(if tokens == 0 {
+                "Auto".to_owned()
+            } else if tokens >= 1_000_000 {
+                format!("{}M", tokens as f64 / 1e6)
+            } else {
+                format!("{}k", tokens as f64 / 1e3)
+            });
+        }
         if permission {
             parts.push(forms::permission_text(v.s("permission_mode")))
         }
@@ -1231,12 +1320,10 @@ impl Transcript {
     // The steer acknowledgement is allowed to race the provider's queued
     // output. Move the original user bubble to the echo without changing its ID.
     fn echo_steer(&mut self, turn: &str, prompt: &str) {
-        let Some(at) = self
-            .turn
-            .steers
-            .iter()
-            .position(|(i, t)| t == turn && self.rows[*i].text == split_files(prompt).0)
-        else {
+        let (text, files) = split_files(prompt);
+        let Some(at) = self.turn.steers.iter().position(|(i, t)| {
+            t == turn && self.rows[*i].text == text && self.rows[*i].attachments == files
+        }) else {
             return;
         };
         let (i, _) = self.turn.steers.remove(at);
@@ -1290,6 +1377,108 @@ mod tests {
     fn frame(id: i64, method: &str, params: Value) -> Value {
         event(id, "agent.frame", json!({"method":method,"params":params}))
     }
+    #[test]
+    fn compact_panel_retry_and_terminal_status() {
+        let mut t = Transcript::default();
+        assert_eq!(t.compact_id(Some("first")), Some("first"));
+        t.apply(&page!({"events":[event(1,"session.compact",json!({"id":"first","status":"running"}))]}));
+        assert_eq!(t.compact_id(None), Some("first"));
+        t.apply(&page!({"events":[event(2,"session.compact.turn",json!({"id":"first"})),event(3,"session.compact",json!({"id":"first","status":"cancelled","error":"stopped"}))]}));
+        assert_eq!(t.rows.len(), 1);
+        assert_eq!(t.rows[0].text, tr("cancelled"));
+        assert_eq!(t.compact_id(Some("first")), None);
+        assert_eq!(t.compact_id(Some("retry")), Some("retry"));
+        t.apply(&page!({"events":[event(4,"session.compact.turn",json!({"id":"retry"}))]}));
+        assert_eq!(t.compact_id(None), Some("retry"));
+        t.apply(&page!({"events":[event(5,"turn.started",json!({}))]}));
+        assert_eq!(t.compact_id(None), None);
+    }
+
+    #[test]
+    fn attachment_only_and_capacity_changes() {
+        let path = format!("/tmp/attachments/{}/photo.png", "f".repeat(64));
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":[event(1,"started",json!({"prompt":format!("  \nCala attachment: {path}"),"schedule_name":"daily"}))]}));
+        assert!(t.rows[0].text.is_empty());
+        assert_eq!(t.rows[0].attachments, [path]);
+        assert_eq!(t.rows[0].schedule_name, "daily");
+        let a = json!({"agent":"codex"});
+        let b = json!({"agent":"codex","context_window":128000});
+        let c = json!({"agent":"codex","context_window":1500000});
+        let change = super::configuration_change(&a, &b).unwrap();
+        assert!(change.contains("Auto") && change.ends_with("128k"));
+        assert!(
+            super::configuration_change(&b, &c)
+                .unwrap()
+                .ends_with("1.5M")
+        );
+        assert_eq!(
+            super::configuration_change(&a, &json!({"agent":"codex","context_window":null})),
+            None
+        );
+    }
+
+    #[test]
+    fn native_codex_wait_and_followup_preserve_history() {
+        let mut t = Transcript::default();
+        let item = |id, it| frame(id, "item/completed", json!({"item":it}));
+        let activity = |id, kind| {
+            item(
+                id,
+                json!({"type":"subAgentActivity","agentThreadId":"a","kind":kind,"agentPath":"/root/review","model":"gpt"}),
+            )
+        };
+        t.apply(&page!({"events":[event(1,"started",json!({"prompt":"Review"})),event(2,"session.child",json!({"task_id":"peer"})),activity(3,"started"),
+        item(4,json!({"type":"collabAgentToolCall","receiverThreadIds":["a"],"status":"completed","tool":"spawnAgent","prompt":"Check"})),
+        item(5,json!({"type":"collabAgentToolCall","receiverThreadIds":["a"],"status":"completed","tool":"wait"}))]}));
+        assert_eq!(t.rows[2].subagents[0].status, "running");
+        t.apply(&page!({"events":[item(6,json!({"type":"collabAgentToolCall","tool":"wait","agentsStates":{"a":{"status":"completed","message":"Approved"}}})),
+        event(7,"completed",json!({"summary":"Done"})),event(8,"started",json!({})),activity(9,"interacted"),event(10,"interrupted",json!({}))]}));
+        assert_eq!(t.rows[1].role, super::Role::Children);
+        assert_eq!(t.rows[2].subagents[0].prompt.as_str(), "Check");
+        let next = &t.rows[4].subagents[0];
+        assert_eq!(next.name, "review");
+        assert_eq!(next.status, "interrupted");
+        assert!(next.prompt.is_empty() && next.message.is_empty());
+        assert_eq!(next.previous.as_ref().unwrap().message.as_str(), "Approved");
+    }
+
+    #[test]
+    fn claude_background_resume_is_not_a_parent_message() {
+        let mut t = Transcript::default();
+        let claude = |id, e| frame(id, "claude/event", json!({"event":e}));
+        let spawn = |id, key, input| {
+            claude(
+                id,
+                json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":key,"name":"Agent","input":input}]}}),
+            )
+        };
+        t.apply(&page!({"events":[spawn(1,"a",json!({"description":"Audit","prompt":"Test","model":"sonnet"})),
+            claude(2,json!({"type":"stream_event","parent_tool_use_id":"a","event":{"delta":{"text":"nested"}}})),
+            claude(3,json!({"type":"user","tool_use_result":{"status":"async_launched","agentId":"external"},"message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"started"}]}})),
+            event(4,"completed",json!({"summary":"parent"}))]}));
+        assert_eq!(t.rows.len(), 2);
+        assert_eq!(t.rows[1].text, "parent");
+        let changed=t.apply(&page!({"events":[claude(5,json!({"type":"system","subtype":"task_notification","tool_use_id":"a","status":"completed","summary":"OK","usage":{"duration_ms":12000}})),
+            event(6,"started",json!({})),spawn(7,"b",json!({"resume":"external","prompt":"Again"}))]}));
+        assert_eq!(changed, 0);
+        assert_eq!(t.rows[0].subagents[0].elapsed, Some(12000));
+        let resumed = &t.rows[2].subagents[0];
+        assert_eq!(resumed.round, 2);
+        assert_eq!(resumed.name, "Audit");
+        assert_eq!(resumed.previous.as_ref().unwrap().message.as_str(), "OK");
+    }
+
+    #[test]
+    fn structured_automation_title_survives_completion() {
+        let text = "\u{e200}genui\u{e202}{\"display_automation\":{\"id\":\"a\"}}\u{e201}";
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":[frame(1,"item/completed",json!({"item":{"type":"mcpToolCall","tool":"automations.create","result":{"structuredContent":{"structuredContent":{"automation":{"id":"a","title":"Daily"}}}}}})),
+        frame(2,"item/completed",json!({"item":{"type":"agentMessage","text":text}})),event(3,"completed",json!({"summary":text}))]}));
+        assert_eq!(t.rows[0].text, text);
+        assert_eq!(t.rows[0].answer_preview(), "Daily");
+    }
+
     #[test]
     fn directives_split_across_frames_only_render_after_complete() {
         let mut t = Transcript::default();

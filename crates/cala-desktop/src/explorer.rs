@@ -1,4 +1,10 @@
 use super::*;
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    menu::{ContextMenuExt, DropdownMenu},
+};
+mod actions;
+pub(crate) use actions::FileDrag;
 use gpui_component::scroll::ScrollableElement;
 use std::sync::{
     Arc,
@@ -11,10 +17,25 @@ pub struct Explorer {
     pub root: Value,
     expanded: HashSet<String>,
     folders: HashMap<String, Vec<Value>>,
+    statuses: HashMap<String, char>,
     rows: Vec<(usize, Value)>,
     query: Option<Entity<InputState>>,
     scroll: std::cell::OnceCell<ListState>,
     by_name: bool,
+    scope: String,
+    hide_hidden: bool,
+    picked: Vec<String>,
+    keyboard: Option<FocusHandle>,
+    cursor: usize,
+    anchor: String,
+    locate: Option<String>,
+    clip: Option<(Vec<String>, bool)>,
+    naming: Option<actions::Naming>,
+    undo: Vec<Vec<Value>>,
+    pending: bool,
+    action_error: String,
+    notice: String,
+    passive: bool,
     searching: bool,
     limited: bool,
     generation: u64,
@@ -36,21 +57,82 @@ impl Explorer {
             open: &HashSet<String>,
             rows: &mut Vec<(usize, Value)>,
             depth: usize,
+            hide_hidden: bool,
         ) {
             if let Some(entries) = dirs.get(parent) {
                 for item in entries {
+                    if hide_hidden
+                        && item
+                            .s("path")
+                            .rsplit('/')
+                            .next()
+                            .is_some_and(|s| s.starts_with('.'))
+                    {
+                        continue;
+                    }
                     rows.push((depth, item.clone()));
                     let name = item.s("path");
                     if item.yes("directory") && open.contains(name) {
-                        visit(name, dirs, open, rows, depth + 1)
+                        visit(name, dirs, open, rows, depth + 1, hide_hidden)
                     }
                 }
             }
         }
         if !self.searching {
             self.rows.clear();
-            visit("", &self.folders, &self.expanded, &mut self.rows, 0)
+            visit(
+                "",
+                &self.folders,
+                &self.expanded,
+                &mut self.rows,
+                0,
+                self.hide_hidden,
+            );
+            // The draft occupies a virtual row immediately below its parent.
+            if let Some(n) = &self.naming
+                && n.action != "rename"
+            {
+                let (i, depth, path) = if n.dir.is_empty() {
+                    (0, 0, String::new())
+                } else if let Some((i, (depth, _))) = self
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (_, v))| v.s("path") == n.dir)
+                {
+                    (i + 1, depth + 1, format!("{}/", n.dir))
+                } else {
+                    return;
+                };
+                self.rows.insert(
+                    i,
+                    (
+                        depth,
+                        json!({"path":path,"directory":n.folder,"naming":true}),
+                    ),
+                );
+            }
         }
+    }
+    fn reveal_row(&mut self) -> bool {
+        let Some(path) = &self.locate else {
+            return false;
+        };
+        let Some(i) = self.rows.iter().position(|(_, v)| v.s("path") == path) else {
+            return false;
+        };
+        self.locate = None;
+        self.cursor = i;
+        let scroll = self.scroll.get_or_init(|| {
+            ListState::new(self.rows.len(), ListAlignment::Top, px(0.))
+                .with_uniform_item_height(px(24.))
+        });
+        let n = scroll.item_count();
+        if n < self.rows.len() {
+            scroll.splice(n..n, self.rows.len() - n)
+        }
+        scroll.scroll_to_reveal_item(i);
+        true
     }
     pub(crate) fn absolute(&self, path: &str) -> String {
         let root = self.root.s("path");
@@ -66,7 +148,14 @@ impl Cala {
         if let Some(tree) = self.explorer() {
             state["tree_count"] = json!(tree.rows.len());
             state["tree_searching"] = json!(tree.searching);
-            state["tree_busy"] = json!(tree.busy);
+            state["tree_busy"] = json!(tree.busy || tree.pending);
+            state["tree_error"] = json!(!tree.error.is_empty() || !tree.action_error.is_empty());
+            state["tree_clip"] =
+                json!(
+                    tree.clip
+                        .as_ref()
+                        .map(|(_, cut)| if *cut { "cut" } else { "copy" })
+                );
             state["tree_limit"] = json!(tree.limited);
         }
     }
@@ -98,10 +187,16 @@ impl Cala {
         ch.tools.files = true;
         let mut tree = Explorer::default();
         tree.query = Some(query);
+        tree.keyboard = Some(cx.focus_handle().tab_stop(true));
+        tree.hide_hidden = self.prefs.hide_hidden;
+        tree.passive = ch.tools.auto_explorer();
         ch.tools.explorer = Some(tree);
         self.refresh_explorer(w, cx)
     }
     pub fn set_explorer(&mut self, on: bool, w: &mut Window, cx: &mut Cx) {
+        if !on && self.desk().tabs.is_empty() {
+            return self.toggle_tools(w, cx);
+        }
         if let Some(ch) = &mut self.chat {
             ch.tools.files = on;
             ch.list.remeasure();
@@ -116,12 +211,14 @@ impl Cala {
     pub(crate) fn refresh_explorer(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = self.chat.as_ref() else { return };
         let id = ch.id.clone();
+        let ignored = self.prefs.hide_ignored;
         let Some(tree) = self.explorer_mut() else {
             return;
         };
         tree.generation += 1;
         let generation = tree.generation;
         let entity = tree.query.clone();
+        let passive = std::mem::take(&mut tree.passive);
         let mut dirs = tree.expanded.iter().cloned().collect::<Vec<_>>();
         dirs.push(String::new());
         tree.busy = true;
@@ -136,7 +233,10 @@ impl Cala {
                     let page = api.get(&resource(
                         "tasks",
                         &id,
-                        &format!("files?path={}", enc(&path)),
+                        &format!(
+                            "files?hide_ignored={ignored}&existing_only={passive}&path={}",
+                            enc(&path)
+                        ),
                     ));
                     if !path.is_empty() && page.is_err() {
                         continue;
@@ -165,9 +265,21 @@ impl Cala {
                         tree.root = root;
                         tree.folders = folders;
                         let scope_was_uncommitted = tree.changes.uncommitted;
+                        tree.statuses.clear();
+                        for file in changes["entries"].items() {
+                            let mut path = file.s("path");
+                            if let Some(code) = file.s("status").chars().next() {
+                                tree.statuses.insert(path.into(), code);
+                            }
+                            while let Some((dir, _)) = path.rsplit_once('/') {
+                                tree.statuses.insert(dir.into(), 'M');
+                                path = dir;
+                            }
+                        }
                         tree.changes.install(changes);
                         let scope_changed = scope_was_uncommitted != tree.changes.uncommitted;
                         tree.flatten();
+                        tree.reveal_row();
                         if tree.searching {
                             a.search_files(w, cx)
                         }
@@ -198,11 +310,13 @@ impl Cala {
             .value()
             .trim()
             .to_owned();
+        let scope = enc(&tree.scope);
         let mode = if tree.by_name { "name" } else { "content" };
         tree.searching = !needle.is_empty();
         tree.limited = false;
         tree.scroll = Default::default();
         tree.rows.clear();
+        tree.picked.clear();
         tree.busy = tree.searching;
         tree.error.clear();
         cx.notify();
@@ -221,7 +335,7 @@ impl Cala {
                 return;
             }
             let route = resource("tasks", &id, "files");
-            let mut query = format!("mode={mode}&q={}", enc(&needle));
+            let mut query = format!("mode={mode}&path={scope}&q={}", enc(&needle));
             let mut cursor = String::new();
             loop {
                 let api = core.clone();
@@ -340,24 +454,91 @@ impl Cala {
             self.refresh_explorer(w, cx)
         }
     }
-    fn entry_row(&self, index: usize, cx: &Cx) -> Stateful<Div> {
+    fn entry_row(
+        &self,
+        index: usize,
+        group: &std::rc::Rc<Vec<(String, bool)>>,
+        cx: &Cx,
+    ) -> AnyElement {
         let c = self.colors;
         let tree = self.explorer().unwrap();
         let (depth, item) = &tree.rows[index];
         let path = item.s("path");
+        if let Some(n) = &tree.naming
+            && (item.yes("naming") || n.action == "rename" && n.original == path)
+        {
+            return row()
+                .h(px(24.))
+                .w_full()
+                .pl(px(10.
+                    + *depth as f32 * 14.
+                    + if n.folder { 0. } else { 18. }))
+                .gap(px(4.))
+                .on_key_down(cx.listener(|a, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        a.cancel_name(cx);
+                        cx.stop_propagation()
+                    }
+                }))
+                .child(icon(
+                    if n.folder { "folder" } else { "file-text" },
+                    15.,
+                    c.text,
+                ))
+                .child(
+                    Input::new(&n.field)
+                        .aria_label(tr("fileName"))
+                        .readonly(tree.pending)
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(23.))
+                        .py_0()
+                        .text_size(px(13.)),
+                )
+                // reveal_row already positioned this virtual row. The input's
+                // extra 8px margin can otherwise ask List to prepaint the first
+                // row twice, registering the same accessibility node twice.
+                .child(
+                    canvas(
+                        |_, w, _| {
+                            w.take_autoscroll();
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute(),
+                )
+                .child(
+                    tool("confirm-name", "check", c, cx, Self::commit_name)
+                        .tool_label(tr(n.action))
+                        .size(px(22.)),
+                )
+                .child(
+                    tool("cancel-name", "x", c, cx, |a, _, cx| a.cancel_name(cx))
+                        .tool_label(tr("cancelEdit"))
+                        .size(px(22.)),
+                )
+                .into_any_element();
+        }
         let name = path.rsplit('/').next().unwrap_or(path);
         let abs = tree.absolute(path);
         let dir = item.yes("directory");
         let open = tree.expanded.contains(path);
         let hit = &item["hit"];
-        let selected = matches!(self.desk().selected(),Some(Tab::File(doc)) if doc.read(cx).path==path)
-            || self.current_browser().and_then(|b| b.path()) == Some(path);
+        let selected = tree.picked.iter().any(|p| p == path)
+            || tree.picked.is_empty()
+                && (matches!(self.desk().selected(),Some(Tab::File(doc)) if doc.read(cx).path==path)
+                    || self.current_browser().and_then(|b| b.path()) == Some(path));
         let title = if !hit.is_null() {
             format!("{path}:{}", hit.n("line"))
         } else {
             name.to_owned()
         };
-        let mut text = col().flex_1().child(label(title.clone(), 13., c.text));
+        let tone = match tree.statuses.get(path) {
+            Some('A') => c.done,
+            Some('M') => c.attention,
+            _ => c.text,
+        };
+        let mut text = col().flex_1().child(label(title.clone(), 13., tone));
         if !hit.is_null() {
             let (start, matched) = (hit.s("before"), hit.s("matched"));
             let snippet = StyledText::new(format!("{start}{matched}{}", hit.s("after")))
@@ -379,20 +560,68 @@ impl Cala {
         } else if tree.searching {
             text = text.child(label(path.to_owned(), 11., c.sub))
         }
-        let tip = abs.clone();
+        let tip = abs;
+        let drag = FileDrag {
+            task: self.chat.as_ref().unwrap().id.clone(),
+            colors: c,
+            entries: if selected && !group.is_empty() {
+                group.clone()
+            } else {
+                std::rc::Rc::new(vec![(path.into(), dir)])
+            },
+        };
+        let target = if dir {
+            path.to_string()
+        } else {
+            path.rsplit_once('/').map_or("", |(dir, _)| dir).to_string()
+        };
+        let import = target.clone();
+        let cut = tree
+            .clip
+            .as_ref()
+            .is_some_and(|(paths, cut)| *cut && paths.iter().any(|p| p == path));
+
         action(("entry", index), cx, move |a, w, cx| {
-            a.select_entry(index, w, cx)
+            if let Some(t) = a.explorer_mut()
+                && index < t.rows.len()
+                && !t.pick(index, w.modifiers())
+            {
+                a.select_entry(index, w, cx)
+            }
         })
         .role(gpui::Role::Button)
         .aria_label(title)
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
+        .aria_selected(selected)
+        .when(cut, |v| v.opacity(0.5))
+        .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+        .on_key_down(cx.listener(move |a, e: &KeyDownEvent, w, cx| a.tree_key(index, e, w, cx)))
         .on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |a, _, w, cx| {
-                a.show(Panel::FilePath(abs.clone()), w, cx);
-                cx.stop_propagation()
+            cx.listener(move |a, _, _, cx| {
+                if let Some(t) = a.explorer_mut()
+                    && let Some((_, v)) = t.rows.get(index)
+                    && !t.picked.iter().any(|p| p == v.s("path"))
+                {
+                    t.pick(index, Modifiers::default());
+                    cx.notify()
+                }
             }),
         )
+        .when(self.writable_tree(), |v| {
+            v.drag_over::<FileDrag>(move |style, _, _, _| style.bg(c.selected))
+                .on_drop(cx.listener(move |a, d: &FileDrag, w, cx| {
+                    a.move_files(d, &target, w, cx);
+                    cx.stop_propagation()
+                }))
+                .when(self.local_tree(), |v| {
+                    v.drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(c.selected))
+                        .on_drop(cx.listener(move |a, d: &ExternalPaths, w, cx| {
+                            a.import_files(d, &import, w, cx);
+                            cx.stop_propagation()
+                        }))
+                })
+        })
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
         .flex_none()
         .w_full()
         .gap(px(4.))
@@ -424,11 +653,13 @@ impl Cala {
                     "file-text"
                 },
                 15.,
-                c.text,
+                tone,
             )
             .when(!tree.searching && !dir, |v| v.ml(px(18.))),
         )
         .child(text)
+        .context_menu(self.tree_menu(path.into(), false, cx))
+        .into_any_element()
     }
     pub(crate) fn explorer_view(&self, w: &mut Window, cx: &mut Cx) -> Div {
         let Some(tree) = self.explorer() else {
@@ -439,35 +670,70 @@ impl Cala {
         let tools = self.desk();
         let width = tools.file_width(self.stage_width(w));
         let heading = first(tree.root.s("project"), tree.root.s("name")).to_owned();
-        let root = tree.absolute("");
-        let tip = root.clone();
+        let tip = tree.absolute("");
         let title = row()
             .h(px(40.))
             .flex_none()
             .pl(px(12.))
             .pr(px(8.))
-            .gap(px(8.))
+            .gap(px(2.))
             .border_b_1()
             .border_color(c.seam)
             .child(
                 row()
                     .id("folder")
+                    .min_w_0()
                     .flex_1()
                     .gap(px(6.))
                     .role(gpui::Role::Button)
                     .aria_label(heading.clone())
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |a, _, w, cx| {
-                            a.show(Panel::FilePath(root.clone()), w, cx);
-                            cx.stop_propagation()
-                        }),
+                    .drag_over::<FileDrag>(move |style, _, _, _| style.bg(c.selected))
+                    .on_drop(cx.listener(|a, d: &FileDrag, w, cx| a.move_files(d, "", w, cx)))
+                    .on_drop(
+                        cx.listener(|a, d: &ExternalPaths, w, cx| a.import_files(d, "", w, cx)),
                     )
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
                     })
                     .child(icon("folder-open", 15., c.text))
-                    .child(strong(heading, 13., c.text).flex_1()),
+                    .child(strong(heading, 13., c.text).flex_1())
+                    .context_menu(self.tree_menu(String::new(), false, cx)),
+            )
+            .child(
+                tool(
+                    "collapse-all",
+                    if tree.pending {
+                        "loader-circle"
+                    } else {
+                        "list-collapse"
+                    },
+                    c,
+                    cx,
+                    |a, w, cx| {
+                        let Some(t) = a.explorer_mut().filter(|t| !t.pending) else {
+                            return;
+                        };
+                        t.expanded.clear();
+                        t.scope.clear();
+                        t.picked.clear();
+                        t.naming = None;
+                        a.reset_explorer_query(w, cx)
+                    },
+                )
+                .tool_label(tr("collapseAll"))
+                .size(px(25.)),
+            )
+            .child(
+                Button::new("file-options")
+                    .ghost()
+                    .icon(gpui_component::Icon::default().path("icons/ellipsis.svg"))
+                    .tooltip(tr("fileOptions"))
+                    .accessibility_label(tr("fileOptions"))
+                    .size(px(25.))
+                    .dropdown_menu_with_anchor(
+                        Anchor::TopRight,
+                        self.tree_menu(tree.picked.first().cloned().unwrap_or_default(), true, cx),
+                    ),
             )
             .child(
                 tool("hide", "chevrons-right", c, cx, |a, w, cx| {
@@ -537,6 +803,46 @@ impl Cala {
                 .size(px(26.)),
             );
         let mut tree_view = col().flex_1().child(title).child(controls);
+        if !tree.scope.is_empty() {
+            tree_view = tree_view.child(
+                row()
+                    .px(px(8.))
+                    .gap(px(4.))
+                    .child(icon("folder", 14., c.sub))
+                    .child(label(tree.scope.clone(), 12., c.sub).flex_1())
+                    .child(
+                        tool("clear-scope", "x", c, cx, |a, w, cx| {
+                            a.explorer_mut().unwrap().scope.clear();
+                            a.search_files(w, cx)
+                        })
+                        .tool_label(tr("clearSearch"))
+                        .size(px(24.)),
+                    ),
+            )
+        }
+        if !tree.notice.is_empty() {
+            tree_view = tree_view.child(
+                row()
+                    .px(px(8.))
+                    .gap(px(6.))
+                    .child(label(tree.notice.clone(), 12., c.sub).flex_1())
+                    .child(
+                        action("undo-trash", cx, |a, w, cx| {
+                            a.tree_action("undoMove", "", w, cx)
+                        })
+                        .child(label(tr("undoMove"), 12., c.info))
+                        .h(px(28.)),
+                    ),
+            )
+        }
+        if !tree.action_error.is_empty() {
+            tree_view = tree_view.child(
+                label(tree.action_error.clone(), 12., c.red)
+                    .p(px(8.))
+                    .id("edit-error")
+                    .role(gpui::Role::Alert),
+            )
+        }
         if !tree.error.is_empty() {
             tree_view = tree_view.child(
                 label(tree.error.clone(), 12., c.red)
@@ -558,17 +864,33 @@ impl Cala {
                 scroll.splice(old.min(n)..old, n.saturating_sub(old));
                 scroll.clone().with_uniform_item_height(height);
             }
+            // Share the selection across visible drag sources, even on Select All.
+            let group = std::rc::Rc::new(if tree.picked.len() > 1 {
+                let dirs: HashSet<_> = tree
+                    .rows
+                    .iter()
+                    .filter(|(_, v)| v.yes("directory"))
+                    .map(|(_, v)| v.s("path"))
+                    .collect();
+                tree.picked
+                    .iter()
+                    .map(|p| (p.clone(), dirs.contains(p.as_str())))
+                    .collect()
+            } else {
+                Vec::new()
+            });
             let feed = list(
                 scroll.clone(),
-                cx.processor(|a, i: usize, _, cx| {
+                cx.processor(move |a, i: usize, _, cx| {
                     if i < a.explorer().map_or(0, |t| t.rows.len()) {
-                        a.entry_row(i, cx)
+                        a.entry_row(i, &group, cx)
                     } else {
                         label(tr("showingTheFirst200Results"), 12., a.colors.sub)
                             .id("file-search-limit")
                             .role(gpui::Role::Status)
                             .line_height(px(18.))
                             .p(px(8.))
+                            .into_any_element()
                     }
                     .into_any_element()
                 }),
@@ -581,6 +903,19 @@ impl Cala {
                     .flex_1()
                     .relative()
                     .overflow_hidden()
+                    .id("tree-rows")
+                    .track_focus(tree.keyboard.as_ref().unwrap())
+                    .on_key_down(cx.listener(|a, e: &KeyDownEvent, w, cx| {
+                        if let Some(t) = a.explorer()
+                            && t.keyboard.as_ref().unwrap().is_focused(w)
+                        {
+                            a.tree_key(t.cursor, e, w, cx)
+                        }
+                    }))
+                    .on_drop(cx.listener(|a, d: &FileDrag, w, cx| a.move_files(d, "", w, cx)))
+                    .on_drop(
+                        cx.listener(|a, d: &ExternalPaths, w, cx| a.import_files(d, "", w, cx)),
+                    )
                     .child(list_height_hint(scroll, height))
                     .child(feed)
                     .vertical_scrollbar(scroll),
@@ -598,7 +933,11 @@ impl Cala {
                     12.,
                     c.sub,
                 )
-                .p(px(12.)),
+                .p(px(12.))
+                .flex_1()
+                .id("empty-files")
+                .on_drop(cx.listener(|a, d: &ExternalPaths, w, cx| a.import_files(d, "", w, cx)))
+                .context_menu(self.tree_menu(String::new(), false, cx)),
             )
         }
         let changes = &tree.changes.data;
@@ -672,6 +1011,8 @@ impl Cala {
                 diff.child(strong(format!("{} {count}", tr("changedFiles")), 12., c.sub).p(px(9.)))
         }
         diff = diff.child(self.file_changes(false, cx));
+        let show_device = !tree.root.s("device").is_empty() && !self.topic_rail_shows_device();
+        let has_branch = !tree.root.s("branch").is_empty();
         let footer = row()
             .h(px(30.))
             .px(px(10.))
@@ -679,9 +1020,12 @@ impl Cala {
             .flex_none()
             .border_t_1()
             .border_color(c.seam)
-            .child(icon("server", 13., c.sub))
-            .child(label(tree.root.s("device").to_string(), 11., c.sub).max_w(relative(0.45)))
-            .when(!tree.root.s("branch").is_empty(), |v| {
+            .when(show_device, |v| {
+                v.child(icon("server", 13., c.sub)).child(
+                    label(tree.root.s("device").to_string(), 11., c.sub).max_w(relative(0.45)),
+                )
+            })
+            .when(has_branch, |v| {
                 v.child(icon("git-branch", 13., c.sub))
                     .child(label(tree.root.s("branch").to_owned(), 11., c.sub).flex_1())
             });
@@ -699,6 +1043,6 @@ impl Cala {
                     ),
                 ),
             )
-            .child(footer)
+            .when(show_device || has_branch, |v| v.child(footer))
     }
 }

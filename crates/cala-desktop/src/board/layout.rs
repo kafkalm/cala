@@ -80,8 +80,30 @@ impl Lane {
     }
 }
 
+fn unmerged(card: Card, board: &Board) -> bool {
+    matches!(card, Card::Topic(i) if pending_git(&board.data["topics"][i]))
+}
+
+fn filtered(cards: &[Card], board: &Board) -> Vec<Card> {
+    cards
+        .iter()
+        .copied()
+        .filter(|r| matches!(r, Card::Undo(_)) || unmerged(*r, board))
+        .collect()
+}
+
+struct DoneFilter {
+    project: String,
+    top: ListOffset,
+    visible: Option<String>,
+    all: Vec<Card>,
+    total: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct Layout {
+    filter: Option<DoneFilter>,
+    pub(super) unmerged: usize,
     pub(super) lanes: [Lane; 3],
     pub(super) horizontal: ScrollHandle,
 }
@@ -104,8 +126,64 @@ impl Layout {
             }
             cards.insert(receipt.position.min(cards.len()), Card::Undo(index));
         }
+        self.unmerged = rows[2].iter().filter(|row| unmerged(**row, board)).count();
+        if self.filter.as_ref().is_some_and(|f| f.project != project) {
+            self.filter = None;
+        }
+        if let Some(filter) = &mut self.filter {
+            filter.all = std::mem::take(&mut rows[2]);
+            filter.total = filter
+                .all
+                .iter()
+                .filter(|r| matches!(r, Card::Topic(_)))
+                .count();
+            rows[2] = filtered(&filter.all, board);
+        }
         for (lane, cards) in self.lanes.iter_mut().zip(rows) {
             lane.replace(cards, board, previous);
+        }
+        if self.unmerged == 0 {
+            self.show_all(board);
+        }
+    }
+
+    pub(super) fn filtered(&self) -> bool {
+        self.filter.is_some()
+    }
+
+    pub(super) fn toggle_done(&mut self, board: &Board, project: &str) {
+        if self.filtered() {
+            self.show_all(board);
+            return;
+        }
+        let lane = &mut self.lanes[2];
+        let top = lane.list.logical_scroll_top();
+        let visible = lane
+            .cards
+            .get(top.item_ix)
+            .and_then(|row| row.topic(board))
+            .map(str::to_owned);
+        let total = lane.topics;
+        let all = std::mem::take(&mut lane.cards);
+        lane.replace(filtered(&all, board), board, None);
+        lane.list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        self.filter = Some(DoneFilter {
+            project: project.into(),
+            top,
+            visible,
+            all,
+            total,
+        });
+    }
+
+    fn show_all(&mut self, board: &Board) {
+        if let Some(f) = self.filter.take() {
+            let top = anchor(f.top, f.visible.as_deref(), &f.all, board);
+            self.lanes[2].replace(f.all, board, None);
+            self.lanes[2].list.scroll_to(top);
         }
     }
 
@@ -118,13 +196,19 @@ impl Layout {
         position(&self.lanes[column].cards, board, id).map(|index| (column, index))
     }
 
-    pub(crate) fn reveal(&self, board: &Board, id: &str) {
+    pub(crate) fn reveal(&mut self, board: &Board, id: &str) {
+        self.show_all(board);
         if let Some((column, row)) = self.position(board, id) {
             self.lanes[column].list.scroll_to_reveal_item(row);
         }
     }
 
     pub(crate) fn topic_count(&self, lane: usize) -> usize {
+        if lane == 2
+            && let Some(f) = &self.filter
+        {
+            return f.total;
+        }
         self.lanes[lane].topics
     }
 
@@ -222,5 +306,40 @@ mod tests {
         assert_eq!(layout.topic_count(1), 1);
         assert_eq!(layout.position(&board, "archived"), None);
         assert_eq!(layout.position(&board, "visible"), Some((1, 1)));
+    }
+
+    #[test]
+    fn done_filter_restores_anchor_and_clears_on_navigation_or_last_merge() {
+        let mut data = json!({"topics":[
+            {"id":"one","project_id":"p","status":"done","git":{"state":"pending"}},
+            {"id":"two","project_id":"p","status":"done","git":{"state":"unknown"}},
+            {"id":"three","project_id":"q","status":"done","git":{"state":"merged"}}
+        ]});
+        let board = Board::index(data.clone());
+        let mut layout = Layout::default();
+        layout.update(&board, None, "", &[]);
+        layout.lanes[2].list.scroll_to(offset(1, 8.));
+        layout.toggle_done(&board, "");
+        assert_eq!(layout.topic_count(2), 3);
+        assert_eq!(layout.row_count(2), 1);
+        assert_eq!(layout.card(2, 0), Some(Card::Topic(0)));
+        assert_eq!(layout.lanes[2].list.logical_scroll_top(), offset(0, 0.));
+        data["topics"][2]["timing"] = json!({"finished_at":999});
+        let next = Board::index(data.clone());
+        layout.update(&next, Some(&board), "", &[]);
+        layout.toggle_done(&next, "");
+        assert_eq!(layout.lanes[2].list.logical_scroll_top(), offset(2, 8.));
+        layout.toggle_done(&next, "");
+        layout.reveal(&next, "two");
+        assert!(!layout.filtered());
+        layout.toggle_done(&next, "");
+        layout.update(&next, None, "p", &[]);
+        assert!(!layout.filtered());
+        layout.toggle_done(&next, "p");
+        data["topics"][0]["git"]["state"] = json!("merged");
+        let merged = Board::index(data);
+        layout.update(&merged, Some(&next), "p", &[]);
+        assert!(!layout.filtered());
+        assert_eq!(layout.row_count(2), 2);
     }
 }

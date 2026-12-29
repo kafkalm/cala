@@ -36,9 +36,7 @@ pub fn lane(topic: &Value) -> usize {
     }
 }
 pub fn pending_git(t: &Value) -> bool {
-    t.s("status") == "done"
-        && t["git"].is_object()
-        && !matches!(t["git"].s("state"), "checking" | "merged")
+    t.s("status") == "done" && matches!(t["git"].s("state"), "dirty" | "pending" | "unpushed")
 }
 pub fn unread(t: &Value) -> bool {
     t.n("unread_event") != 0
@@ -275,5 +273,36 @@ mod tests {
             crate::api::resource("tasks", "local", "reply"),
             "tasks/local/reply"
         );
+    }
+
+    #[test]
+    fn git_and_unread_counts_are_independent() {
+        let topics = [
+            "dirty", "pending", "unpushed", "merged", "unknown", "checking",
+        ]
+        .map(|state| json!({"id":state,"project_id":"p","status":"done","git":{"state":state}}));
+        let board = Board::index(json!({"topics":topics,"tasks":[
+            {"id":"a","topic_id":"pending","status":"completed","unread_event":8},
+            {"id":"b","topic_id":"pending","status":"completed","unread_event":10},
+            {"id":"c","topic_id":"pending","status":"completed","parent_task_id":"a","unread_event":12}
+        ]}));
+        assert_eq!(board.counts["p"].merge, 3);
+        assert_eq!(board.counts["p"].unread, 2);
+        assert!(!super::pending_git(
+            &json!({"status":"working","git":{"state":"dirty"}})
+        ));
+    }
+
+    #[test]
+    fn progress_uses_core_totals_without_readding_descendants() {
+        let mut board = Board::index(json!({"topics":[{"id":"t"}],"tasks":[
+            {"id":"root","topic_id":"t"},{"id":"child","topic_id":"t","parent_task_id":"root"}
+        ]}));
+        board.progress(
+            &json!({"snapshot_at":3,"topics":{"t":{"usage":{"total_tokens":135}}},
+            "tasks":{"root":{"usage":{"total_tokens":110}},"child":{"usage":{"total_tokens":25}}}}),
+        );
+        assert_eq!(board.topic("t")["usage"]["total_tokens"], 135);
+        assert_eq!(board.task("root")["usage"]["total_tokens"], 110);
     }
 }

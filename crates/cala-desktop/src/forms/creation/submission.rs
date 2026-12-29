@@ -93,7 +93,18 @@ impl Creation {
         let text = self.text.trim();
         let mut body = json!({"prompt":text});
         if topic.is_none() || !self.race {
-            body["title"] = json!(prompt_title(text));
+            let title = prompt_title(text);
+            body["title"] = if title.is_empty() {
+                json!(
+                    self.files
+                        .first()
+                        .and_then(|p| p.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default()
+                )
+            } else {
+                json!(title)
+            };
         }
         if topic.is_none() {
             body["project_id"] = json!(native_id(&self.project));
@@ -101,6 +112,9 @@ impl Creation {
         }
         let (route, action) = if self.race {
             body["race"] = self.race_options();
+            if let Some(plan) = self.discussion.plan() {
+                body["race"]["acceptance"] = plan;
+            }
             let path = match topic {
                 Some(id) => format!("topics/{}/races", native_id(id)),
                 None => "topics/start".into(),
@@ -144,12 +158,21 @@ impl Creation {
         let (mut receipt, event) = saved.unwrap_or_else(|| {
             (
                 Receipt {
-                    route,
+                    route: route.clone(),
                     body,
                     files: self.files.clone(),
                     key: uuid::Uuid::new_v4().to_string(),
                     run_key: None,
-                    uploaded: None,
+                    uploaded: self
+                        .receipt
+                        .as_ref()
+                        .filter(|r| {
+                            self.race
+                                && !self.discussion.agent.is_null()
+                                && r.route == route
+                                && r.files == self.files
+                        })
+                        .and_then(|r| r.uploaded.clone()),
                 },
                 None,
             )
@@ -227,9 +250,39 @@ mod tests {
             prompts: vec![],
             staged: Default::default(),
             receipt: None,
+            discussion: Default::default(),
         }
     }
 
+    #[test]
+    fn attachments_only_keep_the_name_branch_and_selected_agent() {
+        let mut draft = draft();
+        draft.text.clear();
+        draft.choices[0] = json!({"agent":"claude","permission_mode":"approve_for_me"});
+        for topic in [None, Some("topic")] {
+            let body = draft.submission(topic, &Value::Null).unwrap().receipt.body;
+            assert_eq!(body["prompt"], "");
+            assert_eq!(body["title"], "notes.md");
+            assert_eq!(body["agent"], "claude");
+            assert_eq!(body["base_branch"], draft.branch);
+        }
+    }
+    #[test]
+    fn confirmed_criteria_reuse_uploads_and_preserve_the_contestants() {
+        let mut d = draft();
+        d.race = true;
+        d.choices.extend_from_within(..2);
+        d.choices[2] = json!({"agent":"claude"});
+        let mut r = d.submission(None, &Value::Null).unwrap().receipt;
+        r.uploaded = Some(vec![json!({"id":"upload"})]);
+        d.receipt = Some(r);
+        d.discussion=serde_json::from_value(json!({"agent":{"agent":"codex"},"base":"tree","history":[{"criteria":[{"title":"Tests","description":"Pass"}]}],"context":{},"feedback":""})).unwrap();
+        let body = d.submission(None, &Value::Null).unwrap().receipt.payload();
+        assert_eq!(body["attachments"][0]["id"], "upload");
+        assert_eq!(body["race"]["acceptance"]["base"], "tree");
+        assert_eq!(body["race"]["contestants"][1]["agent"]["agent"], "claude");
+        assert_eq!(body["race"]["base_branch"], d.branch);
+    }
     #[test]
     fn unknown_reuses_the_saved_request_and_only_rejection_renews_its_key() {
         let mut draft = draft();

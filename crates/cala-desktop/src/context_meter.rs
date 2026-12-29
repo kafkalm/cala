@@ -166,6 +166,10 @@ fn usage(v: &Value) -> Option<f64> {
         .map(|n| (100. - n).clamp(0., 100.))
 }
 impl State {
+    pub(crate) fn active_id(&self) -> Option<&str> {
+        let op = &self.status["operation"];
+        (op.s("status") == "running" && !op.s("id").is_empty()).then(|| op.s("id"))
+    }
     pub fn running(&self) -> bool {
         self.sending
             || self.status["operation"].s("status") == "running"
@@ -348,7 +352,8 @@ impl Cala {
                         let completed = op.s("status") == "succeeded"
                             && (previous.s("id") != op.s("id")
                                 || previous.s("status") != "succeeded");
-                        let refresh = state.running() && op.s("status") == "failed";
+                        let refresh =
+                            state.running() && matches!(op.s("status"), "failed" | "cancelled");
                         if !op.s("id").is_empty() && previous.s("id") != op.s("id") {
                             state.retry = None;
                         }
@@ -377,7 +382,43 @@ impl Cala {
     fn compact(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = &mut self.chat else { return };
         let state = &mut ch.context;
-        if state.sending || !state.status.yes("can_compact") {
+        if state.sending {
+            return;
+        }
+        if let Some(id) = state.active_id() {
+            let route = resource(
+                "tasks",
+                &ch.id,
+                &format!("interrupt?compact_id={}", enc(id)),
+            );
+            let field = ch.input.entity_id();
+            state.sending = true;
+            state.error.clear();
+            self.job(
+                w,
+                cx,
+                move |core| core.request("POST", &route, Value::Null),
+                move |a, result, w, cx| {
+                    let Some(ch) = a.chat_by_field(field) else {
+                        return;
+                    };
+                    ch.context.sending = false;
+                    if let Err(e) = result {
+                        ch.context.error = e.to_string()
+                    } else if a
+                        .chat
+                        .as_ref()
+                        .is_some_and(|ch| ch.input.entity_id() == field)
+                    {
+                        a.poll_compact(w, cx)
+                    }
+                    cx.notify()
+                },
+            );
+            cx.notify();
+            return;
+        }
+        if !state.status.yes("can_compact") {
             return;
         }
         let field = ch.input.entity_id();
@@ -461,6 +502,8 @@ impl Cala {
         if let Some(field) = &view.filter {
             catalog.filter(&field.read(cx).value())
         }
+        state["ctx_limit"] = data["limit_tokens"].clone();
+        state["ctx_cancellable"] = json!(view.active_id().is_some() && !view.sending);
         state["ctx_used"] = data["used_tokens"].clone();
         state["ctx_matches"] = json!(catalog.entries.len());
         state["ctx_shared"] = json!(catalog.shared);
@@ -803,7 +846,8 @@ impl Cala {
         let status = &state.status;
         let op = &status["operation"];
         let running = state.running();
-        let off = running || !status.yes("can_compact");
+        let stop = state.active_id().is_some() && !state.sending;
+        let off = !stop && (running || !status.yes("can_compact"));
         let notice = if !state.error.is_empty() {
             state.error.clone()
         } else {
@@ -829,7 +873,9 @@ impl Cala {
                 })
             })
             .child(icon(
-                if running {
+                if stop {
+                    "square"
+                } else if running {
                     "loader-circle"
                 } else {
                     "arrow-right-to-line"
@@ -838,7 +884,13 @@ impl Cala {
                 c.text,
             ))
             .child(label(
-                tr(if running { "compacting" } else { "compact" }),
+                tr(if stop {
+                    "chatStop"
+                } else if running {
+                    "compacting"
+                } else {
+                    "compact"
+                }),
                 12.,
                 c.text,
             ));
@@ -869,6 +921,17 @@ impl Cala {
 mod tests {
     use super::*;
     use ::core::prelude::v1::test;
+    #[test]
+    fn only_the_running_operation_can_be_cancelled() {
+        let mut state = State {
+            status: json!({"operation":{"id":"op","status":"running"}}),
+            ..Default::default()
+        };
+        assert_eq!(state.active_id(), Some("op"));
+        state.status["operation"]["status"] = json!("cancelled");
+        assert_eq!(state.active_id(), None);
+        assert!(!state.running());
+    }
     #[test]
     fn skill_catalog_joins_parent_and_body_once() {
         let mut c = Catalog::from_usage(&json!({

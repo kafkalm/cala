@@ -1,10 +1,38 @@
 use super::*;
+mod channels;
+mod groups;
+use channels::Bots;
+use groups::Groups;
+pub(super) use groups::{checkmark, group_avatar};
+
+pub(super) fn route_path(key: &str) -> String {
+    let (host, id) = key.split_once('/').unwrap_or(("", key));
+    routed(
+        host,
+        &format!("connectors/feishu/route?account={}", enc(id)),
+    )
+}
+pub(super) fn route_ids(route: &Value) -> Vec<String> {
+    if !route["project_ids"].is_array() && !route.s("project").is_empty() {
+        return vec![route.s("project").to_owned()];
+    }
+    route["project_ids"]
+        .items()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 use space::{SERVICES, account_caption, icon_control};
 
 #[derive(Default)]
 pub(super) struct Project {
     pub id: String,
     pub lead: Value,
+    bots: Bots,
+    groups: Groups,
     channels: HashMap<&'static str, Destination>,
     failures: String,
     saving: bool,
@@ -102,6 +130,7 @@ impl Cala {
         for k in [
             "project-account",
             "project-channels",
+            "project-connections",
             "project-commander",
             "project-extensions",
             "default-extensions",
@@ -574,7 +603,7 @@ fn project_destinations(core: &Core, id: &str) -> anyhow::Result<(Value, Vec<Val
     let host = owner(id);
     let project = enc(&forms::native_id(id));
     if !host.is_empty() {
-        let accounts = json!({"feishu":core.get("connectors/feishu/accounts")?,"slack":core.get("connectors/slack/accounts")?});
+        let accounts = core.get("connection-catalog")?;
         let bindings = core.get(&format!(
             "connector-channels?host={}&project={project}",
             enc(&host)
@@ -619,8 +648,19 @@ impl Cala {
                     }
                 };
                 a.queries.insert("project-connections".into(), catalog);
-                for service in SERVICES {
-                    let project = forms::native_id(&p.id);
+                let project = forms::native_id(&p.id);
+                p.bots.bindings = bindings
+                    .iter()
+                    .filter(|b| {
+                        b.s("project_id") == project
+                            && b.s("platform") == "feishu"
+                            && b.s("kind") == "chat"
+                            && !b.s("target").is_empty()
+                    })
+                    .cloned()
+                    .collect();
+                if !p.channels.contains_key("slack") {
+                    let service = "slack";
                     let binding = bindings
                         .iter()
                         .find(|b| {
@@ -631,7 +671,7 @@ impl Cala {
                         .unwrap_or(&Value::Null);
                     let target = cx.new(|cx| {
                         InputState::new(w, cx)
-                            .placeholder(if service == "slack" { "C…" } else { "oc_…" })
+                            .placeholder("C…")
                             .default_value(binding.s("target").to_owned())
                     });
                     cx.subscribe_in(&target, w, |a, _, ev: &InputEvent, w, cx| {
@@ -651,6 +691,7 @@ impl Cala {
                         },
                     );
                 }
+                a.load_missing_routes(w, cx);
                 cx.notify()
             },
         )
@@ -672,66 +713,56 @@ impl Cala {
         if p.saving {
             return;
         }
-        let mut updates = vec![];
-        for service in SERVICES {
-            let Some(row) = p.channels.get(service) else {
-                return;
-            };
-            if !row.changed(cx) {
-                continue;
-            }
-            let target = row.value(cx);
-            if !row.account.is_empty() && target.is_empty() {
-                self.error = tr("enterTheChatOrChannelID");
-                return;
-            }
-            let fields = json!({"host":owner(&p.id),"project":forms::native_id(&p.id),"space":self.prefs.space,
-                "platform":service,"account":first(&row.account,&row.saved[0]),"target":target});
-            updates.push((service, [row.account.clone(), target], fields));
-        }
-        if updates.is_empty() {
+        if self.busy {
             return;
         }
+        let Some(row) = p.channels.get("slack") else {
+            return;
+        };
+        if !row.changed(cx) {
+            return;
+        }
+        let target = row.value(cx);
+        if !row.account.is_empty() && target.is_empty() {
+            self.error = tr("enterTheChatOrChannelID");
+            return;
+        }
+        let fields = json!({"host":owner(&p.id),"project":forms::native_id(&p.id),"space":self.prefs.space,
+"platform":"slack","account":first(&row.account,&row.saved[0]),"target":target});
+        let saved = [row.account.clone(), target];
+        let project = p.id.clone();
         p.saving = true;
-        self.error.clear();
-        let ticket = self.queries.begin("project-channels");
-        self.job(
+        self.mutate_result(
+            "POST",
+            "connector-channels".into(),
+            fields,
             w,
             cx,
-            move |core| {
-                let mut saved = vec![];
-                for (service, value, fields) in updates {
-                    if let Err(e) = core.request("POST", "connector-channels", fields) {
-                        return Ok((saved, e.to_string()));
-                    }
-                    saved.push((service, value))
-                }
-                Ok((saved, String::new()))
-            },
-            move |a, reply, w, cx| {
-                let project = &mut a.preferences.project;
-                if !a.queries.finish(ticket) {
+            move |a, reply, _, _| {
+                let p = &mut a.preferences.project;
+                if p.id != project {
                     return;
                 }
-                project.saving = false;
+                p.saving = false;
                 match reply {
-                    Ok((saved, error)) => {
-                        for (k, v) in saved {
-                            if let Some(row) = project.channels.get_mut(k) {
-                                row.saved = v
-                            }
+                    Ok(_) => {
+                        if let Some(row) = p.channels.get_mut("slack") {
+                            row.saved = saved
                         }
-                        a.error = error;
-                        a.poll_board(true, w, cx)
                     }
                     Err(e) => a.error = e.to_string(),
                 }
-                cx.notify()
             },
         )
     }
     pub(crate) fn channel_picker(&self, service: &'static str, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
+        if service == "project-bots" {
+            return self.project_bot_menu(cx);
+        }
+        if service.starts_with("bot-") {
+            return self.feishu_menu(service, cx);
+        }
         let mut list = popup("accounts", f32::from(self.popup.trigger.size.width), c)
             .max_w(px(818.))
             .max_h(px(295.))
@@ -786,7 +817,8 @@ impl Cala {
                     ),
             );
         }
-        for service in SERVICES {
+        {
+            let service = "slack";
             let Some(row_data) = p.channels.get(service) else {
                 return view.child(label(tr("loading"), 14., c.sub));
             };
@@ -796,7 +828,7 @@ impl Cala {
                 .find(|(id, _)| *id == row_data.account)
                 .map(|(_, name)| name.clone())
                 .unwrap_or_else(|| tr("notConnected"));
-            let feishu = service == "feishu";
+            view = view.child(self.project_bots_view(cx));
             let mut group = box_view(c)
                 .p(px(20.))
                 .gap(px(16.))
@@ -806,15 +838,7 @@ impl Cala {
                         .gap(px(10.))
                         .mb(px(4.))
                         .child(connections::brand_logo(service, 30., cx))
-                        .child(strong(
-                            if feishu {
-                                tr("feishuAndLark")
-                            } else {
-                                "Slack".into()
-                            },
-                            16.,
-                            c.text,
-                        )),
+                        .child(strong("Slack", 16., c.text)),
                 )
                 .child(
                     col()
@@ -847,7 +871,7 @@ impl Cala {
             if !row_data.account.is_empty() {
                 group = group.child(
                     field(
-                        if feishu { "chatID" } else { "channelID" },
+                        "channelID",
                         Input::new(&row_data.target).readonly(p.saving),
                         c,
                     )

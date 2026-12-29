@@ -1,12 +1,19 @@
 use super::*;
+mod bots;
+mod menus;
+mod routes;
+pub(super) use bots::{Avatar, bot_identity};
 
 #[derive(Default)]
 pub(super) struct Connections {
+    routes: routes::Routes,
     dialog: Option<Connect>,
     collapsed: HashSet<String>,
     profile_attempts: u8,
 }
 struct Connect {
+    account: String,
+    personal: bool,
     brand: String,
     path: String,
     draft: bool,
@@ -87,14 +94,6 @@ impl Cala {
         self.load("extensions", &self.setting_path("extensions"), w, cx);
         self.connection_catalog(w, cx)
     }
-    fn connection_catalog(&mut self, w: &mut Window, cx: &mut Cx) {
-        self.load(
-            "connection-catalog",
-            &self.setting_path("connection-catalog?profiles=true"),
-            w,
-            cx,
-        )
-    }
     pub(crate) fn start_connection(&mut self, brand: &'static str, w: &mut Window, cx: &mut Cx) {
         self.go(Page::Settings(2), w, cx);
         self.job(
@@ -111,7 +110,12 @@ impl Cala {
                 match result {
                     Ok(catalog) => {
                         a.queries.insert("connection-catalog".into(), catalog);
-                        a.configure_connection(brand, "", w, cx)
+                        let slot = if brand == "lark" { "lark" } else { "default" };
+                        let exists = a.data("connection-catalog")["feishu"]
+                            .items()
+                            .iter()
+                            .any(|v| v.s("id") == slot);
+                        a.configure_connection(brand, if exists { slot } else { "" }, w, cx)
                     }
                     Err(e) => a.error = e.to_string(),
                 }
@@ -159,6 +163,8 @@ impl Cala {
             draft,
         ));
         self.preferences.connections.dialog = Some(Connect {
+            account: id,
+            personal: false,
             brand: brand.into(),
             path,
             draft,
@@ -172,7 +178,7 @@ impl Cala {
         if slack {
             self.preferences.connections.dialog.as_ref().unwrap().inputs[0]
                 .update(cx, |s, cx| s.focus(w, cx))
-        } else {
+        } else if self.data("extensions")["feishu"].yes("ready") {
             self.request_scan(true, w, cx)
         }
     }
@@ -234,11 +240,16 @@ impl Cala {
     }
     pub(crate) fn close_connector(&mut self, w: &mut Window, cx: &mut Cx) {
         if let Some(d) = self.preferences.connections.dialog.take() {
-            if d.draft && !(d.loading && d.starting) {
+            if d.draft && !d.state.is_null() && !(d.loading && d.starting) {
                 self.cancel_scan(&d.path, w, cx)
             }
             if d.state.s("phase") == "connected" {
                 self.preferences.connections.collapsed.remove("feishu");
+                if d.personal {
+                    self.connection_catalog(w, cx);
+                    self.save_route(&d.account, routes::role_patch(true), w, cx);
+                    return;
+                }
             }
         }
         self.connection_catalog(w, cx);
@@ -248,12 +259,21 @@ impl Cala {
             if !d.inputs.is_empty() || d.loading {
                 return;
             }
+            if d.state.is_null() {
+                if self.data("extensions")["feishu"].yes("ready") {
+                    self.request_scan(true, w, cx)
+                }
+                return;
+            }
             match d.state.s("phase") {
                 "connected" => self.dismiss(w, cx),
                 "idle" | "external" | "error" => (),
                 _ => self.request_scan(false, w, cx),
             }
             return;
+        }
+        if self.host_online() {
+            self.poll_personal(w, cx)
         }
         if !tick.is_multiple_of(3) || !self.host_online() {
             return;
@@ -394,6 +414,36 @@ impl Cala {
                     ui::form::field(k, false, c).child(ui::form::input(input, self.busy, c, w, cx)),
                 );
             }
+        } else if d.state.is_null() {
+            let ext = &self.data("extensions")["feishu"];
+            let working = self.preferences.software.running.contains("feishu");
+            fields = fields.children(self.software_error("feishu", ext));
+            if !self.data("extensions").s("error").is_empty() {
+                fields = fields.child(button(
+                    "retry",
+                    tr("retryCheck"),
+                    false,
+                    c,
+                    cx,
+                    Self::connections_data,
+                ));
+            } else if working || ext.is_null() || ext.yes("ready") || ext.yes("external") {
+                fields = fields.child(label(
+                    tr(if working {
+                        "installing"
+                    } else if ext.yes("external") {
+                        "feishuExternal"
+                    } else {
+                        "checking"
+                    }),
+                    13.,
+                    c.sub,
+                ));
+            } else {
+                fields = fields.child(button("install", tr("install"), true, c, cx, |a, w, cx| {
+                    a.change_connector("feishu", true, w, cx)
+                }));
+            }
         } else {
             let phase = d.state.s("phase");
             let message = tr(match phase {
@@ -456,24 +506,12 @@ impl Cala {
 }
 
 impl Cala {
-    fn connection_row(
-        &self,
-        service: &'static str,
-        item: &Value,
-        usable: bool,
-        cx: &Cx,
-    ) -> Stateful<Div> {
+    fn slack_row(&self, item: &Value, usable: bool, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let id = item.s("id");
-        let feishu = service == "feishu";
-        let state = status(item, feishu);
-        let enabled = if feishu {
-            item.yes("enabled")
-        } else {
-            item["status"].yes("running") && item["status"].yes("enabled")
-        };
-        let key = id.to_owned();
-        let brand = first(item.s("brand"), "feishu").to_string();
+        let service = "slack";
+        let state = status(item, false);
+        let enabled = item["status"].yes("running") && item["status"].yes("enabled");
         let url = self.setting_path(&setup_path(service, id, false));
         let mut line = setting_row(c)
             .id(format!("connector-{service}-{id}"))
@@ -515,13 +553,9 @@ impl Cala {
                 c,
                 cx,
                 move |a, w, cx| {
-                    if feishu {
-                        a.configure_connection(&brand, &key, w, cx)
-                    } else {
-                        a.mutate("POST", url.clone(), json!({}), w, cx, |a, _, w, cx| {
-                            a.connection_catalog(w, cx)
-                        })
-                    }
+                    a.mutate("POST", url.clone(), json!({}), w, cx, |a, _, w, cx| {
+                        a.connection_catalog(w, cx)
+                    })
                 },
             ))
         }
@@ -675,28 +709,11 @@ impl Cala {
             if open {
                 let usable = ready && !working;
                 if feishu {
-                    for brand in ["feishu", "lark"] {
-                        let mut group = rows
-                            .iter()
-                            .filter(|a| first(a.s("brand"), "feishu") == brand)
-                            .peekable();
-                        if group.peek().is_none() {
-                            continue;
-                        }
-                        card = card
-                            .child(
-                                strong(brand_name(brand), 13., c.sub)
-                                    .px(px(20.))
-                                    .py(px(10.))
-                                    .bg(c.weak),
-                            )
-                            .children(group.map(|a| self.connection_row(service, a, usable, cx)))
+                    if !rows.is_empty() || usable && !catalog.is_null() {
+                        card = card.child(self.bot_sections(rows, usable, cx));
                     }
                 } else {
-                    card = card.children(
-                        rows.iter()
-                            .map(|a| self.connection_row(service, a, usable, cx)),
-                    )
+                    card = card.children(rows.iter().map(|a| self.slack_row(a, usable, cx)))
                 }
             }
             panel = panel.child(card)

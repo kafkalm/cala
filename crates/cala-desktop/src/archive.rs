@@ -2,6 +2,9 @@
 //! order archived topics. Search uses a distinct-session offset per device.
 use super::*;
 use std::collections::VecDeque;
+mod history;
+mod target;
+pub(super) use history::ProjectHistory;
 
 struct Source {
     host: String,
@@ -180,6 +183,7 @@ pub(super) struct Archive {
     error: String,
     restoring: String,
     selected: Option<usize>,
+    target: Option<String>,
     removed: HashSet<String>,
 }
 impl Cala {
@@ -187,6 +191,11 @@ impl Cala {
         if let Some(v) = &self.archived {
             state["archive_rows"] = json!(v.rows.len());
             state["archive_selected"] = json!(v.selected);
+            state["archive_topic"] = json!(
+                v.selected
+                    .and_then(|i| v.rows.get(i))
+                    .map(|row| row.s("id"))
+            );
             state["archive_error"] = json!(!v.error.is_empty());
             state["archive_more"] = json!(v.page.as_ref().is_some_and(Pager::more));
         }
@@ -223,6 +232,7 @@ impl Cala {
             error: String::new(),
             restoring: String::new(),
             selected: None,
+            target: None,
             removed: HashSet::new(),
         });
         if q.trim().is_empty() {
@@ -258,7 +268,7 @@ impl Cala {
             w,
             cx,
             move |core| Ok((page.next(&core), page)),
-            move |a, r, _, cx| {
+            move |a, r, w, cx| {
                 let Some(v) = a.archived.as_mut().filter(|v| v.request == request) else {
                     return;
                 };
@@ -275,6 +285,9 @@ impl Cala {
                     if next.more() {
                         v.page = Some(next)
                     }
+                    if v.seek_target(before) {
+                        a.archive_more(w, cx)
+                    }
                 }
                 cx.notify()
             },
@@ -286,6 +299,7 @@ impl Cala {
         };
         let Some(row) = v.rows.get(index) else { return };
         let id = row.s("id").to_owned();
+        v.target = None;
         v.restoring = id.clone();
         let request = v.request;
         v.selected = Some(index);
@@ -381,6 +395,7 @@ impl Cala {
                     _ if up => i.and_then(|i| i.checked_sub(1)),
                     _ => Some(i.map_or(0, |i| i + 1)),
                 };
+                v.target = None;
                 v.selected = next.filter(|i| *i < n);
                 if let Some(i) = v.selected {
                     self.focus.focus(w, cx);

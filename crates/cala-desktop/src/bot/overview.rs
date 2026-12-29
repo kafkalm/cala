@@ -29,7 +29,12 @@ impl Cala {
             self.assistant.files.hide();
             self.queries.remove("bot-file");
         }
-        let Some(pane) = self.assistant.nav.shown().filter(|_| self.bot) else {
+        let Some(pane) = self
+            .assistant
+            .nav
+            .shown()
+            .filter(|_| self.bot || self.schedule_open())
+        else {
             return;
         };
         if let Some(d) = self.assistant.nav.stack.last().cloned() {
@@ -80,8 +85,9 @@ impl Cala {
         let mut host = None;
         let path = match key {
             "preview" => "bot/files?limit=3".into(),
-            "plan-preview" => "bot/schedules".into(),
-            "plans" => format!("bot/schedules?q={q}"),
+            "plan-preview" => "bot/schedules?archived=false".into(),
+            "plans" => return self.query_schedules(more, w, cx),
+            "archived-plans" => format!("bot/schedules?archived=true&q={q}"),
             "files" => {
                 let mut path = format!("bot/files?q={q}");
                 if !project.is_empty() {
@@ -94,7 +100,7 @@ impl Cala {
                 path
             }
             "memories" => {
-                host = Some(owner(project));
+                host = (!project.is_empty()).then(|| owner(project));
                 if project.is_empty() {
                     format!("bot/memory?q={q}&space={}", enc(&self.prefs.space))
                 } else {
@@ -255,6 +261,7 @@ impl Cala {
                 a.assistant.overview.group.clear();
                 a.open_bot_pane(pane, w, cx)
             })
+            .aria_label(tr(key))
             .size_full()
             .gap(px(10.))
             .rounded(px(8.))
@@ -298,8 +305,11 @@ impl Cala {
         let (rows, schedules) = fit(free, jobs.len(), plans.len());
         let line = || separator(c).mt(px(12.)).mb(px(10.)).flex_none();
         let more = |key: &str, count: usize, shown: usize| {
-            (count > shown || b.collections.get(key).is_some_and(|v| v.has_more()))
-                .then(|| tr("botViewAll"))
+            (count > shown
+                || b.collections
+                    .get(key)
+                    .is_some_and(|v| v.has_more() || v.archived_count > 0))
+            .then(|| tr("botViewAll"))
         };
         let mut body = col().child(
             self.overview_heading(
@@ -348,13 +358,7 @@ impl Cala {
         ));
         for plan in plans.iter().take(schedules) {
             let id = plan.s("id").to_owned();
-            let status = if plan.yes("busy") {
-                tr("botWorking")
-            } else if plan.yes("enabled") {
-                schedules::next_stamp(plan)
-            } else {
-                tr("botPaused")
-            };
+            let status = schedules::next_stamp(plan);
             body = body.child(
                 action(format!("preview-{id}"), cx, move |a, w, cx| {
                     a.inspect_bot(Detail::Plan(id.clone()), w, cx)
@@ -421,7 +425,13 @@ impl Cala {
                 job: Some(job),
                 id: job.s("id"),
                 name: job.s("title"),
-                device: topic["device"].s("name"),
+                device: first(
+                    topic["device"].s("name"),
+                    feed.sources
+                        .get(&owner(job.s("id")))
+                        .filter(|_| feed.sources.len() > 1)
+                        .map_or("", |s| s.name.as_str()),
+                ),
                 project: if project.is_null() {
                     job.s("projectName").into()
                 } else {

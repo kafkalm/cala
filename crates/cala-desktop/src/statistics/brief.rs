@@ -3,8 +3,66 @@ use super::*;
 pub(crate) struct Brief {
     pub(super) visible: bool,
     hover: Option<Instant>,
+    route: String,
+    day: Option<Date>,
+    retry: Option<Instant>,
+    attempts: u8,
+}
+fn complete(report: &Value) -> bool {
+    report["devices"]
+        .items()
+        .iter()
+        .all(|device| !device["report"].is_null())
 }
 impl Cala {
+    pub(super) fn poll_brief(&mut self, w: &mut Window, cx: &mut Cx) {
+        let day = today();
+        if self.brief.day != Some(day) {
+            self.brief.day = Some(day);
+            self.brief.route = Period::new(1, day).route(&self.prefs.space, &self.prefs.project);
+            self.brief.attempts = 0;
+            if self.data("token-brief").s("route") != self.brief.route {
+                self.queries.remove("token-brief");
+                cx.notify();
+            }
+        } else if self.brief.retry.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.brief.retry = None;
+        self.brief.attempts += 1;
+        let route = self.brief.route.clone();
+        let hover = self.brief.hover;
+        self.latest_job(
+            "token-brief",
+            w,
+            cx,
+            move |core| core.get(&route),
+            move |a, result, _, cx| {
+                if a.brief.hover != hover || a.brief.day != Some(day) {
+                    return;
+                }
+                let retry = match result {
+                    Ok(mut value) if complete(&value) => {
+                        let reading = json!({"route":a.brief.route, "days":value["days"].take()});
+                        a.queries.insert("token-brief".into(), reading);
+                        cx.notify();
+                        return;
+                    }
+                    Ok(_) => true,
+                    Err(e) => api::transient(&e),
+                };
+                if retry && a.brief.attempts < 3 {
+                    a.brief.retry =
+                        Some(Instant::now() + Duration::from_secs(a.brief.attempts.into()));
+                } else if a.data("token-brief").is_null() {
+                    a.queries
+                        .insert("token-brief".into(), json!({"route":a.brief.route}));
+                    cx.notify()
+                }
+            },
+        );
+    }
+
     pub(crate) fn statistics_button(&self, rail: bool, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let active = self.page == Page::Stats && !self.full_bot();
@@ -37,9 +95,7 @@ impl Cala {
                             return;
                         }
                         a.brief.visible = true;
-                        a.queries.remove("token-brief");
-                        let route = Period::new(1, today()).route(&a.prefs.space, &a.prefs.project);
-                        a.load("token-brief", &route, w, cx);
+                        a.poll_brief(w, cx);
                         cx.notify()
                     });
                 })
@@ -149,5 +205,18 @@ impl Cala {
             )
         }
         Some(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::complete;
+    use serde_json::json;
+    #[test]
+    fn incomplete_week_cannot_replace_the_previous_total() {
+        assert!(!complete(
+            &json!({"devices":[{"report":{"days":[]}},{"report":null}]})
+        ));
+        assert!(complete(&json!({"devices":[{"report":{"days":[]}}]})));
     }
 }

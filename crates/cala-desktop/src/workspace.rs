@@ -1,6 +1,7 @@
 use super::*;
 mod jobs;
 mod queries;
+mod retain;
 pub(crate) use queries::Queries;
 mod sync;
 use gpui_component::label::Label;

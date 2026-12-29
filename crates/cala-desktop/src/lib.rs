@@ -87,6 +87,9 @@ use file_picker::PathChoice;
 use preferences::Preferences;
 use shell::{BoardLayer, ChatLayer, Page, Panel};
 
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub use application::display::change as display_event;
 #[doc(hidden)]
 pub use inspection::*;
 
@@ -115,6 +118,7 @@ struct Cala {
     chat_layer: Entity<ChatLayer>,
     session_motion: Option<session::SessionMotion>,
     session_origin: Option<(String, FocusHandle)>,
+    rail: directory::SessionRail,
     details: HashMap<String, extensions::Details>,
     board_layout: board::Layout,
     receipts: Vec<topic::Receipt>,
@@ -137,6 +141,8 @@ struct Cala {
     goto: search::Search,
     meter: telemetry::Meter,
     archived: Option<archive::Archive>,
+    session_delete: git::SessionDelete,
+    project_history: archive::ProjectHistory,
     queries: workspace::Queries,
     form: forms::Form,
     completions: completion::Choices,

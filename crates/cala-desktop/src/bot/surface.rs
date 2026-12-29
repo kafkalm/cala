@@ -1,5 +1,4 @@
-//! Cala's Core supplies a bounded A2UI catalog. Render its fields through the
-//! same request controls as an open session, including IME and multi-select.
+//! Native Bot messages share the session request controls.
 use super::*;
 use gpui_component::label::Label;
 use requests::{Request, Slot};
@@ -15,8 +14,7 @@ impl Cala {
         b.forms.dirty = false;
         let mut old = std::mem::take(&mut b.forms.items);
         for e in b.feed.entries.values().filter(|e| e.yes("pending")) {
-            let surface = &e["data"]["createSurface"];
-            let mut question = surface["dataModel"]["question"].clone();
+            let mut question = e["data"].clone();
             if question["interaction"].is_null() {
                 continue;
             }
@@ -52,19 +50,10 @@ impl Cala {
             return;
         };
         let id = req.id.clone();
-        let Some(e) = b.feed.entries.get(&id) else {
-            return;
-        };
-        let surface = e["data"]["createSurface"].clone();
-        let Some(node) = surface["components"]
-            .items()
-            .iter()
-            .find(|n| n["action"]["event"].s("name") == "answer")
-        else {
-            return;
-        };
-        let mut context = json!({"questionId":node["action"]["event"]["context"]["questionId"]});
-        if !cancel {
+        let mut body = json!({"id":native_id(&id)});
+        if cancel {
+            body["cancel"] = json!(true);
+        } else {
             let reply = if let Some(key) = decision {
                 json!({"kind":"approval","action_id":key})
             } else if let Some(reply) = req.answers(cx) {
@@ -72,14 +61,9 @@ impl Cala {
             } else {
                 return;
             };
-            context["reply"] = reply;
+            body["reply"] = reply;
         }
-        let client = self.bot_context();
-        let body = json!({"version":"1.0","client":client,"action":{
-            "surfaceId":native_id(surface.s("surfaceId")),"sourceComponentId":node["id"],
-            "name":if cancel{"cancel"}else{"answer"},"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),
-            "context":context
-        }});
+        body["client"] = self.bot_context();
         let route = routed(&owner(&id), "bot/actions");
         self.assistant.forms.items[i].submitted = Some(decision.unwrap_or("submit").to_owned());
         self.assistant.error.clear();
@@ -138,7 +122,14 @@ impl Cala {
         let project = first(target.s("projectId"), target.s("project"));
         let request = first(
             target.s("requestId"),
-            first(target.s("request"), target["data"].s("request")),
+            first(
+                target.s("request"),
+                if target.s("kind").starts_with("request.") {
+                    target["data"].s("id")
+                } else {
+                    target["data"].s("request")
+                },
+            ),
         );
         if !task.is_empty() && !self.board.task(task).is_null() {
             self.visit_bot_session(
@@ -179,8 +170,37 @@ impl Cala {
         let text = e.s("text").to_owned();
         let id = e.s("id").to_owned();
         let mut body = col().w_full().items_start().gap(px(8.));
+        // Only painted message bodies count. A timestamp, source chip or
+        // another child of the same virtual row can be visible on its own.
+        if self.assistant.feed.is_unread(&id) {
+            let visible = self.assistant.feed.visible.clone();
+            let key = id.clone();
+            body = body.relative().child(
+                canvas(
+                    |_, _, _| (),
+                    move |b, _, w, _| {
+                        let clip = w.content_mask().bounds;
+                        let height = b.bottom().min(clip.bottom()) - b.top().max(clip.top());
+                        if b.size.height > px(0.)
+                            && height >= b.size.height.min(px(20.))
+                            && w.is_window_active()
+                        {
+                            visible.borrow_mut().insert(key);
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            );
+        }
         match e.s("kind") {
-            "file" => return body.child(self.bot_file_card(&e["data"], e.s("projectName"), cx)),
+            "file" => {
+                return self.bot_links(
+                    body.child(self.bot_file_card(&e["data"], e.s("projectName"), cx)),
+                    e,
+                    cx,
+                );
+            }
             "client" => return body.child(self.bot_receipt(e, cx)),
             "notice" => {
                 let status = tr(if e["data"].s("status") == "done" {
@@ -212,6 +232,7 @@ impl Cala {
                         .child(icon("circle-alert", 16., c.red))
                         .child(Label::new(text).selectable(true)),
                 );
+                body = self.bot_links(body, e, cx);
                 if let Some(job) = self
                     .assistant
                     .feed
@@ -225,13 +246,14 @@ impl Cala {
             }
             _ => (),
         }
-        let surface = &e["data"]["createSurface"];
+        let data = &e["data"];
         if e.yes("decision") && !e["answer"].is_null() {
             let leading = if self.assistant.nav.side { 1.62 } else { 1.72 };
             let name = decision_text(e);
-            return body.child(
-                action("decision", cx, move |a, w, cx| {
-                    a.inspect_message(&id, w, cx)
+            body = body.child(
+                action("decision", cx, {
+                    let id = id.clone();
+                    move |a, w, cx| a.inspect_message(&id, w, cx)
                 })
                 .gap(px(12.))
                 .px(px(16.))
@@ -266,191 +288,171 @@ impl Cala {
                 )
                 .child(icon("chevron-right", 15., c.sub).flex_none()),
             );
+        } else {
+            let prose = data["prompt"]
+                .as_str()
+                .unwrap_or(if interaction(e).is_null() { &text } else { "" });
+            if !prose.is_empty() {
+                body = body.child(
+                    div()
+                        .max_w_full()
+                        .when(cfg!(target_os = "macos") && contains_han(prose), |v| {
+                            v.font(prose_font())
+                        })
+                        .child(markup::message(
+                            format!("bot-text-{id}"),
+                            prose,
+                            self.bot_query_for(e),
+                            c,
+                            w,
+                            cx,
+                        )),
+                );
+            }
+            body = self.bot_links(body, e, cx);
+            if !interaction(e).is_null() {
+                body = body.child(self.bot_form(e, w, cx));
+            }
+            return body;
         }
-        if surface.s("catalogId") == "urn:cala:workspace:v1" {
-            let root = self.surface_node(e, "root", 0, w, cx);
-            return body.pt(px(4.)).child(root);
-        }
-        body.child(self.bot_label(e, &text))
+        self.bot_links(body, e, cx)
     }
     fn inspect_message(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
         if let Some(e) = self.assistant.feed.entries.get(id) {
             self.inspect_bot(Detail::Entry(e.clone()), w, cx)
         }
     }
-    fn surface_node(
-        &self,
-        entry: &Value,
-        id: &str,
-        depth: usize,
-        w: &mut Window,
-        cx: &mut Cx,
-    ) -> AnyElement {
+    fn bot_links(&self, mut body: Div, entry: &Value, cx: &Cx) -> Div {
+        let links = entry["data"]["links"].items();
+        if links.is_empty() {
+            return body;
+        }
+        let bot = &self.assistant;
+        let job = bot.feed.jobs.get(entry.s("flow")).filter(|job| {
+            job.s("result") == entry.s("id")
+                && job.n("seq") < entry.n("seq")
+                && bot.job_visible(job)
+        });
+        for (i, link) in links.iter().enumerate() {
+            let target = &link["target"];
+            if job.is_some_and(|j| duplicate_target(j, target)) {
+                continue;
+            }
+            body = body.child(self.bot_message_link(link, format!("bot-link-{i}"), cx));
+        }
+        body
+    }
+    fn bot_message_link(&self, link: &Value, key: String, cx: &Cx) -> AnyElement {
         let c = self.colors;
-        let surface = &entry["data"]["createSurface"];
-        let nodes = surface["components"].items();
-        let Some(node) = nodes
+        let target = &link["target"];
+        let pending = self.board.data["requests"].items().iter().find(|q| {
+            q.s("task_id") == target.s("taskId")
+                && q.s("id") == target.s("requestId")
+                && q.s("status") == "pending"
+        });
+        let label = if let Some(req) = pending {
+            tr(if req["interaction"].s("kind") == "approval" {
+                "botApprove"
+            } else {
+                "botOpen"
+            })
+        } else if target.s("requestId").is_empty() {
+            link.s("label").to_string()
+        } else {
+            tr("botOpen")
+        };
+        let mut dest = target.clone();
+        if pending.is_none() {
+            dest["requestId"] = Value::Null;
+        }
+        let link = destination_button(
+            action(key, cx, move |a, w, cx| {
+                a.reveal_bot(&dest, w, cx);
+            }),
+            label,
+            c,
+            pending.is_some(),
+        );
+        if pending.is_none() {
+            return link.into_any_element();
+        }
+        let task = self.board.task(target.s("taskId"));
+        let topic = self.board.topic(task.s("topic_id"));
+        let name = title(self.board.project(topic.s("project_id")));
+        row()
+            .w_full()
+            .max_w(px(486.))
+            .flex_wrap()
+            .gap(px(12.))
+            .px(px(16.))
+            .py(px(12.))
+            .rounded(px(14.))
+            .bg(c.attention.opacity(0.08))
+            .child(
+                col()
+                    .flex_1()
+                    .gap(px(4.))
+                    .child(strong(
+                        format!("{} / {}", name, title(topic)),
+                        12.,
+                        c.attention,
+                    ))
+                    .child(strong(title(task).to_owned(), 14., c.text)),
+            )
+            .child(link)
+            .into_any_element()
+    }
+    fn bot_form(&self, entry: &Value, w: &Window, cx: &Cx) -> AnyElement {
+        let c = self.colors;
+        if !entry.yes("pending") {
+            if entry["answer"].is_null() {
+                return label(tr("botCancelled"), 12., c.sub).into_any_element();
+            }
+            return row()
+                .gap(px(8.))
+                .child(icon("circle-check", 16., c.done))
+                .child(label(decision_text(entry), 13., c.done))
+                .into_any_element();
+        }
+        let Some(i) = self
+            .assistant
+            .forms
+            .items
             .iter()
-            .find(|n| n.s("id") == id && depth < nodes.len())
+            .position(|v| v.id == entry.s("id"))
         else {
             return div().into_any_element();
         };
-        let interaction = &node["action"]["event"];
-        let target = &interaction["context"];
-        let key = format!("surface-{id}");
-        match node.s("component") {
-            "Column" | "Row" => {
-                let container = if node.s("component") == "Row" {
-                    row().flex_wrap()
-                } else {
-                    col().items_start()
-                };
-                container
-                    .id(key)
-                    .gap(px(8.))
-                    .w_full()
-                    .children(
-                        node["children"]
-                            .items()
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(|id| self.surface_node(entry, id, depth + 1, w, cx)),
-                    )
-                    .into_any_element()
-            }
-            "Text" => {
-                let text = node.s("text").to_owned();
-                if node.s("variant").is_empty() {
-                    return div()
-                        .max_w_full()
-                        .when(cfg!(target_os = "macos") && contains_han(&text), |v| {
-                            v.font(prose_font())
-                        })
-                        .child(markup::message(
-                            key,
-                            &text,
-                            self.bot_query_for(entry),
-                            c,
-                            w,
-                            cx,
-                        ))
-                        .into_any_element();
-                }
-                div()
-                    .when(node.s("variant") == "heading", |v| {
-                        v.text_size(px(16.)).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .child(self.bot_label(entry, &text))
-                    .into_any_element()
-            }
-            "Button" if interaction.s("name") == "reveal" => {
-                let pending = self.board.data["requests"].items().iter().find(|q| {
-                    q.s("task_id") == target.s("taskId")
-                        && q.s("id") == target.s("requestId")
-                        && q.s("status") == "pending"
-                });
-                let label = if let Some(req) = pending {
-                    tr(if req["interaction"].s("kind") == "approval" {
-                        "botApprove"
-                    } else {
-                        "botOpen"
-                    })
-                } else if target.s("requestId").is_empty() {
-                    node.s("label").to_string()
-                } else {
-                    tr("botOpen")
-                };
-                let dest = target.clone();
-                let link = destination_button(
-                    action(key, cx, move |a, w, cx| {
-                        a.reveal_bot(&dest, w, cx);
-                    }),
-                    label,
-                    c,
-                    false,
-                );
-                if pending.is_none() {
-                    return link.into_any_element();
-                }
-                let task = self.board.task(target.s("taskId"));
-                let topic = self.board.topic(task.s("topic_id"));
-                let name = title(self.board.project(topic.s("project_id")));
-                row()
-                    .w_full()
-                    .max_w(px(486.))
-                    .flex_wrap()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(14.))
-                    .bg(c.attention.opacity(0.08))
-                    .child(
-                        col()
-                            .flex_1()
-                            .gap(px(4.))
-                            .child(strong(
-                                format!("{} / {}", name, title(topic)),
-                                12.,
-                                c.attention,
-                            ))
-                            .child(strong(title(task).to_owned(), 14., c.text)),
-                    )
-                    .child(link)
-                    .into_any_element()
-            }
-            "RequestForm" => {
-                if !entry.yes("pending") {
-                    if entry["answer"].is_null() {
-                        return label(tr("botCancelled"), 12., c.sub).into_any_element();
-                    }
-                    return row()
-                        .gap(px(8.))
-                        .child(icon("circle-check", 16., c.done))
-                        .child(label(decision_text(entry), 13., c.done))
-                        .into_any_element();
-                }
-                let Some(i) = self
-                    .assistant
-                    .forms
-                    .items
-                    .iter()
-                    .position(|v| v.id == entry.s("id"))
-                else {
-                    return div().into_any_element();
-                };
-                let q = &self.assistant.forms.items[i];
-                col()
-                    .w_full()
-                    .max_w(px(486.))
-                    .gap(px(8.))
-                    .child(self.request_body(
-                        Slot::Bot(i),
-                        q,
-                        surface["dataModel"].s("submit"),
-                        486.,
-                        w,
-                        cx,
-                    ))
-                    .child(
-                        action("cancel-question", cx, move |a, w, cx| {
-                            a.bot_respond(i, None, true, w, cx)
-                        })
-                        .h(px(22.))
-                        .child(label(tr("botCancel"), 12., c.sub)),
-                    )
-                    .into_any_element()
-            }
-            _ => div().into_any_element(),
-        }
+        let q = &self.assistant.forms.items[i];
+        col()
+            .w_full()
+            .max_w(px(486.))
+            .gap(px(8.))
+            .child(self.request_body(Slot::Bot(i), q, entry["data"].s("submit"), 486., w, cx))
+            .child(
+                action("cancel-question", cx, move |a, w, cx| {
+                    a.bot_respond(i, None, true, w, cx)
+                })
+                .aria_label(tr("botCancel"))
+                .when(q.submitted.is_some(), |v| v.opacity(0.5).tab_stop(false))
+                .h(px(22.))
+                .child(label(tr("botCancel"), 12., c.sub)),
+            )
+            .into_any_element()
     }
 }
+fn duplicate_target(job: &Value, target: &Value) -> bool {
+    target.s("requestId").is_empty()
+        && job["tasks"].items().iter().any(|task| {
+            if !target.s("taskId").is_empty() {
+                task.s("id") == target.s("taskId")
+            } else {
+                !target.s("topicId").is_empty() && task.s("topic") == target.s("topicId")
+            }
+        })
+}
 pub(super) fn interaction(e: &Value) -> &Value {
-    let q = &e["data"]["createSurface"]["dataModel"]["question"]["interaction"];
-    if q.is_null() {
-        &e["data"]["interaction"]
-    } else {
-        q
-    }
+    &e["data"]["interaction"]
 }
 pub(super) fn decision_title(e: &Value) -> String {
     let parts = interaction(e)["questions"]
@@ -465,4 +467,32 @@ pub(super) fn decision_text(e: &Value) -> String {
     let q = interaction(e);
     let (name, text) = requests::receipt(q, &e["answer"]);
     if text.is_empty() { tr(name) } else { text }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+    #[test]
+    fn session_shortcuts_never_hide_a_request_or_a_different_task() {
+        let job = json!({"tasks":[{"id":"a","topic":"topic"}]});
+        assert!(duplicate_target(&job, &json!({"taskId":"a"})));
+        assert!(duplicate_target(&job, &json!({"topicId":"topic"})));
+        assert!(!duplicate_target(
+            &job,
+            &json!({"taskId":"a","requestId":"r"})
+        ));
+        assert!(!duplicate_target(
+            &job,
+            &json!({"taskId":"b","topicId":"topic"})
+        ));
+    }
+    #[test]
+    fn native_questions_use_structured_labels_for_receipts() {
+        let e = json!({"data":{"prompt":"Choose","interaction":{"kind":"question","questions":[
+            {"id":"q","text":"Where?","options":[{"id":"a","label":"Here"}]}]}},
+            "answer":{"kind":"question","answers":[{"question_id":"q","option_ids":["a"]}]}});
+        assert_eq!(decision_title(&e), "Where?");
+        assert_eq!(decision_text(&e), "Here");
+    }
 }

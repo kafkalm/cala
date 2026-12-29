@@ -154,6 +154,15 @@ fn index(feed: &feed::Feed) -> Vec<Row> {
     rows
 }
 impl Assistant {
+    pub(super) fn job_visible(&self, job: &Value) -> bool {
+        self.rows
+            .iter()
+            .find(|r| r.id == job.s("anchor"))
+            .is_some_and(|r| {
+                r.visible_work(self.expanded.as_ref())
+                    .any(|id| id == job.s("id"))
+            })
+    }
     fn prefix(&self) -> usize {
         usize::from(self.feed.has_more(true))
     }
@@ -365,30 +374,14 @@ impl Cala {
         true
     }
     pub(super) fn bot_visible(&mut self, w: &mut Window, cx: &mut Cx) {
-        let bot = &mut self.assistant;
-        let Some(list) = &bot.list else { return };
-        if bot.feed.unread() == 0 {
-            return;
-        }
-        let viewport = list.viewport_bounds();
-        let mut ids = vec![];
-        for i in list.logical_scroll_top().item_ix..list.item_count() {
-            let Some(bounds) = list.bounds_for_item(i) else {
-                break;
-            };
-            if bounds.top() > viewport.bottom() {
-                break;
-            }
-            if bounds.bottom().min(viewport.bottom()) - bounds.top().max(viewport.top()) < px(20.) {
-                continue;
-            }
-            if let Some(r) = i.checked_sub(bot.prefix()).and_then(|ix| bot.rows.get(ix)) {
-                ids.push(r.id.clone());
-                if let Some(plan) = &r.plan {
-                    ids.push(plan.clone())
-                }
-            }
-        }
+        let ids = self
+            .assistant
+            .feed
+            .visible
+            .borrow()
+            .iter()
+            .cloned()
+            .collect();
         self.mark_bot_seen(ids, w, cx)
     }
     pub(super) fn open_bot_job(&mut self, id: &str, anchor: &str, w: &mut Window, cx: &mut Cx) {
@@ -443,6 +436,7 @@ impl Cala {
     pub(super) fn bot_messages(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let bot = &self.assistant;
+        bot.feed.visible.borrow_mut().clear();
         if bot.first() {
             return self.bot_hello(cx);
         }
@@ -928,6 +922,8 @@ impl Cala {
                         }
                     }
                 })
+                .aria_label(headline.clone())
+                .when(running, |v| v.aria_expanded(opened))
                 .max_w_full()
                 .h(px(38.))
                 .gap(px(if bot.nav.side { 6. } else { 8. }))
@@ -967,6 +963,11 @@ impl Cala {
         }
         for item in j["tasks"].items() {
             let task = item.s("id").to_owned();
+            let device = bot
+                .feed
+                .sources
+                .get(&owner(&task))
+                .filter(|_| bot.feed.sources.len() > 1);
             let approval = self
                 .board
                 .activity
@@ -979,6 +980,7 @@ impl Cala {
                 .h(px(35.))
                 .gap(px(7.))
                 .child(icon("message-square", 14., c.sub))
+                .when_some(device, |v, d| v.child(label(d.name.clone(), 12., c.sub)))
                 .child(label(item.s("title").to_owned(), 13., c.text))
                 .child(strong(
                     tr(if approval {
@@ -1108,6 +1110,7 @@ impl Cala {
                                     )
                                 }
                             })
+                            .aria_label(tr("stop"))
                             .gap(px(8.))
                             .h(px(32.))
                             .px(px(8.))

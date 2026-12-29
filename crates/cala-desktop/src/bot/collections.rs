@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, rc::Rc, time::Instant};
 pub(super) struct Results {
     query: String,
     pub items: Vec<Value>,
+    pub archived_count: i64,
     next: BTreeMap<String, String>,
     pending: usize,
     error: String,
@@ -86,8 +87,8 @@ impl Cala {
         }
         let mut hosts: Vec<_> = host
             .map(|v| vec![v])
-            .unwrap_or_else(|| bot.feed.sources.keys().cloned().collect());
-        if hosts.is_empty() {
+            .unwrap_or_else(|| bot.feed.online_hosts().cloned().collect());
+        if hosts.is_empty() && bot.feed.home.is_empty() {
             hosts.push(String::new())
         }
         if more {
@@ -95,6 +96,9 @@ impl Cala {
         }
         if hosts.is_empty() {
             return;
+        }
+        if !more {
+            collection.archived_count = 0;
         }
         collection.pending = hosts.len();
         collection.error.clear();
@@ -143,6 +147,8 @@ impl Cala {
                                         row["flow"] = json!(qualified(&via, row.s("flow")))
                                     }
                                     row["source"] = json!(via);
+                                    row["id"] =
+                                        json!(qualified(&via, &row.n("revision").to_string()));
                                 } else {
                                     feed::qualify(&mut row, &via, &home)
                                 }
@@ -155,12 +161,12 @@ impl Cala {
                             _ => None,
                         };
                         if group.len() >= desired || next.is_none() || next == cursor {
-                            return Ok((group, next));
+                            return Ok((group, next, data.n("archivedCount")));
                         }
                         cursor = next;
                     }
                 },
-                move |a, res, _, cx| {
+                move |a, res, w, cx| {
                     let bot = &mut a.assistant;
                     let Some(results) = bot.collections.get_mut(key) else {
                         return;
@@ -170,7 +176,10 @@ impl Cala {
                     }
                     results.pending -= 1;
                     match res {
-                        Ok((mut group, next)) => {
+                        Ok((mut group, next, archived)) => {
+                            if !more {
+                                results.archived_count += archived;
+                            }
                             if let Some(next) = next {
                                 results.next.insert(host, next);
                             } else {
@@ -196,10 +205,16 @@ impl Cala {
                         ) {
                             results.items.sort_by_key(|v| std::cmp::Reverse(v.n("at")))
                         }
-                        if matches!(key, "plans" | "plan-preview") {
+                        if key == "memories" {
+                            merge_memories(&mut results.items, &bot.agent_host);
+                        }
+                        if matches!(key, "plans" | "plan-preview" | "archived-plans") {
                             results
                                 .items
                                 .sort_by_key(|v| (!v.yes("enabled"), v.n("next")))
+                        }
+                        if key == "plans" {
+                            a.arm_schedule_clock(w, cx);
                         }
                         cx.notify()
                     }
@@ -240,7 +255,12 @@ impl Cala {
             );
         }
         if blank {
-            return label(tr("botEmpty"), 13., c.sub)
+            let empty = if key == "plans" && !self.assistant.find.text(cx).is_empty() {
+                "scheduleNoMatch"
+            } else {
+                "botEmpty"
+            };
+            return label(tr(empty), 13., c.sub)
                 .line_height(px(19.5))
                 .py(px(34.))
                 .text_center();
@@ -252,7 +272,8 @@ impl Cala {
             return;
         }
         let key = match pane {
-            Pane::Jobs | Pane::Schedules => "botFindJob",
+            Pane::Jobs => "botFindJob",
+            Pane::Schedules => "scheduleFind",
             Pane::Memory => "botFindMemory",
             Pane::Files => "botFileSearch",
             Pane::Search => "botSearch",
@@ -281,7 +302,7 @@ impl Cala {
                     .await;
                 let _ = this.update_in(cx, |a, w, cx| {
                     let find = &a.assistant.find;
-                    if a.bot
+                    if (a.bot || a.schedule_open())
                         && find.ticket == ticket
                         && find.query.as_ref().is_some_and(|s| s.entity_id() == id)
                     {
@@ -590,5 +611,41 @@ impl Cala {
         menu.scroll
             .scroll_to_item(menu.pos, ScrollStrategy::Nearest);
         true
+    }
+}
+
+// Replicas can disagree. Collapse only identical global facts and keep the
+// selected Core's revision as the write target.
+fn merge_memories(items: &mut Vec<Value>, preferred: &str) {
+    items.sort_by_key(|v| {
+        (
+            v.s("source") != preferred,
+            std::cmp::Reverse(v.n("updated_at")),
+        )
+    });
+    let mut seen = HashSet::new();
+    items.retain(|v| {
+        v.s("scope") != "global"
+            || seen.insert(json!([v["key"], v["kind"], v["value"], v["choices"]]).to_string())
+    });
+    items.sort_by_key(|v| std::cmp::Reverse(v.n("updated_at")));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+    #[test]
+    fn global_replicas_prefer_selected_host_without_hiding_conflicts() {
+        let mut items = vec![
+            json!({"scope":"global","key":"style","value":"short","source":"local","updated_at":3}),
+            json!({"scope":"global","key":"style","value":"short","source":"peer","updated_at":2}),
+            json!({"scope":"global","key":"style","value":"long","source":"other","updated_at":1}),
+            json!({"scope":"project","key":"style","value":"short","source":"local"}),
+        ];
+        merge_memories(&mut items, "peer");
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["source"], "peer");
+        assert_eq!(items[1]["value"], "long");
     }
 }

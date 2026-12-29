@@ -153,8 +153,7 @@ impl Item {
             "git" => {
                 let git = &t["git"];
                 let tone = match git.s("state") {
-                    "unknown" => "",
-                    "dirty" | "unpushed" | "pending" => "pending",
+                    "unknown" | "dirty" | "unpushed" | "pending" => "",
                     "merged" => "positive",
                     _ => return None,
                 };
@@ -227,23 +226,10 @@ impl Item {
                 });
                 let mut v = Self::new(
                     key,
-                    join(
-                        values.clone().map(|s| agent_name(s.s("agent")).to_owned()),
-                        " · ",
-                    ),
+                    join(values.map(|s| agent_name(s.s("agent")).to_owned()), " · "),
                     "bot",
                 );
-                v.detail = join(
-                    values.map(|s| {
-                        let mut name = pair(agent_name(s.s("agent")), s.s("model"));
-                        name = pair(&name, &forms::effort(s.s("reasoning_effort")));
-                        if !matches!(s.s("service_tier"), "" | "default") {
-                            name = pair(&name, &speed_label(s.s("service_tier")))
-                        }
-                        name
-                    }),
-                    " / ",
-                );
+                v.detail = join(tasks.iter().map(|t| cards::agent_info(t)), " / ");
                 if tasks.len() == 1 {
                     v.summary = v.detail.clone()
                 }
@@ -873,14 +859,34 @@ mod tests {
         };
         assert!(item("checking").is_none());
         let pending = item("pending").unwrap();
-        assert_eq!(pending.value, "待合入 本地 main");
+        assert_eq!(pending.value, "未合入 本地 main");
         assert!(!pending.warning());
-        assert_eq!(item("unpushed").unwrap().value, "待推送 本地 main");
+        assert_eq!(item("unpushed").unwrap().value, "未推送 · 本地 main");
         assert_eq!(item("merged").unwrap().value, "已合入 本地 main");
         let unknown = item("unknown").unwrap();
         assert_eq!(unknown.icon, "circle-help");
         assert_eq!(unknown.value, "待核实");
         assert!(!unknown.warning());
+    }
+    #[test]
+    fn agent_summary_uses_effective_model_and_groups_effort() {
+        locale("en");
+        let task = json!({"session":{"agent":"codex","model":"old","effective_config":{
+            "agent":"codex","model":"default","service_tier":"default"}}});
+        let single = Item::native("agent", &Value::Null, &[&task]).unwrap();
+        assert_eq!(single.summary, agent_name("codex"));
+        let second = json!({"session":{"agent":"codex","model":"m","reasoning_effort":"high"}});
+        let many = Item::native("agent", &Value::Null, &[&second, &task, &second]).unwrap();
+        assert_eq!(many.summary, single.summary);
+        assert_eq!(
+            many.detail,
+            format!(
+                "{} · m {} / {}",
+                single.summary,
+                forms::effort("high"),
+                single.summary
+            )
+        );
     }
     #[test]
     fn summary_respects_zones_limits_order_and_alerts() {

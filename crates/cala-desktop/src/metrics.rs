@@ -30,45 +30,59 @@ pub fn fmt_count(n: i64) -> String {
 
 use std::time::Instant;
 
+fn visible_quota(row: &Value) -> bool {
+    let q = &row["quota"];
+    !q.is_null()
+        && q.s("status") != "unsupported"
+        && (!row.yes("builtin") || !q["windows"].items().is_empty() || !q.s("email").is_empty())
+}
+
+// A cached provider failure may be returned by several reads. Count it
+// once and never carry over a reading from another signed-in account.
+fn retained_quota(saved: &Value, row: &Value, failed: bool) -> Option<Value> {
+    let q = &row["quota"];
+    if !failed && q.s("status") != "unavailable" {
+        return None;
+    }
+    let old = saved.items().iter().find(|old| {
+        old.s("id") == row.s("id")
+            && visible_quota(old)
+            && (q.s("email").is_empty() || q.s("email") == old["quota"].s("email"))
+    })?;
+    let mut keep = old.clone();
+    if !failed && !row.yes("builtin") {
+        keep["name"] = row["name"].clone()
+    }
+    let failure = if failed {
+        None
+    } else {
+        q["failed_at_ms"].as_i64()
+    };
+    if failure.is_none() || old["last_failure"].as_i64() != failure {
+        let count = (old.n("failures") + 1).min(3);
+        keep["failures"] = json!(count);
+        if let Some(at) = failure {
+            keep["last_failure"] = json!(at)
+        }
+        if count == 3 {
+            keep["quota"]["status"] = json!("unavailable");
+            keep["quota"]["windows"] = json!([]);
+        }
+    }
+    Some(keep)
+}
+
 /// A refresh never puts the provider config or credentials in UI preferences.
 fn roster(saved: &Value, new: Option<&Value>) -> Value {
     let rows = new.map_or(saved.items(), |v| v["providers"].items());
     let mut visible = Vec::new();
     for r in rows {
         let q = &r["quota"];
-        if (new.is_none() || q.s("status") == "unavailable")
-            && let Some(old) = saved.items().iter().find(|old| {
-                old.s("id") == r.s("id")
-                    && (q.s("email").is_empty() || q.s("email") == old["quota"].s("email"))
-            })
-        {
-            let mut keep = old.clone();
-            if new.is_some() && !r.yes("builtin") {
-                keep["name"] = r["name"].clone()
-            }
-            let failure = if new.is_some() {
-                q.get("failed_at_ms").and_then(Value::as_i64)
-            } else {
-                None
-            };
-            if failure.is_none() || old["last_failure"].as_i64() != failure {
-                let count = (old.n("failures") + 1).min(3);
-                keep["failures"] = json!(count);
-                if let Some(at) = failure {
-                    keep["last_failure"] = json!(at)
-                }
-                if count == 3 {
-                    keep["quota"]["status"] = json!("unavailable");
-                    keep["quota"]["windows"] = json!([]);
-                }
-            }
+        if let Some(keep) = retained_quota(saved, r, new.is_none()) {
             visible.push(keep);
             continue;
         }
-        if q.is_null()
-            || q.s("status") == "unsupported"
-            || r.yes("builtin") && q["windows"].items().is_empty() && q.s("email").is_empty()
-        {
+        if !visible_quota(r) {
             continue;
         }
         let name = if r.yes("builtin") {
@@ -83,8 +97,33 @@ fn roster(saved: &Value, new: Option<&Value>) -> Value {
     Value::Array(visible)
 }
 
+// Settings also display API spend. Apply the subscription failure policy
+// in memory without replacing API rows with the sidebar's reduced roster.
+fn reconcile_accounts(previous: &Value, report: &mut Value) -> bool {
+    let failed = report["providers"].is_null();
+    let saved = &previous["providers"];
+    if failed {
+        report["providers"] = saved.clone();
+    }
+    if let Some(rows) = report["providers"].as_array_mut() {
+        for row in rows {
+            if let Some(kept) = retained_quota(saved, row, failed) {
+                for field in ["quota", "failures", "last_failure"] {
+                    row[field] = kept[field].clone();
+                }
+            }
+        }
+    }
+    retry_pending(&report["providers"])
+}
+fn retry_pending(rows: &Value) -> bool {
+    rows.items()
+        .iter()
+        .any(|v| matches!(v.n("failures"), 1 | 2))
+}
 #[derive(Default)]
 pub(super) struct Quota {
+    settings_retry: Option<Instant>,
     host: String,
     request: u64,
     loading: bool,
@@ -228,6 +267,7 @@ impl Cala {
         }
         let request = self.quota.request + 1;
         self.quota = Quota {
+            settings_retry: self.quota.settings_retry,
             host: host.clone(),
             request,
             loading: true,
@@ -256,22 +296,39 @@ impl Cala {
         cx.notify()
     }
 
-    pub(crate) fn settings_quota(&mut self, report: &Value) {
+    pub(crate) fn settings_quota(&mut self, report: &mut Value) {
         let host = owner(&self.prefs.project);
-        if host != self.preferences_host() || report["providers"].is_null() {
-            return;
+        if host == self.preferences_host() && !report["providers"].is_null() {
+            self.quota.request += 1;
+            self.quota.host = host.clone();
+            self.apply_quota(host, Some(report));
         }
-        self.quota.request += 1;
-        self.quota.host = host.clone();
-        self.apply_quota(host, Some(report))
+        self.quota.settings_retry = reconcile_accounts(self.data("account-usage"), report)
+            .then(|| Instant::now() + Duration::from_secs(30));
+    }
+    pub(crate) fn retry_settings_quota(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self
+            .quota
+            .settings_retry
+            .is_some_and(|at| Instant::now() >= at)
+        {
+            self.quota.settings_retry = None;
+            if matches!(self.page, Page::Settings(4) | Page::Setup(1))
+                && retry_pending(&self.data("account-usage")["providers"])
+            {
+                self.load(
+                    "account-usage",
+                    &self.setting_path("providers/usage?settings=false"),
+                    w,
+                    cx,
+                );
+            }
+        }
     }
     fn apply_quota(&mut self, host: String, report: Option<&Value>) {
         let saved = self.prefs.quotas.get(&host).unwrap_or(&Value::Null);
         let rows = roster(saved, report);
-        let retry = rows
-            .items()
-            .iter()
-            .any(|v| matches!(v.n("failures"), 1 | 2));
+        let retry = retry_pending(&rows);
         self.quota.next = Some(Instant::now() + Duration::from_secs(if retry { 30 } else { 180 }));
         self.quota.loading = false;
         self.quota.error = report.is_none_or(|v| {
@@ -569,6 +626,25 @@ mod tests {
                 .items()
                 .is_empty()
         );
+    }
+    #[test]
+    fn settings_keep_api_spend_and_expire_only_failed_subscriptions() {
+        let mut current =
+            report(json!({"status":"ok","email":"a","windows":[{"remaining_percent":74}]}));
+        current["providers"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"api","usage":{"total_tokens":160}}));
+        for attempt in 1..=3 {
+            let mut failed = json!({"error":"offline"});
+            assert_eq!(reconcile_accounts(&current, &mut failed), attempt < 3);
+            assert_eq!(failed["providers"][1], current["providers"][1]);
+            assert_eq!(periods(&failed["providers"][0]).is_empty(), attempt == 3);
+            current = failed;
+        }
+        let mut removed = json!({"providers":[]});
+        assert!(!reconcile_accounts(&current, &mut removed));
+        assert!(removed["providers"].items().is_empty());
     }
     #[test]
     fn choose_periods() {

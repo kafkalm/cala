@@ -202,7 +202,7 @@ impl Cala {
             )
     }
     fn topic_options(&self, id: &str) -> Vec<(&'static str, &'static str)> {
-        let mut v = Vec::new();
+        let mut v = vec![("maximize-2", "openTopicFullscreen")];
         if activity::git_session(&self.board, self.board.topic(id)).is_some() {
             v.push(("file-diff", "gitViewChanges"))
         }
@@ -217,6 +217,7 @@ impl Cala {
     }
     fn select_topic_option(&mut self, id: &str, key: &str, w: &mut Window, cx: &mut Cx) {
         match key {
+            "openTopicFullscreen" => self.open_topic_fullscreen(id, w, cx),
             "gitViewChanges" => self.show(Panel::Changes(id.into()), w, cx),
             "linkedSources" => self.show(Panel::Sources(id.into()), w, cx),
             "rename" => self.form_for(Kind::Rename, id, w, cx),

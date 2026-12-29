@@ -63,7 +63,8 @@ fn decision<'a>(q: &'a Value, action: &'a Value) -> &'a str {
 }
 fn actions(q: &Value) -> impl Iterator<Item = &Value> {
     let all = q["actions"].items();
-    let extra = !q["detail"]["availableDecisions"].is_array()
+    let extra = q["detail"].get("serverName").is_none()
+        && !q["detail"]["availableDecisions"].is_array()
         && all.iter().any(|a| decision(q, a) == "decline");
     all.iter()
         .filter(move |a| !(extra && a.s("id") == "cancel"))
@@ -149,12 +150,19 @@ fn summary(d: &Value) -> (String, String) {
     }
     for value in [
         d["toolCall"].s("title"),
+        d.s("serverName"),
         d.s("tool_name"),
         command,
         input.s("file_path"),
         d.s("grantRoot"),
     ] {
         line(value)
+    }
+    let params = &d["tool_params_display"];
+    if let Some(text) = params.as_str() {
+        line(text)
+    } else if !params.is_null() {
+        line(&serde_json::to_string_pretty(params).unwrap_or_default())
     }
     if access && title != tr("networkAccess") {
         line(&tr("networkAccess"))
@@ -192,7 +200,12 @@ impl Request {
             } else {
                 tr("other")
             };
-            let value = initial.text.get(&qid).cloned().unwrap_or_default();
+            let value = initial
+                .text
+                .get(&qid)
+                .filter(|_| !item.yes("secret"))
+                .cloned()
+                .unwrap_or_default();
             let field = cx.new(|cx| {
                 InputState::new(w, cx)
                     .masked(item.yes("secret"))
@@ -1002,6 +1015,8 @@ impl Cala {
                                     a.change_question(index, |q| q.pick(&key, &value, multi, w, cx))
                                 }
                             })
+                            .aria_label(opt.s("label").to_owned())
+                            .aria_selected(checked)
                             .items_start()
                             .flex_none()
                             .py(px(7.))
@@ -1041,6 +1056,15 @@ impl Cala {
                 card = card.child(section)
             }
             let valid = req.answers(cx).is_some() && !busy;
+            let submit_label = if submit.is_empty() {
+                tr(if req.turn.is_empty() {
+                    "submit"
+                } else {
+                    "send"
+                })
+            } else {
+                submit.to_owned()
+            };
             card = card.child(
                 row()
                     .border_t_1()
@@ -1054,6 +1078,7 @@ impl Cala {
                                 a.send_response(index, None, w, cx)
                             }
                         })
+                        .aria_label(submit_label.clone())
                         .px(px(if bot { 16. } else { 13. }))
                         .rounded(px(8.))
                         .h(px(if bot { 32. } else { 36. }))
@@ -1063,15 +1088,7 @@ impl Cala {
                         .bg(if valid || bot { c.accent } else { c.selected })
                         .when(!valid, |v| v.tab_stop(false).opacity(0.55))
                         .child(label(
-                            if submit.is_empty() {
-                                tr(if req.turn.is_empty() {
-                                    "submit"
-                                } else {
-                                    "send"
-                                })
-                            } else {
-                                submit.to_string()
-                            },
+                            submit_label,
                             12.,
                             if valid || bot { c.ink } else { c.sub },
                         )),
@@ -1180,6 +1197,27 @@ mod tests {
                 ("declined", "拒绝")
             );
         }
+    }
+    #[test]
+    fn computer_use_decisions_and_private_provider_receipt() {
+        let q = json!({"kind":"approval","detail":{"serverName":"computer-use","tool_name":"click","reason":"Confirm","tool_params_display":{"app":"Finder"}},"actions":[
+            {"id":"once","effect":"accept"},{"id":"session","effect":"acceptForSession"},{"id":"always","effect":"allow_always"},{"id":"decline","effect":"decline"},{"id":"cancel","effect":"cancel"}
+        ]});
+        let (name, body) = summary(&q["detail"]);
+        assert_eq!(name, "Confirm");
+        assert!(body.contains("Finder") && body.contains("click"));
+        assert_eq!(actions(&q).count(), 5);
+        assert_eq!(receipt(&q, &json!({"action_id":"session"})).0, "allowed");
+        assert_eq!(receipt(&q, &json!({"action_id":"cancel"})).0, "cancelled");
+        let secret =
+            json!({"kind":"question","questions":[{"id":"q0","mode":"text","secret":true}]});
+        assert_eq!(
+            receipt(
+                &secret,
+                &json!({"answers":[{"question_id":"q0","text":"private"}]})
+            ),
+            ("answered", String::new())
+        );
     }
     #[test]
     fn question_reply() {

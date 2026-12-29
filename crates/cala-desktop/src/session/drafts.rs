@@ -33,8 +33,11 @@ impl Cala {
     fn collect_draft(&mut self, cx: &App) {
         let Some(ch) = &mut self.chat else { return };
         ch.draft_save = None;
-        self.prefs
-            .set_draft(ch.id.clone(), ch.input.read(cx).value().to_string());
+        let text = ch.input.read(cx).value();
+        if let Some(pending) = self.prefs.unknown.get_mut(&ch.id) {
+            pending.note_changes(&text, ch.files.paths(), &ch.uploads);
+        }
+        self.prefs.set_draft(ch.id.clone(), text.to_string());
         if let Some(side) = &ch.side_input {
             let value = side.read(cx).value();
             let draft = match self.side_questions.get(&ch.id) {
@@ -85,7 +88,7 @@ impl Cala {
         self.collect_draft(cx);
     }
 
-    fn persist_drafts(&mut self, cx: &mut Cx) -> bool {
+    pub(crate) fn persist_drafts(&mut self, cx: &mut Cx) -> bool {
         let failed = self.prefs.try_save().is_err();
         if failed != self.outbox.draft_unsaved {
             self.outbox.draft_unsaved = failed;

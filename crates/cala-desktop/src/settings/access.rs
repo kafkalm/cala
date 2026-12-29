@@ -1,5 +1,7 @@
 use super::*;
 use devices::small_button;
+mod mark;
+mod wave;
 use std::path::{Path, PathBuf};
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -17,6 +19,9 @@ pub(super) struct Access {
     offer: Value,
     partial: Value,
     invitation: Value,
+    mark: Option<Entity<mark::Mark>>,
+    polling: bool,
+    awake_help: Option<Bounds<Pixels>>,
     mesh: bool,
     allow_mesh: bool,
     copied: bool,
@@ -142,7 +147,9 @@ impl Cala {
         let a = &self.preferences.access;
         s["pair"] = json!(self.panel == Some(Panel::Pair));
         s["invite"] = json!(self.panel == Some(Panel::Invite));
-        s["invite_active"] = json!(a.active());
+        s["invite_active"] = json!(a.active() && !a.pending);
+        s["invite_wave"] = json!(a.active() && !a.pending && a.mark.is_some());
+        s["awake_help"] = json!(a.awake_help.is_some());
         s["mesh_help"] = json!(a.help.is_some());
         s["invite_mesh"] = json!(a.mesh);
         s["offer"] = json!(a.offer.is_object());
@@ -164,7 +171,9 @@ impl Cala {
         }
     }
     pub(crate) fn back_access(&mut self, _w: &mut Window, cx: &mut Cx) -> bool {
-        if self.preferences.access.help.take().is_some() {
+        if self.preferences.access.awake_help.take().is_some()
+            || self.preferences.access.help.take().is_some()
+        {
             cx.notify();
             return true;
         }
@@ -408,6 +417,8 @@ impl Cala {
     pub(super) fn open_invite(&mut self, w: &mut Window, cx: &mut Cx) {
         self.preferences.access = Access {
             host: self.preferences_host().to_owned(),
+            allow_mesh: self.preferences_host().is_empty(),
+            mesh: self.preferences_host().is_empty(),
             ..Default::default()
         };
         self.show(Panel::Invite, w, cx);
@@ -430,10 +441,11 @@ impl Cala {
     }
     fn invite(&mut self, op: Invitation, w: &mut Window, cx: &mut Cx) {
         let a = &mut self.preferences.access;
-        if a.pending {
+        if a.pending || (op == Invitation::Poll && a.polling) {
             return;
         }
-        if op != Invitation::Poll {
+        a.polling = op == Invitation::Poll;
+        if !a.polling {
             a.error.clear();
             a.pending = true;
             a.copied = false;
@@ -464,19 +476,31 @@ impl Cala {
                 }
                 let s = &mut a.preferences.access;
                 s.pending = false;
+                s.polling = false;
                 match result {
                     Ok(_) if op == Invitation::Cancel => a.dismiss(w, cx),
                     Ok(_) if op == Invitation::Configure => a.invite(Invitation::Issue, w, cx),
                     Ok(data) => {
-                        s.allow_mesh = data["can_mesh"].as_bool().unwrap_or(s.host.is_empty());
+                        // POST omits can_mesh. Preserve the delegated host’s GET capability.
+                        if let Some(enabled) = data["can_mesh"].as_bool() {
+                            s.allow_mesh = enabled;
+                        }
                         let active = data.s("state") == "active";
                         if active {
                             s.mesh = data.yes("mesh")
                         } else if data.s("state") != "expired" || op == Invitation::Initialize {
                             s.mesh = s.allow_mesh
                         }
-                        if data != s.invitation {
-                            s.copied = false
+                        if ["state", "code", "link"]
+                            .iter()
+                            .any(|key| data[*key] != s.invitation[*key])
+                        {
+                            s.copied = false;
+                            s.mark = if active {
+                                mark::Mark::from_code(data.s("code"), cx)
+                            } else {
+                                None
+                            };
                         }
                         s.invitation = data;
                         s.configure = false;
@@ -489,6 +513,7 @@ impl Cala {
                     Err(e) => {
                         let message = e.to_string();
                         if op == Invitation::Issue || message.contains("Cala Mesh access denied") {
+                            s.mark = None;
                             s.invitation = Value::Null
                         }
                         if message.contains("Configure pairing endpoints first")
@@ -511,6 +536,30 @@ impl Cala {
             },
         )
     }
+    pub(super) fn read_routes(&mut self, w: &mut Window, cx: &mut Cx) {
+        // Keep the last routes visible, but don't claim a cached relay is live.
+        let request = self.queries.begin("routes");
+        self.job(
+            w,
+            cx,
+            |core| core.get("pairing/routes"),
+            move |a, result, _, cx| {
+                if !a.queries.finish(request) {
+                    return;
+                }
+                a.preferences.devices.reading_routes = false;
+                match result {
+                    Ok(value) => a.queries.insert("routes".into(), value),
+                    Err(e) => {
+                        a.queries.get_or_default("routes")["error"] =
+                            json!(friendly(&e.to_string()))
+                    }
+                }
+                cx.notify()
+            },
+        );
+        self.preferences.devices.reading_routes = true;
+    }
     pub(super) fn external_routes(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let routes = self.data("routes");
@@ -528,7 +577,11 @@ impl Cala {
                     "plus",
                     c,
                     cx,
-                    move |a, w, cx| a.edit_route(kind, w, cx),
+                    move |a, w, cx| {
+                        if a.data("routes").get("https").is_some() {
+                            a.edit_route(kind, w, cx)
+                        }
+                    },
                 ))
             });
         let mut list = box_view(c);
@@ -563,6 +616,8 @@ impl Cala {
                 .unwrap_or_default();
             let state = tr(if kind == "https" {
                 "routeConfigured"
+            } else if !routes.s("error").is_empty() {
+                "cached"
             } else if route.yes("connected") {
                 "connected"
             } else {
@@ -683,6 +738,7 @@ impl Cala {
                 a.preferences.access.pending = false;
                 match res {
                     Ok(v) => {
+                        a.preferences.devices.reading_routes = false;
                         a.queries.insert("routes".into(), v);
                         a.dismiss(w, cx)
                     }
@@ -828,10 +884,17 @@ fn code_cells(
 impl Cala {
     fn access_header(&self, name: String, back: bool, help: bool, cx: &Cx) -> Div {
         let c = self.colors;
+        let invite = self.panel == Some(Panel::Invite);
         row()
-            .h(px(if help { 32. } else { 32.8 }))
+            .h(px(if invite {
+                36.
+            } else if help {
+                32.
+            } else {
+                32.8
+            }))
             .flex_none()
-            .gap(px(16.))
+            .gap(px(if invite { 12. } else { 16. }))
             .when(back, |v| {
                 v.child(
                     tool("pair-back", "arrow-left", c, cx, |a, w, cx| {
@@ -851,8 +914,27 @@ impl Cala {
                     .size(px(32.)),
                 )
             })
+            .when(invite, |v| {
+                let symbol = match self.preferences.access.invitation.s("kind") {
+                    "desktop" => "monitor",
+                    "laptop" => "laptop",
+                    "mini" => "hard-drive",
+                    "server" => "server",
+                    _ => "computer",
+                };
+                v.child(
+                    row()
+                        .size(px(36.))
+                        .rounded(px(11.))
+                        .flex_none()
+                        .justify_center()
+                        .bg(c.selected)
+                        .child(icon(symbol, 20., c.sub)),
+                )
+            })
             .child(
-                strong(name, 22., c.text)
+                strong(name, if invite { 18. } else { 22. }, c.text)
+                    .min_w_0()
                     .line_height(px(30.8))
                     .font_weight(FontWeight::SEMIBOLD),
             )
@@ -867,6 +949,19 @@ impl Cala {
                     .hover(move |s| s.bg(c.text.opacity(0.07)))
                     .child(icon("x", 20., c.text)),
             )
+    }
+    pub(super) fn awake_button(&self, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        trigger("about-awake", cx, |a, _, cx| {
+            a.preferences.access.awake_help = Some(a.popup.trigger);
+            cx.notify()
+        })
+        .tool_label(tr("aboutKeepAwake"))
+        .size(px(28.))
+        .rounded_full()
+        .justify_center()
+        .hover(move |s| s.bg(c.weak))
+        .child(icon("info", 16., c.sub))
     }
     pub(super) fn mesh_button(&self, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
@@ -883,6 +978,36 @@ impl Cala {
         .child(icon("info", 16., c.text))
     }
     pub(crate) fn mesh_help(&self, w: &Window, cx: &Cx) -> Option<Stateful<Div>> {
+        if let Some(bounds) = self.preferences.access.awake_help {
+            let c = self.colors;
+            let body = dialog("awake-help", 338., c)
+                .max_w(w.viewport_size().width - px(24.))
+                .bg(c.card)
+                .rounded(px(15.))
+                .border_color(c.seam)
+                .py(px(14.))
+                .px(px(16.))
+                .child(
+                    label(tr("keepAwakeHint"), 13., c.text)
+                        .line_height(px(20.))
+                        .whitespace_normal(),
+                );
+            return Some(
+                click_area("awake-dismiss", cx, Self::back)
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .cursor_default()
+                    .child(
+                        anchored()
+                            .attach(bounds, Anchor::BottomLeft)
+                            .anchor(Anchor::TopLeft)
+                            .offset(point(px(0.), px(6.)))
+                            .snap_to_window_with_margin(px(12.))
+                            .child(body),
+                    ),
+            );
+        }
         let (bounds, since) = self.preferences.access.help?;
         let c = self.colors;
         let mut body = dialog("mesh-help", 338., c)
@@ -1518,51 +1643,116 @@ impl Cala {
                     .h(px(42.)),
                 );
         }
+        body = body.gap(px(0.));
         let active = s.active();
         let paired = code.s("state") == "paired";
         let link = code.s("code").is_empty() && !code["expires_at"].is_null();
         if !paired {
             let mut options = row()
-                .h(px(44.))
+                .mt(px(24.))
+                .mb(px(24.))
+                .h(px(46.))
                 .gap(px(4.))
-                .rounded(px(12.))
-                .bg(c.bg)
+                .rounded(px(13.))
                 .p(px(4.))
-                .flex_none();
+                .flex_none()
+                .justify_center();
             if s.allow_mesh {
+                options = options.bg(c.text.opacity(0.06));
                 for mesh in [true, false] {
                     let key = if mesh { "calaMesh" } else { "oneWayControl" };
-                    options = options.child(segment(
-                        key,
-                        tr(key),
-                        s.mesh == mesh,
-                        c,
-                        cx,
-                        move |a, w, cx| {
-                            let s = &mut a.preferences.access;
-                            if !s.pending && s.mesh != mesh {
-                                s.mesh = mesh;
-                                a.invite(Invitation::Issue, w, cx)
-                            }
-                        },
-                    ));
+                    let selected = mesh == s.mesh;
+                    let tint = if selected { c.accent } else { c.sub };
+                    let choice = action(key, cx, move |a, w, cx| {
+                        let s = &mut a.preferences.access;
+                        if !s.pending && s.mesh != mesh {
+                            s.mesh = mesh;
+                            a.invite(Invitation::Issue, w, cx)
+                        }
+                    })
+                    .aria_label(tr(key))
+                    .aria_selected(selected)
+                    .h_full()
+                    .flex_1()
+                    .rounded(px(10.))
+                    .justify_center()
+                    .gap(px(6.))
+                    .when(selected, |v| v.bg(c.card).shadow_sm())
+                    .when(!selected, |v| v.hover(move |s| s.bg(c.selected)))
+                    .when(s.pending, |v| {
+                        v.tab_stop(false).cursor_default().opacity(0.55)
+                    })
+                    .child(icon("check", 15., tint).when(!selected, |v| v.opacity(0.)))
+                    .child(strong(tr(key), 14., tint))
+                    .when(mesh, |v| v.child(self.mesh_button(cx).size(px(22.))))
+                    .when(!mesh, |v| v.pr(px(20.)));
+                    options = options.child(choice);
                 }
             } else {
-                options = options.child(
-                    label(tr("oneWayControl"), 13., c.sub)
-                        .flex_1()
-                        .text_center(),
-                )
+                if !s.pending {
+                    options = options.child(strong(tr("oneWayControl"), 14., c.sub));
+                }
+                options = options.child(self.mesh_button(cx))
             }
-            body = body.child(options.child(self.mesh_button(cx)))
+            body = body.child(options)
         }
-        let mut display = row().h(px(72.)).justify_center().gap(px(6.)).flex_none();
+        if !paired && !link && (s.pending || (active && s.mark.is_some())) {
+            let size = (f32::from(w.viewport_size().height) - 444.)
+                .clamp(144., 308.)
+                .min(f32::from(w.viewport_size().width) - 72.)
+                .max(0.);
+            let mut area = col()
+                .items_center()
+                .gap(px(8.))
+                .flex_none()
+                .min_h(px(size + 28.))
+                .mt(px(-12.))
+                .mb(px(16.));
+            if let Some(mark) = s.mark.as_ref().filter(|_| !s.pending) {
+                let mut hint = row().justify_center().flex_wrap().gap(px(6.));
+                for (key, symbol) in [
+                    ("pairingScanHint", "smartphone"),
+                    ("connectComputer", "chevron-right"),
+                    ("scanToPair", "chevron-right"),
+                ] {
+                    let phone = symbol == "smartphone";
+                    hint = hint.child(
+                        row()
+                            .gap(px(6.))
+                            .child(icon(
+                                symbol,
+                                if phone { 16. } else { 14. },
+                                if phone { c.accent } else { c.sub },
+                            ))
+                            .child(label(tr(key), 13., c.sub).line_height(px(20.))),
+                    );
+                }
+                area = area
+                    .child(
+                        div()
+                            .size(px(size))
+                            .flex_none()
+                            .child(mark.clone().cached(StyleRefinement::default().size_full())),
+                    )
+                    .child(hint);
+            }
+            body = body.child(area)
+        }
+        let mut display = row()
+            .h(px(72.))
+            .justify_center()
+            .gap(px(6.))
+            .flex_none()
+            .when(paired, |v| v.mt(px(24.)));
         if s.pending {
-            display = display.child(icon("loader", 18., c.sub))
+            display = display.child(icon("loader-circle", 18., c.sub))
         } else if active {
             if link {
                 display = display.child(
-                    label(code.s("link").to_string(), 13., c.sub)
+                    label(code.s("link").to_string(), 15., c.text)
+                        .line_height(px(22.))
+                        .border_1()
+                        .border_color(c.seam)
                         .font_family(MONO)
                         .flex_1()
                         .p(px(14.))
@@ -1592,104 +1782,125 @@ impl Cala {
             ))
         }
         let time = s.secs();
-        body = body
-            .child(display)
-            .child(
-                row()
-                    .gap(px(12.))
-                    .h(px(18.))
-                    .when(active && !s.pending, |v| {
-                        v.child(
-                            div()
-                                .id("invite-remaining")
-                                .role(gpui::Role::ProgressIndicator)
-                                .aria_label(tr("timeRemaining"))
-                                .aria_min_numeric_value(0.)
-                                .aria_max_numeric_value(300.)
-                                .aria_numeric_value(time as f64)
-                                .aria_value(format!("{:02}:{:02}", time / 60, time % 60))
-                                .flex_1()
-                                .h(px(4.))
-                                .rounded_full()
-                                .bg(c.line)
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(c.done)
-                                        .w(relative(time as f32 / 300.)),
-                                ),
-                        )
-                        .child(label(
-                            format!("{:02}:{:02}", time / 60, time % 60),
-                            13.,
-                            c.sub,
-                        ))
-                    }),
-            );
-        let mut actions = row().gap(px(12.)).justify_center();
+        let warm = Hsla::from(rgb(0xe59926));
+        let progress = if time > 150 {
+            warm.blend(Hsla::from(rgb(0x20a486)).opacity((time - 150) as f32 / 150.))
+        } else {
+            warm.blend(Hsla::from(rgb(0xe45151)).opacity((150 - time) as f32 / 150.))
+        };
+        body = body.child(display).child(
+            row()
+                .gap(px(12.))
+                .mt(px(16.))
+                .mb(px(24.))
+                .h(px(20.))
+                .flex_none()
+                .when(active && !s.pending, |v| {
+                    v.child(
+                        div()
+                            .id("invite-remaining")
+                            .role(gpui::Role::ProgressIndicator)
+                            .aria_label(tr("timeRemaining"))
+                            .aria_min_numeric_value(0.)
+                            .aria_max_numeric_value(300.)
+                            .aria_numeric_value(time as f64)
+                            .aria_value(format!("{:02}:{:02}", time / 60, time % 60))
+                            .flex_1()
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(c.line)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(progress)
+                                    .w(relative(time as f32 / 300.)),
+                            ),
+                    )
+                    .child(strong(
+                        format!("{:02}:{:02}", time / 60, time % 60),
+                        14.,
+                        c.sub,
+                    ))
+                }),
+        );
+        let control = |id: &'static str,
+                       key: &str,
+                       symbol: &str,
+                       primary: bool,
+                       click: fn(&mut Cala, &mut Window, &mut Cx)| {
+            let tint = if primary { c.accent } else { c.text };
+            action(id, cx, click)
+                .aria_label(tr(key))
+                .flex_1()
+                .h(px(44.))
+                .gap(px(6.))
+                .px(px(6.))
+                .rounded(px(12.))
+                .justify_center()
+                .bg(tint.opacity(if primary { 0.11 } else { 0.07 }))
+                .hover(move |v| v.bg(tint.opacity(0.14)))
+                .active(move |v| v.bg(tint.opacity(0.2)))
+                .when(s.pending, |v| v.tab_stop(false).cursor_default())
+                .child(icon(symbol, 16., tint))
+                .child(strong(tr(key), 14., tint))
+        };
+        let mut actions = row().gap(px(10.)).flex_none();
         if active {
-            let value = first(code.s("code"), code.s("link")).to_owned();
             actions = actions
-                .child(
-                    small_button(
-                        "copy-invite",
-                        if s.copied {
-                            "copied"
-                        } else if link {
-                            "copyInviteLink"
-                        } else {
-                            "copyCode"
-                        },
-                        if s.copied { "check" } else { "copy" },
-                        c,
-                        cx,
-                        move |a, _, cx| {
-                            if a.preferences.access.pending {
-                                return;
-                            }
-                            copy_string(value.clone(), cx);
-                            a.preferences.access.copied = true;
-                        },
-                    )
-                    .h(px(40.)),
-                )
-                .child(
-                    small_button(
-                        "cancel-invite",
-                        "cancelPairing",
-                        "circle-x",
-                        c,
-                        cx,
-                        |a, w, cx| a.invite(Invitation::Cancel, w, cx),
-                    )
-                    .h(px(40.)),
-                )
+                .child(control(
+                    "copy-invite",
+                    if s.copied {
+                        "copied"
+                    } else if link {
+                        "copyInviteLink"
+                    } else {
+                        "copyCode"
+                    },
+                    if s.copied { "check" } else { "copy" },
+                    true,
+                    |a, _, cx| {
+                        let s = &mut a.preferences.access;
+                        if !s.pending && s.active() {
+                            copy_string(
+                                first(s.invitation.s("code"), s.invitation.s("link")).to_owned(),
+                                cx,
+                            );
+                            s.copied = true;
+                            s.error.clear();
+                        }
+                    },
+                ))
+                .child(control(
+                    "cancel-invite",
+                    "cancelPairing",
+                    "circle-x",
+                    false,
+                    |a, w, cx| a.invite(Invitation::Cancel, w, cx),
+                ))
         } else {
             if paired {
-                actions = actions.child(
-                    small_button("complete", "boardDone", "check", c, cx, Self::back).h(px(40.)),
-                )
+                actions = actions.child(control("complete", "boardDone", "check", true, Self::back))
             }
-            actions = actions.child(
-                small_button(
-                    "generate",
-                    if paired {
-                        "inviteAgain"
-                    } else if link {
-                        "regenerateInvite"
-                    } else {
-                        "generateCode"
-                    },
-                    if paired { "plus" } else { "refresh-cw" },
-                    c,
-                    cx,
-                    |a, w, cx| a.invite(Invitation::Issue, w, cx),
-                )
-                .h(px(40.)),
-            )
+            actions = actions.child(control(
+                "generate",
+                if paired {
+                    "inviteAgain"
+                } else if link {
+                    "regenerateInvite"
+                } else {
+                    "generateCode"
+                },
+                if paired { "plus" } else { "refresh-cw" },
+                !paired,
+                |a, w, cx| a.invite(Invitation::Issue, w, cx),
+            ))
         }
-        body.child(actions.when(s.pending, |s| s.opacity(0.55)))
+        body.child(
+            actions
+                .when(s.pending, |s| s.opacity(0.55))
+                .when(!s.error.is_empty(), |s| s.mb(px(16.))),
+        )
     }
 }
 

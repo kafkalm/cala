@@ -7,10 +7,39 @@ pub(crate) struct SyncState {
     pub(crate) loading: bool,
     pub(crate) error: String,
     pub(crate) details: bool,
+    focused_project: Option<(String, String)>,
     last_dispatch: Option<std::time::Instant>,
 }
 
 impl SyncState {
+    // Invalidate on activation even when no poll ran while the window was away.
+    pub(crate) fn invalidate_git_focus(&mut self) {
+        self.focused_project = None;
+    }
+
+    fn append_git_focus(&mut self, route: &mut String, space: &str, project: &str, active: bool) {
+        if !active {
+            self.invalidate_git_focus();
+            return;
+        }
+        if self.error.is_empty()
+            && self
+                .focused_project
+                .as_ref()
+                .is_some_and(|(s, p)| s == space && p == project)
+        {
+            return;
+        }
+        self.focused_project = Some((space.into(), project.into()));
+        let focus = if project.is_empty() {
+            "ALL".to_owned()
+        } else {
+            forms::native_id(project)
+        };
+        route.push_str("&git_focus=");
+        route.push_str(&enc(&focus));
+    }
+
     // Any successful response restores connectivity, even "unchanged".
     pub(crate) fn clear_failure(&mut self) -> bool {
         if self.error.is_empty() {
@@ -132,13 +161,27 @@ impl Cala {
         if self.sync.loading && !force {
             return;
         }
-        let route = snapshot_route(&self.prefs.space, &self.board.data, force);
+        let mut route = snapshot_route(&self.prefs.space, &self.board.data, force);
+        self.sync.append_git_focus(
+            &mut route,
+            &self.prefs.space,
+            &self.prefs.project,
+            w.is_window_active(),
+        );
+        let reconnect = self.sync.connected && !self.sync.error.is_empty();
         self.sync.loading = true;
         self.latest_job(
             "board-snapshot",
             w,
             cx,
-            move |core| core.get(&route).map(Update::decode),
+            move |core| {
+                // After a Core restart, restore its relay table before asking
+                // for a board that would otherwise omit indirect hosts.
+                if reconnect {
+                    core.refresh_routes();
+                }
+                core.get(&route).map(Update::decode)
+            },
             move |app, result, w, cx| {
                 app.sync.loading = false;
                 if result.is_ok() && app.sync.clear_failure() {
@@ -157,9 +200,13 @@ impl Cala {
                             return;
                         }
                     }
-                    Ok(Update::Snapshot(board)) => {
+                    Ok(Update::Snapshot(mut board)) => {
+                        let retained = retain::unavailable(&mut board.data, &app.board.data);
                         if app.board.data == board.data {
                             return;
+                        }
+                        if retained {
+                            *board = Board::index(std::mem::take(&mut board.data));
                         }
                         let previous = std::mem::replace(&mut app.board, *board);
                         app.sync.connected = true;
@@ -172,6 +219,7 @@ impl Cala {
                         app.refresh_card_details(w, cx);
                         app.reindex_from(Some(&previous));
                         app.refresh_directory(w, cx);
+                        app.consume_schedule_target(w, cx);
                         if let Some((space, id)) = app.monitor.jump.take()
                             && space == app.prefs.space
                             && !app.board.task(&id).is_null()
@@ -202,8 +250,37 @@ impl Cala {
 
 #[cfg(test)]
 mod tests {
-    use super::{Update, snapshot_route};
+    use super::{SyncState, Update, snapshot_route};
+    use ::core::prelude::v1::test;
     use serde_json::json;
+
+    #[test]
+    fn focus_follows_project_space_and_window_without_resetting_revision() {
+        let mut sync = SyncState::default();
+        let read = |sync: &mut SyncState, space: &str, project: &str, active: bool| {
+            let mut route = snapshot_route(space, &json!({"revision":"v2"}), false);
+            sync.append_git_focus(&mut route, space, project, active);
+            route
+        };
+        let base = "workspace/spaces/a/snapshot?cards=true&revision=v2";
+        let all = format!("{base}&git_focus=ALL");
+        assert_eq!(read(&mut sync, "a", "", true), all);
+        assert_eq!(read(&mut sync, "a", "", true), base);
+        assert_eq!(
+            read(&mut sync, "a", r#"["peer","p/q"]"#, true),
+            format!("{base}&git_focus=p%2Fq")
+        );
+        assert_eq!(read(&mut sync, "a", "", true), all);
+        // Switch away and back between polls, including during a pending read.
+        sync.invalidate_git_focus();
+        assert_eq!(read(&mut sync, "a", "", true), all);
+        assert_eq!(read(&mut sync, "a", "", true), base);
+        assert_eq!(read(&mut sync, "a", "", false), base);
+        assert_eq!(read(&mut sync, "a", "", true), all);
+        assert!(read(&mut sync, "b", "", true).ends_with("&git_focus=ALL"));
+        sync.error = "offline".into();
+        assert!(read(&mut sync, "b", "", true).ends_with("&git_focus=ALL"));
+    }
 
     #[test]
     fn snapshots_prefer_revision_and_never_reuse_it_on_forced_refresh() {

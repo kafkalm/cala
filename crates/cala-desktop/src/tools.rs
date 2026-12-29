@@ -13,6 +13,8 @@ pub(crate) struct Tools {
     next_browser: usize,
     pub explorer: Option<explorer::Explorer>,
     pub files: bool,
+    default_explorer: bool,
+    dismissed: bool,
     stale: bool,
     pub chat_share: Option<f32>,
     pub width: Option<f32>,
@@ -27,6 +29,9 @@ pub(crate) enum Tab {
     Side,
 }
 impl Tools {
+    pub(super) fn auto_explorer(&self) -> bool {
+        self.default_explorer && !self.dismissed
+    }
     pub(super) fn changed(&mut self, edited: bool, cx: &mut App) {
         self.stale = true;
         for tab in &mut self.tabs {
@@ -62,17 +67,31 @@ impl Tools {
         self.tabs.push(tab);
         self.scroll.scroll_to_item(self.active);
     }
+    // With no tool tabs there is only one sibling, the conversation.
+    // An open document or terminal shares the space left by the explorer.
+    fn explorer_limits(&self, width: f32) -> (f32, f32) {
+        if self.tabs.is_empty() {
+            (220., (width - 360.).max(220.))
+        } else {
+            (208., (width - 521.).max(208.))
+        }
+    }
     pub fn file_width(&self, width: f32) -> f32 {
         if !self.files {
             return 0.;
         }
-        self.width
-            .unwrap_or((width * 0.22).min(320.))
-            .clamp(208., (width - 521.).max(208.))
+        let (min, max) = self.explorer_limits(width);
+        let initial = if self.tabs.is_empty() {
+            (width * 0.24).clamp(240., 320.)
+        } else {
+            (width * 0.22).min(320.)
+        };
+        self.width.unwrap_or(initial).clamp(min, max)
     }
 }
 #[derive(Clone, Copy)]
 pub(crate) enum Resize {
+    Rail,
     Chat,
     Explorer,
     Changes,
@@ -176,7 +195,9 @@ impl Cala {
             self.resize_session(w, cx);
         }
         if let Some(ch) = self.chat.as_mut() {
+            ch.tools.dismissed = false;
             ch.show_tools = true;
+            ch.related.close_inspector();
             ch.full = true;
             if let Some(r) = self.race.as_mut() {
                 r.comparing = false
@@ -206,8 +227,41 @@ impl Cala {
         }
         cx.notify()
     }
+    // Called when the fullscreen rail or available workspace width changes.
+    pub(crate) fn sync_default_explorer(&mut self, enabled: bool, w: &mut Window, cx: &mut Cx) {
+        let comparing = self.comparing() || self.full_bot();
+        let Some(ch) = self.chat.as_mut() else { return };
+        let enabled = enabled && ch.full && self.split.is_none() && !comparing;
+        if ch.tools.default_explorer == enabled {
+            return;
+        }
+        let was_auto = ch.tools.default_explorer && !ch.tools.dismissed;
+        ch.tools.default_explorer = enabled;
+        if enabled && !ch.tools.dismissed && !ch.show_tools {
+            ch.show_tools = true;
+            ch.list.remeasure();
+            if ch.tools.explorer.is_none() {
+                self.init_explorer(w, cx);
+                self.restore_side(w, cx);
+                self.restore_tabs(w, cx)
+            }
+            cx.notify();
+        } else if !enabled && was_auto && ch.show_tools && ch.tools.tabs.is_empty() {
+            ch.show_tools = false;
+            ch.list.remeasure();
+            cx.notify()
+        }
+    }
     pub(crate) fn toggle_tools(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.tools_visible() {
+        let open = self.tools_visible();
+        if self.chat.as_ref().is_some_and(|ch| ch.full) {
+            self.desk_mut().dismissed = open;
+            if !open || self.desk().tabs.is_empty() {
+                self.prefs.topic_explorer_open = Some(!open);
+                self.prefs.save();
+            }
+        }
+        if open {
             self.hide_tools(w, cx);
             return;
         }
@@ -313,7 +367,14 @@ impl Cala {
         tools.active = tools.active.min(tools.tabs.len().saturating_sub(1));
         if tools.tabs.is_empty() {
             tools.files = true;
-            self.hide_tools(w, cx)
+            if tools.default_explorer && !tools.dismissed {
+                if let Some(ch) = &self.chat {
+                    ch.list.remeasure();
+                    ch.input.update(cx, |s, cx| s.focus(w, cx))
+                }
+            } else {
+                self.hide_tools(w, cx)
+            }
         } else {
             tools.scroll.scroll_to_item(tools.active);
             self.focus_tool(w, cx)
@@ -346,6 +407,14 @@ impl Cala {
         }
     }
     pub(crate) fn add_terminal(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.add_terminal_in(None, w, cx)
+    }
+    pub(crate) fn add_terminal_in(
+        &mut self,
+        directory: Option<String>,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
         let Some(core) = self.core.clone() else {
             return;
         };
@@ -362,7 +431,7 @@ impl Cala {
             .pane_layouts
             .get(&format!("{task}/{number}"))
             .cloned();
-        let pane = cx.new(|cx| Panes::new(parent, core, task, number, layout, w, cx));
+        let pane = cx.new(|cx| Panes::new(parent, core, (task, number), layout, directory, w, cx));
         self.desk_mut().next_terminal = number;
         self.desk_mut().push(Tab::Terminal(number, pane), cx);
         cx.notify()
@@ -388,6 +457,39 @@ impl Cala {
     pub(crate) fn tool_menu(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let mut menu = col().gap(px(2.));
+        if let Some(ch) = &self.chat
+            && ch.full
+        {
+            let open = ch.show_tools;
+            let title = match (ch.tools.tabs.is_empty(), open) {
+                (true, true) => "hideExplorer",
+                (true, false) => "showExplorer",
+                (false, true) => "hideTools",
+                (false, false) => "showTools",
+            };
+            menu = menu
+                .child(
+                    menu_item(
+                        "toggle-tool-panel",
+                        if open {
+                            "panel-right-close"
+                        } else {
+                            "panel-right-open"
+                        },
+                        tr(title),
+                        c,
+                        cx,
+                        |a, w, cx| {
+                            a.dismiss(w, cx);
+                            a.toggle_tools(w, cx)
+                        },
+                    )
+                    .when(!self.prefs.binding("tools").is_empty(), |v| {
+                        v.child(hint_key(&self.prefs.hint("tools"), c))
+                    }),
+                )
+                .child(separator(c));
+        }
         for (i, (symbol, title, key)) in [
             ("terminal", "terminal", "newTerminal"),
             (
@@ -411,6 +513,7 @@ impl Cala {
             menu = menu.child(
                 menu_item(("new", i), symbol, tr(title), c, cx, move |a, w, cx| {
                     a.dismiss(w, cx);
+                    a.desk_mut().dismissed = false;
                     match i {
                         0 => a.add_terminal(w, cx),
                         1 => a.add_browser("", w, cx),
@@ -429,10 +532,11 @@ impl Cala {
         }
         menu
     }
+    pub(crate) fn workspace_width(&self, w: &Window) -> f32 {
+        f32::from(w.viewport_size().width) - self.sidebar_width(w) - 10. - self.bot_space(w)
+    }
     pub(crate) fn stage_width(&self, w: &Window) -> f32 {
-        let width = f32::from(w.viewport_size().width);
-        let sidebar = self.sidebar_width(w);
-        (width - sidebar - 10. - self.bot_space(w)).max(1.)
+        (self.workspace_width(w) - self.session_rail_width()).max(1.)
     }
     pub(crate) fn main_chat_width(&self, w: &Window) -> Option<f32> {
         let share = self.split.as_ref()?.share;
@@ -456,6 +560,9 @@ impl Cala {
         let width = self.stage_width(w);
         let desk = self.desk();
         let files = desk.file_width(width);
+        if desk.tabs.is_empty() && desk.files {
+            return files + 1.;
+        }
         let available = (width - files - 1.).max(520.);
         (available * (1. - desk.chat_share.unwrap_or(0.5))).clamp(260., available - 260.)
             + files
@@ -465,6 +572,12 @@ impl Cala {
     // has a fixed width, measured from the right in logical pixels.
     fn resize_pane(&mut self, axis: Resize, value: Option<f32>, w: &Window, cx: &mut Cx) {
         match axis {
+            Resize::Rail => {
+                self.prefs.topic_rail_width = value.map(directory::SessionRail::clamp_width);
+                if self.resize.is_none() {
+                    self.prefs.save();
+                }
+            }
             Resize::Child => {
                 if let Some(split) = &mut self.split {
                     split.share = value.unwrap_or(56.).clamp(30., 65.) / 100.;
@@ -475,11 +588,20 @@ impl Cala {
                 self.desk_mut().files_share = value.map(|v| v.clamp(20., 88.) / 100.)
             }
             Resize::Explorer => {
-                let max = (self.stage_width(w) - 521.).max(208.);
-                self.desk_mut().width = value.map(|v| v.round().clamp(208., max));
+                let (min, max) = self.desk().explorer_limits(self.stage_width(w));
+                self.desk_mut().width = value.map(|v| v.round().clamp(min, max));
             }
         }
         cx.notify()
+    }
+    pub(crate) fn finish_layout_drag(&mut self) {
+        if self
+            .resize
+            .take()
+            .is_some_and(|drag| matches!(drag.axis, Resize::Rail))
+        {
+            self.prefs.save();
+        }
     }
     pub(crate) fn drag_layout(&mut self, pos: Point<Pixels>, w: &Window, cx: &mut Cx) {
         let Some(drag) = self.resize else { return };
@@ -494,6 +616,7 @@ impl Cala {
                 };
                 dx * 100. / (width - files).max(1.)
             }
+            Resize::Rail => dx,
             Resize::Explorer => -dx,
             Resize::Changes => {
                 let height = (f32::from(w.viewport_size().height) - 157.).max(1.);
@@ -508,6 +631,14 @@ impl Cala {
         let desk = self.desk();
         let width = self.stage_width(w);
         let (id, label, value, min, max, step) = match axis {
+            Resize::Rail => (
+                "topic-rail-size",
+                "resizeTopicSidebar",
+                self.session_rail_width(),
+                directory::SessionRail::MIN,
+                directory::SessionRail::MAX,
+                12.,
+            ),
             Resize::Child => (
                 "child-size",
                 "toolsResize",
@@ -524,14 +655,10 @@ impl Cala {
                 65.,
                 2.,
             ),
-            Resize::Explorer => (
-                "tree-size",
-                "folder",
-                desk.file_width(width),
-                208.,
-                (width - 521.).max(208.),
-                16.,
-            ),
+            Resize::Explorer => {
+                let (min, max) = desk.explorer_limits(width);
+                ("tree-size", "folder", desk.file_width(width), min, max, 16.)
+            }
             Resize::Changes => (
                 "changes-size",
                 "changedFiles",
@@ -633,7 +760,8 @@ impl Cala {
                     .on_mouse_up(
                         MouseButton::Left,
                         cx.listener(|a, _, _, cx| {
-                            if a.resize.take().is_some() {
+                            if a.resize.is_some() {
+                                a.finish_layout_drag();
                                 cx.notify()
                             }
                         }),
@@ -775,7 +903,7 @@ impl Cala {
             .when(!global, |v| {
                 v.flex_none().w(px(self.session_tool_width(w))).pl(px(1.))
             })
-            .child(center)
+            .when(global || !t.tabs.is_empty(), |v| v.child(center))
             .when(t.files, |v| {
                 v.child(
                     self.explorer_view(w, cx).ml(px(1.)).relative().child(
@@ -786,7 +914,7 @@ impl Cala {
                     ),
                 )
             })
-            .when(!global, |v| {
+            .when(!global && !t.tabs.is_empty(), |v| {
                 v.child(
                     self.splitter(Resize::Chat, w, cx)
                         .absolute()

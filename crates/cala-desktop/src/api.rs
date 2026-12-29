@@ -1,7 +1,8 @@
+mod reads;
 mod receipts;
 mod remote;
 use anyhow::{Context, Result, anyhow, bail};
-pub(crate) use receipts::{is_rejected, unsupported_peer_route};
+pub(crate) use receipts::{is_rejected, message_accepted, transient, unsupported_peer_route};
 use reqwest::blocking::Client;
 use serde_json::Value;
 use std::{
@@ -32,6 +33,7 @@ struct Connection {
     token: String,
     client: Client,
     remote: Mutex<remote::Remote>,
+    directory_expiry: Mutex<Option<std::time::Instant>>,
 }
 impl Core {
     pub fn connect(exited: &str, timeout: &str) -> Result<Self> {
@@ -148,6 +150,7 @@ impl Core {
             token,
             client,
             remote: Mutex::default(),
+            directory_expiry: Mutex::default(),
         })))
     }
     pub(crate) fn is_local(&self) -> bool {
@@ -156,9 +159,6 @@ impl Core {
     }
     pub fn base(&self) -> &str {
         &self.0.base
-    }
-    pub fn get(&self, route: &str) -> Result<Value> {
-        self.request("GET", route, Value::Null)
     }
     pub fn content(&self, route: &str) -> Result<(String, Vec<u8>)> {
         let route = self.target(route);
@@ -215,6 +215,7 @@ impl Core {
             && !route.starts_with("workspace/v2/hosts/")
             && !route.starts_with("extensions/")
             && !route.starts_with("peers/ssh")
+            && route != "race-criteria"
         {
             req = req.timeout(Duration::from_secs(35))
         }
@@ -228,7 +229,11 @@ impl Core {
         let res = req.send().map_err(|e| anyhow!(e.without_url()))?;
         let status = res.status();
         let bytes = res.bytes()?;
-        let value = if status.is_success() && bytes.is_empty() {
+        let value = if status.is_server_error() || matches!(status.as_u16(), 408 | 429) {
+            // A gateway may return HTML. Preserve the transient status without
+            // treating an unparseable client error as a definitive rejection.
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+        } else if status.is_success() && bytes.is_empty() {
             Value::Null
         } else {
             serde_json::from_slice(&bytes).with_context(|| format!("Core · {status}"))?

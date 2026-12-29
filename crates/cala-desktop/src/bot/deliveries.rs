@@ -22,6 +22,10 @@ impl Files {
             ..Default::default()
         }
     }
+    pub fn reconnect(&mut self, host: &str) {
+        self.thumbs
+            .retain(|id, image| image.is_some() || owner(id) != host);
+    }
     pub fn hide(&mut self) {
         self.pdf = None;
         self.photo = None;
@@ -156,7 +160,10 @@ impl Cala {
         .detach()
     }
     fn bot_thumbnail(&mut self, id: String, w: &mut Window, cx: &mut Cx) {
-        if !self.bot || self.assistant.files.thumbs.contains_key(&id) {
+        if !self.bot
+            || self.assistant.feed.offline(&owner(&id))
+            || self.assistant.files.thumbs.contains_key(&id)
+        {
             return;
         }
         if self.assistant.files.thumbs.len() > 56 {
@@ -526,13 +533,22 @@ impl Cala {
         let quote = format!("{name} · v{}", file.n("version"));
         let key = id.to_string();
         let origin = key.clone();
+        let source = self
+            .assistant
+            .feed
+            .sources
+            .get(&owner(id))
+            .filter(|s| !s.name.is_empty() && self.assistant.feed.sources.len() > 1);
         let mut body = col()
             .child(strong(name, 17., c.text).line_height(px(24.65)).mb(px(6.)))
             .child(
                 row()
                     .gap(px(8.))
                     .h(px(18.))
-                    .child(project(file.s("projectName"), c))
+                    .child(project(file.s("projectName"), c).min_w_0())
+                    .when_some(source, |v, s| {
+                        v.child(label(s.name.clone(), 12., c.sub).max_w(relative(0.3)))
+                    })
                     .child(label(stamp(file.n("at")), 12., c.sub))
                     .child(label(size(file.n("bytes")), 12., c.sub)),
             )

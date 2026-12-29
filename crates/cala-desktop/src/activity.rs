@@ -1,8 +1,13 @@
-//! One notification per session, across the whole Space. Keep only IDs in
+//! One notification per session, with a separate Git index per Topic. Keep only IDs in
 //! the board index. Resolve the current title, device and request when drawing.
 use super::*;
 use std::cmp::Reverse;
 
+const ATTENTION: usize = 0;
+const UNREAD: usize = 1;
+const UNMERGED: usize = 2;
+const UNCERTAIN: usize = 3;
+const MERGED: usize = 4;
 struct Entry {
     task: String,
     key: &'static str,
@@ -10,23 +15,28 @@ struct Entry {
 }
 #[derive(Default)]
 pub(crate) struct Activity {
-    sections: [Vec<Entry>; 4],
+    sections: [Vec<Entry>; 5],
     checking: bool,
     pub count: usize,
 }
 impl Activity {
     pub fn pending_tasks(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.sections[0].iter().map(|e| (e.task.as_str(), e.key))
+        self.sections[ATTENTION]
+            .iter()
+            .map(|e| (e.task.as_str(), e.key))
     }
     pub fn eligible(&self, id: &str) -> bool {
-        self.sections[2].iter().any(|entry| entry.task == id)
+        self.sections[UNREAD].iter().any(|entry| entry.task == id)
     }
     pub(crate) fn from_board(board: &Board) -> Self {
         let mut result = Self::default();
         let mut seen = HashSet::new();
         let mut add = |group: usize, task: &Value, key: &'static str, request: Option<usize>| {
             let id = task.s("id");
-            if id.is_empty() || task.s("race_state") == "inactive" || !seen.insert(id.to_owned()) {
+            if id.is_empty()
+                || task.s("race_state") == "inactive"
+                || (group <= UNREAD && !seen.insert(id.to_owned()))
+            {
                 return;
             }
             result.sections[group].push(Entry {
@@ -45,7 +55,7 @@ impl Activity {
                 continue;
             }
             add(
-                0,
+                ATTENTION,
                 task,
                 if r["interaction"].s("kind") == "approval" {
                     "pendingApproval"
@@ -79,7 +89,7 @@ impl Activity {
                     }
                     _ => continue,
                 };
-                add(0, task, kind, None)
+                add(ATTENTION, task, kind, None)
             }
             if topic.s("status") != "done" || topic["git"].is_null() {
                 continue;
@@ -92,7 +102,7 @@ impl Activity {
             if let Some(task) = git_session(board, topic) {
                 if state == "merged" {
                     merged.push(task)
-                } else {
+                } else if state == "unknown" || model::pending_git(topic) {
                     merges.push((state == "unknown", task))
                 }
             }
@@ -113,7 +123,7 @@ impl Activity {
                         .find(|g| g.complete())
                         .or_else(|| round.groups.first())
                 {
-                    add(0, group.root, "pendingRace", None)
+                    add(ATTENTION, group.root, "pendingRace", None)
                 }
             }
         }
@@ -121,16 +131,16 @@ impl Activity {
         merges.sort_by_key(|(uncertain, task)| (*uncertain, newest(task)));
         unread_rows.sort_by_key(|task| newest(task));
         merged.sort_by_key(|task| newest(task));
-        for (_, task) in merges {
-            add(1, task, "", None)
+        for (unknown, task) in merges {
+            add(if unknown { UNCERTAIN } else { UNMERGED }, task, "", None)
         }
         for task in unread_rows {
-            add(2, task, "", None)
+            add(UNREAD, task, "", None)
         }
         for task in merged {
-            add(3, task, "", None)
+            add(MERGED, task, "", None)
         }
-        result.count = result.sections[..3].iter().map(Vec::len).sum();
+        result.count = result.sections[ATTENTION].len() + result.sections[UNREAD].len();
         result
     }
 }
@@ -188,10 +198,11 @@ impl Cala {
         let inbox = &self.board.activity;
         state["alerts"] = json!(self.panel == Some(Panel::Notifications));
         state["alert_count"] = json!(inbox.count);
-        state["awaiting"] = json!(inbox.sections[0].len());
-        state["merges"] = json!(inbox.sections[1].len());
-        state["unread"] = json!(inbox.sections[2].len());
-        state["merged"] = json!(inbox.sections[3].len());
+        state["awaiting"] = json!(inbox.sections[ATTENTION].len());
+        state["merges"] = json!(inbox.sections[UNMERGED].len());
+        state["unread"] = json!(inbox.sections[UNREAD].len());
+        state["uncertain"] = json!(inbox.sections[UNCERTAIN].len());
+        state["merged"] = json!(inbox.sections[MERGED].len());
         state["reading_all"] = json!(self.popup.alerts.reading);
         if let Some(ch) = &self.chat {
             state["full_chat"] = json!(ch.full)
@@ -219,11 +230,15 @@ impl Cala {
             return false;
         }
         let groups = &self.board.activity.sections;
-        let last = if self.popup.alerts.expanded { 4 } else { 3 };
+        let last = if self.popup.alerts.expanded {
+            groups.len()
+        } else {
+            MERGED
+        };
         let total = groups[..last].iter().map(Vec::len).sum::<usize>();
         let current = self.popup.alerts.selected;
         let active = match k.key.as_str() {
-            "right" | "left" if !groups[3].is_empty() => {
+            "right" | "left" if !groups[MERGED].is_empty() => {
                 self.popup.alerts.expanded = k.key == "right";
                 self.popup.alerts.selected = None;
                 return true;
@@ -257,14 +272,14 @@ impl Cala {
         let mut index = active;
         let mut n = 0;
         for (i, group) in groups.iter().enumerate() {
-            if !group.is_empty() || i == 1 && self.board.activity.checking {
+            if !group.is_empty() {
                 index += 1
             }
             n += group.len();
             if active < n {
                 break;
             }
-            if i == 1 && self.board.activity.checking {
+            if i == UNCERTAIN && self.board.activity.checking {
                 index += 1
             }
         }
@@ -286,29 +301,27 @@ impl Cala {
             } else {
                 cards::request_title(request)
             }
-        } else if section == 0 {
+        } else if section == ATTENTION {
             first(task["attention"].s("title"), model::title(task)).into()
         } else {
             model::title(task).to_owned()
         };
         let (symbol, label_text) = match section {
-            0 => (pending_label(entry.key), tr(entry.key)),
-            1 if topic["git"].s("state") == "pending" => (
-                "git-branch",
-                tr("activityMerge").replace("{branch}", &navigation::git_branch(&topic["git"])),
-            ),
-            1 | 3 => git_status(&topic["git"]),
-            _ => ("dot", String::new()),
+            ATTENTION => (pending_label(entry.key), tr(entry.key)),
+            UNREAD => ("dot", String::new()),
+            UNMERGED => ("git-branch", navigation::git_detail(&topic["git"])),
+            _ => git_status(&topic["git"]),
         };
         let tone = match section {
-            2 => c.info,
-            3 => c.done,
-            _ => c.attention,
+            ATTENTION => c.attention,
+            UNREAD => c.info,
+            MERGED => c.done,
+            _ => c.sub,
         };
         let task_id = entry.task.clone();
         let q = request.map(|r| r.s("id").to_owned());
         let item = action(format!("alert-{index}-{task_id}"), cx, move |a, w, cx| {
-            a.view_activity(&task_id, q.clone(), section == 0, w, cx)
+            a.view_activity(&task_id, q.clone(), section == ATTENTION, w, cx)
         })
         .role(gpui::Role::Button)
         .aria_label(title.clone())
@@ -440,13 +453,22 @@ impl Cala {
             .track_scroll(&alerts.scroll);
         let mut index = 0;
         let mut any = false;
-        for (section, key) in ["boardNeedsYou", "pendingMerge", "unread", "gitMerged"]
-            .into_iter()
-            .enumerate()
+        for (section, key) in [
+            "boardNeedsYou",
+            "unread",
+            "gitUnmerged",
+            "gitUnknown",
+            "gitMerged",
+        ]
+        .into_iter()
+        .enumerate()
         {
             let rows = &inbox.sections[section];
-            let checking = section == 1 && inbox.checking;
-            if rows.is_empty() && !checking {
+            if section == MERGED && inbox.checking {
+                list = list.child(label(tr("gitChecking"), 12., c.muted).p(px(10.)));
+                any = true;
+            }
+            if rows.is_empty() {
                 continue;
             }
             let mut heading = tr(key);
@@ -463,7 +485,7 @@ impl Cala {
                             .flex_1()
                             .px(px(8.))
                             .h(px(36.))
-                            .when(section == 3, |v| {
+                            .when(section == MERGED, |v| {
                                 v.cursor_pointer().on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(|a, _, _, cx| {
@@ -477,7 +499,7 @@ impl Cala {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .flex_1(),
                             )
-                            .when(section == 2, |v| {
+                            .when(section == UNREAD, |v| {
                                 v.child(
                                     action("mark-activity", cx, |a, w, cx| {
                                         a.mark_read(None, w, cx)
@@ -494,7 +516,7 @@ impl Cala {
                                     )),
                                 )
                             })
-                            .when(section == 3, |v| {
+                            .when(section == MERGED, |v| {
                                 v.child(icon(
                                     if alerts.expanded {
                                         "chevron-up"
@@ -508,15 +530,12 @@ impl Cala {
                     ),
             );
             any = true;
-            if section == 3 && !alerts.expanded {
+            if section == MERGED && !alerts.expanded {
                 continue;
             }
             for entry in rows {
                 list = list.child(self.activity_row(entry, section, index, cx));
                 index += 1
-            }
-            if checking {
-                list = list.child(label(tr("gitChecking"), 12., c.muted).p(px(10.)))
             }
         }
         if !any {
@@ -589,13 +608,15 @@ mod tests {
                 {"task_id":"archived","id":"z","status":"pending","interaction":{"kind":"approval"}}
             ]
         }));
-        let [needs, merge, unread, merged] = &b.activity.sections;
+        let [needs, unread, merge, uncertain, merged] = &b.activity.sections;
         assert_eq!(b.activity.count, 4);
         assert_eq!(needs.len(), 2);
         assert_eq!(needs[0].request, Some(0));
-        assert_eq!(merge[0].task, "last");
-        assert_eq!(unread[0].task, "unread");
-        assert!(merged.is_empty());
-        assert!(!b.activity.eligible("last"));
+        assert!(merge.is_empty());
+        assert_eq!(uncertain[0].task, "last");
+        assert_eq!(unread.len(), 2);
+        assert_eq!(merged[0].task, "unread");
+        assert!(b.activity.eligible("last"));
+        assert!(b.activity.eligible("unread"));
     }
 }

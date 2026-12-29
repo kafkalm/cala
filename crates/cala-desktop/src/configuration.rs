@@ -43,6 +43,7 @@ impl Cala {
         state["config_saving"] = json!(v.saving);
         state["config_error"] = json!(!v.error.is_empty());
         state["config_fallback"] = json!(v.automatic(self.board.task(&ch.id)));
+        state["config_window"] = v.value["selected"]["context_window"].clone();
         state["config_tier"] = json!(v.value["selected"].s("service_tier"));
         state["config_model"] = json!(v.value["selected"].s("model"));
         state["config_access"] = json!(v.value["selected"].s("permission_mode"));
@@ -135,7 +136,16 @@ impl Cala {
             } else {
                 default
             };
-            let mut payload = json!({"agent":choice["agent"],"model":choice["model"],"reasoning_effort":choice["reasoning_effort"],"service_tier":choice["service_tier"]});
+            let model = choice["model"]
+                .as_str()
+                .filter(|s| !matches!(*s, "" | "default"));
+            let mut payload = json!({
+                "agent":choice["agent"],
+                "model":model,
+                "reasoning_effort":choice["reasoning_effort"],
+                "service_tier":choice["service_tier"],
+                "context_window":choice["context_window"]
+            });
             if !mode.is_empty() {
                 payload["permission_mode"] = json!(mode)
             }
@@ -174,6 +184,9 @@ impl Cala {
                             if switch {
                                 a.pick(forms::Pick::Agent(0), w, cx)
                             }
+                        }
+                        if a.chat.as_ref().is_some_and(|ch| ch.id == id) {
+                            a.read_meter(false, w, cx);
                         }
                         a.poll_board(true, w, cx)
                     }

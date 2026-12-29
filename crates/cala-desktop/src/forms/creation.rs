@@ -1,6 +1,8 @@
 use super::*;
 use gpui_component::{Sizable, scroll::ScrollableElement};
+mod criteria;
 mod submission;
+pub(super) use criteria::Discussion;
 use submission::{Created, Submission};
 
 const AUTO_PROMPT: &str = "creation-auto-prompt";
@@ -67,6 +69,8 @@ pub(crate) struct Creation {
     #[serde(default, skip_serializing_if = "no_entries")]
     staged: [Entries<String>; 3],
     receipt: Option<Receipt>,
+    #[serde(default)]
+    discussion: Discussion,
 }
 impl Form {
     pub(crate) fn recipient(&self) -> Option<&Value> {
@@ -82,7 +86,8 @@ impl Form {
             files: self.files.paths().to_vec(),
             race: self.race,
             collab: self.collab,
-            choices: self.choices.clone(),
+            choices: self.choices[..self.choices.len() & !1].to_vec(),
+            discussion: self.discussion.snapshot(cx),
             prompts: self
                 .prompts
                 .iter()
@@ -151,6 +156,9 @@ fn selection(source: &Value) -> Value {
         if let Some(s) = source[k].as_str() {
             v[k] = json!(s)
         }
+    }
+    if source["context_window"].is_number() {
+        v["context_window"] = source["context_window"].clone();
     }
     v
 }
@@ -270,6 +278,7 @@ impl Cala {
                     .collect();
             }
             f.receipt = saved.receipt;
+            f.discussion = saved.discussion;
         }
         let uploaded = self
             .form
@@ -311,7 +320,7 @@ impl Cala {
                 a.form.commander_pending = false;
                 match result {
                     Ok(v) if !v.s("agent").is_empty() => {
-                        let default = Form::project_choice(a.board.project(&project));
+                        let default = Form::topic_choice(a.board.project(&project));
                         if a.form.choices[1] == default {
                             a.form.choices[1] = selection(&v)
                         }
@@ -366,7 +375,7 @@ impl Cala {
         let f = &mut self.form;
         f.fork = id.into();
         let choice = if id.is_empty() {
-            Form::project_choice(self.board.project(&f.project))
+            Form::topic_choice(self.board.project(&f.project))
         } else {
             selection(&self.board.task(id)["session"])
         };
@@ -519,7 +528,7 @@ impl Cala {
         self.error.clear();
         cx.notify();
         if !submission.receipt.uploading() {
-            self.issue_creation(submission, w, cx);
+            self.discuss_or_start(submission, w, cx);
             return;
         }
         let host = submission.host.clone();
@@ -533,7 +542,7 @@ impl Cala {
                     submission.receipt.uploaded = Some(uploaded);
                     a.track_creation(submission.receipt.clone());
                     cx.notify();
-                    a.issue_creation(submission, w, cx)
+                    a.discuss_or_start(submission, w, cx)
                 }
                 Err(e) => {
                     a.busy = false;
@@ -600,7 +609,16 @@ impl Cala {
                             receipt.renew_key();
                             a.track_creation(receipt);
                         }
-                        a.error = e.to_string();
+                        let message = e.to_string();
+                        if !a.form.discussion.agent.is_null()
+                            && message.contains("starting files changed")
+                        {
+                            a.form.discussion.base.clear();
+                            a.save_creation(cx);
+                            a.error = tr("criteriaRefresh")
+                        } else {
+                            a.error = message
+                        }
                     }
                 }
                 cx.notify()
@@ -1100,7 +1118,10 @@ impl Cala {
                     ),
                 );
             }
-            choices = choices.child(roster)
+            choices = choices.child(roster);
+            if f.race {
+                choices = choices.children(self.criteria_fields(cx))
+            }
         }
         fields.child(choices)
     }
@@ -1134,6 +1155,8 @@ pub(crate) fn creation_state(a: &Cala, state: &mut Value, cx: &App) {
             f32::from(tile.size.width)
         ]);
     }
+    state["criteria_count"] = json!(f.discussion.criteria().len());
+    state["criteria_pending"] = json!(f.drafting.is_some());
     state["teams"] = json!(f.collab);
     state["race_picker"] = json!(match &f.picker {
         Some(Pick::Agent(slot)) => Some(*slot),
@@ -1155,7 +1178,20 @@ pub(crate) fn creation_state(a: &Cala, state: &mut Value, cx: &App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Form, json, qualified};
+    use super::{Form, json, qualified, selection};
+    #[test]
+    fn new_sessions_use_agent_defaults_without_overwriting_project_settings() {
+        let project = json!({"default_agent":"claude","default_model":"project","agent_default":{"provider_id":"api","model":"custom","reasoning_effort":"high","service_tier":null}});
+        assert_eq!(
+            Form::topic_choice(&project),
+            json!({"agent":"claude","provider_id":"api","model":"custom","reasoning_effort":"high"})
+        );
+        assert_eq!(Form::project_choice(&project)["model"], "project");
+        assert_eq!(
+            selection(&json!({"agent":"codex","context_window":1000000}))["context_window"],
+            1000000
+        );
+    }
     #[test]
     fn switching_hosts_restores_the_opening_project_if_available() {
         let remote = qualified("peer", "b");

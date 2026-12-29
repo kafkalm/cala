@@ -42,7 +42,7 @@ fn token_at(value: &str, caret: usize) -> Option<Token> {
     if suffix
         .chars()
         .next()
-        .is_some_and(|c| c.is_alphanumeric() || "_.-".contains(c))
+        .is_some_and(|c| c.is_alphanumeric() || "_.:-".contains(c))
     {
         return None;
     }
@@ -74,7 +74,7 @@ fn token_at(value: &str, caret: usize) -> Option<Token> {
         } else {
             query
                 .chars()
-                .all(|c| c.is_alphanumeric() || "_.-".contains(c))
+                .all(|c| c.is_alphanumeric() || "_.:-".contains(c))
         };
         if valid {
             return Some(Token {
@@ -97,7 +97,7 @@ struct Choice {
 struct SkillCache {
     route: String,
     loaded: std::time::Instant,
-    rows: Vec<(String, String)>,
+    rows: SkillIndex,
 }
 
 #[derive(Default)]
@@ -171,40 +171,9 @@ impl Choices {
         let (Some(token), Some(cache)) = (&self.token, &self.cache) else {
             return;
         };
-        let skills = &cache.rows;
-        let q = token.query.to_lowercase();
-        let mark = if agent == "codex" { '$' } else { '/' };
-        let mut results = skills
-            .iter()
-            .filter_map(|(name, detail)| {
-                let lower = name.to_lowercase();
-                let rank = if lower == q {
-                    0
-                } else if lower.starts_with(&q) {
-                    1
-                } else if lower.contains(&q) {
-                    2
-                } else if detail.to_lowercase().contains(&q) {
-                    3
-                } else {
-                    return None;
-                };
-                Some((rank, name, detail))
-            })
-            .collect::<Vec<_>>();
-        results.sort_unstable();
-        for (_, name, detail) in results {
-            let insert = format!("{mark}{name}");
-            if self.rows.iter().any(|c| c.insert == insert) {
-                continue;
-            }
-            self.rows.push(Choice {
-                name: format!("{}{name}", token.mark),
-                detail: detail.clone(),
-                insert,
-                glyph: "sparkles",
-            });
-        }
+        let mut choices = cache.rows.matches(token, agent);
+        choices.retain(|c| !self.rows.iter().any(|built_in| built_in.insert == c.insert));
+        self.rows.extend(choices);
     }
 }
 pub(crate) fn paste_files(item: &ClipboardItem) -> std::io::Result<Vec<PathBuf>> {
@@ -230,24 +199,92 @@ pub(crate) fn paste_files(item: &ClipboardItem) -> std::io::Result<Vec<PathBuf>>
     }
     Ok(files)
 }
-fn skills(data: &Value) -> Vec<(String, String)> {
-    let mut items = Vec::new();
-    for header in data["headers"].items().iter().filter_map(|v| v.as_str()) {
-        let field = |field: &str| {
-            header
-                .lines()
-                .find_map(|line| line.strip_prefix(field))
-                .unwrap_or("")
-                .trim()
-                .trim_matches(['\'', '"'])
-                .to_owned()
-        };
-        let name = field("name:");
-        if !name.is_empty() && !items.iter().any(|(n, _)| *n == name) {
-            items.push((name, field("description:")));
+#[derive(Default)]
+struct SkillIndex {
+    files: std::collections::BTreeMap<String, String>,
+    commands: Vec<(String, String)>,
+}
+
+impl SkillIndex {
+    fn read(data: &Value) -> Self {
+        let mut index = Self::default();
+        for header in data["headers"].items().iter().filter_map(|v| v.as_str()) {
+            let field = |key: &str| {
+                header
+                    .lines()
+                    .find_map(|s| s.strip_prefix(key))
+                    .unwrap_or_default()
+                    .trim()
+                    .trim_matches(['\'', '"'])
+            };
+            let name = field("name:");
+            if !name.is_empty() {
+                index
+                    .files
+                    .entry(name.to_owned())
+                    .or_insert_with(|| field("description:").to_owned());
+            }
         }
+        let mut seen = HashSet::new();
+        for cmd in data["commands"].items() {
+            let name = cmd.s("name");
+            if name.is_empty() || !seen.insert(name) {
+                continue;
+            }
+            let key = name.strip_prefix("skill:").unwrap_or(name);
+            let fallback = index.files.get(key).map(String::as_str).unwrap_or_default();
+            let detail = [cmd.s("hint"), first(cmd.s("description"), fallback)]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            index.commands.push((name.to_owned(), detail));
+        }
+        index
     }
-    items
+
+    fn matches(&self, token: &Token, agent: &str) -> Vec<Choice> {
+        let q = token.query.to_lowercase();
+        let mut entries = Vec::new();
+        let mut push = |name: &str, detail: &str, mark: char| {
+            let lower = name.to_lowercase();
+            let rank = if lower == q {
+                0
+            } else if lower.starts_with(&q) {
+                1
+            } else if lower.contains(&q) {
+                2
+            } else if detail.to_lowercase().contains(&q) {
+                3
+            } else {
+                return;
+            };
+            entries.push((
+                rank,
+                Choice {
+                    name: format!("{}{name}", token.mark),
+                    detail: detail.to_owned(),
+                    insert: format!("{mark}{name}"),
+                    glyph: "sparkles",
+                },
+            ));
+        };
+        let mut provided = HashSet::new();
+        if token.mark == '/' {
+            for (name, detail) in &self.commands {
+                provided.insert(name.strip_prefix("skill:").unwrap_or(name));
+                push(name, detail, '/');
+            }
+        }
+        for (name, detail) in &self.files {
+            if !provided.contains(name.as_str()) {
+                push(name, detail, if agent == "codex" { '$' } else { '/' });
+            }
+        }
+        // Ties keep the agent’s order, then alphabetical file names.
+        entries.sort_by_key(|(rank, _)| *rank);
+        entries.into_iter().map(|(_, choice)| choice).collect()
+    }
 }
 
 impl Cala {
@@ -360,7 +397,7 @@ impl Cala {
                         if files {
                             Choices::files(&api, route, &token.query).map(Ok)
                         } else {
-                            api.get(&route).map(|v| Err(skills(&v)))
+                            api.get(&route).map(|v| Err(SkillIndex::read(&v)))
                         }
                     },
                     move |a, result, _, cx| {
@@ -710,7 +747,27 @@ impl Cala {
 }
 #[cfg(test)]
 mod tests {
-    use super::{continuation, token_at};
+    use super::{SkillIndex, continuation, token_at};
+    #[test]
+    fn native_commands_keep_order_and_only_shadow_slash_skills() {
+        let index = SkillIndex::read(&serde_json::json!({
+            "headers":["name: check\ndescription: 检查","name: alpha"],
+            "commands":[{"name":"zoom"},{"name":"skill:check","hint":"file"},{"name":"zoom"}]
+        }));
+        let token = |s: &str| token_at(s, s.len()).unwrap();
+        let rows = index.matches(&token("/"), "claude");
+        assert_eq!(
+            rows.iter().map(|c| c.insert.as_str()).collect::<Vec<_>>(),
+            ["/zoom", "/skill:check", "/alpha"]
+        );
+        assert_eq!(rows[1].detail, "file · 检查");
+        assert_eq!(
+            index.matches(&token("/skill:ch"), "claude")[0].insert,
+            "/skill:check"
+        );
+        assert_eq!(index.matches(&token("$ch"), "codex")[0].insert, "$check");
+        assert!(token_at("/skill:check", 6).is_none());
+    }
     #[test]
     fn accepting_a_suggestion_preserves_typed_prefix() {
         assert_eq!(continuation("GPui", "gpui 文档"), Some(" 文档"));

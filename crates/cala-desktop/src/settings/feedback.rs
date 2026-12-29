@@ -1,9 +1,10 @@
 use super::*;
 use gpui_component::scroll::ScrollableElement;
-use radar::source_icon;
+mod pages;
+mod split;
 
-const ISSUE_HEIGHT: f32 = 80.;
-const REPORT_HEIGHT: f32 = 95.;
+const ISSUE_HEIGHT: f32 = 66.;
+const REPORT_HEIGHT: f32 = 120.;
 fn count_width() -> Pixels {
     px(if gpui_component::locale().starts_with("fr") {
         80.
@@ -58,10 +59,11 @@ pub(super) struct Pager {
     pub items: Vec<Value>,
     cursor: Option<i64>,
     counts: Value,
-    busy: bool,
+    pub(super) busy: bool,
     error: String,
     list: ListState,
     search: String,
+    path: String,
 }
 impl Default for Pager {
     fn default() -> Self {
@@ -74,6 +76,7 @@ impl Default for Pager {
             error: String::new(),
             list: ListState::new(0, ListAlignment::Top, px(240.)),
             search: String::new(),
+            path: String::new(),
         }
     }
 }
@@ -96,20 +99,22 @@ impl Cala {
                     return;
                 }
                 let text = h.read(cx).value().trim().to_string();
-                if text == page.search {
-                    return;
-                }
-                a.preferences.radar.pages[slot].search = text;
-                let key = format!("radar-query-{slot}");
+                // Only the settled query belongs to the pager. A batch refresh
+                // during typing must not swallow the pending search.
+                let key = format!("radar-search-{slot}");
+                cx.notify();
                 let version = a.queries.begin(key);
                 cx.spawn_in(w, async move |entity, cx| {
                     cx.background_executor()
                         .timer(Duration::from_millis(300))
                         .await;
                     let _ = entity.update_in(cx, move |a, w, cx| {
-                        if !a.queries.finish(version) {
+                        if !a.queries.finish(version)
+                            || text == a.preferences.radar.pages[slot].search
+                        {
                             return;
                         }
+                        a.preferences.radar.pages[slot].search = text;
                         if slot == 0 {
                             a.preferences.radar.pages[0].counts = Value::Null;
                             a.close_issue(w, cx)
@@ -123,97 +128,15 @@ impl Cala {
             self.preferences.radar.pages[slot].input = Some(input);
         }
     }
-    pub(super) fn load_feedback(&mut self, slot: usize, fresh: bool, w: &mut Window, cx: &mut Cx) {
-        let r = &mut self.preferences.radar;
-        if r.project.is_empty() || slot == 1 && r.selected.is_null() {
-            return;
-        }
-        let page = &mut r.pages[slot];
-        if !fresh && (page.busy || page.cursor.is_none()) {
-            return;
-        }
-        let tail = if slot == 0 {
-            format!("radar/findings?status={}", STATUSES[r.filter])
-        } else {
-            format!("radar/findings/{}/evidence?", enc(r.selected.s("id")))
-        };
-        let mut path = resource(
-            "projects",
-            &r.project,
-            &format!("{tail}&limit=40&q={}", enc(&page.search)),
-        );
-        if fresh {
-            page.clear()
-        } else if let Some(cursor) = page.cursor {
-            path += &format!("&before={cursor}")
-        }
-        page.busy = true;
-        page.error.clear();
-        let key = format!("radar-query-{slot}");
-        self.latest_job(
-            key,
-            w,
-            cx,
-            move |core| core.get(&path),
-            move |a, answer, _, cx| {
-                let r = &mut a.preferences.radar;
-                let page = &mut r.pages[slot];
-                page.busy = false;
-                match answer {
-                    Err(e) => page.error = e.to_string(),
-                    Ok(mut data) => {
-                        if fresh {
-                            page.counts = data["counts"].take()
-                        }
-                        let next = data["next_cursor"].as_i64();
-                        page.cursor = next.filter(|value| Some(*value) != page.cursor);
-                        let before = page.items.len();
-                        if let Some(batch) =
-                            data[if slot == 0 { "findings" } else { "evidence" }].as_array_mut()
-                        {
-                            for item in batch.drain(..) {
-                                if page
-                                    .items
-                                    .last()
-                                    .is_some_and(|v| v.n("cursor") <= item.n("cursor"))
-                                {
-                                    continue;
-                                }
-                                if slot == 0 && r.selected.s("id") == item.s("id") {
-                                    r.selected = item.clone()
-                                }
-                                page.items.push(item)
-                            }
-                        }
-                        if fresh {
-                            let height = if slot == 0 {
-                                ISSUE_HEIGHT
-                            } else {
-                                REPORT_HEIGHT
-                            };
-                            page.list
-                                .reset_with_uniform_height(page.items.len(), px(height));
-                            page.list.scroll_to(ListOffset {
-                                item_ix: 0,
-                                offset_in_item: px(0.),
-                            })
-                        } else {
-                            page.list.splice(before..before, page.items.len() - before)
-                        }
-                    }
-                }
-                cx.notify()
-            },
-        );
-        cx.notify()
-    }
     fn close_issue(&mut self, w: &mut Window, cx: &mut Cx) {
         let r = &mut self.preferences.radar;
+        r.reveal.clear();
         r.selected = Value::Null;
         r.searching = false;
         r.pages[1].clear();
         r.pages[1].search.clear();
         self.queries.remove("radar-query-1");
+        self.queries.remove("radar-search-1");
         if let Some(input) = &r.pages[1].input {
             input.update(cx, |s, cx| s.set_value("", w, cx))
         }
@@ -270,109 +193,17 @@ impl Cala {
                 }
                 if action == "start" && !result.s("topic_id").is_empty() {
                     r.selected["topic_id"] = result["topic_id"].clone();
-                    a.open_radar_topic(result.s("topic_id"), w, cx);
+                    // mutate requests a fresh board on success. Wait for that
+                    // snapshot instead of issuing a competing second request.
+                    if !r.sources {
+                        r.reveal = forms::qualified(&owner(&r.project), result.s("topic_id"));
+                    }
                     return;
                 }
                 a.close_issue(w, cx)
             }
             a.load_feedback(0, true, w, cx)
         })
-    }
-    fn feedback_row(&self, v: &Value, cx: &Cx) -> Stateful<Div> {
-        let c = self.colors;
-        let id = v.s("id").to_string();
-        let selected = self.preferences.radar.selected.s("id") == id;
-        let sources = row()
-            .h(px(16.))
-            .gap(px(6.))
-            .children(
-                v["source_kinds"]
-                    .items()
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|kind| source_icon(kind, 15., c, cx)),
-            )
-            .child(label(counts(v, "source_count"), 10., c.sub));
-        action(id.clone(), cx, move |a, w, cx| a.select_finding(&id, w, cx))
-            .relative()
-            .h(px(ISSUE_HEIGHT))
-            .w_full()
-            .px(px(16.))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(c.line)
-            .when(selected, |s| {
-                s.bg(c.selected).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(13.))
-                        .bottom(px(13.))
-                        .rounded_full()
-                        .w(px(3.))
-                        .bg(c.accent),
-                )
-            })
-            .when(!selected, |s| s.hover(move |h| h.bg(c.weak)))
-            .child(
-                col()
-                    .gap(px(6.))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        strong(title(v).to_string(), 13., c.text)
-                            .line_height(px(19.5))
-                            .truncate(),
-                    )
-                    .child(sources),
-            )
-            .child(
-                label(v.n("evidence_count").to_string(), 13., c.text)
-                    .w(count_width())
-                    .text_center(),
-            )
-            .child(
-                label(ago(v.n("latest_at")), 11., c.sub)
-                    .w(px(48.))
-                    .text_center(),
-            )
-    }
-    fn evidence_row(&self, v: &Value, cx: &Cx) -> Div {
-        let c = self.colors;
-        let link = v.s("url").to_owned();
-        let heading = row()
-            .gap(px(10.))
-            .h(px(20.))
-            .child(source_icon(v.s("source_kind"), 20., c, cx))
-            .child(strong(v.s("target").to_owned(), 11., c.text))
-            .child(label(ago(v.n("received_at")), 11., c.sub))
-            .when(
-                link.starts_with("https://") || link.starts_with("http://"),
-                |v| {
-                    v.child(
-                        tool("original", "external-link", c, cx, move |_, _, cx| {
-                            cx.open_url(&link)
-                        })
-                        .tool_label(tr("openOriginal")),
-                    )
-                },
-            );
-        col()
-            .w_full()
-            .p(px(20.))
-            .gap(px(12.))
-            .border_b_1()
-            .border_color(c.seam)
-            .child(heading)
-            .child(
-                div().ml(px(32.)).child(
-                    gpui_component::label::Label::new(v.s("text").to_owned())
-                        .text_size(px(12.))
-                        .line_height(px(22.2))
-                        .text_color(c.text)
-                        .selectable(true),
-                ),
-            )
     }
     fn feed(&self, slot: usize, cx: &Cx) -> Div {
         let c = self.colors;
@@ -454,26 +285,43 @@ impl Cala {
         }
         view
     }
-}
-
-fn pane(c: Colors) -> Div {
-    col()
-        .h_full()
-        .min_h_0()
-        .rounded(px(16.))
-        .bg(c.card)
-        .border_1()
-        .border_color(c.seam)
-        .overflow_hidden()
-}
-impl Cala {
+    fn feedback_search(&self, slot: usize, input: &Entity<InputState>, w: &Window, cx: &Cx) -> Div {
+        let c = self.colors;
+        let name = if slot == 0 {
+            "searchFeedbackLabel"
+        } else {
+            "searchThisIssueFeedback"
+        };
+        files_field(input, 15., name, c, w, cx)
+            .h(px(if slot == 0 { 34. } else { 32. }))
+            .px(px(11.))
+            .gap(px(8.))
+            .rounded(px(10.))
+            .when(!input.read(cx).value().is_empty(), |v| {
+                let input = input.clone();
+                v.child(
+                    tool(("clear-feedback", slot), "x", c, cx, move |_, w, cx| {
+                        input.update(cx, |s, cx| {
+                            // Clearing is a user edit. set_value suppresses Change.
+                            s.replace_all("", w, cx);
+                            s.focus(w, cx)
+                        })
+                    })
+                    .tool_label(tr("clearSearch"))
+                    .size(px(24.)),
+                )
+            })
+    }
     fn feedback_controls(&self, narrow: bool, w: &Window, cx: &Cx) -> Div {
         let r = &self.preferences.radar;
         let c = self.colors;
         let mut tabs = row()
-            .h(px(if narrow { 32. } else { 36. }))
+            .h(px(34.))
+            .rounded(px(9.))
+            .bg(c.weak)
+            .p(px(3.))
             .flex_none()
-            .gap(px(4.));
+            .gap(px(2.));
         for (i, key) in STATUSES.into_iter().enumerate() {
             let active = r.filter == i;
             let n = r.pages[0].counts.n(key);
@@ -486,12 +334,13 @@ impl Cala {
                     a.close_issue(w, cx);
                     a.load_feedback(0, true, w, cx)
                 })
-                .gap(px(6.))
-                .px(px(12.))
-                .h(px(32.))
-                .rounded(px(9.))
-                .when(active, |v| v.bg(c.selected))
-                .when(!active, |v| v.hover(move |s| s.bg(c.weak)))
+                .aria_label(status_name(key))
+                .gap(px(5.))
+                .px(px(if narrow { 8. } else { 11. }))
+                .h(px(28.))
+                .rounded(px(7.))
+                .when(active, |v| v.bg(c.card).shadow_sm())
+                .when(!active, |v| v.hover(move |s| s.bg(c.selected)))
                 .child(
                     label(status_name(key), 12., if active { c.text } else { c.sub })
                         .when(active, |v| v.font_weight(FontWeight(550.))),
@@ -506,24 +355,15 @@ impl Cala {
             )
         }
         let search = row()
-            .h(px(36.))
+            .h(px(34.))
             .gap(px(8.))
             .min_w_0()
             .when_some(r.pages[0].input.as_ref(), |v, input| {
-                v.child(
-                    files_field(input, 17., "searchFeedbackLabel", c, w, cx)
-                        .h(px(36.))
-                        .px(px(12.))
-                        .gap(px(8.))
-                        .rounded(px(12.))
-                        .flex_1()
-                        .min_w_0(),
-                )
+                v.child(self.feedback_search(0, input, w, cx).flex_1().min_w_0())
             })
             .child(
                 tool("reload-issues", "refresh-cw", c, cx, |a, w, cx| {
-                    a.read_radar(w, cx);
-                    a.load_feedback(0, true, w, cx)
+                    a.refresh_radar(w, cx)
                 })
                 .tool_label(tr("refreshList"))
                 .size(px(36.)),
@@ -540,249 +380,7 @@ impl Cala {
                 .justify_between()
                 .gap(px(16.))
                 .child(tabs)
-                .child(search.w(relative(0.42)))
+                .child(search.w(relative(0.42)).max_w(px(360.)))
         }
-    }
-    pub(super) fn feedback_view(&self, narrow: bool, w: &Window, cx: &Cx) -> Div {
-        let c = self.colors;
-        let r = &self.preferences.radar;
-        let header = row()
-            .h(px(50.))
-            .flex_none()
-            .px(px(16.))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(c.line)
-            .child(label(tr("issue"), 11., c.sub).flex_1())
-            .child(
-                label(tr("reports"), 11., c.sub)
-                    .w(count_width())
-                    .text_center(),
-            )
-            .child(label(tr("latest"), 11., c.sub).w(px(48.)).text_center());
-        let left = pane(c)
-            .flex_1()
-            .flex_grow(1.08)
-            .min_w_0()
-            .child(header)
-            .child(self.feed(0, cx));
-        let right = if r.selected.is_null() {
-            pane(c)
-                .items_center()
-                .justify_center()
-                .gap(px(14.))
-                .child(icon("radio", 28., c.muted.opacity(0.42)))
-                .child(label(tr("selectAnIssue"), 13., c.sub))
-        } else {
-            self.feedback_detail(w, cx)
-        };
-        col()
-            .flex_1()
-            .min_h_0()
-            .gap(px(16.))
-            .child(self.feedback_controls(narrow, w, cx))
-            .child(row().flex_1().min_h_0().gap(px(16.)).child(left).child({
-                let detail = right.flex_1().min_w_0();
-                if r.selected.is_null() {
-                    detail.into_any_element()
-                } else {
-                    Entrance::Finding(r.selected.s("id")).reveal(detail, cx)
-                }
-            }))
-    }
-    fn feedback_detail(&self, w: &Window, cx: &Cx) -> Div {
-        let c = self.colors;
-        let r = &self.preferences.radar;
-        let issue = &r.selected;
-        let state = issue.s("status");
-        let color = match state {
-            "pending" | "needs_you" => c.attention,
-            "working" => c.work,
-            "done" => c.done,
-            _ => c.sub,
-        };
-        let top = row()
-            .items_start()
-            .gap(px(10.))
-            .child(
-                col()
-                    .gap(px(6.))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        strong(title(issue).to_string(), 17., c.text)
-                            .line_height(px(24.))
-                            .whitespace_normal(),
-                    )
-                    .child(
-                        label(
-                            format!(
-                                "{} · {}",
-                                counts(issue, "evidence_count"),
-                                counts(issue, "source_count")
-                            ),
-                            11.,
-                            c.sub,
-                        )
-                        .line_height(px(16.)),
-                    ),
-            )
-            .child(
-                tool("close-issue", "x", c, cx, Self::close_issue)
-                    .tool_label(tr("closeDetail"))
-                    .size(px(34.))
-                    .border_1()
-                    .border_color(c.seam),
-            );
-        let mut summary = col()
-            .pt(px(24.))
-            .pb(px(14.))
-            .gap(px(10.))
-            .border_b_1()
-            .border_color(c.seam)
-            .child(top)
-            .child(
-                row()
-                    .gap(px(10.))
-                    .child(
-                        label(status_name(state), 11., color)
-                            .px(px(8.))
-                            .rounded(px(7.))
-                            .line_height(px(21.))
-                            .bg(color.opacity(0.08)),
-                    )
-                    .when(!issue.s("start_error").is_empty(), |v| {
-                        v.child(
-                            label(issue.s("start_error").to_owned(), 12., c.red)
-                                .whitespace_normal()
-                                .flex_1(),
-                        )
-                    }),
-            );
-        let linked = !issue.s("topic_id").is_empty();
-        if linked {
-            let id = issue.s("topic_id").to_string();
-            summary = summary.child(
-                action("topic", cx, move |a, w, cx| a.open_radar_topic(&id, w, cx))
-                    .h(px(36.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .rounded(px(8.))
-                    .bg(c.weak)
-                    .child(
-                        label(
-                            first(issue.s("topic_title"), title(issue)).to_string(),
-                            13.,
-                            c.text,
-                        )
-                        .flex_1(),
-                    )
-                    .child(icon("arrow-up-right", 16., c.sub)),
-            )
-        }
-        let mut evidence = col().border_b_1().border_color(c.seam).child(
-            row()
-                .h(px(58.))
-                .gap(px(7.))
-                .child(strong(tr("feedback"), 13., c.text))
-                .child(label(issue.n("evidence_count").to_string(), 12., c.sub))
-                .child(spacer())
-                .child(
-                    tool("search-in", "search", c, cx, |a, w, cx| {
-                        let r = &mut a.preferences.radar;
-                        r.searching = !r.searching;
-                        if !r.searching {
-                            r.pages[1].search.clear()
-                        }
-                        if let Some(input) = &r.pages[1].input {
-                            input.update(cx, |s, cx| {
-                                if r.searching {
-                                    s.focus(w, cx)
-                                } else {
-                                    s.set_value("", w, cx)
-                                }
-                            })
-                        }
-                        if !r.searching {
-                            a.focus.focus(w, cx);
-                            a.load_feedback(1, true, w, cx)
-                        }
-                    })
-                    .tool_label(tr("searchThisIssue"))
-                    .size(px(34.))
-                    .border_1()
-                    .border_color(c.seam),
-                ),
-        );
-        if r.searching
-            && let Some(input) = &r.pages[1].input
-        {
-            evidence = evidence.child(
-                files_field(input, 15., "searchThisIssueFeedback", c, w, cx)
-                    .h(px(42.))
-                    .px(px(12.))
-                    .gap(px(8.))
-                    .rounded(px(12.))
-                    .my(px(10.)),
-            )
-        }
-        let mut actions = row()
-            .h(px(71.))
-            .px(px(20.))
-            .gap(px(10.))
-            .flex_none()
-            .border_t_1()
-            .border_color(c.seam)
-            .child(spacer());
-        if !linked {
-            let verb = if state == "archived" {
-                "restore"
-            } else {
-                "archive"
-            };
-            let key = issue.s("id").to_string();
-            actions = actions.child(
-                action("archive", cx, move |a, w, cx| {
-                    a.finding_change(&key, verb, w, cx)
-                })
-                .h(px(38.))
-                .px(px(16.))
-                .gap(px(7.))
-                .rounded(px(8.))
-                .hover(move |s| s.bg(c.weak))
-                .child(icon("archive", 15., c.sub))
-                .child(label(tr(verb), 12., c.sub)),
-            )
-        }
-        if linked || state == "pending" {
-            let key = issue.s("id").to_string();
-            actions = actions.child(
-                action("run", cx, move |a, w, cx| {
-                    a.finding_change(&key, if linked { "open" } else { "start" }, w, cx)
-                })
-                .h(px(38.))
-                .px(px(18.))
-                .gap(px(6.))
-                .rounded(px(8.))
-                .bg(c.selected)
-                .hover(move |s| s.bg(c.seam))
-                .child(strong(
-                    tr(if self.busy {
-                        "loading"
-                    } else if linked {
-                        "openTopic"
-                    } else {
-                        "startTopic"
-                    }),
-                    13.,
-                    c.text,
-                ))
-                .child(icon("arrow-up-right", 15., c.text)),
-            )
-        }
-        pane(c)
-            .child(col().mx(px(20.)).flex_none().child(summary).child(evidence))
-            .child(self.feed(1, cx))
-            .child(actions)
     }
 }

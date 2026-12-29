@@ -44,17 +44,21 @@ pub(super) fn available_speeds<'a>(model: &'a Value, effort: &str) -> Speeds<'a>
 }
 
 impl Cala {
-    fn current_model_info(&self, slot: usize) -> &Value {
+    pub(super) fn current_model_info(&self, slot: usize) -> &Value {
         let choice = &self.form.choices[slot];
-        let mut selected = choice.s("model");
-        if selected.is_empty()
-            && self.form.kind == Kind::Session
-            && let Some(ch) = &self.chat
-        {
-            let current = ch.config.shown();
-            if current.s("agent") == choice.s("agent") {
-                selected = current.s("model")
+        let selected = choice.s("model");
+        if self.form.kind == Kind::Session && matches!(selected, "" | "default") {
+            if let Some(ch) = &self.chat {
+                let current = ch.config.shown();
+                let model = current.s("model");
+                if current.s("agent") == choice.s("agent") && !matches!(model, "" | "default") {
+                    let info = self.catalog_info(model);
+                    if !info.is_null() {
+                        return info;
+                    }
+                }
             }
+            return self.catalog_info("");
         }
         self.catalog_info(selected)
     }

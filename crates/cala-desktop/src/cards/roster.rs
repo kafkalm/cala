@@ -238,6 +238,43 @@ impl Element for Badge {
     }
 }
 
+impl Cala {
+    pub(crate) fn race_check_summary(
+        &self,
+        race: &Value,
+        round: &race::Round,
+        cx: &Cx,
+    ) -> Option<Stateful<Div>> {
+        let plan = race.get("acceptance").filter(|v| v.is_object())?;
+        let id = round.groups.first()?.root.s("id").to_owned();
+        let passed = round
+            .groups
+            .iter()
+            .filter(|g| race::check_state(plan, g.root.s("id")) == "passed")
+            .count();
+        let name = format!(
+            "{} · {} {passed}/{}",
+            tr("acceptance"),
+            tr("criteriaPassed"),
+            round.groups.len()
+        );
+        let c = self.colors;
+        Some(
+            action("race-check-summary", cx, move |a, w, cx| {
+                a.open_race_checks(&id, w, cx)
+            })
+            .aria_label(name.clone())
+            .h(px(28.))
+            .px(px(6.))
+            .gap(px(6.))
+            .rounded(px(8.))
+            .hover(move |s| s.bg(c.selected))
+            .child(label(name, 12., c.sub).font_features(tabular_numbers()))
+            .child(icon("chevron-right", 14., c.sub)),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::travel;

@@ -38,6 +38,7 @@ impl Cala {
                 app.held_actions.clear();
                 app.flush_edits(w, cx);
             } else if app.sync.connected {
+                app.sync.invalidate_git_focus();
                 app.acknowledge_sessions(w, cx);
                 app.poll_board(false, w, cx);
             }
@@ -109,6 +110,7 @@ impl Cala {
             chat_layer: cx.new(|_| ChatLayer(root.downgrade())),
             session_motion: None,
             session_origin: None,
+            rail: Default::default(),
             shortcut_conflict: false,
             #[cfg(target_os = "linux")]
             portal_key: None,
@@ -153,6 +155,8 @@ impl Cala {
             goto: Default::default(),
             meter: Default::default(),
             archived: None,
+            session_delete: Default::default(),
+            project_history: Default::default(),
             queries: Default::default(),
             navigation: Default::default(),
             popup: Default::default(),

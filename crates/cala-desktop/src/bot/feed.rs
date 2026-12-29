@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Source {
     pub name: String,
+    pub offline: bool,
     rev: i64,
     cursor: i64,
     watermark: i64,
@@ -18,6 +19,7 @@ pub(super) struct Source {
     loaded: bool,
     pub active: Vec<String>,
     unread: HashSet<String>,
+    acknowledged: HashSet<String>,
     pub error: String,
 }
 #[derive(Default)]
@@ -37,6 +39,7 @@ pub(super) struct Feed {
     tail: HashSet<String>,
     past: Option<Range>,
     pub reading: HashSet<String>,
+    pub visible: std::rc::Rc<std::cell::RefCell<HashSet<String>>>,
     pub epoch: u64,
     shift: u64,
     pub paging: bool,
@@ -70,7 +73,7 @@ pub(super) fn qualify(row: &mut Value, host: &str, home: &str) {
         for task in tasks {
             let via = first(task.s("host"), host).to_string();
             if via != home {
-                keys(task, &via, &["id"])
+                keys(task, &via, &["id", "topic"])
             }
         }
     }
@@ -78,19 +81,17 @@ pub(super) fn qualify(row: &mut Value, host: &str, home: &str) {
     if let Some(data) = row.get_mut("data") {
         keys(data, host, &["reference", "forward", "schedule"]);
         if file {
-            keys(data, host, &["id", "series", "flow"])
+            keys(data, host, &["id", "series", "flow", "task", "project"])
         }
-        if let Some(surface) = data.get_mut("createSurface") {
-            keys(surface, host, &["surfaceId"]);
-            if let Some(nodes) = surface.get_mut("components").and_then(Value::as_array_mut) {
-                for node in nodes {
-                    if node["action"]["event"].s("name") == "reveal" {
-                        keys(
-                            &mut node["action"]["event"]["context"],
-                            host,
-                            &["projectId", "topicId", "taskId"],
-                        )
-                    }
+        if let Some(links) = data.get_mut("links").and_then(Value::as_array_mut) {
+            for link in links {
+                let via = first(link.s("host"), host).to_owned();
+                if via != home {
+                    keys(
+                        &mut link["target"],
+                        &via,
+                        &["projectId", "topicId", "taskId"],
+                    );
                 }
             }
         }
@@ -195,8 +196,8 @@ impl Feed {
     }
     pub fn has_more(&self, older: bool) -> bool {
         self.past.as_ref().map_or_else(
-            || older && self.sources.values().any(|s| s.before > 0),
-            |r| if older { r.before > 0 } else { r.after > 0 },
+            || older && self.sources.values().any(|s| !s.offline && s.before > 0),
+            |r| !self.offline(&r.host) && if older { r.before > 0 } else { r.after > 0 },
         )
     }
     pub fn reading_past(&self) -> bool {
@@ -257,6 +258,8 @@ impl Feed {
             .filter_map(Value::as_str)
             .map(|s| qualified(host, s))
             .collect();
+        // An older snapshot may finish after the read receipt.
+        source.acknowledged.retain(|id| source.unread.remove(id));
         if !open || !changed {
             return changed;
         }
@@ -326,27 +329,71 @@ impl Feed {
             }
         }
     }
+    // Closed windows fetch unread IDs only. Keep the last verified chat
+    // and its watermarks so a reopen can fill the gap even after a long sleep.
     pub fn reset(&mut self) {
-        let sources = self
-            .sources
-            .iter()
-            .map(|(id, s)| {
-                (
-                    id.clone(),
-                    Source {
-                        name: s.name.clone(),
-                        unread: s.unread.clone(),
-                        ..Default::default()
-                    },
+        self.latest();
+        // Bound the retained window independently so a busy host cannot
+        // displace another computer's entire conversation.
+        if self.tail.len() > 120 {
+            let mut pages: HashMap<String, Vec<(i64, String)>> = HashMap::new();
+            for id in &self.tail {
+                pages
+                    .entry(owner(id))
+                    .or_default()
+                    .push((self.entries[id].n("seq"), id.clone()));
+            }
+            for (host, mut entries) in pages {
+                if entries.len() <= 120 {
+                    continue;
+                }
+                entries.sort_unstable();
+                let split = entries.len() - 120;
+                if let Some(source) = self.sources.get_mut(&host) {
+                    source.before = entries[split].0;
+                }
+                for (_, id) in &entries[..split] {
+                    self.tail.remove(id);
+                    self.entries.remove(id);
+                }
+            }
+            let flows: HashSet<_> = self
+                .entries
+                .values()
+                .map(|e| e.s("flow"))
+                .chain(
+                    self.sources
+                        .values()
+                        .flat_map(|s| s.active.iter().map(String::as_str)),
                 )
-            })
-            .collect();
-        *self = Self {
-            sources,
-            epoch: self.epoch + 1,
-            home: self.home.clone(),
-            ..Default::default()
-        };
+                .collect();
+            self.jobs
+                .retain(|id, j| flows.contains(id.as_str()) || self.tail.contains(j.s("anchor")));
+        }
+        self.epoch += 1;
+        self.directory_pending = false;
+        self.reading.clear();
+        self.visible.borrow_mut().clear();
+        self.drafts.clear();
+        self.reads.clear();
+        for source in self.sources.values_mut() {
+            source.waiting = false;
+            source.pending = false;
+            source.again = false;
+            source.cursor = 0;
+            source.loaded = false;
+        }
+    }
+    pub fn offline(&self, host: &str) -> bool {
+        self.sources
+            .get(host)
+            .map_or(!self.home.is_empty(), |s| s.offline)
+    }
+    pub fn online_hosts(&self) -> impl Iterator<Item = &String> {
+        self.sources
+            .iter()
+            .filter(|(_, s)| !s.offline)
+            .map(|(h, _)| h)
     }
 }
 impl Cala {
@@ -365,7 +412,10 @@ impl Cala {
             .sources
             .iter()
             .filter(|(_, s)| {
-                !s.pending && !s.waiting && (s.error.is_empty() || tick.is_multiple_of(4))
+                !s.offline
+                    && !s.pending
+                    && !s.waiting
+                    && (s.error.is_empty() || tick.is_multiple_of(4))
             })
             .map(|(h, _)| h.clone())
             .collect::<Vec<_>>();
@@ -373,7 +423,12 @@ impl Cala {
             self.pull_bot(host, w, cx)
         }
         self.assistant.feed.focused = w.is_window_active();
-        if self.bot && self.assistant.chat_visible() && w.is_window_active() && self.panel.is_none()
+        if self.bot
+            && self.assistant.chat_visible()
+            && w.is_window_active()
+            && self.panel.is_none()
+            && !self.schedule_open()
+            && self.assistant.find.open.is_none()
         {
             self.bot_visible(w, cx)
         }
@@ -396,17 +451,19 @@ impl Cala {
                     let Ok(data) = res else { return };
                     feed.home = data.s("host_id").into();
                     let mut names = BTreeMap::new();
-                    if data["available"] != false {
-                        names.insert(String::new(), data.s("name").into());
-                    }
-                    for item in data["targets"]
-                        .items()
-                        .iter()
-                        .filter(|t| t.yes("available"))
-                    {
-                        names.insert(item.s("host_id").to_string(), item.s("name").to_string());
+                    names.insert(
+                        String::new(),
+                        (data.s("name").to_owned(), data["available"] == false),
+                    );
+                    for item in data["targets"].items() {
+                        names.insert(
+                            item.s("host_id").to_string(),
+                            (item.s("name").to_owned(), item["available"] == false),
+                        );
                     }
                     let gone = feed.sources.keys().any(|h| !names.contains_key(h));
+                    let mut changed = gone;
+                    let mut add = vec![];
                     if gone {
                         feed.sources.retain(|host, _| names.contains_key(host));
                         feed.tail.retain(|id| names.contains_key(&owner(id)));
@@ -414,19 +471,39 @@ impl Cala {
                         feed.jobs.retain(|id, _| names.contains_key(&owner(id)));
                         feed.drafts.retain(|id, _| names.contains_key(&owner(id)));
                         feed.reads.retain(|id, _| names.contains_key(&owner(id)));
-                    }
-                    let mut add = vec![];
-                    for (host, name) in names {
-                        if !feed.sources.contains_key(&host) {
-                            add.push(host.clone())
+                        feed.shift += 1;
+                        feed.paging = false;
+                        if feed
+                            .past
+                            .as_ref()
+                            .is_some_and(|r| !names.contains_key(&r.host))
+                        {
+                            feed.latest();
                         }
-                        feed.sources.entry(host).or_default().name = name;
                     }
-                    if gone {
+                    for (host, (name, offline)) in names {
+                        let new = !feed.sources.contains_key(&host);
+                        let source = feed.sources.entry(host.clone()).or_default();
+                        changed |= new || source.offline != offline || source.name != name;
+                        if !offline && (new || source.offline) {
+                            add.push(host.clone());
+                        }
+                        if offline && !source.offline {
+                            source.cursor = 0;
+                            source.error.clear();
+                            feed.drafts.retain(|id, _| owner(id) != host);
+                            feed.reads.retain(|id, _| owner(id) != host);
+                        }
+                        source.name = name;
+                        source.offline = offline;
+                    }
+                    if changed {
                         a.rebuild_bot(cx);
+                        a.refresh_bot_panel(false, w, cx);
                         cx.notify()
                     }
                     for host in add {
+                        a.assistant.files.reconnect(&host);
                         a.pull_bot(host, w, cx)
                     }
                 },
@@ -443,7 +520,7 @@ impl Cala {
         if feed.sources.is_empty() && feed.home.is_empty() {
             feed.sources.insert(String::new(), Source::default());
         }
-        for host in feed.sources.keys().cloned().collect::<Vec<_>>() {
+        for host in feed.online_hosts().cloned().collect::<Vec<_>>() {
             self.pull_bot(host, w, cx)
         }
     }
@@ -452,6 +529,9 @@ impl Cala {
         let Some(s) = feed.sources.get_mut(&host) else {
             return;
         };
+        if s.offline {
+            return;
+        }
         if s.pending {
             s.again = true;
             return;
@@ -466,25 +546,27 @@ impl Cala {
             .collect();
         let mut known = HashSet::new();
         let mut pending = HashMap::new();
-        for (id, item) in &feed.entries {
-            if owner(id) != host {
-                continue;
+        if self.bot {
+            for (id, item) in &feed.entries {
+                if owner(id) != host {
+                    continue;
+                }
+                let key = native_id(id);
+                if item.yes("pending") || matches!(item["data"].s("dispatch"), "queued" | "next") {
+                    pending.insert(
+                        key.clone(),
+                        (
+                            native_id(item.s("flow")),
+                            if item.yes("pending") {
+                                item.s("state").into()
+                            } else {
+                                String::new()
+                            },
+                        ),
+                    );
+                }
+                known.insert(key);
             }
-            let key = native_id(id);
-            if item.yes("pending") || matches!(item["data"].s("dispatch"), "queued" | "next") {
-                pending.insert(
-                    key.clone(),
-                    (
-                        native_id(item.s("flow")),
-                        if item.yes("pending") {
-                            item.s("state").into()
-                        } else {
-                            String::new()
-                        },
-                    ),
-                );
-            }
-            known.insert(key);
         }
         let epoch = feed.epoch;
         let query = Query {
@@ -509,6 +591,9 @@ impl Cala {
                     return;
                 };
                 source.pending = false;
+                if source.offline {
+                    return;
+                }
                 let again = std::mem::take(&mut source.again);
                 let Ok(page) = res else {
                     source.error = res.unwrap_err().to_string();
@@ -558,7 +643,7 @@ impl Cala {
         let Some(source) = feed.sources.get_mut(&host) else {
             return;
         };
-        if source.waiting || source.pending {
+        if source.offline || source.waiting || source.pending {
             return;
         }
         source.waiting = true;
@@ -581,7 +666,7 @@ impl Cala {
                     return;
                 };
                 s.waiting = false;
-                if !watch {
+                if !watch || s.offline {
                     return;
                 }
                 let Ok(Ok(data)) = result else { return };
@@ -604,7 +689,8 @@ impl Cala {
         let feed = &mut self.assistant.feed;
         let epoch = feed.epoch;
         for id in ids {
-            if feed.is_unread(&id) && feed.reading.insert(id.clone()) {
+            if !feed.offline(&owner(&id)) && feed.is_unread(&id) && feed.reading.insert(id.clone())
+            {
                 batches.entry(owner(&id)).or_default().push(id)
             }
         }
@@ -624,8 +710,9 @@ impl Cala {
                         feed.reading.remove(&id);
                         if res.is_ok()
                             && let Some(s) = feed.sources.get_mut(&host)
+                            && s.unread.remove(&id)
                         {
-                            s.unread.remove(&id);
+                            s.acknowledged.insert(id);
                         }
                     }
                     cx.notify();
@@ -643,6 +730,17 @@ impl Cala {
         }
     }
     pub(super) fn bot_locate(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        if let Some(job) = self
+            .assistant
+            .feed
+            .jobs
+            .get(id)
+            .filter(|j| !j.s("topic").is_empty())
+            .cloned()
+        {
+            self.reveal_bot(&job, w, cx);
+            return;
+        }
         let bot = &mut self.assistant;
         bot.nav.show_chat();
         let restoring = bot
@@ -727,7 +825,7 @@ impl Cala {
         } else {
             feed.sources
                 .iter()
-                .filter(|(_, s)| s.before > 0)
+                .filter(|(_, s)| !s.offline && s.before > 0)
                 .map(|(host, s)| (host.clone(), s.before))
                 .collect()
         };
@@ -781,5 +879,78 @@ impl Cala {
                 cx.notify();
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+
+    #[test]
+    fn links_follow_the_executor_while_deliveries_follow_the_source() {
+        let mut row = json!({"id":"item","kind":"file","tasks":[{"host":"here","id":"local","topic":"topic"},{"host":"third","id":"work","topic":"other"}],
+            "data":{"id":"file","series":"v","flow":"job","links":[
+                {"host":"here","target":{"taskId":"local"}},
+                {"host":"third","target":{"taskId":"work","topicId":"other","requestId":"approve"}},
+                {"target":{"projectId":"p"}}]}});
+        qualify(&mut row, "remote", "here");
+        let links = &row["data"]["links"];
+        assert_eq!(links[0]["target"]["taskId"], "local");
+        assert_eq!(links[1]["target"]["taskId"], qualified("third", "work"));
+        assert_eq!(links[1]["target"]["requestId"], "approve");
+        assert_eq!(links[1]["target"]["topicId"], row["tasks"][1]["topic"]);
+        assert_eq!(links[2]["target"]["projectId"], qualified("remote", "p"));
+        assert_eq!(row["data"]["series"], qualified("remote", "v"));
+        assert_eq!(row["data"]["id"], qualified("remote", "file"));
+    }
+
+    #[test]
+    fn reopening_retains_offline_unread_and_advances_only_the_answering_source() {
+        let mut feed = Feed::default();
+        for host in ["", "peer"] {
+            feed.sources.insert(host.into(), Source::default());
+            feed.accept(host,json!({"version":1,"watermark":11,"items":[{"id":"same","seq":1}],"unread":["same"]}),true);
+        }
+        feed.sources.get_mut("peer").unwrap().offline = true;
+        feed.reset();
+        feed.accept("", json!({"version":2,"unread":[]}), false);
+        feed.reset();
+        assert!(feed.accept(
+            "",
+            json!({"version":2,"items":[{"id":"later","seq":2}],"watermark":12,"unread":[]}),
+            true
+        ));
+        assert_eq!(feed.unread(), 1);
+        assert!(feed.is_unread(&qualified("peer", "same")));
+        assert_eq!(feed.sources["peer"].watermark, 11);
+        assert_eq!(feed.ordered().len(), 3);
+        assert_eq!(feed.online_hosts().count(), 1);
+    }
+
+    #[test]
+    fn late_snapshots_cannot_restore_an_acknowledged_badge() {
+        let mut feed = Feed::default();
+        let mut source = Source::default();
+        source.acknowledged.insert("read".into());
+        feed.sources.insert(String::new(), source);
+        feed.accept("", json!({"unread":["read","new"]}), false);
+        assert_eq!(feed.unread(), 1);
+        assert!(feed.is_unread("new"));
+        feed.accept("", json!({"unread":["new"]}), false);
+        assert!(feed.sources[""].acknowledged.is_empty());
+    }
+
+    #[test]
+    fn reopening_keeps_a_cursor_for_the_trimmed_history() {
+        let mut feed = Feed::default();
+        feed.sources.insert(String::new(), Source::default());
+        for i in 1..=135 {
+            feed.add_test(json!({"id":i.to_string(),"seq":i}));
+        }
+        feed.reset();
+        assert_eq!(feed.entries.len(), 120);
+        assert_eq!(feed.sources[""].before, 16);
+        assert!(feed.has_more(true));
     }
 }

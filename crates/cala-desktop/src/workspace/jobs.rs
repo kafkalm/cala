@@ -41,7 +41,9 @@ impl Cala {
     ) {
         let request = self.queries.begin(key);
         self.job(w, cx, work, move |a, reply, w, cx| {
-            if a.queries.finish(request) {
+            let retain =
+                reply.as_ref().is_err_and(api::transient) && a.queries.verified_status(&request);
+            if a.queries.finish(request) && !retain {
                 done(a, reply, w, cx);
             }
         });
@@ -56,9 +58,9 @@ impl Cala {
             cx,
             move |core| core.get(&route),
             move |app, result, _, cx| {
-                let value = result.unwrap_or_else(|e| json!({"error":e.to_string()}));
+                let mut value = result.unwrap_or_else(|e| json!({"error":e.to_string()}));
                 if key == "account-usage" {
-                    app.settings_quota(&value)
+                    app.settings_quota(&mut value)
                 }
                 app.queries.insert(key, value);
                 cx.notify()

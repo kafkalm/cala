@@ -14,6 +14,7 @@ const LABELS: [&str; 4] = ["metricTokens", "metricRate", "metricRunning", "metri
 pub(super) struct Meter {
     route: String,
     reads: usize,
+    loading: bool,
     revision: String,
     ticks: [Cell<Option<(f64, f32, Instant)>>; 4],
     toggle: Option<(usize, Instant)>,
@@ -67,6 +68,13 @@ pub(super) fn short(v: f64, locale: &str, precision: usize) -> String {
     }
     format!("{number}{unit}")
 }
+fn complete(reading: &Value) -> bool {
+    !reading["devices"]
+        .items()
+        .iter()
+        .any(|d| d["available"] == false)
+}
+
 impl Cala {
     fn visible_metrics(&self) -> [bool; 4] {
         self.prefs.telemetry.unwrap_or([true, true, false, false])
@@ -98,21 +106,35 @@ impl Cala {
             midnight(today.succ_opt().unwrap())
         );
         let rev = self.board.data.s("revision");
-        if self.meter.route == route
-            && !rev.is_empty()
-            && self.meter.revision == rev
-            && self.data("today")["error"].is_null()
-        {
-            return;
-        }
         if self.meter.route != route {
             self.queries.remove("today");
-            self.meter.ticks = Default::default()
+            self.meter.ticks = Default::default();
+            self.meter.route = route.clone();
+        } else if self.meter.loading || (!rev.is_empty() && self.meter.revision == rev) {
+            return;
         }
-        self.meter.revision = rev.to_owned();
-        self.meter.route = route.clone();
+        self.meter.loading = true;
+        self.meter.revision.clear();
+        let revision = rev.to_owned();
         self.meter.reads += 1;
-        self.load("today", &route, w, cx)
+        self.latest_job(
+            "today",
+            w,
+            cx,
+            move |core| core.get(&route),
+            move |a, result, _, cx| {
+                a.meter.loading = false;
+                // Only a complete reading can mark this revision as seen. The
+                // previous reading is valid until the day or project changes.
+                if let Ok(value) = result
+                    && complete(&value)
+                {
+                    a.meter.revision = revision;
+                    a.queries.insert("today".into(), value);
+                }
+                cx.notify()
+            },
+        );
     }
     fn meter_value(&self, index: usize) -> Option<f64> {
         match index {
@@ -404,7 +426,18 @@ impl Cala {
 }
 #[cfg(test)]
 mod tests {
-    use super::{compact, scope};
+    use super::{compact, complete, scope};
+    use serde_json::json;
+    #[test]
+    fn workspace_subtotal_is_not_a_completed_revision() {
+        assert!(!complete(
+            &json!({"total_tokens":80,"devices":[{"available":true},{"available":false}]})
+        ));
+        assert!(complete(
+            &json!({"total_tokens":0,"devices":[{"available":true}]})
+        ));
+        assert!(complete(&json!({"total_tokens":null})));
+    }
     #[test]
     fn scope_splits_host_from_project() {
         let (prefix, query) = scope("personal", r#"["h","p/1"]"#);

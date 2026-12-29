@@ -194,3 +194,78 @@ impl Cala {
         files
     }
 }
+
+fn references(draft: &str, at: usize, entries: &[(String, bool)]) -> String {
+    let mut text = String::new();
+    if draft[..at].ends_with(|c: char| !c.is_whitespace()) {
+        text.push(' ')
+    }
+    for (i, (path, dir)) in entries.iter().enumerate() {
+        if i > 0 {
+            text.push(' ')
+        }
+        let mut target = path.clone();
+        if *dir {
+            target.push('/')
+        }
+        text.push('@');
+        if target
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '"' | '\\'))
+        {
+            text.push_str(&json!(target).to_string())
+        } else {
+            text.push_str(&target)
+        }
+    }
+    if !draft[at..].starts_with(char::is_whitespace) {
+        text.push(' ')
+    }
+    text
+}
+
+impl Cala {
+    pub(crate) fn drop_file_references(
+        &mut self,
+        drag: &crate::explorer::FileDrag,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        let Some(chat) = self.chat.as_mut().filter(|ch| ch.id == drag.task) else {
+            return;
+        };
+        if self.board.task(&chat.id).s("status") == "queued" {
+            return;
+        }
+        chat.input.update(cx, |field, cx| {
+            let at = field.selected_range().end;
+            let text = references(&field.value(), at, &drag.entries);
+            field.set_selected_range(at..at, cx);
+            field.insert(text, w, cx);
+            field.focus(w, cx)
+        });
+        self.completions.clear();
+        chat.dismissed = true;
+        self.schedule_draft_save(w, cx);
+        cx.stop_propagation();
+        cx.notify()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::references;
+    #[test]
+    fn complete_references_keep_surrounding_text() {
+        let entries = [("index.ts".into(), false), ("my docs".into(), true)];
+        assert_eq!(
+            references("check now", 5, &entries),
+            r#" @index.ts @"my docs/""#
+        );
+        assert_eq!(references("", 0, &entries), "@index.ts @\"my docs/\" ");
+        assert_eq!(
+            references("看下代码", 6, &[("a\"b\\c".into(), false)]),
+            " @\"a\\\"b\\\\c\" "
+        );
+    }
+}

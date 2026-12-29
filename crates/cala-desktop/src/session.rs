@@ -114,6 +114,12 @@ impl Slice {
         })
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Latest {
+    Idle,
+    Loading,
+    Retry,
+}
 pub struct Chat {
     pub pane: FocusHandle,
     pub config: configuration::Configuration,
@@ -148,6 +154,7 @@ pub struct Chat {
     pending: Option<Slice>,
     pub later: bool,
     pub later_error: Option<String>,
+    pub(super) latest: Latest,
 
     pub expanded: HashSet<i64>,
     pub groups: HashSet<i64>,
@@ -206,6 +213,30 @@ fn visible_completion(event: i64, closed: Option<i64>, later: bool, gap: Pixels)
 }
 
 impl Chat {
+    pub(crate) fn compact_operation(&self, task: &Value) -> Option<&str> {
+        if active(task) {
+            return None;
+        }
+        let panel = self.context.active_id();
+        if self.later {
+            panel
+        } else {
+            self.transcript.compact_id(panel)
+        }
+    }
+    pub(crate) fn away_from_latest(&self) -> bool {
+        if self.later {
+            return true;
+        }
+        let list = &self.list;
+        let viewport = list.viewport_bounds();
+        if list.is_following_tail() || list.item_count() == 0 || viewport.size.height <= px(0.) {
+            return false;
+        }
+        list.bounds_for_item(list.item_count() - 1)
+            .is_none_or(|last| last.bottom() - viewport.bottom() > px(48.))
+    }
+
     fn can_acknowledge(&self, task: &Value) -> bool {
         let event = task.n("unread_event");
         if !unread(task)
@@ -501,6 +532,9 @@ impl Cala {
                 if !a.chat.as_ref().is_some_and(|ch| ch.input == *s) {
                     return;
                 }
+                if let Some(pending) = a.prefs.unknown.get_mut(&target) {
+                    pending.edited = true;
+                }
                 a.composer_changed(w, cx);
                 a.schedule_draft_save(w, cx);
                 // Draft edits affect the composer and suggestions, not the board.
@@ -561,6 +595,7 @@ impl Cala {
             generation: 0,
             later: false,
             later_error: None,
+            latest: Latest::Idle,
 
             expanded: Default::default(),
             groups: Default::default(),
@@ -632,6 +667,7 @@ impl Cala {
         ch.paging = false;
         ch.loading = true;
         ch.seeking = Some(event);
+        ch.latest = Latest::Idle;
         let id = ch.id.clone();
         let field = ch.input.entity_id();
         self.job(
@@ -658,24 +694,33 @@ impl Cala {
         )
     }
     pub(crate) fn latest(&mut self, w: &mut Window, cx: &mut Cx) {
-        let Some(ch) = self.chat.as_mut() else { return };
+        if let Some(ch) = self.chat.as_ref() {
+            self.jump_to_latest(ch.id.clone(), w, cx);
+        }
+    }
+
+    pub(super) fn jump_to_latest(&mut self, id: String, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat_mut(&id) else { return };
+        if ch.latest == Latest::Loading {
+            return;
+        }
+        ch.follow_up = None;
         if ch.later || ch.seeking.is_some() {
+            // Keep the reader’s current page until the tail actually arrives.
+            // Generation also invalidates a forward read still in flight.
             ch.generation += 1;
             ch.pending = None;
             ch.seeking = None;
             ch.earlier = None;
-            ch.later = false;
-            ch.loading = false;
             ch.paging = false;
-            ch.transcript = Transcript::default();
-            ch.requests.clear();
-            ch.parent.visible = 0;
-            ch.list.reset(0);
-            ch.list.set_follow_mode(FollowMode::Tail);
+            ch.latest = Latest::Loading;
+            self.fetch_for(id, false, w, cx);
+        } else {
+            ch.list.scroll_to_end();
+            ch.turn_index = usize::MAX;
+            self.poll_session(w, cx);
         }
-        ch.follow_up = None;
-        ch.list.scroll_to_end();
-        self.poll_session(w, cx)
+        cx.notify();
     }
     // A wheel event dispatched before the next paint still refers to the old list.
     // Apply a prepend in render so its indices and the handler always change together.
@@ -746,13 +791,17 @@ impl Cala {
             chat.follow_up = None;
             chat.later_error = None;
             chat.loading = true;
-            if chat.transcript.last == 0 {
+            if chat.transcript.last == 0 || chat.latest == Latest::Loading {
                 "tail=true".into()
             } else {
                 format!("after={}", chat.transcript.last)
             }
         };
-        let uri = history_route(&id, &format!("{anchor}&requests=true"));
+        let uri = if older {
+            history_route(&id, &anchor)
+        } else {
+            history_route(&id, &format!("{anchor}&requests=true"))
+        };
         self.job(
             w,
             cx,
@@ -773,6 +822,7 @@ impl Cala {
                 else {
                     return;
                 };
+                let jump = !older && chat.latest == Latest::Loading;
                 if older {
                     chat.paging = false
                 } else {
@@ -781,7 +831,9 @@ impl Cala {
                 let page = match result {
                     Ok(page) => page,
                     Err(e) => {
-                        if !older && chat.later {
+                        if jump {
+                            chat.latest = Latest::Retry;
+                        } else if !older && chat.later {
                             chat.later_error = Some(e.to_string());
                         } else {
                             a.error = e.to_string();
@@ -790,7 +842,12 @@ impl Cala {
                         return;
                     }
                 };
-                if page.meta.yes("reset") || page.meta.yes("rebased") {
+                if jump {
+                    chat.latest = Latest::Idle;
+                    chat.later = false;
+                    chat.list.set_follow_mode(FollowMode::Tail);
+                }
+                if jump || page.meta.yes("reset") || page.meta.yes("rebased") {
                     chat.transcript = Transcript::default();
                     chat.requests.clear();
                     chat.parent.visible = 0;
@@ -900,7 +957,7 @@ impl Cala {
         let c = self.colors;
         let id = chat.id.clone();
         let t = self.board.task(&id);
-        let empty = chat.input.read(cx).value().trim().is_empty();
+        let empty = chat.input.read(cx).value().trim().is_empty() && chat.attachment_count() == 0;
         let inset = if chat.full { 16. } else { 12. };
         let mut area = col()
             .px(px(inset))
@@ -920,6 +977,10 @@ impl Cala {
         let parent = cx.entity_id();
         let mut input = col()
             .id("compose-box")
+            .when(current, |v| {
+                v.drag_over::<crate::explorer::FileDrag>(move |v, _, _, _| v.border_color(c.info))
+                    .on_drop(cx.listener(Self::drop_file_references))
+            })
             .child(
                 canvas(
                     move |bounds, w, _| {
@@ -983,10 +1044,15 @@ impl Cala {
                 cx,
             ))
             .child(self.voice_control(voice::Target::Chat, Some(chat), cx));
-        if active(t) && empty {
+        let compact = chat.compact_operation(t);
+        if (active(t) || compact.is_some()) && empty {
+            let stop = compact.map_or_else(
+                || "interrupt".to_string(),
+                |op| format!("interrupt?compact_id={}", enc(op)),
+            );
             controls = controls.child(
                 action("stop", cx, move |a, w, cx| {
-                    a.task_action(&id, "interrupt", json!({}), w, cx)
+                    a.task_action(&id, &stop, json!({}), w, cx)
                 })
                 .tool_label(tr("chatStop"))
                 .size(px(32.))

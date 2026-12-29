@@ -1,5 +1,19 @@
 use super::*;
 use feedback::Pager;
+mod analysis;
+mod header;
+use analysis::{Analysis, Phase, Setting};
+
+pub(super) fn source_name(s: &Value) -> &str {
+    first(s.s("name"), s.s("target"))
+}
+pub(super) fn source_tile(s: &Value, c: Colors, cx: &Cx) -> AnyElement {
+    if s.s("kind") == "feishu" {
+        projects::group_avatar(s, c).into_any_element()
+    } else {
+        source_icon(s.s("kind"), 20., c, cx)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Radar {
@@ -12,7 +26,8 @@ pub(super) struct Radar {
     pub searching: bool,
     pub archived: Value,
     pub dialog: Option<radar_source::Dialog>,
-    pub pending: String,
+    analysis: Analysis,
+    help: bool,
     pub targets: Vec<usize>,
     pub reveal: String,
 }
@@ -74,6 +89,7 @@ fn control(
     click: impl Fn(&mut Cala, &mut Window, &mut Cx) + 'static,
 ) -> Stateful<Div> {
     action(name, cx, click)
+        .aria_label(tr(name))
         .gap(px(6.))
         .h(px(32.))
         .px(px(10.))
@@ -93,9 +109,22 @@ impl Cala {
         }
         let data = self.data("radar");
         state["radar"] = json!(self.page == Page::Radar);
+        state["radar_analysis_pending"] = data["analysis_pending"].clone();
+        state["radar_analysis"] = json!(format!("{:?}", r.analysis.phase(data)));
+        state["radar_controls"] = json!(self.panel == Some(Panel::RadarHint));
+        state["radar_groups_selected"] = json!(self.feishu_selection_count());
         state["radar_running"] = json!(data.yes("running"));
+        state["radar_saving"] = json!(r.analysis.saving.is_some());
         state["radar_auto"] = json!(data.yes("auto_start"));
         state["sources"] = json!(data["sources"].items().len());
+        state["radar_enabled_sources"] = json!(
+            data["sources"]
+                .items()
+                .iter()
+                .filter(|s| s.yes("enabled"))
+                .count()
+        );
+        state["radar_pages_busy"] = json!(r.pages.iter().any(|p| p.busy));
         state["sources_view"] = json!(r.sources);
         state["sources_open"] = json!(r.dialog.is_some());
         state["issue_count"] = json!(r.pages[0].items.len());
@@ -108,12 +137,15 @@ impl Cala {
         if self.preferences.radar.project.is_empty() {
             return;
         }
+        self.close_radar_dialog();
         self.preferences.radar = Default::default();
         for key in [
             "radar",
             "radar-query-0",
             "radar-query-1",
-            "radar-dialog",
+            "radar-search-0",
+            "radar-search-1",
+            "radar-setting",
             "radar-login",
         ] {
             self.queries.remove(key);
@@ -152,35 +184,22 @@ impl Cala {
         if self.preferences.radar.project.is_empty() {
             return;
         }
-        if tick.is_multiple_of(21)
-            && (self.page == Page::Radar || self.preferences.tab == 1)
-            && w.is_window_active()
+        if self.page != Page::Radar && self.preferences.tab != 1 {
+            return;
+        }
+        let data = self.data("radar");
+        let live = data.yes("running") && data.n("analysis_pending") > 0;
+        // A running batch may finish while the user works in another window.
+        // The shared poller already suspends reads on display sleep or lock.
+        if live && !data.s("analysis_id").is_empty() && w.is_visible() {
+            cx.notify()
+        }
+        if (live || w.is_window_active())
+            && tick.is_multiple_of(if live { 3 } else { 21 })
+            && !self.preferences.radar.analysis.reading
         {
             self.read_radar(w, cx)
         }
-        let r = &self.preferences.radar;
-        if !r.reveal.is_empty() && !self.board.topic(&r.reveal).is_null() {
-            let id = r.reveal.clone();
-            self.reveal_topic(&id, w, cx);
-        }
-    }
-    pub(super) fn read_radar(&mut self, w: &mut Window, cx: &mut Cx) {
-        let id = self.preferences.radar.project.clone();
-        let route = resource("projects", &id, "radar?include_findings=false");
-        self.latest_job(
-            "radar",
-            w,
-            cx,
-            move |core| core.get(&route),
-            move |a, result, _, cx| {
-                a.queries.insert(
-                    "radar".into(),
-                    result.unwrap_or_else(|e| json!({"error":e.to_string()})),
-                );
-                a.targets(cx);
-                cx.notify()
-            },
-        )
     }
     fn targets(&mut self, cx: &App) {
         let r = &self.preferences.radar;
@@ -196,7 +215,8 @@ impl Cala {
             .filter_map(|(ix, s)| {
                 (q.is_empty()
                     || format!(
-                        "{} {} {} {}",
+                        "{} {} {} {} {}",
+                        s.s("name"),
                         s.s("target"),
                         s.s("account"),
                         s.s("kind"),
@@ -221,20 +241,11 @@ impl Cala {
         }
         let id = self.preferences.radar.project.clone();
         let path = self.radar_path(&tail);
-        self.preferences.radar.pending = tail.clone();
-        self.mutate(method, path, body, w, cx, move |a, v, w, cx| {
+        self.mutate(method, path, body, w, cx, move |a, _, w, cx| {
             if a.preferences.radar.project != id {
                 return;
             }
-            a.preferences.radar.pending.clear();
-            if tail == "start" || tail == "stop" || tail.is_empty() {
-                let data = a.queries.get_or_default("radar");
-                for k in ["running", "auto_start"] {
-                    if v[k].is_boolean() {
-                        data[k] = v[k].clone()
-                    }
-                }
-            } else if tail == "sources" || tail.starts_with("channels/") {
+            if tail == "sources" || tail.starts_with("channels/") {
                 a.dismiss(w, cx);
                 if tail == "sources" {
                     a.preferences.radar.sources = true;
@@ -286,163 +297,6 @@ impl Cala {
         }
         menu
     }
-    fn radar_controls(&self, settings: bool, cx: &Cx) -> Div {
-        let c = self.colors;
-        let data = self.data("radar");
-        let active = data.yes("running");
-        let mut head = row().flex_none().gap(px(12.)).h(px(36.));
-        if settings {
-            head = head.child(strong(tr("radarLabel"), 15., c.text))
-        } else {
-            let project = self.board.project(&self.preferences.radar.project);
-            head = head
-                .child(
-                    tool("back-to-board", "arrow-left", c, cx, |a, w, cx| {
-                        a.go(Page::Board, w, cx)
-                    })
-                    .tool_label(tr("backToBoard"))
-                    .size(px(36.))
-                    .ml(px(-8.)),
-                )
-                .child(
-                    row()
-                        .gap(px(8.))
-                        .child(icon("radar", 19., c.sub))
-                        .child(strong(tr("radarLabel"), 21., c.text)),
-                )
-                .child(
-                    row()
-                        .gap(px(6.))
-                        .child(icon("folder", 14., c.sub))
-                        .child(label(self.project_label(project), 13., c.sub)),
-                )
-        }
-        head.child(spacer())
-            .child(
-                row()
-                    .gap(px(8.))
-                    .h(px(32.))
-                    .border_1()
-                    .border_color(c.seam)
-                    .rounded(px(8.))
-                    .px(px(10.))
-                    .child(div().size(px(7.)).rounded_full().bg(if active {
-                        c.done
-                    } else {
-                        c.muted
-                    }))
-                    .child(label(
-                        if data.is_null() {
-                            "—".into()
-                        } else {
-                            tr(if active { "running" } else { "paused" })
-                        },
-                        12.,
-                        c.text,
-                    )),
-            )
-            .child(control(
-                if active { "pauseAction" } else { "resume" },
-                if active { "pause" } else { "play" },
-                c,
-                cx,
-                move |a, w, cx| {
-                    if a.data("radar")["running"].is_boolean() {
-                        a.radar_change(
-                            "POST",
-                            if active { "stop" } else { "start" }.into(),
-                            json!({}),
-                            w,
-                            cx,
-                        )
-                    }
-                },
-            ))
-            .child(control("addSource", "plus", c, cx, |a, w, cx| {
-                a.source_settings("", false, w, cx)
-            }))
-    }
-    fn radar_tabs(&self, settings: bool, cx: &Cx) -> Div {
-        let c = self.colors;
-        let r = &self.preferences.radar;
-        let data = self.data("radar");
-        let auto = data.yes("auto_start");
-        let mut nav = row()
-            .flex_none()
-            .h(px(41.))
-            .gap(px(12.))
-            .border_b_1()
-            .border_color(c.seam);
-        for source in [false, true] {
-            let chosen = source == r.sources;
-            let color = if chosen { c.text } else { c.sub };
-            nav = nav.child(
-                action(
-                    if source { "sources" } else { "feedback" },
-                    cx,
-                    move |a, w, cx| {
-                        if !source && settings {
-                            let project = a.preferences.radar.project.clone();
-                            a.prefs.project = project;
-                            a.go(Page::Radar, w, cx)
-                        } else {
-                            a.preferences.radar.sources = source;
-                            if !source {
-                                a.load_feedback(0, true, w, cx)
-                            }
-                        }
-                    },
-                )
-                .h_full()
-                .relative()
-                .px(px(8.))
-                .gap(px(6.))
-                .child(
-                    label(tr(if source { "sources" } else { "feedback" }), 13., color)
-                        .when(chosen, |v| v.font_weight(FontWeight(550.))),
-                )
-                .when(source, |v| {
-                    v.child(label(data["sources"].items().len().to_string(), 12., color))
-                })
-                .when(!source && settings, |v| {
-                    v.child(icon("arrow-up-right", 14., c.sub))
-                })
-                .when(chosen, |v| {
-                    v.child(
-                        div()
-                            .absolute()
-                            .bottom(px(-1.))
-                            .left_0()
-                            .right_0()
-                            .h(px(2.))
-                            .bg(c.text),
-                    )
-                }),
-            )
-        }
-        nav.child(spacer())
-            .child(
-                trigger("radar-help", cx, |a, w, cx| a.show(Panel::RadarHint, w, cx))
-                    .h_full()
-                    .gap(px(6.))
-                    .child(label(tr("autoStartTopics"), 13., c.text))
-                    .child(icon("info", 14., c.sub))
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new(tr("autoStartTopicsHint"))
-                            .build(w, cx)
-                    }),
-            )
-            .child(
-                action("auto-start", cx, move |a, w, cx| {
-                    if a.data("radar")["auto_start"].is_boolean() {
-                        a.radar_change("PATCH", "".into(), json!({"auto_start":!auto}), w, cx)
-                    }
-                })
-                .ml(px(4.))
-                .switch_label(tr("autoStartTopics"), auto)
-                .child(toggle(auto, c)),
-            )
-    }
     fn source_line(&self, s: &Value, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let id = s.s("id");
@@ -451,12 +305,17 @@ impl Cala {
         let key = id.to_string();
         let edit = key.clone();
         let more = key.clone();
+        let mut metadata = key_name(s.s("kind"));
+        if !s.s("account").is_empty() {
+            metadata.push_str(" · ");
+            metadata.push_str(s.s("account"))
+        }
         row()
             .id(id.to_owned())
             .w_full()
             .flex_none()
             .px(px(8.))
-            .h(px(53.))
+            .h(px(72.))
             .gap(px(8.))
             .border_b_1()
             .border_color(c.seam)
@@ -464,15 +323,34 @@ impl Cala {
                 action("source", cx, move |a, w, cx| {
                     a.source_settings(&edit, false, w, cx)
                 })
-                .h(px(36.))
+                .aria_label(source_name(s).to_owned())
+                .h(px(64.))
                 .px(px(8.))
                 .gap(px(12.))
                 .flex_1()
                 .min_w_0()
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.weak))
-                .child(source_icon(s.s("kind"), 20., c, cx))
-                .child(label(s.s("target").to_owned(), 13., c.text)),
+                .child(
+                    row()
+                        .size(px(32.))
+                        .flex_none()
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(c.weak)
+                        .child(source_tile(s, c, cx)),
+                )
+                .child(
+                    col()
+                        .min_w_0()
+                        .flex_1()
+                        .gap(px(2.))
+                        .child(strong(source_name(s).to_owned(), 13., c.text))
+                        .child(label(metadata, 12., c.sub))
+                        .when(bad, |v| {
+                            v.child(label(s.s("error").to_string(), 11., c.red))
+                        }),
+                ),
             )
             .child(state_mark(enabled, bad, c).w(relative(0.3)))
             .child(
@@ -483,7 +361,7 @@ impl Cala {
                     cx,
                     move |a, w, cx| a.toggle_radar_source(&key, !enabled, w, cx),
                 )
-                .tool_label(tr(if enabled { "pauseRadar" } else { "resumeRadar" }))
+                .tool_label(tr(if enabled { "pause" } else { "enable" }) + source_name(s))
                 .size(px(34.))
                 .border_1()
                 .border_color(c.seam),
@@ -492,7 +370,7 @@ impl Cala {
                 trigger("more", cx, move |a, w, cx| {
                     a.show(Panel::RadarSource(more.clone()), w, cx)
                 })
-                .aria_label(tr("moreOptionsFor") + s.s("target"))
+                .aria_label(tr("moreOptionsFor") + source_name(s))
                 .size(px(36.))
                 .justify_center()
                 .rounded(px(8.))
@@ -504,13 +382,34 @@ impl Cala {
         let c = self.colors;
         let r = &self.preferences.radar;
         let mut view = col()
-            .gap(px(16.))
+            .gap(px(14.))
             .when(settings, |v| v.flex_none())
             .when(!settings, |v| v.flex_1().min_h_0());
         if let Some(query) = &r.query {
-            view = view.child(projects::search_box(query, "searchSources", c).h(px(36.)))
+            view = view.child(
+                row()
+                    .flex_none()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        projects::search_box(query, "searchSources", c)
+                            .h(px(34.))
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(px(360.)),
+                    )
+                    .child(
+                        control("addSource", "plus", c, cx, |a, w, cx| {
+                            a.source_settings("", false, w, cx)
+                        })
+                        .h(px(34.)),
+                    ),
+            )
         }
         if r.targets.is_empty() {
+            if self.data("radar").is_null() && !r.analysis.read_error.is_empty() {
+                return view;
+            }
             let key = if self.data("radar").is_null() {
                 "loading"
             } else if self.data("radar")["sources"].items().is_empty() {
@@ -518,7 +417,16 @@ impl Cala {
             } else {
                 "noMatchingSources"
             };
-            return view.child(label(tr(key), 13., c.sub).h(px(68.)).line_height(px(68.)));
+            return view.child(
+                label(tr(key), 13., c.sub)
+                    .h(px(92.))
+                    .line_height(px(92.))
+                    .text_center()
+                    .bg(c.card)
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(c.seam),
+            );
         }
         let header = row()
             .px(px(8.))
@@ -531,6 +439,11 @@ impl Cala {
             .child(label(tr("sourceStatus"), 12., c.sub).w(relative(0.3)))
             .child(label(tr("actions"), 12., c.sub).w(px(80.)).text_center());
         let mut body = col()
+            .bg(c.card)
+            .rounded(px(14.))
+            .border_1()
+            .border_color(c.seam)
+            .overflow_hidden()
             .when(settings, |v| v.flex_none())
             .when(!settings, |v| v.flex_1().min_h_0())
             .child(header);
@@ -564,29 +477,59 @@ impl Cala {
     pub(super) fn project_radar(&self, w: &Window, cx: &Cx) -> Div {
         self.radar_page(true, false, w, cx)
     }
-    pub(crate) fn radar_view(&self, w: &Window, cx: &Cx) -> Div {
+    pub(crate) fn radar_view(&self, w: &Window, cx: &mut Cx) -> Div {
+        // Snapshot delivery redraws the page even if the periodic clock is paused.
+        // Navigate after this frame, only while the originating issue is selected.
+        let target = &self.preferences.radar.reveal;
+        if !target.is_empty() && !self.board.topic(target).is_null() {
+            let id = target.clone();
+            cx.defer_in(w, move |a, w, cx| {
+                if a.preferences.radar.reveal == id {
+                    a.reveal_topic(&id, w, cx);
+                    a.after_dispatch(w, cx);
+                }
+            });
+        }
         self.radar_page(false, self.stage_width(w) <= 740., w, cx)
     }
     fn radar_page(&self, settings: bool, narrow: bool, w: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let r = &self.preferences.radar;
         let mut page = col()
-            .gap(px(16.))
+            .gap(px(14.))
             .when(settings, |v| v.flex_none())
             .when(!settings, |v| {
-                v.flex_1().min_w_0().h_full().px(px(34.)).py(px(34.))
+                v.flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .px(px(if narrow { 14. } else { 28. }))
+                    .py(px(24.))
             })
-            .child(self.radar_controls(settings, cx));
-        if let Some(msg) = self.data("radar")["error"].as_str() {
+            .child(self.radar_controls(settings, w, cx));
+        for (key, msg) in [
+            ("retry-radar", &r.analysis.read_error),
+            ("retry-setting", &r.analysis.error),
+        ] {
+            if msg.is_empty() {
+                continue;
+            }
             page = page.child(
                 row()
                     .gap(px(8.))
-                    .child(label(msg.to_owned(), 13., c.red))
+                    .flex_none()
+                    .child(label(msg.clone(), 13., c.red).flex_1().whitespace_normal())
                     .child(
-                        tool("retry-radar", "refresh-cw", c, cx, Self::read_radar)
-                            .tool_label(tr("retry")),
+                        tool(key, "refresh-cw", c, cx, move |a, w, cx| {
+                            if key == "retry-radar" {
+                                a.refresh_radar(w, cx)
+                            } else if let Some(setting) = a.preferences.radar.analysis.retry.clone()
+                            {
+                                a.set_radar(setting, true, w, cx)
+                            }
+                        })
+                        .tool_label(tr("retry")),
                     ),
-            )
+            );
         }
         if !r.archived.is_null() {
             let key = r.archived.s("id").to_owned();
@@ -614,11 +557,23 @@ impl Cala {
                     ),
             )
         }
-        page.child(self.radar_tabs(settings, cx))
-            .child(if r.sources {
-                self.radar_sources(settings, cx)
-            } else {
-                self.feedback_view(narrow, w, cx)
-            })
+        page.child(if r.sources {
+            self.radar_sources(settings, cx)
+        } else {
+            self.feedback_view(narrow, w, cx)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+    #[test]
+    fn radar_source_prefers_feishu_group_name_and_falls_back_to_target() {
+        let mut source = json!({"target":"oc_a","name":"产品反馈"});
+        assert_eq!(source_name(&source), "产品反馈");
+        source["name"] = Value::Null;
+        assert_eq!(source_name(&source), "oc_a");
     }
 }

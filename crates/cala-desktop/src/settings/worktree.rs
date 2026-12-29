@@ -1,7 +1,9 @@
 use super::*;
+mod retention;
 #[derive(Default)]
 pub(super) struct Tree {
     data: Value,
+    retention: retention::Retention,
     root: Option<Entity<InputState>>,
     saved: bool,
     query: Option<Entity<InputState>>,
@@ -13,6 +15,8 @@ pub(super) struct Tree {
     progress: Option<i64>,
     error: String,
     receipts: HashSet<String>,
+    archiving: HashSet<String>,
+    archive_errors: HashMap<String, String>,
     advanced: bool,
     reveal: bool,
     scanners: Vec<Scanner>,
@@ -112,6 +116,9 @@ fn cleanup(minutes: i64, locale: &str) -> String {
     } else {
         (minutes as f32 / 1440., 2)
     };
+    tr("cleanupAfter").replace("{time}", &duration_label(n, i, locale))
+}
+fn duration_label(n: f32, i: usize, locale: &str) -> String {
     let units = match locale {
         "zh-CN" => ["分钟", "小时", "天"],
         "zh-TW" => ["分鐘", "小時", "天"],
@@ -124,15 +131,12 @@ fn cleanup(minutes: i64, locale: &str) -> String {
         _ if n == 1. => ["minute", "hour", "day"],
         _ => ["minutes", "hours", "days"],
     };
-    tr("cleanupAfter").replace(
-        "{time}",
-        &format!(
-            "{} {}",
-            format!("{n:.3}")
-                .trim_end_matches('0')
-                .trim_end_matches('.'),
-            units[i]
-        ),
+    format!(
+        "{} {}",
+        format!("{n:.3}")
+            .trim_end_matches('0')
+            .trim_end_matches('.'),
+        units[i]
     )
 }
 fn line(c: Colors) -> Div {
@@ -170,6 +174,11 @@ impl Cala {
     }
     pub(super) fn worktree_data(&mut self, w: &mut Window, cx: &mut Cx) {
         let host = self.preferences_host().to_owned();
+        self.load_retention(w, cx);
+        let cache = self.data(&self.setting_path("git/worktrees/usage")).clone();
+        if !cache.is_null() && self.preferences.worktree.usage.is_null() {
+            self.preferences.worktree.scanned(cache, cx)
+        }
         let path = self.setting_path("git/worktrees");
         self.job(
             w,
@@ -213,7 +222,7 @@ impl Cala {
                     tree.query = Some(q);
                 }
                 if !tree.data["cleanup_minutes"].is_null() {
-                    a.scan_disk(false, w, cx)
+                    a.scan_disk(false, true, w, cx)
                 }
                 cx.notify()
             },
@@ -344,12 +353,9 @@ impl Cala {
             },
         );
     }
-    fn scan_disk(&mut self, poll: bool, w: &mut Window, cx: &mut Cx) {
-        let path = self.setting_path(if poll {
-            "git/worktrees/usage?poll=true"
-        } else {
-            "git/worktrees/usage"
-        });
+    fn scan_disk(&mut self, poll: bool, cached: bool, w: &mut Window, cx: &mut Cx) {
+        let cache = self.setting_path("git/worktrees/usage");
+        let path = format!("{cache}?poll={poll}&cached={cached}");
         let t = &mut self.preferences.worktree;
         let Some(input) = t.root.as_ref() else { return };
         let key = input.entity_id();
@@ -370,10 +376,13 @@ impl Cala {
                 tree.progress = None;
                 match result {
                     Ok(v) if v.yes("scanning") => {
-                        tree.progress = Some(v.n("count"));
-                        a.scan_disk(true, w, cx)
+                        tree.progress = Some(v["entries"].as_i64().unwrap_or_else(|| v.n("count")));
+                        a.scan_disk(true, cached, w, cx)
                     }
-                    Ok(data) => tree.scanned(data, cx),
+                    Ok(data) => {
+                        a.queries.insert(cache, data.clone());
+                        tree.scanned(data, cx)
+                    }
                     Err(e) => tree.error = e.to_string(),
                 }
                 cx.notify()
@@ -432,7 +441,7 @@ impl Cala {
                     input.update(cx, |s, cx| s.set_value(t.data.s("root").to_owned(), w, cx));
                     t.saved = true;
                 }
-                a.scan_disk(false, w, cx)
+                a.scan_disk(false, true, w, cx)
             },
         );
     }
@@ -464,25 +473,41 @@ impl Cala {
     }
     fn disk_archive(&mut self, id: String, archive: bool, w: &mut Window, cx: &mut Cx) {
         let path = self.setting_path(&format!("topics/{}/archive", enc(&id)));
-        let host = self.preferences_host().to_owned();
-        self.mutate(
-            if archive { "POST" } else { "DELETE" },
-            path,
-            Value::Null,
+        let t = &mut self.preferences.worktree;
+        if !t.archiving.insert(id.clone()) {
+            return;
+        }
+        t.archive_errors.remove(&id);
+        let root = t.root.clone();
+        cx.notify();
+        self.job(
             w,
             cx,
-            move |a, v, w, cx| {
-                if a.page != Page::Settings(3) || a.preferences_host() != host {
-                    return;
+            move |api| api.request(if archive { "POST" } else { "DELETE" }, &path, Value::Null),
+            move |a, result, w, cx| {
+                if result.is_ok() {
+                    a.poll_board(true, w, cx)
                 }
                 let t = &mut a.preferences.worktree;
+                if t.root != root {
+                    return;
+                }
+                t.archiving.remove(&id);
+                cx.notify();
+                let v = match result {
+                    Ok(v) => v,
+                    Err(e) => {
+                        t.archive_errors.insert(id, e.to_string());
+                        return;
+                    }
+                };
                 if let Some(item) = t.usage["topics"]
                     .as_array_mut()
                     .and_then(|rows| rows.iter_mut().find(|r| r.s("id") == id))
                 {
                     item["status"] = v["status"].clone();
                     t.receipts.insert(id);
-                    a.scan_disk(false, w, cx);
+                    a.scan_disk(false, true, w, cx);
                 }
             },
         );
@@ -528,6 +553,7 @@ impl Cala {
                             }),
                     ),
                 )
+                .child(self.retention_view(cx))
                 .child(self.scanner_view(cx));
         }
         let Some(root) = &t.root else {
@@ -642,6 +668,7 @@ impl Cala {
             .gap(px(24.))
             .flex_none()
             .child(section.child(config))
+            .child(self.retention_view(cx))
             .child(self.scanner_view(cx))
     }
     fn disk_details(&self, cx: &Cx) -> Div {
@@ -698,7 +725,7 @@ impl Cala {
                         |a, w, cx| {
                             if a.preferences.worktree.progress.is_none() {
                                 a.preferences.worktree.receipts.clear();
-                                a.scan_disk(false, w, cx)
+                                a.scan_disk(false, false, w, cx)
                             }
                         },
                     )
@@ -765,6 +792,7 @@ impl Cala {
         let c = self.colors;
         let v = &t.usage["topics"][t.rows[i]];
         let id = v.s("id").to_owned();
+        let failure = t.archive_errors.get(&id);
         let mut project = v.s("project").to_string();
         if v.n("count") > 1 {
             project += &format!(" · {}", count(v.n("count")))
@@ -773,6 +801,7 @@ impl Cala {
         let bytes = v.n("bytes");
         let trailing = row().w(px(90.)).justify_end().flex_none();
         let trailing = match v.s("status") {
+            _ if t.archiving.contains(&id) => trailing.child(label(tr("loading"), 12., c.sub)),
             "working" | "needs_you" => trailing.child(label(
                 tr(if v.s("status") == "working" {
                     "sessionsWorking"
@@ -812,7 +841,8 @@ impl Cala {
                     .w(relative(0.32))
                     .gap(px(4.))
                     .child(label(v.s("title").to_owned(), 13., c.text))
-                    .child(label(project, 12., c.sub)),
+                    .child(label(project, 12., c.sub))
+                    .when_some(failure, |v, e| v.child(label(e.clone(), 11., c.red))),
             )
             .child(
                 div()
@@ -862,13 +892,17 @@ impl Cala {
         if !t.advanced {
             return body;
         }
-        body = body.pb(px(6.)).child(separator(c).bg(c.seam)).child(
-            strong(tr("radarScannerConcurrency"), 12., c.sub)
-                .line_height(px(18.))
-                .pt(px(16.))
-                .pb(px(4.))
-                .px(px(4.)),
-        );
+        body = body
+            .pb(px(6.))
+            .child(separator(c).bg(c.seam))
+            .children(self.keep_awake_row(cx))
+            .child(
+                strong(tr("radarScannerConcurrency"), 12., c.sub)
+                    .line_height(px(18.))
+                    .pt(px(16.))
+                    .pb(px(4.))
+                    .px(px(4.)),
+            );
         for (idx, s) in t.scanners.iter().enumerate() {
             let value = s.value(cx);
             let title = match s.name.as_str() {

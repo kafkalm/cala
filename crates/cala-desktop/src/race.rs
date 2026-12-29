@@ -4,6 +4,10 @@ use super::*;
 use forms::{native_id, qualified};
 use gpui_component::scroll::ScrollableElement;
 use session::{Chat, active};
+mod checks;
+mod discussion;
+pub(crate) use checks::{check_state, check_text};
+pub(crate) use discussion::DiscussionView;
 
 pub(crate) fn letter(mut i: usize) -> String {
     let mut s = String::new();
@@ -74,7 +78,7 @@ pub(super) struct RaceAction {
 }
 enum Feedback {
     Pending,
-    Confirm,
+    Confirm(String),
     Failed(String),
 }
 enum Change {
@@ -87,6 +91,8 @@ pub(crate) struct Round<'a> {
     pub groups: Vec<Group<'a>>,
     pub key: String,
     pub pending: bool,
+    pub needs_decision: bool,
+    pub acceptance: Option<Value>,
     pub commander: bool,
     pub decided: bool,
     pub continuation: Option<usize>,
@@ -124,23 +130,30 @@ impl Board {
     }
     pub(crate) fn round<'a>(&'a self, topic: &Value, race: &Value) -> Round<'a> {
         let host = owner(topic.s("id"));
-        let tasks = self.tasks(topic.s("id")).collect::<Vec<_>>();
+        let tasks = self.tasks(topic.s("id"));
         let mut groups = vec![];
         let mut pending = false;
         let mut continuation = None;
         let rounds = topic["races"].items();
+        // Worker-race roots belong to their own round even if they share
+        // an orchestration id with an entry in a team round.
+        let roots: HashSet<_> = rounds
+            .iter()
+            .flat_map(|r| r["roots"].items())
+            .filter_map(Value::as_str)
+            .map(native_id)
+            .collect();
+        let mut children: HashMap<String, Vec<&Value>> = HashMap::new();
+        for task in tasks {
+            let parent = task.s("orchestration_id");
+            if !parent.is_empty() && !roots.contains(&native_id(task.s("id"))) {
+                children.entry(native_id(parent)).or_default().push(task);
+            }
+        }
         for id in race["roots"].items().iter().filter_map(Value::as_str) {
             let key = member(&host, id);
             let root = self.task(&key);
-            let others = tasks
-                .iter()
-                .copied()
-                .filter(|t| {
-                    t.s("id") != key
-                        && !t.s("orchestration_id").is_empty()
-                        && native_id(t.s("orchestration_id")) == native_id(id)
-                })
-                .collect();
+            let others = children.remove(&native_id(id)).unwrap_or_default();
             let group = Group { root, others };
             let workers = rounds
                 .iter()
@@ -162,6 +175,11 @@ impl Board {
         Round {
             groups,
             pending,
+            needs_decision: race["decision"].is_null()
+                && race["needs_decision"]
+                    .as_bool()
+                    .unwrap_or(!pending && !race.yes("automatic")),
+            acceptance: race.get("acceptance").filter(|v| v.is_object()).cloned(),
             key: member(&host, race.s("id")),
             commander: !race.s("commander").is_empty(),
             decided: !race["decision"].is_null(),
@@ -178,6 +196,10 @@ pub(crate) struct Comparison {
     previous: usize,
     pub pinned: Option<usize>,
     pub comparing: bool,
+    history: bool,
+    review_error: String,
+    reviewing: bool,
+    condition: usize,
     tabs: Vec<FocusHandle>,
     strip: ScrollHandle,
     pub held: HashMap<String, Chat>,
@@ -253,13 +275,57 @@ impl Cala {
         self.race.as_ref().is_some_and(|r| r.comparing)
     }
     pub(crate) fn enter_race(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.enter_round(id, false, w, cx);
+    }
+    pub(crate) fn open_race_chat(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.open_race_target(id, false, w, cx)
+    }
+    pub(crate) fn open_race_compare(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.open_race_target(id, true, w, cx)
+    }
+    fn open_race_target(&mut self, id: &str, compare: bool, w: &mut Window, cx: &mut Cx) {
+        if let Some(index) = self
+            .race
+            .as_ref()
+            .and_then(|r| r.entries.iter().position(|entry| entry == id))
+        {
+            self.activate_entry(index, w, cx);
+        } else {
+            self.open_session(id, true, w, cx);
+            if compare && self.race.is_none() {
+                self.enter_round(id, true, w, cx)
+            }
+        }
+        self.race_mode(compare, w, cx);
+    }
+    pub(crate) fn open_race_checks(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.open_race_chat(id, w, cx);
+        let Some(r) = self.race.as_mut() else { return };
+        let Some(plan) = r.round(&self.board).and_then(|round| round.acceptance) else {
+            return;
+        };
+        r.condition = usize::from(
+            r.entries
+                .iter()
+                .any(|entry| check_state(&plan, entry) != "passed"),
+        );
+        r.filter = 0;
+        r.directory.set_offset(Default::default());
+        let search = r.search.clone();
+        self.show(Panel::RaceEntries, w, cx);
+        search.update(cx, |s, cx| {
+            s.set_value("", w, cx);
+            s.focus(w, cx)
+        });
+    }
+    fn enter_round(&mut self, id: &str, history: bool, w: &mut Window, cx: &mut Cx) {
         let t = self.board.task(id);
-        if t.s("race_state") == "inactive" {
+        if !history && t.s("race_state") == "inactive" {
             return;
         }
         let topic = self.board.topic(t.s("topic_id"));
         let Some(record) = topic["races"].items().iter().find(|r| {
-            r["decision"].is_null()
+            (history || r["decision"].is_null())
                 && r["roots"]
                     .items()
                     .iter()
@@ -290,6 +356,10 @@ impl Cala {
         .detach();
         let pinned = (entries.len() > 3 || !comparing).then_some(0);
         self.race = Some(Comparison {
+            history: round.decided,
+            review_error: String::new(),
+            reviewing: false,
+            condition: 0,
             id: round.key,
             topic: topic.s("id").into(),
             tabs: entries.iter().map(|_| cx.focus_handle()).collect(),
@@ -319,6 +389,7 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn drop_peers(&mut self, cx: &App) {
+        self.queries.remove_where(|key| key.starts_with("check:"));
         if let Some(r) = self.race.take() {
             for chat in r.held.into_values() {
                 self.retain_edits(&chat.tools, cx)
@@ -356,7 +427,10 @@ impl Cala {
             .and_then(|round| round.groups[i].attention());
         if let Some(target) = attention.filter(|t| t.s("id") != id) {
             let child = target.s("id").to_owned();
-            self.open_session(&child, true, w, cx);
+            self.open_relative(&child, w, cx);
+            if let Some(ch) = &mut self.chat {
+                ch.full = true;
+            }
             return;
         }
         let chat = open || attention.is_some();
@@ -371,7 +445,7 @@ impl Cala {
             return;
         };
         let peer = r.held.remove(&id);
-        if r.filter == 0 && r.search.read(cx).value().is_empty() {
+        if r.filter == 0 && r.condition == 0 && r.search.read(cx).value().is_empty() {
             r.directory.scroll_to_item(i)
         }
         r.previous = r.index;
@@ -396,8 +470,11 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn present_race(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.refresh_checks(w, cx);
         let Some(r) = self.race.as_ref() else { return };
-        if r.round(&self.board).is_none_or(|round| round.decided) {
+        if r.round(&self.board)
+            .is_none_or(|round| round.decided && !r.history)
+        {
             if self.panel == Some(Panel::RaceEntries) {
                 self.dismiss(w, cx);
             }
@@ -491,6 +568,19 @@ impl Cala {
                 ..
             }
         );
+        let origin = self.chat.as_ref().map(|ch| ch.id.clone());
+        let from_session = origin.as_ref().is_some_and(|id| {
+            let topic = self.board.topic(self.board.task(id).s("topic_id"));
+            topic["races"].items().iter().any(|record| {
+                member(&owner(topic.s("id")), record.s("id")) == race
+                    && self
+                        .board
+                        .round(topic, record)
+                        .groups
+                        .iter()
+                        .any(|g| g.members().any(|t| t.s("id") == id))
+            })
+        });
         let task_id = native_id(target);
         let prompt = continue_chat.then(|| tr("continueAdopted"));
         self.job(
@@ -501,24 +591,24 @@ impl Cala {
                     for id in ids {
                         core.request("POST", &resource("tasks", &id, "interrupt"), json!({}))?;
                     }
-                    return Ok(false);
+                    return Ok(Value::Null);
                 }
                 let confirm = matches!(change, Change::Choose { confirm: true, .. });
                 let mut body = json!({"task_id":task_id,"confirm":confirm});
                 if let Some(text) = prompt {
                     body["continue_prompt"] = json!(text)
                 }
-                Ok(core.request("POST", &route, body)?.yes("changed"))
+                core.request("POST", &route, body)
             },
             move |a, reply, w, cx| {
                 a.busy = false;
                 if let Some(mut action) = a.race_action.take() {
                     match reply {
-                        Ok(false) => {
-                            if a.race.as_ref().is_some_and(|r| r.id == action.race) {
+                        Ok(v) if !v.yes("changed") => {
+                            if from_session && a.chat.as_ref().map(|ch| &ch.id) == origin.as_ref() {
                                 if action.target == "original" {
                                     a.close_chat(cx)
-                                } else if continue_chat {
+                                } else if v["decision"].is_string() {
                                     a.open_session(&action.target, true, w, cx);
                                     a.drop_peers(cx);
                                 }
@@ -526,7 +616,7 @@ impl Cala {
                         }
                         result => {
                             action.state = match result {
-                                Ok(_) => Feedback::Confirm,
+                                Ok(v) => Feedback::Confirm(checks::warning(&v)),
                                 Err(e) => Feedback::Failed(e.to_string()),
                             };
                             a.race_action = Some(action);
@@ -556,7 +646,7 @@ impl Cala {
         }
         let running = group
             .members()
-            .filter(|t| active(t))
+            .filter(|t| active(t) || t.s("status") == "queued")
             .map(|t| t.s("id").to_owned())
             .collect::<Vec<_>>();
         let c = self.colors;
@@ -564,12 +654,7 @@ impl Cala {
         let Colors {
             accent: fill, ink, ..
         } = c.neutral_action();
-        let inactive = self.busy
-            || if stop {
-                running.is_empty()
-            } else {
-                round.pending
-            };
+        let inactive = self.busy || !stop && round.pending;
         let key = round.key.clone();
         let commander = round.commander;
         let pending = matches!(self.feedback(&key, &id), Some(Feedback::Pending));
@@ -599,7 +684,6 @@ impl Cala {
                 a.change_race(&key, &id, change, w, cx);
             })
             .role(gpui::Role::Button)
-            .when(!inactive, |v| v)
             .aria_label(txt.clone())
             .rounded(px(8.))
             .when(!session, |v| v.border_1().border_color(transparent_black()))
@@ -634,9 +718,12 @@ impl Cala {
         )
     }
     pub(crate) fn switch_notice(&self, round: &Round, i: usize, cx: &Cx) -> Option<Stateful<Div>> {
+        if round.decided {
+            return None;
+        }
         let id = round.groups[i].root.s("id").to_owned();
         let c = self.colors;
-        match self.feedback(&round.key, &id)? {
+        let warning = match self.feedback(&round.key, &id)? {
             Feedback::Pending => return None,
             Feedback::Failed(text) => {
                 return Some(
@@ -648,10 +735,11 @@ impl Cala {
                         .child(text.clone()),
                 );
             }
-            Feedback::Confirm => {}
-        }
+            Feedback::Confirm(reason) => reason.clone(),
+        };
         let key = round.key.clone();
         let commander = round.commander;
+        let disabled = self.busy || round.pending;
         Some(
             col()
                 .id(("race-feedback", i))
@@ -662,7 +750,7 @@ impl Cala {
                 .rounded(px(8.))
                 .bg(c.attention.opacity(0.09))
                 .text_size(px(13.))
-                .child(tr("raceChangesNotice"))
+                .child(warning)
                 .child(
                     row()
                         .gap(px(6.))
@@ -677,25 +765,33 @@ impl Cala {
                                 a.race_action = None;
                             },
                         ))
-                        .child(button(
-                            "accept",
-                            format!("{} · {}", tr("confirmSwitch"), letter(i)),
-                            true,
-                            c,
-                            cx,
-                            move |a, w, cx| {
-                                a.change_race(
-                                    &key,
-                                    &id,
-                                    Change::Choose {
-                                        commander,
-                                        confirm: true,
-                                    },
-                                    w,
-                                    cx,
-                                )
-                            },
-                        )),
+                        .child(
+                            button(
+                                "accept",
+                                format!("{} · {}", tr("confirmSwitch"), letter(i)),
+                                true,
+                                c,
+                                cx,
+                                move |a, w, cx| {
+                                    if disabled {
+                                        return;
+                                    }
+                                    a.change_race(
+                                        &key,
+                                        &id,
+                                        Change::Choose {
+                                            commander,
+                                            confirm: true,
+                                        },
+                                        w,
+                                        cx,
+                                    )
+                                },
+                            )
+                            .when(disabled, |v| {
+                                v.opacity(0.45).cursor_default().tab_stop(false)
+                            }),
+                        ),
                 ),
         )
     }
@@ -895,7 +991,10 @@ impl Cala {
                         tool_sized("entries", "layout-grid", 18., c, cx, |a, w, cx| {
                             a.show(Panel::RaceEntries, w, cx);
                             if let Some(r) = &a.race {
-                                if r.filter == 0 && r.search.read(cx).value().is_empty() {
+                                if r.filter == 0
+                                    && r.condition == 0
+                                    && r.search.read(cx).value().is_empty()
+                                {
                                     r.directory.scroll_to_item(r.index)
                                 }
                                 r.search.update(cx, |s, cx| s.focus(w, cx))
@@ -984,7 +1083,7 @@ impl Cala {
         let scroll = r.directory.clone();
         let gutter = px(scrollbar_gutter(cx));
         let overflow = scroll.max_offset().y > px(0.);
-        let selected = (r.filter == 0 && query.is_empty()).then_some(r.index);
+        let selected = (r.filter == 0 && r.condition == 0 && query.is_empty()).then_some(r.index);
         let mut list = col()
             .id("entry-list")
             .w_full()
@@ -999,6 +1098,14 @@ impl Cala {
             .filter_map(|(i, group)| {
                 let issue = group.attention();
                 if r.filter == 1 && issue.is_none() || r.filter == 2 && !group.complete() {
+                    return None;
+                }
+                if let Some(plan) = &round.acceptance
+                    && !checks::matches_condition(
+                        r.condition,
+                        check_state(plan, group.root.s("id")),
+                    )
+                {
                     return None;
                 }
                 let name = describe(group.root);
@@ -1084,7 +1191,17 @@ impl Cala {
                         })
                         .when(issue.is_some(), |v| {
                             v.child(label(label_status, 11., color))
-                        }),
+                        })
+                        .when_some(
+                            round.acceptance.as_ref().filter(|_| issue.is_none()),
+                            |v, plan| {
+                                v.child(label(
+                                    check_text(check_state(plan, group.root.s("id"))),
+                                    11.,
+                                    c.sub,
+                                ))
+                            },
+                        ),
                 )
                 .when(r.pinned == Some(i), |v| v.child(icon("pin", 14., c.text))),
             )
@@ -1158,6 +1275,9 @@ impl Cala {
                     ),
             )
             .child(filter)
+            .when(round.acceptance.is_some(), |v| {
+                v.child(self.condition_picker(r, cx))
+            })
             .child(
                 col()
                     .relative()
@@ -1457,6 +1577,7 @@ impl Cala {
             )
         }
         foot = foot
+            .children(self.race_checks(round, i, true, cx))
             .children(self.race_choice(round, i, true, cx))
             .children(self.switch_notice(round, i, cx));
         let content = col()
@@ -1478,7 +1599,38 @@ impl Cala {
                 .child(content),
         )
         .child(foot)
-        .child(self.comparison_input(ch, i, current, w, cx))
+        .when(t.s("race_state") != "inactive", |v| {
+            v.child(self.comparison_input(ch, i, current, w, cx))
+        })
+    }
+    fn review_fork(&mut self, key: &str, origin: &str, w: &mut Window, cx: &mut Cx) {
+        let Some(r) = self.race.as_mut() else { return };
+        r.review_error.clear();
+        r.reviewing = true;
+        let target = origin.to_owned();
+        let race = key.to_owned();
+        let prompt = format!(
+            "{}\n`cala race get {}` · `cala task read ID --last` · `cala task changes ID`",
+            tr("forkReview"),
+            native_id(key)
+        );
+        self.mutate_result(
+            "POST",
+            resource("tasks", origin, "reply"),
+            json!({"prompt":prompt,"expected_idle":true}),
+            w,
+            cx,
+            move |a, result, w, cx| {
+                let Some(r) = a.race.as_mut().filter(|r| r.id == race) else {
+                    return;
+                };
+                r.reviewing = false;
+                match result {
+                    Ok(_) => a.open_race_chat(&target, w, cx),
+                    Err(error) => r.review_error = error.to_string(),
+                }
+            },
+        );
     }
     pub(crate) fn race_view(&self, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
         let c = self.colors;
@@ -1519,17 +1671,38 @@ impl Cala {
             ))
             .child(spacer());
         let fork = round.groups[0].root.s("fork_from");
-        if !fork.is_empty() && done > 1 {
-            let origin = member(&owner(&r.topic), fork);
-            let native = native_id(&r.id);
-            header=header.child(button("review",tr("compareFork"),false,c,cx,move|a,w,cx|{
-                let target=origin.clone();
-                let prompt=format!("{}\n\u{60}cala race get {native}\u{60} · \u{60}cala task read ID --last\u{60} · \u{60}cala task changes ID\u{60}",tr("forkReview"));
-                a.mutate("POST",resource("tasks",&origin,"reply"),json!({"prompt":prompt,"expected_idle":true}),w,cx,
-                    move|a,_,w,cx|a.open_session(&target,true,w,cx))
-            }))
+        let origin = member(&owner(&r.topic), fork);
+        let parent = self.board.task(&origin);
+        if !fork.is_empty() && done > 1 && !parent.is_null() {
+            let disabled = self.busy || parent.s("status") != "completed";
+            let race = r.id.clone();
+            let caption = tr(if r.reviewing {
+                "loading"
+            } else {
+                "compareFork"
+            });
+            header = header.child(
+                button("review", caption, false, c, cx, move |a, w, cx| {
+                    if !disabled {
+                        a.review_fork(&race, &origin, w, cx)
+                    }
+                })
+                .when(disabled, |v| {
+                    v.tab_stop(false).cursor_default().opacity(0.5)
+                }),
+            );
         }
         pane = pane.child(header.child(self.modes(r, cx)));
+        if !r.review_error.is_empty() {
+            pane = pane.child(
+                div()
+                    .px(px(24.))
+                    .pb(px(8.))
+                    .text_size(px(12.))
+                    .text_color(c.red)
+                    .child(r.review_error.clone()),
+            );
+        }
         if fork.is_empty() {
             let t = round.groups[r.index].root;
             let text = first(
@@ -1606,40 +1779,24 @@ pub(crate) fn short_name(t: &Value) -> String {
     let s = &t["session"];
     let agent = agent_name(first(s["effective_config"].s("agent"), s.s("agent")));
     let model = first(s["effective_config"].s("model"), s.s("model"));
+    let effort = forms::effort(first(
+        s["effective_config"].s("reasoning_effort"),
+        s.s("reasoning_effort"),
+    ));
     if model.is_empty() {
         agent.into()
     } else {
-        format!("{agent} · {model}")
+        format!("{agent} · {model} {effort}").trim_end().to_owned()
     }
 }
 pub(crate) fn describe(t: &Value) -> String {
-    let session = &t["session"];
-    let effective = if session["effective_config"].is_object() {
-        &session["effective_config"]
+    let lead = cards::agent_info(t);
+    let worker = &t["worker_config"];
+    if worker.s("agent").is_empty() {
+        lead
     } else {
-        session
-    };
-    let mut result = String::new();
-    for cfg in [effective, &t["worker_config"]] {
-        if cfg.s("agent").is_empty() {
-            continue;
-        }
-        if !result.is_empty() {
-            result.push_str(" → ")
-        }
-        result.push_str(agent_name(cfg.s("agent")));
-        let mut opts = forms::effort(cfg.s("reasoning_effort"));
-        if !matches!(cfg.s("service_tier"), "" | "default") {
-            opts.push_str(&format!(" {}", speed_label(cfg.s("service_tier"))))
-        }
-        for part in [cfg.s("model"), opts.trim()] {
-            if !part.is_empty() {
-                result.push_str(" · ");
-                result.push_str(part)
-            }
-        }
+        format!("{lead} → {}", cards::config_info(worker, ""))
     }
-    result
 }
 pub(crate) fn badge(group: &Group, i: usize, pinned: bool, c: Colors) -> Div {
     let (glyph, _, tone) = group.style(c);
@@ -1700,6 +1857,29 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["d", "f"]
         );
+    }
+    #[test]
+    fn worker_roots_stay_in_their_own_round_and_block_the_commander() {
+        let board = Board::index(json!({"tasks":[
+            {"id":"a","topic_id":"t","status":"completed"},
+            {"id":"b","topic_id":"t","status":"completed"},
+            {"id":"child","topic_id":"t","status":"completed","orchestration_id":"a"},
+            {"id":"w1","topic_id":"t","status":"completed","orchestration_id":"a"},
+            {"id":"w2","topic_id":"t","status":"completed","orchestration_id":"a"}
+        ]}));
+        let mut topic = json!({"id":"t","races":[
+            {"id":"team","roots":["a","b"],"needs_decision":false},
+            {"id":"workers","roots":["w1","w2"],"kind":"worker","commander":"a","automatic":true}
+        ]});
+        let team = board.round(&topic, &topic["races"][0]);
+        assert!(team.pending && !team.needs_decision);
+        assert_eq!(team.groups[0].others.len(), 1);
+        assert!(!board.round(&topic, &topic["races"][1]).needs_decision);
+        topic["races"][1]["decision"] = json!("w1");
+        topic["races"][0]["needs_decision"] = json!(true);
+        let team = board.round(&topic, &topic["races"][0]);
+        assert!(!team.pending && team.needs_decision);
+        assert_eq!(board.card_tasks(&topic).0.len(), 3);
     }
     #[test]
     fn pinned_and_active_are_distinct() {

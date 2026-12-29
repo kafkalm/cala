@@ -39,7 +39,7 @@ pub(crate) fn paused(cx: &gpui::App) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn change(event: &str, cx: &mut gpui::App) {
+pub fn change(event: &str, cx: &mut gpui::App) {
     let mut display = cx.try_global::<Display>().copied().unwrap_or_default();
     let motion = display.update(event, cx.reduce_motion());
     cx.set_global(display);

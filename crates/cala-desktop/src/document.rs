@@ -196,6 +196,7 @@ pub(crate) struct Document {
     loading: bool,
     loaded: bool,
     pub(super) refresh_pending: bool,
+    writable: bool,
     mode: Mode,
     line: usize,
     end_line: Option<usize>,
@@ -212,7 +213,8 @@ pub(crate) struct Document {
     original: SharedString,
     preview_source: Option<SharedString>,
     revision: u64,
-    saving: bool,
+    pub(super) saving: bool,
+    pub(super) moving: bool,
     dirty: bool,
     closing: bool,
     saved: bool,
@@ -228,16 +230,23 @@ impl Document {
     fn new(
         parent: WeakEntity<Cala>,
         core: Core,
-        task: String,
-        path: String,
+        (task, path): (String, String),
         origin: Origin,
         scope: Option<String>,
         focus: FocusHandle,
+        writable: bool,
     ) -> Self {
+        let writable = writable
+            && origin != Origin::Local
+            && scope.is_none()
+            && !links::absolute(&path)
+            && !path.contains("://");
         let mode = if scope.is_some() {
             Mode::Diff
         } else if language(&path) == "markdown" {
             Mode::Preview
+        } else if writable {
+            Mode::Edit
         } else {
             Mode::Source
         };
@@ -259,6 +268,7 @@ impl Document {
             loading: false,
             loaded: false,
             refresh_pending: false,
+            writable,
             mode,
             line: 0,
             end_line: None,
@@ -275,6 +285,7 @@ impl Document {
             original: SharedString::default(),
             preview_source: None,
             revision: 0,
+            moving: false,
             saving: false,
             dirty: false,
             closing: false,
@@ -301,18 +312,36 @@ impl Document {
     }
     pub(crate) fn details(&self, cx: &App) -> Value {
         let (match_ix, matches) = self.find_position();
+        let edge_line = |bottom: bool| {
+            if self.mode == Mode::Edit
+                && let Some(editor) = self.editor.as_ref()
+            {
+                let editor = editor.read(cx);
+                let bounds = editor.input_bounds();
+                let y = if bottom {
+                    bounds.bottom() - px(1.)
+                } else {
+                    bounds.top() + px(1.)
+                };
+                let at = editor
+                    .index_for_mouse_position(point(bounds.center().x, y))
+                    .0;
+                return editor.text().offset_to_point(at).row + 1;
+            }
+            self.source.visible(bottom)
+        };
         let list = self.find.preview.as_ref().map(|v| v.read(cx).list_state());
         let file_scroll = list.map_or(0, |s| {
             f32::from(s.scroll_px_offset_for_scrollbar().y) as i32
         });
-        let mut values = json!({"notes":self.review.count(),"note_items":self.review.notes.len(),"note_editor":self.review.editor.is_some(),"file_menu":self.review.selected.is_some(),"find_file":self.find.open,"file_hits":matches,"file_hit":match_ix,"file_scroll":file_scroll,"inline_file":matches!(self.origin,Origin::Embedded(_)),"editable":self.persistent()&&self.editor.is_some(),
+        let mut values = json!({"notes":self.review.count(),"note_items":self.review.notes.len(),"note_editor":self.review.editor.is_some(),"file_menu":self.review.selected.is_some(),"find_file":self.find.open,"file_hits":matches,"file_hit":match_ix,"file_scroll":file_scroll,"inline_file":matches!(self.origin,Origin::Embedded(_)),"editable":self.writable&&self.editor.is_some(),
             "file_bytes":self.original.len(),"document_diff":self.mode==Mode::Diff,"diff_scope":self.scope,"diff_hunks":self.patch.count(),"diff_current":self.patch.active(),"diff_folded":self.patch.folded,"diff_selection":self.patch_view.selected().len(),"diff_bytes":self.patch.text.len(),"diff_y":self.patch_view.y(),"diff_scrolled":self.patch_view.y()>0,"diff_bottom":self.patch_view.at_bottom(),"diff_all":!self.patch.text.is_empty() && self.patch_view.selected()==(0..self.patch.text.len()),"diff_added":self.patch.additions,"diff_removed":self.patch.removals,"binary":self.binary,
             "pdf_controls":self.pdf_controls,"pdf_pages":self.pdf.as_ref().map(|p|p.status(0)),
             "pdf_page":self.pdf.as_ref().map(|p|p.status(1)),
             "pdf_zoom":self.pdf.as_ref().map(|p|p.status(2)),
             "pdf_visible":self.pdf.as_ref().is_some_and(|p|p.status(3)>0),
             "file_edit":self.mode==Mode::Edit,"source_colored":self.source.colored(),
-            "source_top":self.source.visible(false),"source_bottom":self.source.visible(true),
+            "source_top":edge_line(false),"source_bottom":edge_line(true),
             "edit_center":self.editor.as_ref().filter(|_|self.mode==Mode::Edit).map(|e|{
                 let s=e.read(cx);
                 let at=s.index_for_mouse_position(s.input_bounds().center()).0;
@@ -377,6 +406,29 @@ impl Document {
                 name.into()
             },
         )
+    }
+    fn source_mode(&self) -> Mode {
+        if self.writable {
+            Mode::Edit
+        } else {
+            Mode::Source
+        }
+    }
+    pub(super) fn relocate(&mut self, path: String, address: String, cx: &mut DocCx) {
+        self.path = path;
+        self.address = address;
+        self.event = None;
+        self.revision += 1;
+        self.comparison = None;
+        self.loading = false;
+        self.loaded = false;
+        self.editor = None;
+        self.pictures.clear();
+        self.preview_source = None;
+        if self.mode == Mode::Preview && language(&self.path) != "markdown" {
+            self.mode = self.source_mode()
+        }
+        cx.notify()
     }
     fn active_field(&self) -> Option<&Entity<EditorState>> {
         match self.mode {
@@ -474,7 +526,7 @@ impl Document {
             editor
         });
         cx.observe(&editor, |_, _, cx| cx.notify()).detach();
-        if self.persistent() {
+        if self.writable {
             cx.subscribe_in(&editor, w, |d, input, event, w, cx| {
                 if d.editor.as_ref() != Some(input) {
                     return;
@@ -530,7 +582,7 @@ impl Document {
         cx.spawn_in(w, async move |weak, cx| {
             let result = read.await;
             let _ = weak.update_in(cx, |d, w, cx| {
-                if background && (d.loading || revision != d.revision || result.is_err()) {
+                if revision != d.revision || background && (d.loading || result.is_err()) {
                     return;
                 }
                 d.loading = false;
@@ -600,7 +652,9 @@ impl Document {
                 })
             }
             if self.line > 0 {
-                self.mode = Mode::Source;
+                self.mode = self.source_mode();
+                self.focus(w, cx)
+            } else if !background && self.mode == Mode::Edit && self.focus.is_focused(w) {
                 self.focus(w, cx)
             }
             if self.mode == Mode::Diff {
@@ -812,7 +866,7 @@ impl Document {
         let Some(field) = self.editor.as_ref() else {
             return;
         };
-        if !self.persistent() {
+        if !self.writable {
             return;
         }
         self.closing |= close;
@@ -1014,7 +1068,18 @@ impl Cala {
         }
         let core = self.core.clone()?;
         let parent = cx.weak_entity();
-        Some(cx.new(|cx| Document::new(parent, core, task, path, origin, scope, cx.focus_handle())))
+        let writable = self.board.task(&task).s("race_state") != "inactive";
+        Some(cx.new(|cx| {
+            Document::new(
+                parent,
+                core,
+                (task, path),
+                origin,
+                scope,
+                cx.focus_handle(),
+                writable,
+            )
+        }))
     }
     pub(crate) fn restore_tabs(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = &self.chat else { return };
@@ -1248,9 +1313,7 @@ impl Cala {
             if line > 0 {
                 d.line = line;
                 d.end_line = end;
-                if d.mode != Mode::Edit {
-                    d.mode = Mode::Source
-                }
+                d.mode = d.source_mode();
             }
             cx.notify()
         });
@@ -1450,15 +1513,14 @@ impl Document {
                 .p(px(2.));
             for (i, (mode, symbol)) in [
                 (Mode::Preview, "eye"),
-                (Mode::Source, "code"),
-                (Mode::Edit, "pencil"),
+                (self.source_mode(), "code"),
                 (Mode::Diff, "git-compare"),
             ]
             .into_iter()
             .enumerate()
             {
                 if mode == Mode::Preview && language(&self.path) != "markdown"
-                    || matches!(mode, Mode::Edit | Mode::Diff) && !self.persistent()
+                    || mode == Mode::Diff && !self.persistent()
                     || mode == Mode::Diff && !git
                 {
                     continue;
@@ -1476,9 +1538,7 @@ impl Document {
                         cx,
                         move |d, w, cx| d.change_mode(mode, w, cx),
                     )
-                    .tool_label(tr(
-                        ["preview", "sourceCode", "edit", "uncommittedChanges"][i]
-                    ))
+                    .tool_label(tr(["preview", "sourceCode", "fileDiffHint"][i]))
                     .w(px(31.))
                     .h(px(25.))
                     .when(mode == self.mode, |v| {
@@ -1561,6 +1621,7 @@ impl Document {
                     .h(px(32.))
                     .rounded(px(6.))
                     .hover(move |v| v.bg(c.selected))
+                    .tool_label(tr("reviewNotes"))
                     .child(icon("message-square", 15., c.sub))
                     .child(label(tr("notes"), 11., c.sub))
                     .child(
@@ -1956,7 +2017,7 @@ impl Render for Document {
                             .aria_label(self.path.clone())
                             .appearance(false)
                             .bordered(false)
-                            .readonly(self.mode != Mode::Edit)
+                            .readonly(self.mode != Mode::Edit || self.moving)
                             .text_size(px(13.))
                             .text_color(c.text)
                             .font_weight(FontWeight(365.))

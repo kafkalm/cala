@@ -8,6 +8,9 @@ pub(super) struct Devices {
     since: Option<std::time::Instant>,
     folder: Option<Entity<InputState>>,
     pending: bool,
+    pub(super) reading_routes: bool,
+    saving_awake: Option<bool>,
+    retry_awake: Option<bool>,
 }
 
 #[derive(Default, Clone)]
@@ -71,6 +74,7 @@ pub(super) fn small_button(
     click: impl Fn(&mut Cala, &mut Window, &mut Cx) + 'static,
 ) -> Stateful<Div> {
     action(id, cx, click)
+        .aria_label(tr(key))
         .h(px(32.))
         .rounded(px(8.))
         .gap(px(6.))
@@ -115,14 +119,19 @@ impl Cala {
         self.preferences.devices = Devices::default();
         self.preferences.access = Default::default();
         self.preferences.worktree = Default::default();
-        self.queries
-            .remove_where(|k| k.starts_with("device-info:") || k == "device-projects");
+        self.queries.remove_where(|k| {
+            k.starts_with("device-info:")
+                || matches!(
+                    k,
+                    "device-projects" | "device-list" | "device-awake" | "pairing"
+                )
+        });
     }
     pub(super) fn devices_data(&mut self, w: &mut Window, cx: &mut Cx) {
         self.preferences.devices.since = Some(std::time::Instant::now());
         self.preferences.devices.info.clear();
         self.device_refresh(w, cx);
-        self.load("routes", "pairing/routes", w, cx);
+        self.read_routes(w, cx);
         if self.preferences.devices.selected.is_empty()
             || self.current_peer().is_some_and(|p| p.can_manage())
         {
@@ -130,11 +139,12 @@ impl Cala {
         }
     }
     pub(super) fn device_refresh(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.preferences.devices.pending {
+        if self.preferences.devices.pending || self.preferences.devices.saving_awake.is_some() {
             return;
         }
         self.preferences.devices.pending = true;
-        self.job(
+        self.latest_job(
+            "device-list",
             w,
             cx,
             |core| Ok((core.get("peers")?, core.get("devices")?)),
@@ -198,9 +208,15 @@ impl Cala {
             .any(|p| p.s("state") == "connecting");
         if tick.is_multiple_of(if connecting { 2 } else { 7 }) {
             self.device_refresh(w, cx);
-            if self.data("routes")["relay"].is_object() && self.panel != Some(Panel::Access) {
-                self.load("routes", "pairing/routes", w, cx)
-            }
+        }
+        if tick.is_multiple_of(7)
+            && self.preferences.devices.selected.is_empty()
+            && !self.preferences.devices.reading_routes
+            && self.panel != Some(Panel::Access)
+            && (self.data("routes")["relay"].is_object()
+                || !self.data("routes").s("error").is_empty())
+        {
+            self.read_routes(w, cx)
         }
     }
     pub(super) fn select_device(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
@@ -217,6 +233,81 @@ impl Cala {
             self.device_details(w, cx)
         }
         cx.notify();
+    }
+    fn save_awake(&mut self, enabled: bool, w: &mut Window, cx: &mut Cx) {
+        let devices = &mut self.preferences.devices;
+        if self.busy || devices.saving_awake.is_some() || !devices.selected.is_empty() {
+            return;
+        }
+        devices.saving_awake = Some(enabled);
+        devices.retry_awake = None;
+        // A refresh started before the PUT must not restore the previous switch.
+        self.queries.remove("device-list");
+        devices.pending = false;
+        cx.notify();
+        self.latest_job(
+            "device-awake",
+            w,
+            cx,
+            move |core| core.request("PUT", "device/keep-awake", json!({"enabled":enabled})),
+            move |a, res, _, cx| {
+                a.preferences.devices.saving_awake = None;
+                match res {
+                    Ok(value) => a.queries.get_or_default("devices")["keep_awake"] = value,
+                    Err(_) => a.preferences.devices.retry_awake = Some(enabled),
+                }
+                cx.notify()
+            },
+        );
+    }
+    pub(super) fn keep_awake_row(&self, cx: &Cx) -> Option<Div> {
+        let devices = &self.preferences.devices;
+        let state = &self.data("devices")["keep_awake"];
+        if !devices.selected.is_empty() {
+            return None;
+        }
+        let enabled = state["enabled"].as_bool()?;
+        let checked = devices.saving_awake.unwrap_or(enabled);
+        let retry = devices.retry_awake.filter(|&target| target != enabled);
+        let busy = self.busy || devices.saving_awake.is_some();
+        let c = self.colors;
+        let mut line = row()
+            .min_h(px(52.))
+            .px(px(4.))
+            .gap(px(4.))
+            .child(strong(tr("keepAwake"), 13., c.text))
+            .child(self.awake_button(cx))
+            .child(spacer());
+        if !busy && (retry.is_some() || state.yes("failed")) {
+            line = line
+                .child(label(
+                    tr(if retry.is_some() {
+                        "keepAwakeSaveFailed"
+                    } else {
+                        "keepAwakeFailed"
+                    }),
+                    12.,
+                    c.red,
+                ))
+                .child(button(
+                    "retry-awake",
+                    tr("retry"),
+                    false,
+                    c,
+                    cx,
+                    move |a, w, cx| a.save_awake(retry.unwrap_or(enabled), w, cx),
+                ));
+        }
+        Some(
+            line.child(
+                action("keep-awake", cx, move |a, w, cx| {
+                    a.save_awake(!checked, w, cx)
+                })
+                .switch_label(tr("keepAwake"), checked)
+                .when(busy, |v| v.opacity(0.55).tab_stop(false).cursor_default())
+                .child(toggle(checked, c)),
+            ),
+        )
     }
     pub(super) fn device_tools(&mut self, w: &mut Window, cx: &mut Cx) {
         self.load("git", &self.setting_path("git"), w, cx);

@@ -1,9 +1,15 @@
 use super::*;
+#[path = "../schedules.rs"]
+mod scoped;
 use gpui_component::label::Label;
 use jiff::{Timestamp, tz::TimeZone};
 
 #[derive(Default)]
 pub(super) struct Schedules {
+    scope: Option<scoped::Scope>,
+    target: Option<ScheduleTarget>,
+    clock: Option<gpui::Task<()>>,
+    archived: bool,
     editing: Option<Editor>,
     removing: bool,
     pending: bool,
@@ -11,6 +17,24 @@ pub(super) struct Schedules {
     generation: u64,
     next: Option<i64>,
     preview_error: String,
+}
+#[derive(Clone)]
+struct ScheduleTarget {
+    space: String,
+    task: String,
+    topic: String,
+    start: i64,
+}
+impl ScheduleTarget {
+    fn new(plan: &Value, source: &Value) -> Self {
+        // Historical runs retain their own session even after the plan is detached.
+        Self {
+            space: plan.s("space").into(),
+            task: source.s("task").into(),
+            topic: source.s("topic").into(),
+            start: source.n("start"),
+        }
+    }
 }
 struct Editor {
     item: Value,
@@ -21,7 +45,14 @@ struct Editor {
     zone: String,
     zones: std::rc::Rc<[(String, String)]>,
     days: Vec<u8>,
-    custom: bool,
+    repeat: String,
+    minutes: Entity<InputState>,
+    cron: Entity<InputState>,
+    at: Entity<InputState>,
+    follow: bool,
+    task: String,
+    bound: bool,
+    targets: Vec<(String, String)>,
 }
 fn weekday(i: u8, code: &str) -> String {
     let names = match code {
@@ -42,8 +73,19 @@ fn days(item: &Value) -> Vec<u8> {
         .collect()
 }
 fn frequency(item: &Value, locale: &str) -> String {
+    let rule = &item["rule"];
+    if let Some(every) = rule["every"].as_i64() {
+        return tr("botEveryMinutes").replace("{count}", &every.to_string());
+    }
+    if !rule.s("cron").is_empty() {
+        return rule.s("cron").into();
+    }
+    if !rule.s("at").is_empty() {
+        return rule.s("at").replace('T', " ");
+    }
     let days = days(item);
     let label = match days.as_slice() {
+        [6, 7] => tr("botWeekends"),
         [1, 2, 3, 4, 5] => tr("botWeekdays"),
         [1, 2, 3, 4, 5, 6, 7] => tr("botEveryDay"),
         _ => days
@@ -55,7 +97,29 @@ fn frequency(item: &Value, locale: &str) -> String {
     format!("{} {}", label, item.s("time"))
 }
 pub(super) fn next_stamp(plan: &Value) -> String {
-    in_zone(plan.n("next"), plan.s("zone"))
+    status(plan).unwrap_or_else(|| in_zone(plan.n("next"), plan.s("zone")))
+}
+fn schedule_day(when: &jiff::Zoned, locale: &str) -> String {
+    let (m, d) = (when.month(), when.day());
+    match locale {
+        "zh-CN" | "zh-TW" | "ja" => format!("{m}月{d}日"),
+        "ko" => format!("{m}월 {d}일"),
+        "es" | "fr" => {
+            let months = if locale == "es" {
+                [
+                    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov",
+                    "dic",
+                ]
+            } else {
+                [
+                    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.",
+                    "oct.", "nov.", "déc.",
+                ]
+            };
+            format!("{d} {}", months[m as usize - 1])
+        }
+        _ => when.strftime("%b %-d").to_string(),
+    }
 }
 fn in_zone(time: i64, zone: &str) -> String {
     let (Ok(zone), Ok(instant)) = (TimeZone::get(zone), Timestamp::from_millisecond(time)) else {
@@ -64,10 +128,8 @@ fn in_zone(time: i64, zone: &str) -> String {
     let when = instant.to_zoned(zone.clone());
     let day = if when.date() == Timestamp::now().to_zoned(zone).date() {
         tr("today")
-    } else if tr("today") == "今天" {
-        format!("{}月{}日", when.month(), when.day())
     } else {
-        when.strftime("%b %-d").to_string()
+        schedule_day(&when, &gpui_component::locale())
     };
     format!("{} {:02}:{:02}", day, when.hour(), when.minute())
 }
@@ -86,9 +148,61 @@ fn zones(current: &str) -> Vec<(String, String)> {
 }
 fn preset(days: &[u8]) -> &'static str {
     match days {
+        [6, 7] => "weekends",
         [1, 2, 3, 4, 5] => "work",
         [1, 2, 3, 4, 5, 6, 7] => "daily",
         _ => "custom",
+    }
+}
+fn status(item: &Value) -> Option<String> {
+    let key = if item.yes("archived") {
+        "scheduleArchive"
+    } else if item.yes("busy") {
+        "botWorking"
+    } else if !item.yes("enabled") {
+        "botPaused"
+    } else {
+        match item.s("blockedReason") {
+            "approval" => "needsApproval",
+            "input" => "pendingInput",
+            "session" => "scheduleSessionBusy",
+            "maintenance" => "scheduleMaintenance",
+            "firstTurn" => "sessionHasNotStarted",
+            _ if item.yes("blocked") && item.s("taskStatus") == "queued" => "sessionHasNotStarted",
+            "attention" => "needsYou",
+            _ if item.yes("blocked") => "needsYou",
+            _ => "",
+        }
+    };
+    let mut text = (!key.is_empty()).then(|| tr(key));
+    if item.yes("deferred") && !item.yes("archived") && (item.yes("enabled") || item.yes("busy")) {
+        let due = tr("scheduleDeferred");
+        text = Some(text.map_or_else(|| due.clone(), |v| format!("{v} · {due}")));
+    }
+    text
+}
+fn timing(repeat: &str, value: &str, days: &[u8]) -> Option<Value> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    Some(match repeat {
+        "every" => json!({"every":value.parse::<i64>().ok().filter(|v|*v>0)?}),
+        "cron" => json!({"cron":value}),
+        "at" => json!({"at":value.replace(' ',"T")}),
+        _ if !days.is_empty() && value.len() == 5 => json!({"time":value,"days":days}),
+        _ => return None,
+    })
+}
+impl Editor {
+    fn timing(&self, cx: &App) -> Option<Value> {
+        let field = match self.repeat.as_str() {
+            "every" => &self.minutes,
+            "cron" => &self.cron,
+            "at" => &self.at,
+            _ => &self.time,
+        };
+        timing(&self.repeat, &field.read(cx).value(), &self.days)
     }
 }
 #[derive(Copy, Clone, PartialEq)]
@@ -101,19 +215,24 @@ enum Save {
 impl Cala {
     pub(super) fn load_bot_plan(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
         let path = resource("bot/schedules", id, "");
+        self.assistant.schedules.generation += 1;
+        let generation = self.assistant.schedules.generation;
         let id = id.to_string();
         self.job(
             w,
             cx,
             move |api| api.get(&path),
-            move |a, res, _, cx| {
-                if !matches!(a.assistant.nav.stack.last(),Some(Detail::Plan(key)) if key==&id) {
+            move |a, res, w, cx| {
+                if generation != a.assistant.schedules.generation
+                    || !matches!(a.assistant.nav.stack.last(),Some(Detail::Plan(key)) if key==&id)
+                {
                     return;
                 }
                 match res {
                     Ok(mut data) => {
                         feed::qualify(&mut data, &owner(&id), &a.assistant.feed.home);
                         a.queries.insert("bot-plan".to_string(), data);
+                        a.arm_schedule_clock(w, cx);
                     }
                     Err(e) => a.assistant.error = e.to_string(),
                 }
@@ -123,37 +242,102 @@ impl Cala {
         self.bot_query("runs", false, w, cx)
     }
     pub(super) fn bot_editor(&mut self, item: Value, w: &mut Window, cx: &mut Cx) {
-        let project = if item.is_null() && owner(&self.prefs.project).is_empty() {
-            self.prefs.project.clone()
+        let scope = self
+            .assistant
+            .schedules
+            .scope
+            .as_ref()
+            .filter(|_| item.is_null());
+        let topic = scope.filter(|s| s.topic).map(|s| s.id.as_str());
+        let task = scope
+            .filter(|s| !s.topic)
+            .map_or(item.s("task"), |s| s.id.as_str())
+            .to_owned();
+        let bound = !task.is_empty();
+        let follow = bound || topic.is_some();
+        let targets = self.board.data["tasks"]
+            .items()
+            .iter()
+            .filter_map(|t| {
+                let parent = self.board.topic(t.s("topic_id"));
+                if t.s("race_state") == "inactive"
+                    || parent.is_null()
+                    || parent.s("status") == "archived"
+                    || topic.is_some_and(|id| id != parent.s("id"))
+                    || (!item.is_null() && owner(item.s("id")) != owner(t.s("id")))
+                {
+                    return None;
+                }
+                let label = if topic.is_some() {
+                    t.s("title").to_owned()
+                } else {
+                    format!(
+                        "{} / {} / {}",
+                        self.board.project(parent.s("project_id")).s("name"),
+                        parent.s("title"),
+                        t.s("title")
+                    )
+                };
+                Some((t.s("id").to_owned(), label))
+            })
+            .collect();
+        let project = if !item.is_null() {
+            item.s("project").to_owned()
+        } else if bound {
+            self.board
+                .topic(self.board.task(&task).s("topic_id"))
+                .s("project_id")
+                .to_owned()
         } else {
-            item.s("project").into()
+            self.prefs.project.clone()
         };
         let name = cx.new(|cx| InputState::new(w, cx).default_value(item.s("name").to_owned()));
+        name.update(cx, |field, cx| field.focus(w, cx));
         let prompt = cx.new(|cx| {
             TextareaState::new(w, cx)
-                .auto_grow(6, 10)
+                .auto_grow(4, 8)
                 .default_value(item.s("prompt").to_owned())
         });
         let time = cx.new(|cx| {
             InputState::new(w, cx).default_value(first(item.s("time"), "09:00").to_owned())
         });
-        let days = if item.is_null() {
+        let days = if item["days"].items().is_empty() {
             (1..=5).collect()
         } else {
             days(&item)
         };
-        let custom = preset(&days) == "custom";
+        let rule = &item["rule"];
+        let repeat = ["every", "cron", "at"]
+            .into_iter()
+            .find(|k| !rule[*k].is_null())
+            .unwrap_or_else(|| preset(&days))
+            .to_owned();
+        let minutes = cx.new(|cx| {
+            InputState::new(w, cx).default_value(rule["every"].as_i64().unwrap_or(5).to_string())
+        });
+        let cron = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("0 9 * * 1-5")
+                .default_value(rule.s("cron").to_owned())
+        });
+        let at = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("YYYY-MM-DD HH:MM")
+                .default_value(rule.s("at").replace('T', " "))
+        });
         let zone = first(item.s("zone"), &zone()).to_owned();
         cx.subscribe(&name, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
         cx.subscribe(&prompt, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
-        cx.subscribe_in(&time, w, |a, _, event, w, cx| {
-            if matches!(event, InputEvent::Change) {
-                a.bot_next_time(w, cx)
-            }
-        })
-        .detach();
+        for field in [&time, &minutes, &cron, &at] {
+            cx.subscribe_in(field, w, |a, _, event, w, cx| {
+                if matches!(event, InputEvent::Change) {
+                    a.bot_next_time(w, cx)
+                }
+            })
+            .detach();
+        }
         self.assistant.schedules.editing = Some(Editor {
             item,
             name,
@@ -163,7 +347,14 @@ impl Cala {
             zones: zones(&zone).into(),
             zone,
             days,
-            custom,
+            repeat,
+            minutes,
+            cron,
+            at,
+            follow,
+            task,
+            bound,
+            targets,
         });
         self.bot_next_time(w, cx)
     }
@@ -178,12 +369,23 @@ impl Cala {
             return;
         };
         match k {
+            Filter::Schedule if edit.follow => {
+                edit.task = key.into();
+                edit.project = self
+                    .board
+                    .topic(self.board.task(key).s("topic_id"))
+                    .s("project_id")
+                    .into()
+            }
             Filter::Schedule => edit.project = key.into(),
             Filter::Zone => edit.zone = key.into(),
             Filter::Days => {
-                edit.custom = key == "custom";
-                if !edit.custom {
-                    edit.days = (1..=if key == "daily" { 7 } else { 5 }).collect()
+                edit.repeat = key.into();
+                match key {
+                    "daily" => edit.days = (1..=7).collect(),
+                    "work" => edit.days = (1..=5).collect(),
+                    "weekends" => edit.days = vec![6, 7],
+                    _ => {}
                 }
             }
             _ => return,
@@ -198,20 +400,42 @@ impl Cala {
         s.preview_error.clear();
         cx.notify();
         let Some(edit) = &s.editing else { return };
-        let value = edit.time.read(cx).value();
-        if edit.days.is_empty() || value.len() != 5 {
+        let Some(fields) = edit.timing(cx) else {
+            return;
+        };
+        if edit.repeat == "every"
+            && edit.item.yes("enabled")
+            && edit.item["rule"] == fields
+            && edit.item.s("zone") == edit.zone
+            && edit.item.s("task") == if edit.follow { edit.task.as_str() } else { "" }
+        {
+            s.next = Some(edit.item.n("next"));
             return;
         }
-        let path = format!(
-            "bot/schedules/next?zone={}&time={}&days={}",
-            enc(&edit.zone),
-            enc(&value),
-            edit.days
-                .iter()
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>()
-                .join(",")
-        );
+        let mut path = format!("bot/schedules/next?zone={}", enc(&edit.zone));
+        for (key, v) in fields.as_object().unwrap() {
+            let value = if key == "days" {
+                edit.days
+                    .iter()
+                    .map(u8::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            } else if let Some(t) = v.as_str() {
+                t.to_owned()
+            } else {
+                v.to_string()
+            };
+            path.push_str(&format!("&{key}={}", enc(&value)));
+        }
+        let host = owner(first(
+            edit.item.s("id"),
+            if edit.follow {
+                &edit.task
+            } else {
+                &edit.project
+            },
+        ));
+        let path = routed(&host, &path);
         cx.spawn_in(w, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(170))
@@ -249,16 +473,29 @@ impl Cala {
         if next <= 0 || name.is_empty() || name.encode_utf16().count() > 120 || prompt.is_empty() {
             return None;
         }
-        let mut body = json!({"name":name,"prompt":prompt,"time":edit.time.read(cx).value().to_string(),"days":edit.days,"zone":edit.zone,
-            "project":(!edit.project.is_empty()).then_some(&edit.project),"space":self.prefs.space});
+        if edit.follow && edit.task.is_empty() {
+            return None;
+        }
+        let timing = edit.timing(cx)?;
+        let mut body = if timing.get("time").is_some() {
+            timing
+        } else {
+            json!({"rule":timing})
+        };
+        body["name"] = json!(name);
+        body["prompt"] = json!(prompt);
+        body["zone"] = json!(edit.zone);
+        body["space"] = json!(first(edit.item.s("space"), &self.prefs.space));
+        body["task"] = json!(edit.follow.then_some(&edit.task));
+        if !edit.follow {
+            body["project"] = json!((!edit.project.is_empty()).then_some(&edit.project))
+        }
         if !edit.item.is_null() {
             body["id"] = edit.item["id"].clone();
             body["updated"] = edit.item["updated"].clone()
         }
         if let Some(value) = self.data("bot-agent")["selection"].as_object() {
             body.as_object_mut().unwrap().extend(value.clone())
-        } else {
-            body["agent"] = json!("codex")
         }
         Some(body)
     }
@@ -278,9 +515,16 @@ impl Cala {
                 ("POST", resource("bot/schedules", &id, "run"))
             }
             _ => {
-                let host = owner(first(&id, payload.s("project")));
+                let host = owner(first(&id, first(payload.s("task"), payload.s("project"))));
                 if !id.is_empty() {
                     payload["id"] = json!(native_id(&id))
+                }
+                if !payload.s("task").is_empty() {
+                    if host != owner(payload.s("task")) {
+                        self.assistant.error = tr("botMissing");
+                        return;
+                    }
+                    payload["task"] = json!(native_id(payload.s("task")));
                 }
                 if !payload.s("project").is_empty() {
                     if host != owner(payload.s("project")) {
@@ -304,6 +548,10 @@ impl Cala {
         s.pending = true;
         self.assistant.error.clear();
         let depth = self.assistant.nav.stack.len();
+        let current = self.data("bot-plan");
+        let destination =
+            (op == Save::Run && current.s("id") == id && !current.s("task").is_empty())
+                .then(|| ScheduleTarget::new(current, current));
         self.job(
             w,
             cx,
@@ -327,9 +575,23 @@ impl Cala {
                             a.refresh_bot_panel(false, w, cx)
                         }
                         if op == Save::Run {
-                            a.bot_latest(w, cx)
+                            if let Some(target) = destination {
+                                a.reveal_schedule(target, w, cx)
+                            } else {
+                                a.close_schedules(w, cx);
+                                if !a.bot {
+                                    a.show_bot_chat(w, cx)
+                                }
+                                a.bot_latest(w, cx)
+                            }
                         }
-                        a.refresh_bot(w, cx)
+                        // change_space already requested the destination snapshot.
+                        if a.assistant.schedules.target.is_none() {
+                            a.poll_board(true, w, cx);
+                        }
+                        if a.bot {
+                            a.refresh_bot(w, cx)
+                        }
                     }
                     Err(e) => a.assistant.error = e.to_string(),
                 }
@@ -343,7 +605,18 @@ impl Cala {
         action("toggle-plan", cx, move |a, w, cx| {
             a.save_bot_plan(Save::Toggle, body.clone(), w, cx)
         })
-        .switch_label(item.s("name").to_owned(), enabled)
+        .switch_label(
+            format!(
+                "{} · {}",
+                tr(if enabled {
+                    "pauseAction"
+                } else {
+                    "enableAction"
+                }),
+                item.s("name")
+            ),
+            enabled,
+        )
         .child(toggle(enabled, self.colors))
         .when(self.assistant.schedules.pending, |v| v.opacity(0.6))
     }
@@ -352,72 +625,147 @@ impl Cala {
         let c = self.colors;
         let plans = self.results("plans");
         let term = self.assistant.find.text(cx);
-        let mut body = col().child(self.collection_title(Pane::Schedules, cx));
-        if plans.len() > 7 || !term.is_empty() {
+        let scope = self.assistant.schedules.scope.as_ref();
+        let header = if scope.is_some() {
+            row()
+                .h(px(34.))
+                .gap(px(8.))
+                .mb(px(8.))
+                .child(strong(tr("botSchedules"), 17., c.text))
+                .when(!plans.is_empty(), |v| {
+                    v.child(label(plans.len().to_string(), 12., c.sub))
+                })
+                .child(spacer())
+                .child(
+                    tool("new-schedule", "plus", c, cx, |a, w, cx| {
+                        a.inspect_bot(Detail::Edit(Value::Null), w, cx)
+                    })
+                    .tool_label(tr("botNewSchedule")),
+                )
+        } else {
+            self.collection_title(Pane::Schedules, cx)
+        };
+        let mut body = col().child(header);
+        let archived = self
+            .assistant
+            .collections
+            .get("plans")
+            .map_or(0, |r| r.archived_count);
+        if plans.len() > 7 || archived > 7 || !term.is_empty() {
             body = body.child(self.bot_search_box(w, cx))
         }
-        for enabled in [true, false] {
-            let rows = plans.iter().filter(|v| v.yes("enabled") == enabled);
-            if rows.clone().next().is_none() {
-                continue;
+        if let Some(scope) = scope {
+            let mut groups: Vec<(&str, Vec<&Value>)> = vec![];
+            let mut indexes = HashMap::new();
+            for plan in plans {
+                let id = plan.s("task");
+                let index = *indexes.entry(id).or_insert_with(|| {
+                    groups.push((id, vec![]));
+                    groups.len() - 1
+                });
+                groups[index].1.push(plan);
             }
-            body = body.child(
-                strong(
-                    tr(if enabled { "botUpcoming" } else { "botPaused" }),
-                    15.,
-                    c.text,
-                )
-                .mt(px(8.))
-                .line_height(px(25.))
-                .mb(px(8.)),
-            );
-            for plan in rows {
-                let id = plan.s("id").to_owned();
-                let when = if enabled {
-                    next_stamp(plan)
-                } else {
-                    frequency(plan, &self.prefs.locale)
-                };
+            let collapse = scope.topic && groups.len() > 1 && term.is_empty();
+            for (i, (id, rows)) in groups.into_iter().enumerate() {
+                let open = !collapse
+                    || scope
+                        .groups
+                        .get(id)
+                        .copied()
+                        .unwrap_or(plans.len() <= 12 || i == 0);
+                if scope.topic {
+                    let task = id.to_owned();
+                    body = body.child(
+                        action(("schedule-group", i), cx, move |a, _, _| {
+                            if collapse && let Some(scope) = &mut a.assistant.schedules.scope {
+                                scope.groups.insert(task.clone(), !open);
+                            }
+                        })
+                        .gap(px(6.))
+                        .h(px(32.))
+                        .tab_stop(collapse)
+                        .when(collapse, |v| {
+                            v.child(icon(
+                                if open {
+                                    "chevron-down"
+                                } else {
+                                    "chevron-right"
+                                },
+                                13.,
+                                c.sub,
+                            ))
+                        })
+                        .child(icon("message-square", 13., c.sub))
+                        .child(strong(rows[0].s("taskName").to_owned(), 13., c.text).flex_1())
+                        .child(label(rows.len().to_string(), 12., c.sub)),
+                    );
+                }
+                if open {
+                    for plan in rows {
+                        body = body.child(self.schedule_row(plan, cx))
+                    }
+                }
+            }
+        } else {
+            for (enabled, key) in [(true, "botUpcoming"), (false, "botPaused")] {
+                let rows = plans.iter().filter(|v| v.yes("enabled") == enabled);
+                let count = rows.clone().count();
+                if count == 0 {
+                    continue;
+                }
                 body = body.child(
                     row()
-                        .id(format!("plan-{id}"))
                         .gap(px(8.))
-                        .h(px(62.))
-                        .child(
-                            action("open-plan", cx, move |a, w, cx| {
-                                a.inspect_bot(Detail::Plan(id.clone()), w, cx)
-                            })
-                            .gap(px(12.))
-                            .h_full()
-                            .flex_1()
-                            .rounded(px(9.))
-                            .hover(move |s| s.bg(c.selected))
-                            .child(icon("calendar-clock", 17., c.sub))
-                            .child(
-                                col()
-                                    .flex_1()
-                                    .gap(px(4.))
-                                    .child(
-                                        strong(plan.s("name").to_owned(), 13., c.text)
-                                            .line_height(px(20.)),
-                                    )
-                                    .child(
-                                        row()
-                                            .gap(px(8.))
-                                            .child(deliveries::project(plan.s("projectName"), c))
-                                            .child(label(when, 12., c.sub).line_height(px(18.))),
-                                    ),
-                            ),
-                        )
-                        .child(self.bot_toggle_plan(plan, cx)),
-                )
+                        .h(px(36.))
+                        .child(strong(tr(key), 15., c.text))
+                        .child(label(count.to_string(), 12., c.sub)),
+                );
+                for plan in rows {
+                    body = body.child(self.schedule_row(plan, cx))
+                }
             }
         }
-        body = body.child(
-            self.collect_end("plans", plans.is_empty(), cx)
-                .when(plans.is_empty(), |v| v.mt(px(8.))),
-        );
-        if plans.is_empty() && term.is_empty() {
+        let empty = plans.is_empty() && archived == 0;
+        body = body.child(self.collect_end("plans", empty, cx));
+        if scope.is_none() && archived > 0 {
+            let searching = !term.is_empty();
+            let open = self.assistant.schedules.archived || searching;
+            body = body.child(
+                action("archive-schedules", cx, move |a, w, cx| {
+                    if !searching {
+                        a.assistant.schedules.archived = !open;
+                        if !open {
+                            a.bot_query("archived-plans", false, w, cx)
+                        }
+                    }
+                })
+                .gap(px(8.))
+                .h(px(36.))
+                .tab_stop(!searching)
+                .aria_label(format!("{} · {archived}", tr("archived")))
+                .child(icon("archive", 15., c.sub))
+                .child(strong(tr("archived"), 15., c.text))
+                .child(label(archived.to_string(), 12., c.sub))
+                .child(spacer())
+                .child(icon(
+                    if open {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    14.,
+                    c.sub,
+                )),
+            );
+            if open {
+                let mut list = col().id("archive-rows");
+                for plan in self.results("archived-plans") {
+                    list = list.child(self.schedule_row(plan, cx))
+                }
+                body = body.child(list.child(self.collect_end("archived-plans", false, cx)))
+            }
+        }
+        if empty && term.is_empty() {
             body = body.child(row().child(bot_button(
                 "create-plan",
                 "plus",
@@ -430,10 +778,153 @@ impl Cala {
         }
         body
     }
+    fn schedule_row(&self, plan: &Value, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let id = plan.s("id").to_owned();
+        let when = if plan.yes("busy")
+            || plan.yes("deferred")
+            || (!self.schedule_open() && plan.yes("enabled") && !plan.yes("archived"))
+        {
+            next_stamp(plan)
+        } else if plan.yes("enabled") && plan.yes("blocked") && !plan.yes("archived") {
+            format!(
+                "{} · {}",
+                next_stamp(plan),
+                frequency(plan, &self.prefs.locale)
+            )
+        } else {
+            frequency(plan, &self.prefs.locale)
+        };
+        let origin = if self.schedule_open() {
+            String::new()
+        } else if !plan.s("task").is_empty() {
+            plan.s("taskName").to_owned()
+        } else {
+            format!(
+                "{} · {}",
+                first(plan.s("projectName"), &tr("allProjects")),
+                tr("scheduleIndependent")
+            )
+        };
+        row()
+            .id(format!("plan-{id}"))
+            .gap(px(8.))
+            .h(px(62.))
+            .child(
+                action("open-plan", cx, move |a, w, cx| {
+                    a.assistant.error.clear();
+                    a.inspect_bot(Detail::Plan(id.clone()), w, cx)
+                })
+                .aria_label(plan.s("name").to_owned())
+                .gap(px(10.))
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .rounded(px(9.))
+                .hover(move |s| s.bg(c.selected))
+                .child(icon("calendar-clock", 16., c.sub))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(4.))
+                        .child(strong(plan.s("name").to_owned(), 13., c.text).line_height(px(20.)))
+                        .child(
+                            row()
+                                .gap(px(8.))
+                                .child(label(
+                                    when,
+                                    12.,
+                                    if plan.yes("busy") {
+                                        c.accent
+                                    } else if plan.yes("blocked") && plan.yes("enabled") {
+                                        c.attention
+                                    } else {
+                                        c.sub
+                                    },
+                                ))
+                                .when(!origin.is_empty(), |v| {
+                                    v.child(label(origin, 12., c.sub).flex_1())
+                                }),
+                        ),
+                ),
+            )
+            .when(!plan.yes("archived"), |v| {
+                let item = plan.clone();
+                v.child(
+                    tool("quick-edit-plan", "pencil", c, cx, move |a, w, cx| {
+                        a.assistant.error.clear();
+                        a.inspect_bot(Detail::Edit(item.clone()), w, cx)
+                    })
+                    .tool_label(format!(
+                        "{} · {}",
+                        tr("botEditSchedule"),
+                        plan.s("name")
+                    )),
+                )
+                .child(self.bot_toggle_plan(plan, cx))
+            })
+    }
+    fn reveal_schedule(&mut self, target: ScheduleTarget, w: &mut Window, cx: &mut Cx) {
+        let switch = !target.space.is_empty() && target.space != self.prefs.space;
+        if switch
+            && !self
+                .spaces
+                .items()
+                .iter()
+                .any(|s| s.s("id") == target.space)
+        {
+            self.assistant.error = tr("botMissing");
+            return;
+        }
+        self.close_schedules(w, cx);
+        self.queries.remove("schedule-archive");
+        self.assistant.schedules.target = None;
+        if switch {
+            self.dock_on_reveal();
+            let space = target.space.clone();
+            self.assistant.schedules.target = Some(target);
+            self.change_space(space, w, cx);
+        } else {
+            self.visit_schedule_target(target, w, cx)
+        }
+    }
+    pub(crate) fn consume_schedule_target(&mut self, w: &mut Window, cx: &mut Cx) {
+        if let Some(target) = self.assistant.schedules.target.take()
+            && target.space == self.prefs.space
+        {
+            self.visit_schedule_target(target, w, cx)
+        }
+    }
+    fn visit_schedule_target(&mut self, target: ScheduleTarget, w: &mut Window, cx: &mut Cx) {
+        if self.board.task(&target.task).is_null()
+            || self.board.topic(&target.topic).s("status") == "archived"
+        {
+            self.locate_archived_schedule(first(&target.topic, &target.task), w, cx);
+            return;
+        }
+        self.reveal_bot_task(&target.task, w, cx);
+        if target.start > 0 && self.chat.as_ref().is_some_and(|ch| ch.id == target.task) {
+            self.open_match(target.start, "", w, cx)
+        }
+    }
     pub(super) fn bot_plan_detail(&self, id: &str, cx: &Cx) -> Div {
         let c = self.colors;
         let current = self.data("bot-plan");
         if current.s("id") != id {
+            if !self.assistant.error.is_empty() {
+                return row().justify_center().child(button(
+                    "retry-plan",
+                    tr("retry"),
+                    false,
+                    c,
+                    cx,
+                    |a, w, cx| {
+                        a.assistant.error.clear();
+                        a.refresh_bot_panel(false, w, cx)
+                    },
+                ));
+            }
             return row()
                 .justify_center()
                 .child(icon("loader-circle", 16., c.sub));
@@ -441,25 +932,38 @@ impl Cala {
         let editing = current.clone();
         let run_id = id.to_string();
         let s = &self.assistant.schedules;
+        let archived = current.yes("archived");
         let busy = s.pending || current.yes("busy");
-        let next = if current.yes("enabled") {
-            format!("{} · {}", tr("botNext"), next_stamp(current))
-        } else {
-            tr("botPaused")
-        };
+        let disabled = busy || current.yes("blocked");
+        let next = status(current)
+            .unwrap_or_else(|| format!("{} · {}", tr("botNext"), next_stamp(current)));
+        let destination = ScheduleTarget::new(current, current);
         let mut body = col()
             .child(
                 row()
                     .gap(px(8.))
                     .h(px(30.))
                     .child(strong(current.s("name").to_owned(), 17., c.text).flex_1())
-                    .child(self.bot_toggle_plan(current, cx)),
+                    .when(!archived, |v| v.child(self.bot_toggle_plan(current, cx)))
+                    .when(archived, |v| v.child(icon("archive", 16., c.sub))),
             )
             .child(
-                label(next, 13., c.accent)
-                    .mt(px(9.))
-                    .line_height(px(20.))
-                    .mb(px(20.)),
+                label(
+                    next,
+                    13.,
+                    if current.yes("busy") {
+                        c.accent
+                    } else if archived || !current.yes("enabled") {
+                        c.sub
+                    } else if current.yes("blocked") || current.yes("deferred") {
+                        c.attention
+                    } else {
+                        c.accent
+                    },
+                )
+                .mt(px(9.))
+                .line_height(px(20.))
+                .mb(px(20.)),
             )
             .child(separator(c))
             .child(
@@ -471,7 +975,29 @@ impl Cala {
                     .child(label(frequency(current, &self.prefs.locale), 13., c.text).flex_1())
                     .child(label(current.s("zone").to_owned(), 12., c.sub)),
             )
-            .child(deliveries::project(current.s("projectName"), c).h(px(39.)))
+            .when(!destination.task.is_empty(), |v| {
+                v.child(
+                    action("schedule-target", cx, move |a, w, cx| {
+                        a.reveal_schedule(destination.clone(), w, cx)
+                    })
+                    .aria_label(current.s("taskName").to_owned())
+                    .gap(px(8.))
+                    .h(px(39.))
+                    .child(icon("message-square", 15., c.sub))
+                    .child(label(current.s("taskName").to_owned(), 13., c.text).flex_1())
+                    .child(icon("chevron-right", 14., c.sub)),
+                )
+            })
+            .when(current.s("task").is_empty(), |v| {
+                v.child(
+                    row()
+                        .gap(px(8.))
+                        .h(px(39.))
+                        .child(deliveries::project(current.s("projectName"), c))
+                        .child(label(tr("scheduleIndependent"), 12., c.sub)),
+                )
+            })
+            .child(strong(tr("botPrompt"), 13., c.sub).mt(px(12.)))
             .child(
                 div()
                     .mt(px(16.))
@@ -480,60 +1006,84 @@ impl Cala {
                     .line_height(px(24.))
                     .child(Label::new(current.s("prompt").to_owned()).selectable(true)),
             )
-            .child(
-                row()
-                    .gap(px(12.))
-                    .child(
-                        bot_button(
-                            "edit-plan",
-                            "pencil",
-                            "botEditSchedule",
-                            false,
-                            c,
-                            cx,
-                            move |a, w, cx| a.inspect_bot(Detail::Edit(editing.clone()), w, cx),
+            .when(!archived, |v| {
+                v.child(
+                    row()
+                        .gap(px(12.))
+                        .child(
+                            bot_button(
+                                "edit-plan",
+                                "pencil",
+                                "botEditSchedule",
+                                false,
+                                c,
+                                cx,
+                                move |a, w, cx| a.inspect_bot(Detail::Edit(editing.clone()), w, cx),
+                            )
+                            .flex_1(),
                         )
-                        .flex_1(),
-                    )
-                    .child(
-                        bot_button(
-                            "run-plan",
-                            if busy { "loader-circle" } else { "play" },
-                            if busy { "botWorking" } else { "botRun" },
-                            false,
-                            c,
-                            cx,
-                            move |a, w, cx| {
-                                if !busy {
-                                    a.save_bot_plan(Save::Run, json!({"id":run_id}), w, cx)
-                                }
-                            },
-                        )
-                        .flex_1()
-                        .when(busy, |v| v.tab_stop(false).opacity(0.6)),
-                    ),
-            )
+                        .child(
+                            bot_button(
+                                "run-plan",
+                                if busy { "loader-circle" } else { "play" },
+                                if busy { "botWorking" } else { "botRun" },
+                                false,
+                                c,
+                                cx,
+                                move |a, w, cx| {
+                                    if !disabled {
+                                        a.save_bot_plan(Save::Run, json!({"id":run_id}), w, cx)
+                                    }
+                                },
+                            )
+                            .flex_1()
+                            .when(disabled, |v| v.tab_stop(false).opacity(0.6)),
+                        ),
+                )
+            })
             .child(separator(c).mt(px(20.)).mb(px(16.)))
             .child(
-                strong(tr("botRuns"), 15., c.text)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_height(px(23.))
-                    .mb(px(10.)),
+                strong(
+                    if self.results("runs").is_empty() {
+                        tr("botRuns")
+                    } else {
+                        format!("{} · {}", tr("botRuns"), self.results("runs").len())
+                    },
+                    15.,
+                    c.text,
+                )
+                .font_weight(FontWeight::SEMIBOLD)
+                .line_height(px(23.))
+                .mb(px(10.)),
             );
         let runs = self.results("runs");
         for (i, run) in runs.iter().enumerate() {
             let target = first(run.s("result"), run.s("id")).to_string();
-            let file = run.s("file").to_owned();
+            let file = qualified(&owner(id), &native_id(run.s("file")));
+            let destination = ScheduleTarget::new(current, run);
+            let at = in_zone(run.n("at"), current.s("zone"));
+            let state = step(run);
             let done = run.s("state") == "idle";
-            let has_file = !file.is_empty();
+            let has_file = !run.s("file").is_empty();
             body = body.child(
                 action(("run", i), cx, move |a, w, cx| {
-                    if done && !file.is_empty() {
+                    if !destination.task.is_empty() {
+                        a.reveal_schedule(destination.clone(), w, cx)
+                    } else if done && has_file {
+                        a.close_schedules(w, cx);
+                        if !a.bot {
+                            a.show_bot_chat(w, cx)
+                        }
                         a.inspect_bot(Detail::File(file.clone()), w, cx)
                     } else {
+                        a.close_schedules(w, cx);
+                        if !a.bot {
+                            a.show_bot_chat(w, cx)
+                        }
                         a.bot_locate(&target, w, cx)
                     }
                 })
+                .aria_label(format!("{state} · {at}"))
                 .pt(px(14.))
                 .pb(px(10.))
                 .gap(px(12.))
@@ -542,12 +1092,9 @@ impl Cala {
                 .child(
                     col()
                         .flex_1()
-                        .child(
-                            label(in_zone(run.n("at"), current.s("zone")), 12., c.sub)
-                                .line_height(px(18.)),
-                        )
+                        .child(label(at, 12., c.sub).line_height(px(18.)))
                         .when(has_file, |v| v.child(icon("file-text", 14., c.sub)))
-                        .child(strong(step(run), 13., c.text).line_height(px(19.5))),
+                        .child(strong(state, 13., c.text).line_height(px(19.5))),
                 )
                 .child(icon("chevron-right", 15., c.sub)),
             )
@@ -555,6 +1102,9 @@ impl Cala {
         body = body
             .child(self.collect_end("runs", runs.is_empty(), cx))
             .child(separator(c).mt(px(20.)));
+        if archived {
+            return body;
+        }
         let confirm = s.removing;
         let id = id.to_owned();
         body.child(
@@ -579,11 +1129,7 @@ impl Cala {
                     bot_button(
                         "delete-plan",
                         "trash-2",
-                        if confirm {
-                            "botConfirmDelete"
-                        } else {
-                            "delete"
-                        },
+                        if confirm { "confirmDelete" } else { "delete" },
                         false,
                         c,
                         cx,
@@ -638,10 +1184,76 @@ impl Cala {
                 .max_w_full()
         };
         let valid = self.plan_request(cx).is_some() && !s.pending;
-        let repeat = if edit.custom {
-            "custom"
+        let repeat = edit.repeat.as_str();
+        let locked =
+            edit.item.yes("busy") || matches!(edit.item.s("blockedReason"), "approval" | "input");
+        let mut modes = row().gap(px(4.)).p(px(3.)).rounded(px(10.)).bg(c.selected);
+        for (follow, key) in [(true, "scheduleFollow"), (false, "scheduleIndependent")] {
+            let selected = edit.follow == follow;
+            modes = modes.child(
+                action(key, cx, move |a, w, cx| {
+                    if !locked
+                        && !selected
+                        && let Some(edit) = &mut a.assistant.schedules.editing
+                    {
+                        edit.follow = follow;
+                        a.bot_next_time(w, cx)
+                    }
+                })
+                .h(px(30.))
+                .flex_1()
+                .rounded(px(8.))
+                .justify_center()
+                .when(selected, |v| v.bg(c.card).shadow_sm())
+                .when(!selected && locked, |v| v.opacity(0.48).tab_stop(false))
+                .child(strong(
+                    tr(key),
+                    12.,
+                    if selected { c.text } else { c.sub },
+                )),
+            );
+        }
+        let mut target = col()
+            .gap(px(8.))
+            .child(label(tr("scheduleMode"), 13., c.sub))
+            .child(modes);
+        if edit.follow && edit.bound {
+            let name = first(
+                edit.item.s("taskName"),
+                self.board.task(&edit.task).s("title"),
+            );
+            target = target.child(
+                row()
+                    .gap(px(8.))
+                    .h(px(32.))
+                    .child(icon("message-square", 15., c.sub))
+                    .child(label(name.to_owned(), 13., c.text)),
+            )
         } else {
-            preset(&edit.days)
+            let (items, value) = if edit.follow {
+                let mut choices = vec![(String::new(), tr("schedulePick"))];
+                choices.extend(edit.targets.iter().cloned());
+                (choices, &edit.task)
+            } else {
+                let mut choices = self.bot_projects("allProjects");
+                if !edit.item.is_null() {
+                    choices.retain(|(id, _)| id.is_empty() || owner(id) == owner(edit.item.s("id")))
+                }
+                (choices, &edit.project)
+            };
+            target = target.child(select(self.bot_choice(Filter::Schedule, items, value, cx)))
+        }
+        let clock = match repeat {
+            "every" => row()
+                .gap(px(6.))
+                .child(field(&edit.minutes).w(px(68.)))
+                .child(label(tr("botMinutes"), 12., c.sub)),
+            "cron" => field(&edit.cron).flex_1(),
+            "at" => field(&edit.at).w(px(176.)),
+            _ => field(&edit.time)
+                .w(px(134.))
+                .pr(px(12.))
+                .child(icon("clock", 13., c.text)),
         };
         let mut timing = col()
             .gap(px(8.))
@@ -664,21 +1276,20 @@ impl Cala {
                             vec![
                                 ("work".into(), tr("botWeekdays")),
                                 ("daily".into(), tr("botEveryDay")),
+                                ("weekends".into(), tr("botWeekends")),
                                 ("custom".into(), tr("botCustom")),
+                                ("every".into(), tr("botInterval")),
+                                ("at".into(), tr("botOnce")),
+                                ("cron".into(), tr("botCron")),
                             ],
                             repeat,
                             cx,
                         ))
                         .flex_1(),
                     )
-                    .child(
-                        field(&edit.time)
-                            .w(px(134.))
-                            .pr(px(12.))
-                            .child(icon("clock", 13., c.text)),
-                    ),
+                    .child(clock),
             );
-        if edit.custom {
+        if repeat == "custom" {
             let mut days = row().gap(px(4.));
             for day in 1..=7u8 {
                 let selected = edit.days.contains(&day);
@@ -715,20 +1326,25 @@ impl Cala {
             .map(|at| in_zone(at, &edit.zone))
             .unwrap_or_else(|| "—".into());
         col()
-            .gap(px(20.))
+            .gap(px(12.))
             .child(strong(tr(key), 17., c.text).line_height(px(24.)))
             .child(col().child(cap("botName")).child(field(&edit.name)))
-            .child(col().child(cap("project")).child(select(self.bot_choice(
-                Filter::Schedule,
-                self.bot_projects("allProjects"),
-                &edit.project,
-                cx,
-            ))))
+            .child(target)
             .child(timing)
+            .child(
+                row()
+                    .gap(px(10.))
+                    .h(px(22.))
+                    .child(icon("calendar-clock", 16., c.sub))
+                    .child(label(format!("{} · {}", tr("botNext"), when), 13., c.sub)),
+            )
+            .when(!s.preview_error.is_empty(), |v| {
+                v.child(label(s.preview_error.clone(), 13., c.red))
+            })
             .child(
                 col().child(cap("botPrompt")).child(
                     col()
-                        .min_h(px(156.))
+                        .min_h(px(100.))
                         .rounded(px(10.))
                         .bg(c.card)
                         .border_1()
@@ -742,16 +1358,6 @@ impl Cala {
             )
             .child(
                 row()
-                    .gap(px(10.))
-                    .h(px(39.))
-                    .child(icon("calendar-clock", 16., c.sub))
-                    .child(label(format!("{} · {}", tr("botNext"), when), 13., c.sub)),
-            )
-            .when(!s.preview_error.is_empty(), |v| {
-                v.child(label(s.preview_error.clone(), 13., c.red))
-            })
-            .child(
-                row()
                     .gap(px(12.))
                     .child(
                         bot_button(
@@ -761,7 +1367,7 @@ impl Cala {
                             false,
                             c,
                             cx,
-                            Self::previous_bot,
+                            Self::schedule_back,
                         )
                         .flex_1(),
                     )
@@ -769,7 +1375,11 @@ impl Cala {
                         bot_button(
                             "save-plan",
                             if s.pending { "loader-circle" } else { "" },
-                            "save",
+                            if !self.assistant.error.is_empty() {
+                                "retry"
+                            } else {
+                                "save"
+                            },
                             true,
                             c,
                             cx,
@@ -788,6 +1398,12 @@ impl Cala {
 
 pub(super) fn state(a: &Cala, out: &mut Value, cx: &App) {
     let s = &a.assistant.schedules;
+    out["schedule_open"] = a.schedule_open().into();
+    out["schedule_scope"] = json!(s.scope.as_ref().map(|scope| &scope.id));
+    out["schedule_rule"] = json!(s.editing.as_ref().map(|edit| &edit.repeat));
+    out["schedule_follow"] = json!(s.editing.as_ref().map(|edit| edit.follow));
+    out["schedule_count"] = a.results("plans").len().into();
+    out["schedule_preview_error"] = (!s.preview_error.is_empty()).into();
     out["bot_edit"] = s.editing.is_some().into();
     out["bot_next"] = s.next.is_some().into();
     out["bot_valid"] = a.plan_request(cx).is_some().into();
@@ -797,6 +1413,7 @@ pub(super) fn state(a: &Cala, out: &mut Value, cx: &App) {
 }
 impl Schedules {
     pub fn leave(&mut self) {
+        self.clock = None;
         self.generation += 1;
         self.removing = false;
         self.editing = None;
@@ -819,5 +1436,88 @@ mod tests {
         assert!(in_zone(before + 3600000, zone).ends_with("03:30"));
         assert_eq!(preset(&[1, 3, 5]), "custom");
         assert_eq!(preset(&[1, 2, 3, 4, 5]), "work");
+    }
+    #[test]
+    fn rules_have_exclusive_wire_shapes() {
+        assert_eq!(timing("every", " 15 ", &[]), Some(json!({"every":15})));
+        for invalid in ["", "0", "-5", "1.5"] {
+            assert!(timing("every", invalid, &[]).is_none())
+        }
+        assert_eq!(
+            timing("cron", " 0 9,18 * * MON-FRI ", &[1]),
+            Some(json!({"cron":"0 9,18 * * MON-FRI"}))
+        );
+        assert_eq!(
+            timing("at", "2030-05-02 10:30", &[]),
+            Some(json!({"at":"2030-05-02T10:30"}))
+        );
+        assert_eq!(
+            timing("weekends", "09:00", &[6, 7]),
+            Some(json!({"time":"09:00","days":[6,7]}))
+        );
+        assert_eq!(preset(&[6, 7]), "weekends");
+        assert!(timing("custom", "09:00", &[]).is_none());
+    }
+    #[test]
+    fn only_scheduled_turns_force_queue() {
+        assert!(Cala::scheduled_turn(
+            &json!({"session":{"active_schedule":"s","active_turn_id":"t"}})
+        ));
+        assert!(!Cala::scheduled_turn(
+            &json!({"session":{"active_turn_id":"t"}})
+        ));
+        assert!(!Cala::scheduled_turn(
+            &json!({"session":{"active_schedule":null}})
+        ));
+    }
+    #[test]
+    fn archived_and_active_states_take_priority_over_pause() {
+        assert_eq!(
+            status(&json!({"archived":true,"enabled":false})),
+            Some(tr("scheduleArchive"))
+        );
+        assert_eq!(
+            status(&json!({"busy":true,"enabled":false})),
+            Some(tr("botWorking"))
+        );
+        assert_eq!(
+            status(&json!({"enabled":true,"blockedReason":"approval","deferred":true})),
+            Some(format!(
+                "{} · {}",
+                tr("needsApproval"),
+                tr("scheduleDeferred")
+            ))
+        );
+        assert_eq!(status(&json!({"enabled":true})), None);
+    }
+    #[test]
+    fn schedule_dates_use_the_execution_day_and_locale() {
+        let when = "2026-02-01T00:30Z"
+            .parse::<Timestamp>()
+            .unwrap()
+            .to_zoned(TimeZone::get("America/New_York").unwrap());
+        for (locale, expected) in [
+            ("zh-CN", "1月31日"),
+            ("zh-TW", "1月31日"),
+            ("ja", "1月31日"),
+            ("ko", "1월 31일"),
+            ("en", "Jan 31"),
+            ("es", "31 ene"),
+            ("fr", "31 janv."),
+        ] {
+            assert_eq!(schedule_day(&when, locale), expected);
+        }
+    }
+    #[test]
+    fn history_keeps_original_host_and_event_after_detaching() {
+        let plan = json!({"space":"other","task":null,"topic":null});
+        let task = qualified("workstation", "task");
+        let topic = qualified("workstation", "topic");
+        let run = json!({"task":task,"topic":topic,"start":77});
+        let target = ScheduleTarget::new(&plan, &run);
+        assert_eq!(target.task, task);
+        assert_eq!(target.topic, topic);
+        assert_eq!(target.space, "other");
+        assert_eq!(target.start, 77);
     }
 }

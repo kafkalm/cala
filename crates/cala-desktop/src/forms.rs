@@ -45,6 +45,7 @@ pub(crate) enum Pick {
     RaceInfo,
     Provider,
     Speed,
+    WindowSize,
     ApiSource,
     ApiProtocol,
     Effort(String),
@@ -97,6 +98,9 @@ pub struct Form {
     submenu_timer: Option<std::time::Instant>,
     commander_pending: bool,
     receipt: Option<creation::Receipt>,
+    discussion: creation::Discussion,
+    discussion_scroll: ScrollHandle,
+    drafting: Option<String>,
     setup: navigation::ProjectSetup,
     collab: bool,
     race: bool,
@@ -144,6 +148,19 @@ impl Form {
             }
         }
         v
+    }
+    pub(crate) fn topic_choice(project: &Value) -> Value {
+        let inherited = &project["agent_default"];
+        if !inherited.is_object() {
+            return Self::project_choice(project);
+        }
+        let mut choice = json!({"agent":first(project.s("default_agent"),"codex")});
+        for key in ["provider_id", "model", "reasoning_effort", "service_tier"] {
+            if let Some(value) = inherited[key].as_str() {
+                choice[key] = json!(value);
+            }
+        }
+        choice
     }
     fn heading(&self) -> String {
         tr(match self.kind {
@@ -443,7 +460,13 @@ impl Cala {
         let project = self.board.project(id);
         self.form.host = project.s("hostId").into();
         self.form.branch.clear();
-        self.form.choices = vec![Form::project_choice(project); 2];
+        self.form.discussion = Default::default();
+        let initial = if matches!(self.form.kind, Kind::Topic | Kind::Task) {
+            Form::topic_choice(project)
+        } else {
+            Form::project_choice(project)
+        };
+        self.form.choices = vec![initial; 2];
         self.form.staged = Default::default();
         self.form.prompts.clear();
         self.queries.remove("branches");
@@ -482,7 +505,8 @@ impl Form {
                 !self.project.is_empty()
                     && self.files.missing().is_empty()
                     && !(self.collab && self.commander_pending)
-                    && (!self.prompt(cx).trim().is_empty()
+                    && (!self.files.paths().is_empty()
+                        || !self.prompt(cx).trim().is_empty()
                         || (self.race
                             && !self.fork.is_empty()
                             && self.prompts.len() >= 2
@@ -637,6 +661,8 @@ impl Cala {
             && matches!(self.form.kind, Kind::Topic | Kind::Task)
         {
             "uploading"
+        } else if self.form.drafting.is_some() {
+            "criteriaThinking"
         } else if self.form.race {
             "startingRace"
         } else if text == "save" {
@@ -847,6 +873,9 @@ impl Cala {
             })
     }
     pub(crate) fn form_view(&self, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
+        if let Some(page) = self.criteria_page(w, cx) {
+            return page;
+        }
         let c = self.colors;
         let f = &self.form;
         if matches!(
@@ -864,7 +893,7 @@ impl Cala {
             self.form_fields(cx)
         };
         let caption = match f.kind {
-            _ if f.race => "startRace",
+            _ if f.race => f.criteria_caption(),
             Kind::Rename | Kind::EditProject | Kind::Session | Kind::BotAgent => "save",
             Kind::Provider => "add",
             _ => "create",

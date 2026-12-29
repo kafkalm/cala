@@ -160,15 +160,7 @@ impl Cala {
                     .anchor(Anchor::TopRight)
                     .offset(point(px(0.), px(5.)))
                     .snap_to_window_with_margin(px(8.))
-                    .child(
-                        popup("radar-hint", 276., c).p(px(14.)).child(
-                            div()
-                                .text_size(px(13.))
-                                .line_height(px(19.))
-                                .text_color(c.text)
-                                .child(tr("autoStartTopicsHint")),
-                        ),
-                    ),
+                    .child(self.radar_popover(cx)),
             ),
             Panel::ExtensionFilters => shade.child(
                 anchored()
@@ -219,6 +211,8 @@ impl Cala {
                     .snap_to_window_with_margin(px(10.))
                     .child(self.route_view(&id, cx)),
             ),
+            Panel::ProjectHistory => modal(shade).child(self.project_history_dialog(cx)),
+            Panel::SessionDelete => modal(shade).child(self.session_delete_dialog(cx)),
             Panel::Form if self.form.kind.picker_only() => {
                 shade.when_some(self.picker_layer(w, cx), |v, layer| v.child(layer))
             }
@@ -303,27 +297,6 @@ impl Cala {
                                 .child(control("keep", tr("keepEditing"), c.text, false))
                                 .child(control("discard", tr("discardEdits"), c.red, true)),
                         ),
-                )
-            }
-            Panel::FilePath(path) => {
-                let x = self.popup.anchor.x.min(w.viewport_size().width - px(190.));
-                let y = self.popup.anchor.y.min(w.viewport_size().height - px(62.));
-                shade.child(
-                    popup("path-actions", 184., c)
-                        .absolute()
-                        .left(x)
-                        .top(y)
-                        .child(menu_item(
-                            "copy-full",
-                            "copy",
-                            tr("copyFullPath"),
-                            c,
-                            cx,
-                            move |a, w, cx| {
-                                copy_string(path.clone(), cx);
-                                a.dismiss(w, cx)
-                            },
-                        )),
                 )
             }
             Panel::Directory(_) => modal(shade).child(self.directory_view(w, cx)),

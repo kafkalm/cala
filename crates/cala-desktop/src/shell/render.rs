@@ -125,6 +125,7 @@ impl Render for Cala {
         if let Some(ch) = &mut self.chat {
             ch.sync_parent(&self.board, comparing)
         }
+        self.sync_session_rail(w, cx);
         self.update_surfaces(cx);
         let owner = cx.weak_entity();
         let mut screen = row()
@@ -181,10 +182,18 @@ impl Render for Cala {
                     cx.notify();
                     return;
                 }
-                if a.bot && a.bot_choice_key(k, w, cx) {
+                if (a.bot || a.schedule_open()) && a.bot_choice_key(k, w, cx) {
                     w.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
+                    return;
+                }
+                if a.schedule_open() {
+                    if k.key == "escape" {
+                        a.schedule_back(w, cx);
+                        w.prevent_default();
+                        cx.stop_propagation();
+                    }
                     return;
                 }
                 if a.stat_key(k, w, cx) {
@@ -199,7 +208,9 @@ impl Render for Cala {
                     return;
                 }
                 if k.key == "escape"
-                    && (a.cancel_tree_edit(w, cx) || a.clear_explorer_search(w, cx))
+                    && (a.cancel_tree_edit(w, cx)
+                        || a.clear_explorer_search(w, cx)
+                        || a.clear_rail_search(w, cx))
                 {
                     w.prevent_default();
                     cx.stop_propagation();
@@ -278,6 +289,7 @@ impl Render for Cala {
                 self.bot_view(w, cx)
             } else {
                 match self.page {
+                    Page::Board if self.empty_topic_visible() => self.empty_topic_view(cx),
                     Page::Board
                         if self.session_motion.is_none()
                             && self.main_chat().is_some_and(|ch| ch.full) =>
@@ -314,6 +326,9 @@ impl Render for Cala {
                 stage = stage.child(self.chat_layer.clone())
             }
             if !full_bot {
+                if self.session_rail_width() > 0. {
+                    stage = stage.child(self.session_rail(w, cx))
+                }
                 stage = stage.children(self.host_notice())
             }
             let content = col().flex_1().h_full().child(self.toolbar(w, cx)).child(
@@ -360,7 +375,10 @@ impl Render for Cala {
         if let Some(help) = self.mesh_help(w, cx) {
             screen = screen.child(help);
         }
-        if self.bot
+        if let Some(layer) = self.schedule_layer(w, cx) {
+            screen = screen.child(layer)
+        }
+        if (self.bot || self.schedule_open())
             && let Some(menu) = self.bot_choice_layer(cx)
         {
             screen = screen.child(menu)
@@ -417,7 +435,7 @@ impl Render for Cala {
                         if e.pressed_button == Some(MouseButton::Left) {
                             a.drag_layout(e.position, w, cx)
                         } else {
-                            a.resize = None;
+                            a.finish_layout_drag();
                             cx.notify()
                         }
                     }))
@@ -425,7 +443,7 @@ impl Render for Cala {
                         MouseButton::Left,
                         cx.listener(|a, e: &MouseUpEvent, w, cx| {
                             a.drag_layout(e.position, w, cx);
-                            a.resize = None;
+                            a.finish_layout_drag();
                             cx.notify()
                         }),
                     ),

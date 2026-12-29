@@ -16,6 +16,7 @@ struct Disclosure {
     fade: TransitionState<f32>,
     arrow: TransitionState<f32>,
     measured: Cell<Pixels>,
+    unread: TransitionState<f32>,
 }
 impl Disclosure {
     fn sample(&self, collapsed: bool, w: &mut Window, cx: &mut App) -> (f32, f32, f32) {
@@ -84,36 +85,109 @@ pub(crate) fn task_style(t: &Value, c: Colors) -> (&'static str, String, Hsla) {
         _ => ("diamond", tr("boardNeedsYou"), c.attention),
     }
 }
-fn agent_chip(t: &Value, c: Colors, max_width: f32) -> Div {
-    let agent = t["session"].s("agent");
-    let model = first(
-        t["session"]["effective_config"].s("model"),
-        t["session"].s("model"),
-    );
-    let agent_label = if model.is_empty() || model == "default" {
-        agent_name(agent)
+pub(crate) fn config(t: &Value) -> &Value {
+    let session = &t["session"];
+    if session["effective_config"].is_object() {
+        &session["effective_config"]
     } else {
-        model
+        session
+    }
+}
+
+pub(crate) fn effort_label(cfg: &Value) -> String {
+    let mut label = String::new();
+    if !cfg.s("reasoning_effort").is_empty() {
+        label = forms::effort(cfg.s("reasoning_effort"));
+    }
+    let tier = cfg.s("service_tier");
+    if !matches!(tier, "" | "default") {
+        if !label.is_empty() {
+            label.push(' ')
+        }
+        label.push_str(&speed_label(tier));
+    }
+    label
+}
+
+pub(crate) fn model_effort(t: &Value) -> String {
+    config_model_effort(config(t))
+}
+fn config_model_effort(cfg: &Value) -> String {
+    let effort = effort_label(cfg);
+    match cfg.s("model") {
+        "" | "default" => effort,
+        model if effort.is_empty() => model.into(),
+        model => format!("{model} {effort}"),
+    }
+}
+
+fn agent_chip(t: &Value, c: Colors, max_width: f32) -> Div {
+    let cfg = config(t);
+    let agent = first(cfg.s("agent"), t["session"].s("agent"));
+    let effort = effort_label(cfg);
+    let model = match cfg.s("model") {
+        "" | "default" => agent_name(agent),
+        model => model,
     };
     row()
         .gap(px(4.))
+        .min_w_0()
         .max_w(relative(max_width))
         .child(icon(agent_icon(agent), 14., c.sub))
-        .child(label(agent_label.to_owned(), 11., c.sub))
+        .child(label(model.to_owned(), 11., c.sub).min_w_0())
+        .when(!effort.is_empty(), |v| {
+            v.child(label(effort, 11., c.muted).flex_none())
+        })
 }
 
 pub(crate) fn agent_info(t: &Value) -> String {
-    let sess = &t["session"];
-    let cfg = &sess["effective_config"];
-    let mut out = agent_name(first(cfg.s("agent"), sess.s("agent"))).to_string();
-    let effort = forms::effort(first(cfg.s("reasoning_effort"), sess.s("reasoning_effort")));
-    if !effort.is_empty() {
-        out.push_str(" · ");
-        out.push_str(&effort)
-    }
-    out
+    config_info(config(t), t["session"].s("agent"))
 }
+pub(crate) fn config_info(cfg: &Value, fallback: &str) -> String {
+    let name = agent_name(first(cfg.s("agent"), fallback));
+    let model = config_model_effort(cfg);
+    if model.is_empty() {
+        name.into()
+    } else {
+        format!("{name} · {model}")
+    }
+}
+
+fn unread_color(c: Colors) -> Hsla {
+    rgb(if c.dark { 0x4c95ff } else { 0x2574f4 }).into()
+}
+fn glow(color: Hsla, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        inset: false,
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+    }
+}
+
 impl Cala {
+    pub(crate) fn open_topic_fullscreen(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        let Some(t) = self.board.topic_session(self.board.topic(id)) else {
+            self.open_empty_topic(id, w, cx);
+            return;
+        };
+        let target = t.s("id").to_owned();
+        let request = t["attention"]
+            .get("request_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if matches!(
+            status(t),
+            "waiting_for_approval" | "needs_input" | "failed" | "interrupted"
+        ) {
+            self.prefs.reading.remove(&target);
+        }
+        self.open_race_chat(&target, w, cx);
+        if let Some(chat) = &mut self.chat {
+            chat.target_request = request;
+        }
+    }
     pub(crate) fn card(
         &self,
         topic: &Value,
@@ -137,10 +211,24 @@ impl Cala {
             .read(cx)
             .clone();
         let (fraction, opacity, turn) = motion.sample(collapsed, w, cx);
+        let done = lane(topic) == 2;
+        let accent = unread_color(c);
+        let beacon = (done || collapsed) && tasks.iter().any(|t| unread(t));
+        let highlight = motion
+            .unread
+            .sample(
+                if beacon { 1. } else { 0. },
+                Transition::new(Duration::from_millis(180)).easing(Easing::Ease),
+                w,
+                cx,
+            )
+            .value;
+        let btn_full = id.to_string();
         let btn_add = id.to_string();
         let btn_menu = id.to_string();
         let context = id.to_string();
         let key = id.to_string();
+        let schedules = tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
         let controls = row()
             .flex_none()
             .gap(px(2.))
@@ -162,6 +250,17 @@ impl Cala {
                         .child(label(format!(" {progress}"), 12., c.sub)),
                 )
             })
+            .child(
+                tool_sized(
+                    "topic-fullscreen",
+                    "maximize-2",
+                    14.,
+                    c,
+                    cx,
+                    move |a, w, cx| a.open_topic_fullscreen(&btn_full, w, cx),
+                )
+                .tool_label(tr("openTopicFullscreen")),
+            )
             .child(
                 tool("add-task", "plus", c, cx, move |a, w, cx| {
                     a.add_task(&btn_add, w, cx)
@@ -216,9 +315,6 @@ impl Cala {
                 .child(icon("chevron-down", 14., c.sub).with_transformation(
                     Transformation::rotate(radians((turn - 1.) * std::f32::consts::FRAC_PI_2)),
                 ))
-                .when(tasks.iter().any(|t| unread(t)), |v| {
-                    v.child(div().size(px(6.)).flex_none().rounded_full().bg(c.work))
-                })
                 .child(
                     selectable_label("heading-title", title(topic).to_owned(), 15., c.text)
                         .min_w_0()
@@ -234,8 +330,32 @@ impl Cala {
                                 gpui_component::tooltip::Tooltip::new(title.clone()).build(w, cx)
                             }
                         }),
-                );
+                )
+                .when(done || collapsed || highlight > 0., |v| {
+                    v.child(
+                        div()
+                            .id("unread")
+                            .when(beacon, |v| {
+                                v.role(gpui::Role::Label).aria_label(tr("unread"))
+                            })
+                            .size(px(8.))
+                            .rounded_full()
+                            .flex_none()
+                            .bg(accent)
+                            .opacity(highlight)
+                            .shadow(vec![glow(
+                                accent.opacity(if c.dark { 0.24 } else { 0.18 }),
+                                0.,
+                                3.5,
+                            )]),
+                    )
+                });
         if all {
+            if schedules > 0 {
+                title_row = title_row
+                    .child(spacer())
+                    .child(self.schedule_button(id, true, schedules, cx));
+            }
             head = head.child(
                 row()
                     .h(px(28.))
@@ -269,6 +389,13 @@ impl Cala {
                     .child(spacer())
                     .child(controls),
             )
+        } else if schedules > 0 {
+            head = head.child(
+                row()
+                    .child(self.schedule_button(id, true, schedules, cx))
+                    .child(spacer())
+                    .child(controls),
+            );
         } else {
             title_row = title_row.child(spacer()).child(controls)
         }
@@ -276,26 +403,61 @@ impl Cala {
             .id(id.to_owned())
             .w_full()
             .rounded(px(12.))
-            .bg(c.card)
+            .bg(if done && c.dark {
+                c.bg.blend(c.card.opacity(0.58 + highlight * 0.42))
+            } else if done {
+                c.card.opacity(0.58 + highlight * 0.42)
+            } else {
+                c.card
+            })
             .border_1()
             .border_color(if heading.contains_focused(w, cx) {
                 c.seam
             } else if c.dark {
-                gpui::white().opacity(0.04)
+                gpui::white().opacity(if done { 0.03 } else { 0.04 })
+            } else if done {
+                c.seam.opacity(0.52)
             } else {
                 c.line
             })
-            .shadow(vec![BoxShadow {
-                inset: false,
-                color: if c.dark {
-                    gpui::black().opacity(0.14)
+            .when(highlight > 0., |v| {
+                let stroke = if heading.contains_focused(w, cx) {
+                    0.55
+                } else if c.dark {
+                    0.42
                 } else {
-                    Hsla::from(rgb(0x1b2a38)).opacity(0.05)
-                },
-                offset: point(px(0.), px(1.)),
-                blur_radius: px(if c.dark { 2. } else { 3. }),
-                spread_radius: px(0.),
-            }])
+                    0.36
+                };
+                v.bg(c
+                    .card
+                    .blend(accent.opacity(highlight * if c.dark { 0.05 } else { 0.025 })))
+                    .border_color(accent.opacity(stroke * highlight))
+                    .shadow(vec![
+                        glow(
+                            accent.opacity(highlight * if c.dark { 0.14 } else { 0.10 }),
+                            0.,
+                            1.,
+                        ),
+                        glow(
+                            accent.opacity(highlight * if c.dark { 0.22 } else { 0.16 }),
+                            7.,
+                            0.,
+                        ),
+                    ])
+            })
+            .when(!done && highlight == 0., |v| {
+                v.shadow(vec![BoxShadow {
+                    inset: false,
+                    color: if c.dark {
+                        gpui::black().opacity(0.14)
+                    } else {
+                        Hsla::from(rgb(0x1b2a38)).opacity(0.05)
+                    },
+                    offset: point(px(0.), px(1.)),
+                    blur_radius: px(if c.dark { 2. } else { 3. }),
+                    spread_radius: px(0.),
+                }])
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |a, e: &MouseDownEvent, w, cx| {
@@ -352,7 +514,7 @@ impl Cala {
                 }),
         )
     }
-    fn toggle_expanded(&mut self, id: &str, topic: &str) {
+    pub(crate) fn toggle_expanded(&mut self, id: &str, topic: &str) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id.into());
         }
@@ -363,8 +525,7 @@ impl Cala {
         &self,
         t: &Value,
         display: TaskLabel,
-        done: usize,
-        count: usize,
+        team: bool,
         preview_line: Pixels,
         cx: &Cx,
     ) -> Stateful<Div> {
@@ -421,19 +582,19 @@ impl Cala {
         let (sym, color) = attention
             .as_ref()
             .map_or((sym, color), |a| (a.icon, a.color(c)));
-        let (tid, topic, menu) = (id.to_owned(), t.s("topic_id").to_owned(), id.to_owned());
-        let open = self.expanded.contains(id);
+        let menu = id.to_owned();
         let topic_row = self.board.topic(t.s("topic_id"));
-        let order = &self.board.project(topic_row.s("project_id"))["card_extensions"];
-        let show_agent = display == TaskLabel::Adopted
-            || !order.is_array()
-            || order.items().iter().any(|s| s == "agent");
-        let mut main = row()
+        let order = extensions::order(self.board.project(topic_row.s("project_id")));
+        let show_agent = display == TaskLabel::Adopted || order.contains(&"agent");
+        let multi = self.board.tasks(t.s("topic_id")).nth(1).is_some();
+        let unseen = unread(t);
+        let accent = unread_color(c);
+        let main = row()
             .w_full()
             .gap(px(8.))
             .h(px(if named { 16. } else { 14. }))
             .child(icon(
-                if attention.is_none() && (count > 0 || t.yes("orchestrate")) {
+                if attention.is_none() && team {
                     "users-round"
                 } else {
                     sym
@@ -441,9 +602,6 @@ impl Cala {
                 14.,
                 color,
             ))
-            .when(unread(t) && display == TaskLabel::Title, |v| {
-                v.child(div().size(px(6.)).rounded_full().bg(c.work))
-            })
             .child(
                 label(
                     if display == TaskLabel::Title {
@@ -454,34 +612,27 @@ impl Cala {
                     if named { 13. } else { 12. },
                     if named { c.text } else { color },
                 )
-                .font_weight(FontWeight::MEDIUM)
-                .flex_1(),
+                .font_weight(if named && unseen {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .min_w_0(),
             )
-            .when(show_agent, |v| {
-                v.child(agent_chip(t, c, if count > 0 { 0.24 } else { 0.4 }))
-            });
-        if count > 0 {
-            main = main.child(
-                action("toggle", cx, move |a, _, _| a.toggle_expanded(&tid, &topic))
-                    .gap(px(4.))
-                    .px(px(5.))
-                    .mr(px(8.))
-                    .h(px(32.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .hover(move |v| v.bg(c.selected))
-                    .child(label(format!("{done}/{count}"), 12., c.sub))
-                    .child(icon(
-                        if open {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        },
-                        13.,
-                        c.sub,
-                    )),
-            )
-        }
+            .when(unseen && multi, |v| {
+                v.child(
+                    div()
+                        .id("unread-task")
+                        .role(gpui::Role::Label)
+                        .aria_label(tr("unread"))
+                        .size(px(6.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(accent),
+                )
+            })
+            .child(spacer())
+            .when(show_agent, |v| v.child(agent_chip(t, c, 0.46)));
         let running = status(t) == "running" && !c.dark;
         self.task_context(
             card.aria_label(row_label)
@@ -490,7 +641,11 @@ impl Cala {
                 .min_h(px(if named { 34. } else { 36. }))
                 .py(px(7.))
                 .px(px(9.))
-                .bg(if let Some(a) = &attention {
+                .relative()
+                .bg(if unseen {
+                    c.card
+                        .blend(accent.opacity(if c.dark { 0.10 } else { 0.06 }))
+                } else if let Some(a) = &attention {
                     color.opacity(if a.issue { 0.06 } else { 0.09 })
                 } else if running {
                     color.opacity(0.055)
@@ -500,12 +655,32 @@ impl Cala {
                     transparent_black()
                 })
                 .border_1()
-                .border_color(if running {
+                .border_color(if unseen {
+                    accent.opacity(if c.dark { 0.26 } else { 0.22 })
+                } else if running {
                     color.opacity(0.16)
                 } else {
                     transparent_black()
                 })
-                .hover(move |s| s.bg(c.selected))
+                .hover(move |s| {
+                    s.bg(if unseen {
+                        c.card
+                            .blend(accent.opacity(if c.dark { 0.14 } else { 0.09 }))
+                    } else {
+                        c.selected
+                    })
+                })
+                .when(unseen && named, |v| {
+                    v.overflow_hidden().child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(px(2.5))
+                            .bg(accent),
+                    )
+                })
                 .child(
                     main.child(
                         trigger("more", cx, move |a, w, cx| {
@@ -524,15 +699,9 @@ impl Cala {
                         .rounded(px(7.))
                         .mt(px(-5.))
                         .mb(px(-6.))
-                        .mr(px(if count > 0 {
-                            5.
-                        } else if named {
-                            4.
-                        } else {
-                            -4.
-                        }))
+                        .mr(px(if named { 4. } else { -4. }))
                         .relative()
-                        .bottom(px(if count > 0 { 2. } else { 1. }))
+                        .bottom(px(1.))
                         .ml(px(if named { -7. } else { -2. }))
                         .hover(move |s| s.bg(c.selected))
                         .child(icon("ellipsis", 16., c.sub)),
@@ -555,7 +724,12 @@ impl Cala {
                                 preview_line,
                             )
                         }),
-                ),
+                )
+                .when(multi && named, |v| {
+                    v.children(
+                        extensions::task_metrics(t, &order, c).map(|m| m.pl(px(22.)).mt(px(2.))),
+                    )
+                }),
             t,
             cx,
         )
@@ -671,6 +845,7 @@ impl Cala {
                     c.info,
                 )),
         );
+        let header = header.children(self.race_check_summary(race, &round, cx));
         let mut body = col().gap(px(6.));
         if expanded {
             let project = self.board.project(topic.s("project_id"));
@@ -680,13 +855,7 @@ impl Cala {
                 let t = group.root;
                 let id = t.s("id").to_string();
                 let menu = id.clone();
-                let agent = &t["session"];
-                let model = first(agent["effective_config"].s("model"), agent.s("model"));
-                let mut name = agent_name(agent.s("agent")).to_string();
-                if !model.is_empty() && model != "default" {
-                    name.push_str(" · ");
-                    name.push_str(model)
-                }
+                let name = agent_info(t);
                 let forked = !t.s("fork_from").is_empty();
                 let heading = if forked {
                     directory::session_heading(t, topic, Some(i))
@@ -855,8 +1024,7 @@ impl Cala {
                     entries = entries.child(col().pl(px(16.)).child(self.task_row(
                         child,
                         TaskLabel::Title,
-                        0,
-                        0,
+                        false,
                         px(17.4),
                         cx,
                     )));
@@ -935,7 +1103,13 @@ impl Cala {
         }
         if round.decided {
             return header.child(fold.panel(body.children(round.continuation.map(|i| {
-                self.task_row(round.groups[i].root, TaskLabel::Adopted, 0, 0, px(17.4), cx)
+                self.task_row(
+                    round.groups[i].root,
+                    TaskLabel::Adopted,
+                    false,
+                    px(17.4),
+                    cx,
+                )
             }))));
         }
         let alert = round

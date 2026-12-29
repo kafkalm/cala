@@ -573,6 +573,27 @@ impl Cala {
             || agent["operation"].s("status") == "running"
         {
             info = info.child(label(tr("updating"), 12., c.sub))
+        } else if version.is_null() {
+            info = info.child(label(tr("checking"), 12., c.sub))
+        } else if software::version_failed(version) {
+            let key = id.to_owned();
+            info = info.child(
+                action("retry-version", cx, move |a, w, cx| {
+                    a.check_version(&key, true, w, cx)
+                })
+                .aria_label(format!(
+                    "{} · {}",
+                    tr("retryCheck"),
+                    first(agent.s("name"), agent_name(id))
+                ))
+                .px(px(8.))
+                .h_full()
+                .rounded(px(5.))
+                .hover(move |v| v.bg(c.selected))
+                .child(strong(tr("retryCheck"), 12., c.accent)),
+            );
+        } else if has_update && agent.s("update_command").is_empty() {
+            info = info.child(label(tr("systemManaged"), 12., c.sub))
         } else if has_update {
             let id = id.to_owned();
             info = info.child(
@@ -677,7 +698,13 @@ impl Cala {
             installed = installed.child(self.installed_entry(agent, width, cx));
             found = true;
         }
-        if !found {
+        if !data.s("error").is_empty() && !self.preferences.software.loading {
+            installed = installed.child(
+                label(data.s("error").to_string(), 13., c.red)
+                    .whitespace_normal()
+                    .p(px(20.)),
+            );
+        } else if !found {
             installed = installed.child(
                 label(
                     tr(if self.preferences.software.loading {

@@ -278,10 +278,15 @@ impl Cala {
                 }
             } else if let Some(p) = part {
                 if p.failed {
+                    let recheck_installation = !agent.s("error").is_empty();
                     return area.child(
                         button("check", tr("retryCheck"), false, c, cx, move |a, w, cx| {
                             if !running {
-                                a.check_version(&name, true, w, cx)
+                                if recheck_installation {
+                                    a.load_installed(true, w, cx)
+                                } else {
+                                    a.check_version(&name, true, w, cx)
+                                }
                             }
                         })
                         .when(compact, |v| v.p_0().border_0().h(px(22.))),

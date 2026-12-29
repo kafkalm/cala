@@ -1,9 +1,12 @@
 use super::*;
+mod deletion;
+pub(super) use deletion::SessionDelete;
 
 #[derive(Clone)]
 enum Command {
     Reminder(Value),
     Fork,
+    Delete,
     Changes(String),
     Git(String),
 }
@@ -89,7 +92,7 @@ impl Scope {
             }
             add(
                 "git-fork",
-                "Fork".into(),
+                tr("forkSession"),
                 Command::Fork,
                 online
                     && receiver.s("status") == "completed"
@@ -116,18 +119,22 @@ impl Scope {
             let local = git.yes("local");
             let branch = tr("gitDefaultBranch");
             let branch = first(git.s("target"), &branch);
-            let mut command = |icon, key| {
+            let mut command = |icon, key, merge| {
                 let label = tr(key).replace("{branch}", branch);
                 let scope = tr(if whole {
                     "gitTopicScope"
                 } else {
                     "gitSessionScope"
                 });
-                let prompt = format!("{scope}\n{label}");
+                let mut prompt = format!("{scope}\n{label}");
+                if whole && merge {
+                    prompt.push('\n');
+                    prompt.push_str(&tr("gitTopicIntegration"));
+                }
                 add(icon, label, Command::Git(prompt), online)
             };
             if dirty {
-                command("git-commit-horizontal", "gitCommit")
+                command("git-commit-horizontal", "gitCommit", false)
             }
             if !local {
                 command(
@@ -137,6 +144,7 @@ impl Scope {
                     } else {
                         "gitPushBranch"
                     },
+                    false,
                 )
             }
             command(
@@ -148,7 +156,11 @@ impl Scope {
                 } else {
                     "gitPushTarget"
                 },
+                true,
             );
+        }
+        if !whole && deletion::scope(b, receiver).is_some() {
+            add("trash", tr("deleteSession"), Command::Delete, true);
         }
         Self {
             task,
@@ -265,6 +277,7 @@ impl Cala {
         }
         match command {
             Command::Reminder(change) => self.task_action(task, "reply-review", change, w, cx),
+            Command::Delete => self.begin_session_delete(task, w, cx),
             Command::Fork => {
                 let topic = self.board.task(task).s("topic_id").to_owned();
                 self.fork_task(&topic, task, w, cx)
@@ -341,7 +354,9 @@ impl Cala {
             });
         let mut rules = false;
         for (i, item) in s.items.into_iter().enumerate() {
-            if !rules && matches!(item.command, Command::Git(_)) {
+            let destructive = matches!(item.command, Command::Delete);
+            let tint = if destructive { c.red } else { c.text };
+            if destructive || !rules && matches!(item.command, Command::Git(_)) {
                 rules = true;
                 v = v.child(separator(c).w_auto().mx(px(6.)).my(px(4.)))
             }
@@ -363,8 +378,8 @@ impl Cala {
                 .when(!enabled, |v| {
                     v.tab_stop(false).opacity(0.5).cursor_default()
                 })
-                .child(icon(item.icon, 15., c.text))
-                .child(label(item.label, 12., c.text)),
+                .child(icon(item.icon, 15., tint))
+                .child(label(item.label, 12., tint)),
             )
         }
         if !self.error.is_empty() {
@@ -402,6 +417,58 @@ mod tests {
             Some(json!({"review":"i","dismissed":true}))
         );
     }
+    #[test]
+    fn integration_guidance_is_only_sent_for_whole_topic_target_actions() {
+        for (state, local, target) in [
+            ("dirty", false, "gitCommitTarget"),
+            ("unpushed", false, "gitPushTarget"),
+            ("dirty", true, "gitMergeLocal"),
+        ] {
+            let board = Board::index(json!({
+                "topics":[{"id":"t","git":{"state":state,"local":local,"target":"release/next"}}],
+                "tasks":[{"id":"a","topic_id":"t","status":"completed","worktree":"A"}]
+            }));
+            for (whole, id, scope) in [
+                (true, "t", "gitTopicScope"),
+                (false, "a", "gitSessionScope"),
+            ] {
+                let menu = Scope::new(&board, id, whole);
+                let prompts = menu
+                    .items
+                    .iter()
+                    .filter_map(|item| match &item.command {
+                        Command::Git(prompt) => Some(prompt.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                let line = |key| {
+                    format!(
+                        "{}\n{}",
+                        tr(scope),
+                        tr(key).replace("{branch}", "release/next")
+                    )
+                };
+                let mut expected = Vec::new();
+                if state == "dirty" {
+                    expected.push(line("gitCommit"));
+                }
+                if !local {
+                    expected.push(line(if state == "dirty" {
+                        "gitCommitBranch"
+                    } else {
+                        "gitPushBranch"
+                    }));
+                }
+                let mut merge = line(target);
+                if whole {
+                    merge = format!("{merge}\n{}", tr("gitTopicIntegration"));
+                }
+                expected.push(merge);
+                assert_eq!(prompts, expected);
+            }
+        }
+    }
+
     #[test]
     fn pending_work_and_isolated_forks_are_never_the_git_receiver() {
         let b = Board::index(

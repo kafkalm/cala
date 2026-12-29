@@ -26,6 +26,28 @@ impl Queries {
         }
     }
 
+    // Only passive status reads can keep the last verified result. Actions
+    // and other jobs must always run their completion (e.g. clear busy).
+    pub(super) fn verified_status(&self, request: &RequestId) -> bool {
+        let key = request.key.as_str();
+        (matches!(
+            key,
+            "routes"
+                | "agents"
+                | "peers"
+                | "devices"
+                | "providers"
+                | "installed"
+                | "extensions"
+                | "connection-catalog"
+        ) || key.starts_with("accounts-")
+            || key.starts_with("device-info:"))
+            && self
+                .values
+                .get(key)
+                .is_some_and(|value| !value.is_null() && value["error"].is_null())
+    }
+
     /// Consume only the matching result. A late reply must never cancel a newer request.
     pub(crate) fn finish(&mut self, request: RequestId) -> bool {
         if self.pending.get(&request.key) != Some(&request.serial) {
@@ -75,7 +97,25 @@ impl Queries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::core::prelude::v1::test;
     use serde_json::json;
+
+    #[test]
+    fn verified_status_is_bound_to_the_selected_host() {
+        let mut queries = Queries::default();
+        let key = "connection-catalog";
+        queries.insert(key.into(), json!({"feishu":[]}));
+        let refresh = queries.begin(key);
+        assert!(queries.verified_status(&refresh));
+        queries.remove(key);
+        assert!(!queries.verified_status(&refresh));
+        queries.insert(key.into(), json!({"error":"offline"}));
+        let retry = queries.begin(key);
+        assert!(!queries.verified_status(&retry));
+        queries.insert("board-snapshot".into(), json!({}));
+        let board = queries.begin("board-snapshot");
+        assert!(!queries.verified_status(&board));
+    }
 
     #[test]
     fn late_results_cannot_displace_a_new_request_or_an_explicit_write() {

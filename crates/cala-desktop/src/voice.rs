@@ -21,6 +21,7 @@ pub(crate) struct Choice {
 pub(crate) enum Target {
     Test,
     Chat,
+    Discussion,
     Bot,
     Shortcut,
 }
@@ -77,6 +78,12 @@ impl Voice {
     fn stop_playback(&mut self) {
         if let Some(flag) = self.playing.take() {
             flag.store(true, Relaxed)
+        }
+    }
+    pub(crate) fn cancel_discussion(&mut self) {
+        if self.dictating(Target::Discussion) || matches!(self.error, Some((Target::Discussion, _)))
+        {
+            self.cancel();
         }
     }
     pub fn cancel(&mut self) {
@@ -287,6 +294,10 @@ impl Cala {
                     }
                     Target::Bot => self.assistant.draft.clone(),
                     Target::Chat => self.chat.as_ref().map(|s| s.input.clone()),
+                    Target::Discussion if self.panel == Some(Panel::Form) && !self.busy => {
+                        self.discussion_input().cloned()
+                    }
+                    Target::Discussion => None,
                 };
                 if let Some(field) = draft.filter(|_| !text.is_empty()) {
                     field.update(cx, |s, cx| {
@@ -386,7 +397,10 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn voice_down(&mut self, key: &str, w: &mut Window, cx: &mut Cx) {
-        let target = if self.bot_has_focus(w, cx) {
+        let target = if self.panel == Some(Panel::Form) && self.race_discussion_open() && !self.busy
+        {
+            Target::Discussion
+        } else if self.bot_has_focus(w, cx) {
             Target::Bot
         } else if self.chat.is_some() {
             Target::Chat
