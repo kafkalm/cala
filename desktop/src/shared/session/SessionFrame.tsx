@@ -639,7 +639,7 @@ export function useSession(
   const commandPending = (!attachments.length && isContextCommand(draft)) ||
     queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
   const action = waiting ? 'queue' : running ? (commandPending || sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
-  const hasMessage = !!draft.trim();
+  const hasMessage = !!draft.trim() || attachments.length > 0;
   const showStop = pending === 'stop' || ((running || compacting) && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
   const actionLabel =
@@ -1474,7 +1474,7 @@ export function useSession(
                 <div key={m.id}>
                   <ListPlus size={14} />
                   <span>
-                    {m.prompt}
+                    {m.prompt.trim() || m.attachments?.map(file => file.name).join(', ')}
                     {m.state === 'sending' && <small role="status">{uiText('sending')}</small>}
                     {m.error && <small role="alert">{m.error}</small>}
                   </span>

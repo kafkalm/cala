@@ -1129,12 +1129,13 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const selectAttachment=p.waitForEvent('filechooser');
    await session.locator('.session-attach').click();
    await (await selectAttachment).setFiles(files[0]);
-   await composer.fill('Queued draft');
+   await composer.fill('');
    await session.getByRole('button',{name:labels.queue,exact:true}).dblclick({delay:65});
    await stop.waitFor();
+   await session.locator('.session-queue').getByText(files[0].name,{exact:true}).waitFor();
    assert.equal(await session.locator('.session-request').count(),2,'A double click on Queue must not stop the turn');
    await session.getByRole('button',{name:'撤回排队消息'}).click();
-   assert.equal(await composer.inputValue(),'Queued draft');
+   assert.equal(await composer.inputValue(),'');
    await session.locator('.session-attachment').getByText(files[0].name,{exact:true}).waitFor();
    await composer.fill('Deliver queue once');
    await session.getByRole('button',{name:labels.queue,exact:true}).click();
@@ -1365,6 +1366,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    if(mobile)await suggestion.tap();else await topicInput.press('Enter');
    assert.equal(await topicInput.inputValue(),'Read @cala-brief.md ');
    await topicInput.fill('');
+   await create.locator('input[type=file]').setInputFiles(files[0]);
+   assert.ok(await topicInput.evaluate(input=>input.checkValidity()));
+   assert.ok(await create.locator('button[type=submit]').isEnabled());
+   await create.locator('.creation-attachment button').click();
+   assert.ok(await create.locator('button[type=submit]').isDisabled());
    if(mobile){
      const mode=create.locator('.mobile-disclosure > summary');
      assert.equal(await create.locator('.execution-options').isVisible(),false);
@@ -1441,6 +1447,13 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(paste,false);
    await p.waitForFunction(()=>document.querySelector('.session-attachment img')?.naturalWidth>0);
    assert.equal(await composer.inputValue(),'Check attachments');
+   await composer.fill('');
+   if(mobile)await send.tap();else await composer.press('Enter');
+   await session.locator('.chat-user[data-pictures-only]').waitFor({state:'attached'});
+   await p.waitForFunction(()=>document.querySelector('.chat-pictures img')?.naturalWidth>0);
+   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).nth(1).waitFor();
+   await composer.fill('Check attachments');
+   await session.locator('.session-compose input[type=file]').setInputFiles(files[0]);
    await session.locator('.session-attachment button').press('Enter');
    await session.locator('.session-attach:focus').waitFor();
    await session.locator('.session-compose input[type=file]').setInputFiles(files);

@@ -169,7 +169,8 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
   const missingAgent=racing
     ?entries.some(entry=>missing(entry.agent)||team&&missing(entry.worker))
     :missing(agent)||multi&&lead&&missing(lead);
-  const blocked=busy||preparing||missingAgent||!selected||files.some(needsFile)||(!prompt.trim()&&!(parent&&racing&&entries.every(e=>e.prompt?.trim())));
+  const promptOptional=files.length>0||!!parent&&racing&&entries.every(e=>e.prompt?.trim());
+  const blocked=busy||preparing||missingAgent||!selected||files.some(needsFile)||(!prompt.trim()&&!promptOptional);
   const planner=racing?discussion?.agent:undefined;
   const ready=discussion&&!!currentCriteria(discussion).length&&!discussion.feedback.trim()&&!!discussion.base;
   function cancelDraft(){
@@ -195,7 +196,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
     setBusy(true);setError('');
     const request_id=discuss?newId():'';
     drafting.current=request_id;
-    const title=titleFromPrompt(prompt);
+    const title=titleFromPrompt(prompt)||files[0]?.name;
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     if(request_id!==drafting.current)return;
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
@@ -302,7 +303,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
         disabled={busy||!selected} onPointerDown={e=>{if(e.pointerType==='touch')e.preventDefault()}}
         aria-label={uiText('existingSessions')} title={uiText('existingSessions')} onClick={()=>showHistory(true)}><History size={16}/></button>} files={files} onChange={selectFiles} onError={setError} disabled={busy}>
         {pasteImages=><ComposerInput multiline={multiline} composer={composer} api={api} agent={recipient.agent}
-          project={{optional:!!parent&&racing,id:selected?.id??'',hostId,providerId:recipient.provider_id}}
+          project={{optional:promptOptional,id:selected?.id??'',hostId,providerId:recipient.provider_id}}
           label={uiText('whatWouldYouLikeToDo')} placeholder={uiText(parent&&racing?'sharedTask':'topicPromptPlaceholder')}
           draft={prompt} setDraft={setPrompt} paste={pasteImages} disabled={busy}/>}
       </CreationAttachments>

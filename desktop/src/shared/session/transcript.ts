@@ -156,7 +156,9 @@ function userMessage(id:string,text:string):ChatEntry{
     files.push({path:match[1],name:match[2]});
     lines.pop();
   }
-  return files.length?{...entry,text:lines.join('\n'),attachments:files.reverse()}:entry;
+  if(!files.length)return entry;
+  const caption=lines.join('\n');
+  return {...entry,text:caption.trim()?caption:'',attachments:files.reverse()};
 }
 
 // The collapsed line describes the action. Keep the original command for inspection.

@@ -445,10 +445,9 @@ pub(super) fn queued_prompt(title: &str, prompt: &str) -> Option<Preview> {
     }
     // Strip Cala attachment footer lines before previewing.
     let mut lines: Vec<&str> = clean_prompt.lines().collect();
-    while lines.len() > 1
-        && lines
-            .last()
-            .is_some_and(|l| l.starts_with("Cala attachment: "))
+    while lines
+        .last()
+        .is_some_and(|l| l.starts_with("Cala attachment: "))
     {
         lines.pop();
     }
@@ -801,6 +800,10 @@ mod tests {
     #[test]
     fn queued_prompt_omits_duplicate_title_and_strips_attachments() {
         assert_eq!(queued_prompt("Fix bug", "Fix bug"), None);
+        assert_eq!(
+            queued_prompt("a.png", "\nCala attachment: /tmp/attachments/000/a.png"),
+            None
+        );
         assert_eq!(
             queued_prompt(
                 "Fix bug",

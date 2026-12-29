@@ -226,7 +226,8 @@ pub(super) async fn start(
                 .trim()
                 .lines()
                 .next()
-                .unwrap()
+                .filter(|line| !line.starts_with("Cala attachment: "))
+                .unwrap_or(&input.title)
                 .chars()
                 .take(64)
                 .collect();

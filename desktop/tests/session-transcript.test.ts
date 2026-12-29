@@ -118,6 +118,11 @@ test('only trailing Core attachment references become filenames in user messages
  const text='Review this example:\nCala attachment: '+first+'\nend of example';
  const prompt=text+'\nCala attachment: '+first+'\nCala attachment: '+second;
  const files=[{path:first,name:'简报 [1].txt'},{path:second,name:'final #2.pdf'}];
+ for(const caption of ['','  \n ']){
+   const [row]=transcript([],{...task,prompt:caption+'\nCala attachment: '+first+'\nCala attachment: '+second});
+   assert.equal(row.text,'');
+   assert.deepEqual(row.attachments,files);
+ }
  for(const kind of ['started','message.steered','fallback']){
    const [row]=transcript(kind==='fallback'?[]:[{id:1,kind,task_id:task.id,payload:{prompt}}],{...task,prompt});
    assert.equal(row.text,text);
