@@ -51,7 +51,7 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 
 ## 追平 main 的增量验收
 
-[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 68 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
+[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 88 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
 
 ```sh
 python3 -B scripts/desktop/recheck-main.py fullscreen-menu history-copy agents-detail
@@ -68,7 +68,7 @@ bash scripts/desktop/dev.sh ui fullscreen/rail fullscreen/tools fullscreen/prefe
 
 ```sh
 ref=$(mktemp -d)
-git archive a9fae052 | tar -x -C "$ref"
+git archive f45f5c9d | tar -x -C "$ref"
 export CALA_REFERENCE_DESKTOP="$ref/desktop"
 npm ci --prefix "$CALA_REFERENCE_DESKTOP"
 npm --prefix "$CALA_REFERENCE_DESKTOP" run build:desktop
@@ -84,6 +84,9 @@ python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" fullscreen-
 | `topic/heading` | `references.cjs --run heading` |
 | `topic/menu` | `references.cjs --run card` |
 | `topic/counts` | `topic-test.cjs counts`，仅采参照时在 `node` 前加 `REFERENCE_ONLY=1` |
+| `fullscreen/search` | `fullscreen-test.cjs searchReference`，三条会话，含筛选和清空 |
+| `rail/directory` | `rail-test.cjs reference`，120 条会话的全屏目录 |
+| `topic/directory` | `references.cjs --run directory`，目录弹窗、循环选择、执行与重开 |
 | `history-actions/tree` | `history-actions-test.cjs reference` |
 | `history-actions/history` | `history-actions-test.cjs historyReference` |
 | `archive/retention` | `references.cjs --run sessionTrash` |
@@ -99,12 +102,15 @@ python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" fullscreen-
 
 ### 复测内存
 
+改全屏和搜索时，单独跑 `rail-test.cjs memory`。它在一个话题中准备 120 条会话，用同一个临时 Core，轮换两个客户端的启动顺序。分别停在项目看板、全屏与文件树、筛出 10 项和返回看板四个位置，每次等待 2.1 秒，再用 `footprint` 采样。测内存的进程不截图。改会话渲染时再跑后面的 120 轮长对话脚本。
+
 参照目录沿用上面的设置。打开会话测试和隐藏窗口测试都用 Release。独立脚本需要不同输出目录，`performance.json` 在各自目录下覆盖写入。
 
 ```sh
 cargo build --locked --release -p cala-core --bin cala-core
 bash scripts/desktop/gpui-cargo.sh build --locked --release --manifest-path crates/cala-desktop/Cargo.toml --target-dir target --example capture --bin cala-desktop
 export PROFILE=release TRIALS=3 TURNS=120
+CALA_TEST_OUTPUT="$PWD/.cala/qa/main-directory" node scripts/desktop/rail-test.cjs memory
 export CALA_TEST_OUTPUT="$PWD/.cala/qa/main-memory"
 node scripts/desktop/performance.cjs
 python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" long

@@ -1,0 +1,1076 @@
+{
+  "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11",
+  "desktop_source": "f45f5c9d9850528f9e3914746f236b56439fcd11",
+  "gpui": "5eed851a1150ae2fda9a7cbabf76255786054e4e",
+  "driver": "5eed851a1150ae2fda9a7cbabf76255786054e4e",
+  "sha256": {
+    "release_capture": "b9f32286819746df07285282d3519c762293c5bfd5f1881f69708e297d817027",
+    "core": "99a121c430b496bc447990aab77a6ea4536d3f6685aa4c49bafc73b1ae6bbad4",
+    "dist_index_html": "a70f8ad1b0b01c10792366c3375a49c1d8c5080fd33db5288c8f1040a78f300c"
+  },
+  "platform": "Apple M4 · 32 GiB · macOS 27.2.1 arm64",
+  "locked": true,
+  "sessions": 120,
+  "matching_sessions": 10,
+  "settle_ms": 2100,
+  "unit": "bytes",
+  "metric": "phys_footprint",
+  "samples": [
+    {
+      "trial": 1,
+      "client": "GPUI",
+      "phase": "board",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 141017088,
+          "current": 69321928,
+          "peak": 121537712,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 23298048,
+            "dirty": 69321928
+          }
+        }
+      ],
+      "current": 69321928,
+      "rss": 141017088,
+      "core": 23675504
+    },
+    {
+      "trial": 1,
+      "client": "GPUI",
+      "phase": "rail",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149602304,
+          "current": 72500424,
+          "peak": 121537712,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 26263552,
+            "dirty": 72500424
+          }
+        }
+      ],
+      "current": 72500424,
+      "rss": 149602304,
+      "core": 23724656
+    },
+    {
+      "trial": 1,
+      "client": "GPUI",
+      "phase": "filtered",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149585920,
+          "current": 66749640,
+          "peak": 121537712,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26492928,
+            "dirty": 66749640
+          }
+        }
+      ],
+      "current": 66749640,
+      "rss": 149585920,
+      "core": 23724656
+    },
+    {
+      "trial": 1,
+      "client": "GPUI",
+      "phase": "closed",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149716992,
+          "current": 66766024,
+          "peak": 121537712,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26509312,
+            "dirty": 66766024
+          }
+        }
+      ],
+      "current": 66766024,
+      "rss": 149716992,
+      "core": 23724656
+    },
+    {
+      "trial": 1,
+      "client": "Electron",
+      "phase": "board",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 261390336,
+          "current": 98830304,
+          "peak": 106727368,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2506752,
+            "dirty": 98830304
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 123633664,
+          "current": 398705960,
+          "peak": 447333672,
+          "categories": {
+            "graphics": 206700544,
+            "surface": 152616960,
+            "malloc": 1867776,
+            "dirty": 398705960
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 48955392,
+          "current": 7553912,
+          "peak": 7553912,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7553912
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 412418048,
+          "current": 256346080,
+          "peak": 256346080,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1097728,
+            "dirty": 256477152
+          }
+        }
+      ],
+      "current": 761436256,
+      "rss": 846397440,
+      "core": 24396400
+    },
+    {
+      "trial": 1,
+      "client": "Electron",
+      "phase": "rail",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 261980160,
+          "current": 100419552,
+          "peak": 106727368,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2506752,
+            "dirty": 100419552
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 125632512,
+          "current": 413697320,
+          "peak": 483296552,
+          "categories": {
+            "graphics": 188858368,
+            "surface": 184500224,
+            "malloc": 1884160,
+            "dirty": 413697320
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 48971776,
+          "current": 7521144,
+          "peak": 7570296,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7521144
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 451559424,
+          "current": 297764880,
+          "peak": 297764880,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1097728,
+            "dirty": 297764880
+          }
+        }
+      ],
+      "current": 819402896,
+      "rss": 888143872,
+      "core": 24560240
+    },
+    {
+      "trial": 1,
+      "client": "Electron",
+      "phase": "filtered",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 262848512,
+          "current": 101304288,
+          "peak": 106727368,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2506752,
+            "dirty": 101304288
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 125206528,
+          "current": 326862120,
+          "peak": 483296552,
+          "categories": {
+            "graphics": 141983744,
+            "surface": 144359424,
+            "malloc": 1933312,
+            "dirty": 326862120
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49020928,
+          "current": 7521144,
+          "peak": 7570296,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7521144
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 453738496,
+          "current": 283265016,
+          "peak": 299108368,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1097728,
+            "dirty": 283265016
+          }
+        }
+      ],
+      "current": 718952568,
+      "rss": 890814464,
+      "core": 24511088
+    },
+    {
+      "trial": 1,
+      "client": "Electron",
+      "phase": "closed",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 263815168,
+          "current": 102287328,
+          "peak": 106727368,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2506752,
+            "dirty": 102287328
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 125550592,
+          "current": 329434408,
+          "peak": 483296552,
+          "categories": {
+            "graphics": 124370944,
+            "surface": 164265984,
+            "malloc": 1966080,
+            "dirty": 329434408
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49020928,
+          "current": 7521144,
+          "peak": 7570296,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7521144
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 489750528,
+          "current": 322701328,
+          "peak": 322750480,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1097728,
+            "dirty": 322701328
+          }
+        }
+      ],
+      "current": 761944208,
+      "rss": 928137216,
+      "core": 24511088
+    },
+    {
+      "trial": 2,
+      "client": "Electron",
+      "phase": "board",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 261783552,
+          "current": 99518432,
+          "peak": 109217760,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2523136,
+            "dirty": 99518432
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 124452864,
+          "current": 397264144,
+          "peak": 428655888,
+          "categories": {
+            "graphics": 199442432,
+            "surface": 158334976,
+            "malloc": 1867776,
+            "dirty": 397264144
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49250304,
+          "current": 7619448,
+          "peak": 7619448,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 966656,
+            "dirty": 7619448
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 394067968,
+          "current": 238765928,
+          "peak": 247072640,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 238765928
+          }
+        }
+      ],
+      "current": 743167952,
+      "rss": 829554688,
+      "core": 24691312
+    },
+    {
+      "trial": 2,
+      "client": "Electron",
+      "phase": "rail",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 262569984,
+          "current": 98732000,
+          "peak": 109217760,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2523136,
+            "dirty": 98732000
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 126894080,
+          "current": 405308688,
+          "peak": 478643472,
+          "categories": {
+            "graphics": 180240384,
+            "surface": 184270848,
+            "malloc": 1884160,
+            "dirty": 405308688
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49250304,
+          "current": 7553912,
+          "peak": 7619448,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 966656,
+            "dirty": 7553912
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 423100416,
+          "current": 266815336,
+          "peak": 266815336,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 267241320
+          }
+        }
+      ],
+      "current": 778409936,
+      "rss": 861814784,
+      "core": 24707696
+    },
+    {
+      "trial": 2,
+      "client": "Electron",
+      "phase": "filtered",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 263389184,
+          "current": 99518432,
+          "peak": 109217760,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2523136,
+            "dirty": 99518432
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 126500864,
+          "current": 335234320,
+          "peak": 478643472,
+          "categories": {
+            "graphics": 141836288,
+            "surface": 152272896,
+            "malloc": 1949696,
+            "dirty": 335234320
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49299456,
+          "current": 7553912,
+          "peak": 7619448,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 966656,
+            "dirty": 7553912
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 442056704,
+          "current": 271812480,
+          "peak": 286148480,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 271812480
+          }
+        }
+      ],
+      "current": 714119144,
+      "rss": 881246208,
+      "core": 24707696
+    },
+    {
+      "trial": 2,
+      "client": "Electron",
+      "phase": "closed",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 264323072,
+          "current": 100468704,
+          "peak": 109217760,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2523136,
+            "dirty": 100468704
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 126779392,
+          "current": 333235472,
+          "peak": 478643472,
+          "categories": {
+            "graphics": 124190720,
+            "surface": 167673856,
+            "malloc": 1966080,
+            "dirty": 333235472
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49299456,
+          "current": 7553912,
+          "peak": 7619448,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 966656,
+            "dirty": 7553912
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 503595008,
+          "current": 336676784,
+          "peak": 336742320,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 336758704
+          }
+        }
+      ],
+      "current": 777934872,
+      "rss": 943996928,
+      "core": 24707696
+    },
+    {
+      "trial": 2,
+      "client": "GPUI",
+      "phase": "board",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 141443072,
+          "current": 69715120,
+          "peak": 122045616,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 23625728,
+            "dirty": 69715120
+          }
+        }
+      ],
+      "current": 69715120,
+      "rss": 141443072,
+      "core": 24707696
+    },
+    {
+      "trial": 2,
+      "client": "GPUI",
+      "phase": "rail",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149258240,
+          "current": 72205488,
+          "peak": 122045616,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 25952256,
+            "dirty": 72205488
+          }
+        }
+      ],
+      "current": 72205488,
+      "rss": 149258240,
+      "core": 24724080
+    },
+    {
+      "trial": 2,
+      "client": "GPUI",
+      "phase": "filtered",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149274624,
+          "current": 66487472,
+          "peak": 122045616,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26181632,
+            "dirty": 66487472
+          }
+        }
+      ],
+      "current": 66487472,
+      "rss": 149274624,
+      "core": 24724080
+    },
+    {
+      "trial": 2,
+      "client": "GPUI",
+      "phase": "closed",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149438464,
+          "current": 66536624,
+          "peak": 122045616,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26230784,
+            "dirty": 66536624
+          }
+        }
+      ],
+      "current": 66536624,
+      "rss": 149438464,
+      "core": 24724080
+    },
+    {
+      "trial": 3,
+      "client": "GPUI",
+      "phase": "board",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 141623296,
+          "current": 69829832,
+          "peak": 121963696,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 23838720,
+            "dirty": 69829832
+          }
+        }
+      ],
+      "current": 69829832,
+      "rss": 141623296,
+      "core": 23151216
+    },
+    {
+      "trial": 3,
+      "client": "GPUI",
+      "phase": "rail",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149831680,
+          "current": 72680648,
+          "peak": 121963696,
+          "categories": {
+            "graphics": 6356992,
+            "surface": 20365312,
+            "malloc": 26394624,
+            "dirty": 72680648
+          }
+        }
+      ],
+      "current": 72680648,
+      "rss": 149831680,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "GPUI",
+      "phase": "filtered",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149782528,
+          "current": 66897096,
+          "peak": 121963696,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26624000,
+            "dirty": 66897096
+          }
+        }
+      ],
+      "current": 66897096,
+      "rss": 149782528,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "GPUI",
+      "phase": "closed",
+      "window": {
+        "active": false,
+        "visible": false
+      },
+      "rows": [
+        {
+          "type": "GPUI",
+          "rss": 149864448,
+          "current": 66897096,
+          "peak": 121963696,
+          "categories": {
+            "graphics": 5619712,
+            "surface": 20365312,
+            "malloc": 26640384,
+            "dirty": 66897096
+          }
+        }
+      ],
+      "current": 66897096,
+      "rss": 149864448,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "Electron",
+      "phase": "board",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 261750784,
+          "current": 99076040,
+          "peak": 109627360,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2490368,
+            "dirty": 99076040
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 123076608,
+          "current": 401687848,
+          "peak": 430097704,
+          "categories": {
+            "graphics": 206798848,
+            "surface": 155369472,
+            "malloc": 1851392,
+            "dirty": 401687848
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49299456,
+          "current": 7635832,
+          "peak": 7635832,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7635832
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 404668416,
+          "current": 256853912,
+          "peak": 256853912,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 257017752
+          }
+        }
+      ],
+      "current": 765253632,
+      "rss": 838795264,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "Electron",
+      "phase": "rail",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 262406144,
+          "current": 100468680,
+          "peak": 109627360,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2490368,
+            "dirty": 100468680
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 124928000,
+          "current": 402539816,
+          "peak": 458491176,
+          "categories": {
+            "graphics": 175046656,
+            "surface": 187482112,
+            "malloc": 1867776,
+            "dirty": 402539816
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49299456,
+          "current": 7586680,
+          "peak": 7635832,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7586680
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 430047232,
+          "current": 276858800,
+          "peak": 276858800,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 276858800
+          }
+        }
+      ],
+      "current": 787453976,
+      "rss": 866680832,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "Electron",
+      "phase": "filtered",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 263258112,
+          "current": 101287880,
+          "peak": 109627360,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2490368,
+            "dirty": 101287880
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 124436480,
+          "current": 326894888,
+          "peak": 458491176,
+          "categories": {
+            "graphics": 142082048,
+            "surface": 144621568,
+            "malloc": 1916928,
+            "dirty": 326894888
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49348608,
+          "current": 7586680,
+          "peak": 7635832,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7586680
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 443547648,
+          "current": 272549808,
+          "peak": 289671088,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 272549808
+          }
+        }
+      ],
+      "current": 708319256,
+      "rss": 880590848,
+      "core": 23167600
+    },
+    {
+      "trial": 3,
+      "client": "Electron",
+      "phase": "closed",
+      "window": {
+        "active": true,
+        "visible": true
+      },
+      "rows": [
+        {
+          "type": "Browser",
+          "rss": 264241152,
+          "current": 102287304,
+          "peak": 109627360,
+          "categories": {
+            "graphics": 16384,
+            "surface": 0,
+            "malloc": 2490368,
+            "dirty": 102287304
+          }
+        },
+        {
+          "type": "GPU",
+          "rss": 124846080,
+          "current": 331826472,
+          "peak": 458491176,
+          "categories": {
+            "graphics": 126976000,
+            "surface": 164265984,
+            "malloc": 1949696,
+            "dirty": 331826472
+          }
+        },
+        {
+          "type": "Utility",
+          "rss": 49348608,
+          "current": 7586680,
+          "peak": 7635832,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 983040,
+            "dirty": 7586680
+          }
+        },
+        {
+          "type": "Tab",
+          "rss": 480673792,
+          "current": 311822304,
+          "peak": 311936992,
+          "categories": {
+            "graphics": 0,
+            "surface": 0,
+            "malloc": 1163264,
+            "dirty": 311822304
+          }
+        }
+      ],
+      "current": 753522760,
+      "rss": 919109632,
+      "core": 23167600
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 [对齐 main 的验收报告](main-sync/README.md)　[新旧界面拖动对照](main-sync/index.html)　[上轮报告](transition.html)　[上轮数据](transition-data.json)　[历史总览](index.html)　[性能对比](performance.md)　[UI 还原度](ui.md)　[拖动对照](compare.html)　[复现步骤](../../scripts/desktop/README.md)　[早期调研](../desktop-rendering-research.md)
 
-**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。当前对照是 `main` 的 `a9fae052`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
+**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。当前对照是 `main` 的 `f45f5c9d`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
 
 ## 运行
 
@@ -15,9 +15,9 @@ npm --prefix desktop start
 
 启动会连接真实工作区，已有 Core 时会复用该进程。隔离验收请用 [dev.sh ui](../../scripts/desktop/README.md#日常开发)。
 
-要对照 Electron，请用 `git worktree add --detach ../cala-main a9fae052` 独立检出。任务起点另有标签 `electron-before-gpui`（`68b9ac73`）。后续合并已改动入口、构建和依赖，单独撤销旧的入口切换提交无法保证恢复完整客户端。正式切换时可将迁移集中在一笔合并提交，回退时先核对主线父提交，再撤销该合并。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
+要对照 Electron，请用 `git worktree add --detach ../cala-main f45f5c9d` 独立检出。任务起点另有标签 `electron-before-gpui`（`68b9ac73`）。后续合并已改动入口、构建和依赖，单独撤销旧的入口切换提交无法保证恢复完整客户端。正式切换时可将迁移集中在一笔合并提交，回退时先核对主线父提交，再撤销该合并。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
 
-本轮 Mac 包和单文件报告在原工作树的 `.cala/delivery/main-a9fae052/`，见[本轮验收](main-sync/README.md)。
+本轮 Mac 包和单文件报告在原工作树的 `.cala/delivery/main-f45f5c9d/`，见[本轮验收](main-sync/README.md)。
 
 以下是切换前生成的本地交付包，存放在原工作树的 `.cala/delivery/`，不随 Git 分支分发。
 

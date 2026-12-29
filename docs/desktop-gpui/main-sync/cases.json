@@ -234,31 +234,41 @@
       "id": "fullscreen/preferences",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T10:58:40.236Z",
-      "seconds": 22.48,
-      "capture": "6a3f2720e970ffe8c1074421417f3b3b235e7aca45b25f05ca7976647bc29fea",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "e2463b466dd28bd90c2659dff3cff9093fda7796cccaf49c467ebd5ac01d13cd"
+      "started": "2026-12-29T13:36:10.307Z",
+      "seconds": 23.74,
+      "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "b72b03b39001fa19b4fccb527b9eae4459d6e32de7a956d54ff546eaeb450f9c"
     },
     {
       "id": "fullscreen/rail",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:01:54.642Z",
-      "seconds": 19.39,
-      "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "c7c74a3457d9acbfe62017fdef082e1e6ff714b899d221dacd6f8c91273065f8"
+      "started": "2026-12-29T13:35:37.175Z",
+      "seconds": 17.96,
+      "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "b72b03b39001fa19b4fccb527b9eae4459d6e32de7a956d54ff546eaeb450f9c"
+    },
+    {
+      "id": "fullscreen/search",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T13:42:55.102Z",
+      "seconds": 17.19,
+      "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "b72b03b39001fa19b4fccb527b9eae4459d6e32de7a956d54ff546eaeb450f9c"
     },
     {
       "id": "fullscreen/tools",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:02:14.035Z",
-      "seconds": 14.26,
-      "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "c7c74a3457d9acbfe62017fdef082e1e6ff714b899d221dacd6f8c91273065f8"
+      "started": "2026-12-29T13:35:55.134Z",
+      "seconds": 15.17,
+      "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "b72b03b39001fa19b4fccb527b9eae4459d6e32de7a956d54ff546eaeb450f9c"
     },
     {
       "id": "history-actions/history",
@@ -274,21 +284,21 @@
       "id": "history-actions/single",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:26:32.672Z",
-      "seconds": 10.81,
-      "capture": "16760be7270702724a9962ecc319fb0015517dfe4c6ca498ff7add65807fb559",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "aea93a9ed9e98bb162684b823c35818822561d50693589b6601cf5713a1a94f9"
+      "started": "2026-12-29T13:36:51.630Z",
+      "seconds": 10.93,
+      "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "999721b4d2ffcf40b159f632a40f429a25fe7e1f1e275da4c78b37cc2557f544"
     },
     {
       "id": "history-actions/tree",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T12:39:51.724Z",
-      "seconds": 10.32,
-      "capture": "240fc1910d160909756948b9ed95dd9c12ddf0fa778d3973ffbb354ed83c0490",
-      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
-      "driver": "38292be55ffb14a253f8c9a8c0760844979df2c95c34a80752a811e4f5f3408d"
+      "started": "2026-12-29T13:37:02.557Z",
+      "seconds": 10.57,
+      "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "999721b4d2ffcf40b159f632a40f429a25fe7e1f1e275da4c78b37cc2557f544"
     },
     {
       "id": "history/latest",
@@ -429,6 +439,16 @@
       "capture": "1983eb58d0e955482f148dc757f393d29ebcf50a1208708a47610611a349796f",
       "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
       "driver": "0e98a01953f5eeb1a4d24784bdfda88f74ff1b43d062e7f6196689859364058c"
+    },
+    {
+      "id": "rail/directory",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T13:41:51.152Z",
+      "seconds": 14.46,
+      "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "dedd75ffc2a14f38b91c90bd720ff9fd8c8cf1293c2ce1666ffaf0bdcc5387ac"
     },
     {
       "id": "related/filePending",
@@ -671,6 +691,16 @@
       "driver": "c9155c54c5bd0bdb65522a615e7a13d68ab206fb60e27a7cbfe786f569151ab4"
     },
     {
+      "id": "topic/directory",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T13:42:27.440Z",
+      "seconds": 27.66,
+      "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+      "core": "c0f2dd28b2b0fdaa3935e5ccc9e0b3b872ac6955b453d40839c660f7b78efa0a",
+      "driver": "4ce3cee147dcfa44f175fc61fa294de39da07859b9576a10aa651270186d3572"
+    },
+    {
       "id": "topic/disclosure",
       "ok": true,
       "profile": "debug",
@@ -756,6 +786,7 @@
     "directory::tests::a_chosen_entry_keeps_its_badge_without_repeating_the_prefix",
     "directory::tests::fullscreen_ignores_inactive_entries_and_opens_oldest_request_first",
     "directory::tests::recency_orders_small_trees_without_reordering_on_tool_progress",
+    "directory::tests::session_filters_follow_effective_state_even_when_unread_or_inactive",
     "directory::tests::the_highest_priority_child_lifts_its_team_but_preserves_a_held_order",
     "document::patch::tests::find_text_stays_legible_inside_a_selected_syntax_token",
     "document::patch::tests::hunk_boundaries_use_one_origin_for_numbers_text_and_selection",
@@ -885,13 +916,13 @@
     "workspace::sync::tests::snapshots_prefer_revision_and_never_reuse_it_on_forced_refresh"
   ],
   "bootstrap": {
-    "coreReadyMs": 1642,
+    "coreReadyMs": 1238,
     "cli": true,
     "coreReused": true,
     "stopped": true,
     "sha256": {
-      "cala-desktop": "4481225acb1c52f60c2240d76cd011d3644e9d3355e3a028fae24f8a606c86cb",
-      "cala-core": "0179b89aa27c1c6c1ee58f42ad20666b006de3d44cf5806a4afc954f4aab8dcc"
+      "cala-desktop": "bc4c04dbfa4cd1891787c10ba33bd2cd6245e2f5c8b22e74cff1035bdc6a4e6b",
+      "cala-core": "4eb2126fe26c8b200945b5fa654a8d535cfb3b19a8a54a58087037d5275d637b"
     }
   }
 }

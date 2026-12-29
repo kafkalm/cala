@@ -351,17 +351,17 @@
       1440,
       868
     ],
-    "mae": 1.75,
-    "changed": 1.94,
-    "edge": 97.5,
+    "mae": 1.83,
+    "changed": 2.13,
+    "edge": 97.49,
     "pass": true,
     "sha256_rgb": {
-      "electron": "f80a9f5bb126b7dadeccbf918dad378b62b2d555939e5c09fb7454c212297824",
-      "native": "a594f394ad0921a6204feb13a2dfc2c85e2c19a9433696bf35f480a3fcba7451"
+      "electron": "1ffb304afcaec1128a00b2db073761275632766f27f4ce14fa507e8263aee4c4",
+      "native": "9db66c25f502462793dfb1d296556be365bd094a56b447851d09b8f1504d5895"
     },
     "case": "fullscreen/rail",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "session",
@@ -377,17 +377,17 @@
       1440,
       868
     ],
-    "mae": 1.52,
-    "changed": 1.7,
-    "edge": 97.98,
+    "mae": 1.55,
+    "changed": 1.72,
+    "edge": 97.24,
     "pass": true,
     "sha256_rgb": {
-      "electron": "4041f1b0033be889cc9174e5a2a9992022af644f704ab78e3f7e99a8d35a04fd",
-      "native": "94d9efe8dbb1199ed34b70ead122a3da68da942fc522770f8d0c7569c751e515"
+      "electron": "08d6e814b4c7a6bdf9b6c1f68a2ecd7e94908cba8534cec1c94e07b904317ae9",
+      "native": "2228a5cd7aa170ddaa8767cf36c745f3ddf690b76c72d6d58c004978795cd192"
     },
     "case": "fullscreen/tools",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "fullscreen-menu",
@@ -403,17 +403,17 @@
       1440,
       868
     ],
-    "mae": 2.16,
-    "changed": 2.35,
-    "edge": 93.49,
+    "mae": 2.25,
+    "changed": 2.54,
+    "edge": 93.65,
     "pass": true,
     "sha256_rgb": {
-      "electron": "003200be665013d42d6a8b1c1cf92f98358f8bce57290389feba0dde81d38879",
-      "native": "6a01b6dd2a6185c005cf91545712d6ad6e2281790d0534994e8c4dd28d020a53"
+      "electron": "05c8522f035714ed27126c3f458c5c31a664b0165db96e630cbacf70329ad06a",
+      "native": "4148455e13c990acf29812c5f4bc5ff6742f49cf171a1cf85a19357aba2718fe"
     },
     "case": "fullscreen/rail",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "fullscreen-hidden",
@@ -429,17 +429,17 @@
       1440,
       868
     ],
-    "mae": 1.46,
-    "changed": 1.54,
-    "edge": 97.24,
+    "mae": 1.54,
+    "changed": 1.73,
+    "edge": 97.42,
     "pass": true,
     "sha256_rgb": {
-      "electron": "3c8b5d4224c84b27e5dac28671e304255bfc738aa67d4ca4b6a058f6c1405b71",
-      "native": "06c7023dce4a4f88100082d85aa6028d4b628ce9f0e6780a29d961e680782ca0"
+      "electron": "100b6c382abc382e5fd85f572ab6426bd7c45e0c6c6dfdad13c3cdcf4534a996",
+      "native": "5675e9c533e46ee502684d7eeb233d53e1c70fbd5def31dd8418593f82e4cde0"
     },
     "case": "fullscreen/rail",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "fullscreen-collapsed",
@@ -455,17 +455,17 @@
       1440,
       868
     ],
-    "mae": 1.2,
+    "mae": 1.19,
     "changed": 1.22,
     "edge": 96.77,
     "pass": true,
     "sha256_rgb": {
-      "electron": "c78b89c268a5f6e102d0b7ed7ba8acdd4237ec2cbe3992c968ed294e1dd87c46",
-      "native": "4a0d9e5327c534e874bcd8f20c739df8189000f8696486054fc81319e7cf84a3"
+      "electron": "9c756587bb55690371a92109bca7b2f1bafa6f679465af4353dd0e448e4b3fff",
+      "native": "5d8244e50a564fb40138de442c255c1b0243efe2dabc46712cb8f7c979e65c8b"
     },
     "case": "fullscreen/rail",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "fullscreen-small",
@@ -481,17 +481,17 @@
       1170,
       840
     ],
-    "mae": 1.78,
-    "changed": 1.89,
-    "edge": 97.21,
+    "mae": 1.89,
+    "changed": 2.13,
+    "edge": 97.39,
     "pass": true,
     "sha256_rgb": {
-      "electron": "bba8913066b3609e2f22db467bccebcf07cd693cc4fffd6cbeabcde35380eb7c",
-      "native": "6c21c680b282d0d24e594a5795a228fa541f2bcb56a0e06314ff9b48c017ba94"
+      "electron": "54d6cd89f9194a9fe7ac5bb6935a5f602e42a538c8cac1eb99810d35ec90a6df",
+      "native": "4e15a0ee9e4ec73f5c5424f6c9cc3f5759b1ca6d967bea9defd546d22e353f35"
     },
     "case": "fullscreen/rail",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "fullscreen-document",
@@ -507,17 +507,17 @@
       1440,
       868
     ],
-    "mae": 1.69,
-    "changed": 1.88,
+    "mae": 1.82,
+    "changed": 2.12,
     "edge": 97.9,
     "pass": true,
     "sha256_rgb": {
-      "electron": "58e216a1814f0da2937a29fe9988a6958bd6edec8c54f13971175ba3d34c2ff5",
-      "native": "9caa08c44c8967362cc72ee6d89ad306812cb008f56030211f7af11281794eda"
+      "electron": "cbe34efaeb045617c35d84e51e102cf0f8c39d14b24a8fe32d2410d2495740bf",
+      "native": "4bcf559dc738d5d73eeff083accd57121671526628bf0d14d42f9223f64b706d"
     },
     "case": "fullscreen/tools",
-    "capture": "61badca927fbbe7b7c8f88614ca290e878c4c57c00bbcf8ad3f86769fc7c431f",
-    "reference": "2cc57c42be6343a2ad899b6485f198cf730c62df"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "long",
@@ -546,6 +546,526 @@
     "reference": "a9fae052456bddd574473f1e281d6d3dccb0bc7c"
   },
   {
+    "name": "fullscreen-search-all",
+    "group": "话题搜索",
+    "caption": "三条会话也显示搜索和状态计数",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.01,
+    "changed": 2.34,
+    "edge": 97.87,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "8bae5b34961add3b2ca2bef06b4c01bf24869d41f26e5d672bfc25f6db2e6349",
+      "native": "ca53e254dc0a66e362b116b5a559d3d5be3793ae3cb807d1bf184ee98ab81d75"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "fullscreen-search-attention",
+    "group": "话题搜索",
+    "caption": "只看待处理",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.79,
+    "changed": 2.03,
+    "edge": 97.65,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "97d62e11620ca14d8d172217dfad2f5c469ee75f463c21f2112dce4c84656a0a",
+      "native": "23bbfb4d3fc7cfaca4df601b3e8e9ddcea6d96fd9c91cac4730c50a0faac00be"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "fullscreen-search-working",
+    "group": "话题搜索",
+    "caption": "搜索后打开工作中的会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.68,
+    "changed": 1.91,
+    "edge": 97.8,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "cad93b889d20f71c70879bddc9499a7a0d9d55b7501b8d6ff6588ea349b4d474",
+      "native": "6bfdb73ecdd05f6937b7e7f8622340ede1ad9030476cf54321c25d5725b416a8"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "fullscreen-search-empty",
+    "group": "话题搜索",
+    "caption": "在匹配结果中筛选已完成",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.62,
+    "changed": 1.8,
+    "edge": 97.69,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "0e124134e76d61c84b0c6d1b0e12abb881f08b331b50f9f9ace4dd22177e7f2f",
+      "native": "54dd2b476326528422f1449ab0aefdbfbd18f4c5051b5e2847d2a3816ca0eb49"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "fullscreen-search-done",
+    "group": "话题搜索",
+    "caption": "Esc 清空关键词，保留已完成筛选",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.68,
+    "changed": 1.89,
+    "edge": 97.95,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "c7f087631b936f949a30050a1362b2cd74b64a63075dcb43b9336d9a4db1061a",
+      "native": "d7b601f1fcdb7efa69cf713e07c232b20f223a85da86d1eddc51b5374e17a0f8"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "fullscreen-search-cleared",
+    "group": "话题搜索",
+    "caption": "清除搜索，回到会话树",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.03,
+    "changed": 2.38,
+    "edge": 97.92,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "8ffdec5537c5e3ad2b85b9f23855812c5953ff112e7a61c917029296e40ecd12",
+      "native": "eae9c302f6e693d86fd605cbc6ed3eab77f3be92eddc8f938e247b4d6fe8144a"
+    },
+    "case": "fullscreen/search",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "delete-tree-empty",
+    "group": "话题搜索",
+    "caption": "删除后在空话题新建会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.27,
+    "changed": 1.4,
+    "edge": 96.1,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "c22073bed1ebf1e8e04bbbaada7063ad51322dffd5b15395f478b117de55522c",
+      "native": "1c4500590426b640b10320e4002c43899e7e0f2e543dae60c1cbb3f34d089155"
+    },
+    "case": "history-actions/tree",
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "rail-directory",
+    "group": "话题搜索",
+    "caption": "全屏展开 120 条会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.78,
+    "changed": 3.3,
+    "edge": 97.63,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "bfda827613baf8e626568d91c41ebc6d6fa89658bd677f4c6d9d2c8e0264c9b0",
+      "native": "8ce416ae187b9ab81380910199fb2176bf4491522f2db5e615887a273e039c56"
+    },
+    "case": "rail/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "rail-filtered",
+    "group": "话题搜索",
+    "caption": "大话题中筛出 10 条会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.59,
+    "changed": 2.87,
+    "edge": 98.16,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "24d22334444fac414bad46ff660f36ace34fce2cbc409bd4027f9e05eae310d8",
+      "native": "e4b839059ad4416c54004b2bfce330da4aa3ccbcae1704e4af0800374cb87978"
+    },
+    "case": "rail/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-board",
+    "group": "会话目录",
+    "caption": "包含 120 条会话的话题卡片",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.45,
+    "changed": 2.82,
+    "edge": 93.63,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "9160a2566e638196d7fa4634da8fbdad14555976a9d82259e9dd54e702d71bbc",
+      "native": "bdd74e935835e49a68113616e09155fbc5f94c6fa57fbcc281f0938c3afb4827"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-scroll",
+    "group": "会话目录",
+    "caption": "长列表滚动到末端",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.53,
+    "changed": 2.6,
+    "edge": 94.26,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "c95a5fe7b256893b324139d548d4ecd8c69b953c085f0a392c4f0e18cc22bd39",
+      "native": "85983db2e451dc578bba079557e4ed555648263b6544108cff0c4f8efbbdab0c"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory",
+    "group": "会话目录",
+    "caption": "目录中的四类计数",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.52,
+    "changed": 1.05,
+    "edge": 98.77,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "06905dc16cd8c58c2951f40f9fceda94a3ecff7ff06fef39dc867d83b09f1fd1",
+      "native": "8125bec7e77da4db248ad97d5aef72a96533c3329bce65c1da116051e819ca4b"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-done",
+    "group": "会话目录",
+    "caption": "按已完成筛选",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.27,
+    "changed": 0.65,
+    "edge": 99.33,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "233d7aca9c1b80ef44dbb69da1625eb7deab52cfad9481dbf0fc9f2147c0cd84",
+      "native": "578520f9d71d54d20d43af8300f8051a2ff5e120254128e0e401a95d9ccd04da"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-match",
+    "group": "会话目录",
+    "caption": "关键词匹配 10 条会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.49,
+    "changed": 0.91,
+    "edge": 99.44,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "147d1965505b4cb3b1bf5c9d60ca73b3bffeccf08afb8c9c179f967a4d7ee408",
+      "native": "e183e765d40688a762b9605c5f2f9e4666fa164655ceb94353a058039d4c3233"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-next",
+    "group": "会话目录",
+    "caption": "键盘向下移动一项",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.49,
+    "changed": 0.91,
+    "edge": 99.44,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "1de5f55a9ed51f05c3bd3b44b792499943b63a40cfe1edbe628925471c4f24d6",
+      "native": "7498566d054f97c44997377eb437719a809739a76717b9ce2c8af00fad670cbf"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-empty",
+    "group": "会话目录",
+    "caption": "匹配项里没有待处理会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.25,
+    "changed": 0.61,
+    "edge": 99.13,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "f338efe93134c7fc5fec51e2c2f642f0b2592d7e5ff3c03af420040f4d551e19",
+      "native": "920b8aff2351f924827d7ca0734d4919b0ffe38d2d14410e0e997a1c3f46544f"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-done-empty",
+    "group": "会话目录",
+    "caption": "关键词匹配但无已完成会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.25,
+    "changed": 0.61,
+    "edge": 99.08,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "34cab7e9ea8abe7d8f0eb7963a4c4bb17b0def4bd56773e7fd2b7d78813002ef",
+      "native": "c005867190765b3ce47e2e42835118cc5528da8915853e6e223477809fdedfbc"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-working",
+    "group": "会话目录",
+    "caption": "只看工作中的匹配项",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.49,
+    "changed": 0.92,
+    "edge": 99.43,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "318375f24480fadd5f78937f88df97614a1fec49f83dbfe2d0a7e7173c9c7f75",
+      "native": "4aa808215d142acdd7147ab72c0b005dca5fe1b1545deabbd0cfe8d81d0f8718"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-result",
+    "group": "会话目录",
+    "caption": "向上循环并打开第 119 条",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.41,
+    "changed": 2.66,
+    "edge": 91.78,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "ec507ef26a26f890d724864977cdf631d917dde028a78a1179a00430ac59cc3f",
+      "native": "88b30194a005bf0645af2b7479f71bf6a7dab904cbf83bd9a7d506cabea2f371"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
+    "name": "directory-started",
+    "group": "会话目录",
+    "caption": "第 119 条会话执行完成",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.64,
+    "changed": 2.97,
+    "edge": 91.12,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "4505d84f90303b06c373028fcebc7b4dc829bed313f8690c56cc4b1f7cc8b719",
+      "native": "6f9f51cd2f9a3066e0d37fdb389e522b53c1a8dcb9852f732b991674e64a8707"
+    },
+    "case": "topic/directory",
+    "capture": "bbc66ba17bb8cf429a0e36319ff55b34c52d66eec05f1a9d21e39d16c48d49be",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
+  },
+  {
     "name": "delete-tree",
     "group": "会话操作",
     "caption": "级联删除预览",
@@ -559,17 +1079,17 @@
       1440,
       868
     ],
-    "mae": 1.63,
-    "changed": 1.39,
-    "edge": 96.3,
+    "mae": 1.64,
+    "changed": 1.4,
+    "edge": 96.29,
     "pass": true,
     "sha256_rgb": {
-      "electron": "9c06a2653fef808ad88dd0c271edf71161f4c10736af36fc11b7c011efe49d26",
-      "native": "b8d98dde37386191963dab02bad4d7cb3a239a6830a5b068aeac5ff78028a097"
+      "electron": "07bf9e0b204259eddd90b90b83480aba49637d68633a4fe05a3ce750c937573e",
+      "native": "25993d3d1b6c408ac00706c581835c8a53113a42121c1c8ae26e3ae5db6a0ab2"
     },
-    "capture": "240fc1910d160909756948b9ed95dd9c12ddf0fa778d3973ffbb354ed83c0490",
     "case": "history-actions/tree",
-    "reference": "a9fae052456bddd574473f1e281d6d3dccb0bc7c"
+    "capture": "9428dcd600c8bc61cd01b8c39adef050e7085f4911ea9adf24908fd8e5291471",
+    "reference": "f45f5c9d9850528f9e3914746f236b56439fcd11"
   },
   {
     "name": "approval",
