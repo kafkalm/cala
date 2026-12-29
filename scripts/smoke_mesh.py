@@ -55,8 +55,10 @@ def run_bot(thread,prompt,*args):
         selected = task("config",parent["session"]["id"],"--model","fixture-lead","--effort","high")
         assert selected["selected"]["reasoning_effort"]=="high"
         return "已新建会话。"
-    if text=="让 Mac mini 跑回归测试":
+    if text in ("让 Mac mini 跑回归测试","列出可调度的电脑"):
         board=json.loads(subprocess.check_output(["cala","--json","api","GET","/v1/workspace/spaces/personal/snapshot"],text=True))
+        if text=="列出可调度的电脑":
+            return "执行设备："+"、".join(sorted(d["host_id"] for d in board["devices"]))
         host=next(p["hostId"] for p in board["projects"] if p.get("deviceName")=="Mac mini" and p.get("hostId"))
         data=subprocess.check_output(["cala","--json","--host",host,"--key",str(uuid.uuid4()),"--reason","user request","topic","start","inspiration","Mesh regression","--prompt","approve"],text=True)
         assert json.loads(data)["task"]["id"]
@@ -113,9 +115,62 @@ with_frontend=run_bot
     return a, b
 
 
-def ios_fixture(a, b):
-    """Loopback switch for MobileHostTests.testMesh. No administrative token leaves the fixture."""
+def switchable_link(core, stack):
+    """Cut exactly one client link without stopping the target Core or its Mesh."""
+    import http.client
+    import threading
+    from contextlib import closing
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Link(BaseHTTPRequestHandler):
+        def forward(self):
+            if self.server.down:
+                self.send_error(503)
+                return
+            payload = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            with closing(http.client.HTTPConnection("127.0.0.1", core.port, timeout=10)) as conn:
+                conn.request(self.command, self.path, payload, dict(self.headers))
+                response = conn.getresponse()
+                data = response.read()
+                if self.command == "POST" and self.server.lose_reply:
+                    # The Core committed the write but the client sees a gateway failure.
+                    self.server.lose_reply = False
+                    self.server.down = True
+                    self.send_error(502)
+                    return
+                self.send_response(response.status)
+                for name in ["Content-Type", "Cala-Peer-Protocol"]:
+                    if value := response.getheader(name):
+                        self.send_header(name, value)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        do_GET = do_POST = do_DELETE = do_PATCH = do_PUT = forward
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Link)
+    server.down = False
+    server.lose_reply = False
+    server.url = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stack.callback(server.server_close)
+    stack.callback(server.shutdown)
+    return server
+
+
+def ios_fixture(a, b, stack):
+    """Loopback switches for MobileHostTests. No administrative token leaves the fixture."""
     from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    tmp = Path(a.env["CALA_DATA_DIR"]).parent
+    studio = Core(tmp, "studio")
+    studio.env.update(HOME=str(tmp), CALA_DEVICE_NAME="Mac Studio", CALA_PAIR_URL=a.env.get("CALA_PAIR_URL", ""))
+    stack.callback(studio.stop)
+
+    links = {"/book": (a, switchable_link(a, stack)), "/mini": (b, switchable_link(b, stack))}
 
     class Switch(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -129,11 +184,38 @@ def ios_fixture(a, b):
                 if "--relay" in sys.argv and "--pair" not in sys.argv:
                     assert result["version"] == 2
                     result["local_url"] = "http://127.0.0.1:1"
+            elif self.path.startswith("/link/"):
+                _, _, host, action = self.path.split("/")
+                core, link = links["/" + host]
+                link.down = action == "down"
+                link.lose_reply = action == "lose-reply"
+                result = {}
+                if action == "invite":
+                    result = invite(core)
+                    result["local_url"] = link.url
+            elif self.path == "/studio":
+                if not studio.process:
+                    studio.start()
+                    studio.request("/v1/pairing/endpoints", {"local_url": f"http://127.0.0.1:{studio.port}"}, method="PUT")
+                    studio.request("/v1/bot/memory", dict(scope="space", owner="personal",
+                        key="Studio", kind="fact", value="Standalone computer"), method="PUT")
+                result = studio.request("/v1/pairing/code", {})["code"] if "--pair" in sys.argv else invite(studio, False)
+            elif self.path == "/mini":
+                result = invite(b)
+            elif self.path in ["/studio-devices", "/mini-devices"]:
+                target = studio if self.path == "/studio-devices" else b
+                result = str(len(target.request("/v1/devices")["devices"]))
+            elif self.path == "/revoke-entry":
+                for device in a.request("/v1/devices")["devices"]:
+                    if device["name"] == "Multiple pairings":
+                        a.request("/v1/devices/" + device["id"], method="DELETE")
+                result = {}
             elif self.path == "/disconnect":
                 a.stop()
                 result = {}
             elif self.path == "/restore":
                 a.start()
+                wait(lambda: any(t["available"] for t in b.request("/v1/workspace/v2")["targets"]))
                 result = {}
             else:
                 self.send_error(404)
@@ -154,7 +236,7 @@ def main():
         a, b = setup(Path(home), stack)
         if "--ios" in sys.argv:
             print("fixture", home, flush=True)
-            return ios_fixture(a, b)
+            return ios_fixture(a, b, stack)
         p = device(a, invite(a))
         guest = device(a, invite(a, False))
         if "--pair" in sys.argv:
@@ -192,6 +274,8 @@ def main():
         p.request(remote + "/workspace/v2", expected=403)
         p.request(remote + "/agents")
         assert len(guest.request("/v1/workspace/spaces/personal/snapshot")["projects"]) == 1
+        local = p.request("/v1/workspace/spaces/personal/snapshot?cards=true&local=true")
+        assert len(local["projects"]) == 1 and local["projects"][0]["id"] == "inspiration"
         guest.request("/v1/workspace/activity?tab=chat", expected=403)
         p.request(remote + "/mesh/memory", expected=403)
         membership = "/v1/devices/" + guest.grant + "/mesh"
@@ -376,6 +460,38 @@ def main():
         print("relayed monitor, activity, archive and restore ok", flush=True)
         b.request(dest + "/devices", expected=403)
         b.request(dest + "/workspace/v2", expected=403)
+        # Add a direct grant while Book still advertises this same executor.
+        # Both Mini and its paired iPhone must see just one copy of its work.
+        link = switchable_link(nodes[0], stack)
+        offer = invite(nodes[0])
+        offer["local_url"] = link.url
+        b.request("/v1/peers", dict(qr_payload=offer, device_name="Mac mini", name="Linux 0"))
+        for client in (b, device(b, invite(b))):
+            targets = client.request("/v1/workspace/v2")["targets"]
+            matches = [row for row in targets if row["host_id"] == executor]
+            assert len(matches) == 1 and not matches[0].get("via"), matches
+            board = client.request(stats + "/snapshot")
+            assert sum(row.get("hostId") == executor for row in board["projects"]) == 1
+            assert sum(row.get("hostId") == executor for row in board["topics"]) == 1
+        print("overlapping direct and Mesh paths count once on desktop and phone", flush=True)
+        link.down = True
+        # A read before the next directory poll must use the retained alternative.
+        assert b.request("/v1/hosts/" + executor + "/snapshot")["device"]["host_id"] == executor
+        def target():
+            rows = b.request("/v1/workspace/v2")["targets"]
+            return next(t for t in rows if t["host_id"] == executor)
+
+        wait(lambda: target().get("via") == directory["host_id"])
+        board = b.request(stats + "/snapshot")
+        assert sum(row.get("hostId") == executor for row in board["topics"]) == 1
+        write = dict(prompt, title="Routed once")
+        operation = key()
+        created = b.request("/v1/hosts/" + executor + "/topics/start", write, operation)
+        link.down = False
+        wait(lambda: not target().get("via") and target()["available"])
+        assert b.request(dest + "/topics/start", write, operation) == created
+        assert len(nodes[0].request("/v1/snapshot")["tasks"]) == 2
+        print("direct failure, Mesh forwarding, recovery and exactly one write ok", flush=True)
         for node in nodes:
             node.stop()
         print("partial mesh single relay ok", flush=True)

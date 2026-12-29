@@ -2,7 +2,7 @@ import { Drawer } from '@base-ui/react/drawer';
 import { Popover } from '@base-ui/react/popover';
 import { ChartNoAxesColumn, ChevronDown, ChevronRight, Monitor, RefreshCw, X } from 'lucide-react';
 import { useState, type RefObject } from 'react';
-import { meshDevices } from '../../api/mesh';
+import { defaultHost, meshDevices } from '../../api/mesh';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import { currentLocale, uiText as t } from '../../i18n';
 import type { StatisticsProps } from '../../shared/monitor/UsageReport';
@@ -108,7 +108,7 @@ function TokenSummary({ api, space, initialScope, openStatistics, revision }: Pr
 export function Usage({ container, popover, ...props }: Props & { container: RefObject<HTMLDivElement | null>; popover: boolean }) {
   const [open, setOpen] = useState(false);
   const devices = meshDevices();
-  const [selected, select] = useState(workspaceRef(props.initialScope).hostId);
+  const [selected, select] = useState(() => workspaceRef(props.initialScope).hostId || defaultHost());
   const device = devices.find((d) => d.host_id === selected) ?? devices[0];
   const usage = useProviderUsage(props.api, device.host_id, '', device.available, true);
   const current = usage.hostId === device.host_id;

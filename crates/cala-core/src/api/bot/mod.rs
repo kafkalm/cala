@@ -322,9 +322,9 @@ fn begin_job(
         let key = json!([
             actor.map(|a| (&a.device, &a.subject)),
             settings["space"],
-            // Clients with a local project send an empty host, while the
-            // global composer and headless connectors omit it.
-            b["host"].as_str().filter(|host| !host.is_empty()),
+            // The receiving Core owns the conversation. A remote project's
+            // host only supplies turn context. Keep the local key compatible.
+            null,
             settings["agent"],
             settings["provider_id"],
             settings["model"],

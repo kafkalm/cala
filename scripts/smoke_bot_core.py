@@ -345,7 +345,8 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         held,done=[j['id'] for j in children]
         wait(lambda: job(held)['progress'])
         finished(done,'CLI verified')
-        assert send('fixture-home-follow',home=True)==home
+        # Opening a project on another computer keeps the same Bot thread.
+        assert send('fixture-home-follow',home=True,host=uuid.uuid4().hex)==home
         finished(home,thread)
         assert job(held)['state']=='running' and job(held)['anchor']==anchor
         assert not job(home)['split'] and job(home)['anchor']!=anchor

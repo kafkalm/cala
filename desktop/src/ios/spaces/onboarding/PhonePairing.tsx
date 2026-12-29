@@ -1,5 +1,5 @@
-import React,{useRef,useState} from 'react';
-import {flushSync} from 'react-dom';
+import React,{useLayoutEffect,useRef,useState} from 'react';
+import {createPortal,flushSync} from 'react-dom';
 import {Drawer} from '@base-ui/react/drawer';
 import {ArrowRight,Check,ChevronRight,Link2,Monitor,ScanLine,X} from 'lucide-react';
 import {focusPairingInput,openCameraSettings,pairDevice,pastePairingLink,scanPairingCode} from '../../../api/host';
@@ -7,13 +7,18 @@ import {uiText} from '../../../i18n';
 import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
 import {Illustration,Introduction} from './Introduction';
+import {useKeyboard} from '../../useKeyboard';
+import {useAppearance} from '../../../useAppearance';
 
 type Props={
-  container:React.RefObject<HTMLElement|null>;
   connected:(animate:boolean)=>void;
+  close?:()=>void;
 };
 
-export function PhonePairing({container,connected}:Props){
+export function PhonePairing({connected,close}:Props){
+  const container=useRef<HTMLElement>(null);
+  useKeyboard(container);
+  const {darkMode}=useAppearance();
   const input=useRef<HTMLInputElement>(null);
   const visual=useRef<HTMLDivElement>(null);
   const viewport=useRef<HTMLDivElement>(null);
@@ -24,6 +29,9 @@ export function PhonePairing({container,connected}:Props){
   const [scanning,setScanning]=useState(false);
   const [cameraError,setCameraError]=useState<'denied'|'unavailable'>();
   const busy=phase==='connecting'||phase==='connected';
+  useLayoutEffect(()=>{
+    if(close)setPhase('editing');
+  },[]);
   // Keep legacy invitations available for retry without filling the number pad
   // with an invisible URL that intercepts long presses in WKWebView.
   const digits=code.length>8?'':code;
@@ -121,10 +129,12 @@ export function PhonePairing({container,connected}:Props){
     input.current?.focus({preventScroll:true});
     setSelection({start:0,end:0});
   }
-  return <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
+  return createPortal(<main ref={container} className="workspace-app ios-app mobile-intro" data-theme={darkMode?'dark':'light'}>
+  <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
     if(busy||scanning)return event.cancel();
     if(!next){
       dismissKeyboard();
+      if(close)return close();
       setCameraError(undefined);
       return setPhase('intro');
     }
@@ -133,11 +143,11 @@ export function PhonePairing({container,connected}:Props){
     input.current?.focus({preventScroll:true});
     input.current?.setSelectionRange(digits.length,digits.length);
   }}>
-    <div className="intro-body" data-open={phase!=='intro'} inert={busy}>
+    {!close&&<div className="intro-body" data-open={phase!=='intro'} inert={busy}>
       <CalaWordmark/>
       <Introduction open={phase!=='intro'}/>
       <Drawer.Trigger className="intro-connect">{uiText('connectComputer')}<ArrowRight size={20} aria-hidden="true"/></Drawer.Trigger>
-    </div>
+    </div>}
     {busy&&<div className="pair-progress" data-phase={phase}>
       <CalaWordmark/>
       <div className="intro-visual"><Illustration link/></div>
@@ -147,7 +157,7 @@ export function PhonePairing({container,connected}:Props){
       <Drawer.Backdrop className="pair-backdrop"/>
       <Drawer.Viewport className="pair-viewport" ref={viewport} inert={busy}>
         <div className="pair-scene" aria-hidden="true"><CalaWordmark/><div className="intro-visual" ref={visual}><Illustration link/></div></div>
-        <Drawer.Popup className="pair-sheet" initialFocus={false} finalFocus={busy?false:undefined} onMouseDown={e=>{
+        <Drawer.Popup className="pair-sheet" initialFocus={close?input:false} finalFocus={busy?false:undefined} onMouseDown={e=>{
           // Don't let the keyboard move a button away between touch-down and click.
           if((e.target as Element).closest('button'))e.preventDefault();
         }}>
@@ -192,5 +202,6 @@ export function PhonePairing({container,connected}:Props){
         </Drawer.Popup>
       </Drawer.Viewport>
     </Drawer.Portal>
-  </Drawer.Root>;
+  </Drawer.Root>
+  </main>,document.body);
 }

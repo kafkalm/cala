@@ -7,7 +7,7 @@
   --intro-light:light-dark(#54bba5,#76dac6);
   --intro-top:max(calc(env(safe-area-inset-top) + 12px),8.5dvh);
   position:absolute;
-  z-index:5;
+  z-index:101;
   container:welcome / size;
   overflow:hidden;
   width:100%;

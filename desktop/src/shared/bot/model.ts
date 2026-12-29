@@ -23,6 +23,7 @@ export type BotProps = {
     device?: PendingTask['device'];
   };
   host?: string;
+  botHost?: string;
   voiceSettings: () => void;
   reveal: (target: BotTarget) => boolean;
 };
@@ -131,7 +132,7 @@ export type Controls = {
 };
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const agentKey = (host = '') => scopedKey(host ? 'bot.agent.' + host : 'bot.agent');
-export const draftKey = () => scopedKey('bot.draft');
+export const draftKey = (host?: string) => scopedKey(host ? 'bot.draft.' + host : 'bot.draft');
 export const readAgent = (host?: string): AgentSelection =>
   JSON.parse(localStorage.getItem(agentKey(host)) || 'null') || { agent: 'codex' };
 

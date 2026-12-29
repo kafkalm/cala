@@ -113,6 +113,7 @@ export function MobileProjects({
   hidden: boolean;
   loading: boolean;
 }) {
+  const showComputer = projects.some((project) => project.hostId);
   return (
     <main
       data-reading-inset
@@ -138,7 +139,7 @@ export function MobileProjects({
                   {!!(project.attention || project.unread) &&
                     <span className="activity-dot" data-attention={!!project.attention} role="img"
                       aria-label={uiText(project.attention ? 'boardNeedsYou' : 'unread')}/>}
-                  {project.hostId && project.deviceName && <small>{project.deviceName}</small>}
+                  {showComputer && project.deviceName && <small>{project.deviceName}</small>}
                 </strong>
                 <span className="mobile-project-stats">
                   <span data-tone={project.attention ? 'attention' : undefined}>

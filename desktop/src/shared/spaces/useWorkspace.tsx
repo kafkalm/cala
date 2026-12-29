@@ -52,6 +52,7 @@ type Navigation = {
   fullscreenClick?: (event: React.MouseEvent) => boolean;
   sessionExpanded?: boolean;
   feedbackOnly?: boolean;
+  botHost?: string;
   foldExecution?: boolean;
   branchSheet?: boolean;
   multiline?: boolean;
@@ -609,6 +610,7 @@ export function useWorkspace(
           : currentProject;
   const client = useBotClient(
     {
+      botHost: nav.botHost,
       appearance,
       space: space.id,
       ready,
@@ -1086,6 +1088,7 @@ export function useWorkspace(
   const [botUnread, setBotUnread] = useState(0);
   const botProps = {
     scheduleChanged: syncAfterWrite,
+    botHost: nav.botHost,
     onUnread: setBotUnread,
     space: space.id,
     pending,

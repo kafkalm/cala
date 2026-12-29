@@ -11,7 +11,7 @@ import {readCommander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey,offlineDrafts} from '../../api/offline';
-import {meshTarget,entryName} from '../../api/mesh';
+import {meshTarget,entryName,defaultHost} from '../../api/mesh';
 import {canManageDevices} from '../../api/host';
 import {newId} from '../../ui/newId';
 import {ComposerInput} from '../session/ComposerInput';
@@ -42,6 +42,7 @@ function restoreFiles(key:string):DraftAttachment[]{
 }
 export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}: {DiscussionView:React.ComponentType<DiscussionProps>;voiceSettings:()=>void;openExisting?:(host:string,topic:string,task:string,project:string)=>void;branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:SessionTask;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
+  if (!initialHost) initialHost=defaultHost();
   const autoPrompt=useRef(false);
   const [history,showHistory]=useState(false);
   const [parent,setParent]=useState(destination?.fork);
@@ -287,7 +288,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
         {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
           <FolderOpen size={15} aria-hidden="true"/>
           <span>{selected?.name}</span><span aria-hidden="true">/</span><span>{destination.title}</span>
-        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>},...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
+        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[...(defaultHost()?[]:[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>}]),...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       {!!candidates.length&&<div className="topic-destination fork-source">
         <ChoicePicker label={uiText('forkFrom')} disabled={busy} value={parent?.id??''}
           items={[{value:'',label:uiText('blankSession'),triggerLabel:''},...candidates.map(t=>({value:t.id,label:t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}

@@ -49,6 +49,7 @@ export type Connection = {
   finish: (result: Receipt) => void;
 };
 type Workspace = {
+  botHost?: string;
   appearance: Appearance;
   space: string;
   topic?: string;
@@ -242,7 +243,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     }
     if (effect.action === 'bot_agent') {
       const { action, ...next } = effect;
-      return { status: 'applied', actual: await saveAgent(next, hostId) };
+      return { status: 'applied', actual: await saveAgent(next, w.botHost ?? hostId) };
     }
     const { key, value } = effect;
     if (key === 'microphone' && typeof value === 'string') {
@@ -269,7 +270,11 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
   // A network retry resends the receipt, never the user's action.
   const applying = useRef(new Map<string, { receipt?: Receipt }>());
   useEffect(() => {
-    if (!workspace.ready) return;
+    applying.current.clear();
+    setConnections([]);
+  }, [workspace.botHost]);
+  useEffect(() => {
+    if (!workspace.ready || workspace.botHost === '') return;
     let active = true,
       timer: ReturnType<typeof setTimeout>,
       busy = false;
@@ -356,7 +361,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [workspace.ready, revision]);
+  }, [workspace.ready, workspace.botHost, revision]);
   return {
     context,
     wake,

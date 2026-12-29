@@ -154,7 +154,8 @@ pub(super) async fn updates(State(app): State<Arc<App>>, Query(v): Query<Version
         tokio::select! {
             _=jobs.changed()=>{},
             _=drafts.changed(), if v.stream.is_some()=>{},
-            _=shutdown.changed()=>{},
+            // A reconnect can subscribe after shutdown has already started.
+            _=shutdown.wait_for(|stopping| *stopping)=>{},
             _=tokio::time::sleep(Duration::from_secs(6))=>{}
         }
     }

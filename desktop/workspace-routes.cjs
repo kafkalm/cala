@@ -187,7 +187,7 @@ const operations={
     createAccount:({name})=>[accountRoute,'POST',{name}],
     updateSpace:({id,...body})=>['/v1/spaces/'+segment(id),'PATCH',body],
     archivePage:({space,...filter})=>['/v1/spaces/'+segment(space)+'/archive?'+new URLSearchParams(filter)],
-    snapshot:({id,revision,progress_key,git_focus})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot?cards=true'+(revision?'&revision='+segment(revision):progress_key?'&progress_key='+segment(progress_key):'')+(git_focus?'&git_focus='+segment(git_focus):'')],
+    snapshot:({id,revision,progress_key,git_focus,local})=>['/v1/workspace/spaces/'+segment(id)+'/snapshot?cards=true'+(local?'&local=true':'')+(revision?'&revision='+segment(revision):progress_key?'&progress_key='+segment(progress_key):'')+(git_focus?'&git_focus='+segment(git_focus):'')],
     project:body=>['/v1/projects','POST',body],
     topic:body=>['/v1/topics','POST',body],
     task:body=>['/v1/tasks','POST',body],
