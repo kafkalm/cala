@@ -54,6 +54,7 @@ impl Repository<'_> {
             model: None,
             reasoning_effort: None,
             service_tier: None,
+            context_window: None,
             worktree: None,
         };
         self.create(&spec, None, None, None)
@@ -171,7 +172,7 @@ impl Repository<'_> {
           (SELECT json_object('kind','issue','id','issue:'||id) FROM events
            WHERE task_id=t.id AND kind=t.status ORDER BY id DESC LIMIT 1) END),
         (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
-        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier";
+        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier,e.context_window,root.context_window";
     const TASK_JOINS: &'static str = "FROM visible_tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN session_forks f ON f.task=t.id";
@@ -203,6 +204,7 @@ impl Repository<'_> {
                     permission_mode: r.get(24)?,
                     reasoning_effort: r.get(25)?,
                     service_tier: r.get(33)?,
+                    context_window: r.get(35)?,
                 })
             } else {
                 None
@@ -223,6 +225,7 @@ impl Repository<'_> {
                 model: r.get(10)?,
                 reasoning_effort: r.get(20)?,
                 service_tier: r.get(32)?,
+                context_window: r.get(34)?,
                 id: r.get(6)?,
                 agent: r.get(9)?,
                 native_session_id: r.get(7)?,
@@ -574,6 +577,7 @@ pub(crate) struct NewTask<'a> {
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
     pub service_tier: Option<&'a str>,
+    pub context_window: Option<u64>,
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
@@ -627,13 +631,14 @@ impl NewTask<'_> {
         let task = self.insert(tx)?;
         let (connection, model, effort, tier) = worker.resolved(tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort,service_tier) VALUES(?,?,?,?,?,?,?)",
-            params![task, worker.agent, model, worker.permission_mode, connection, effort, tier],
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort,service_tier,context_window) VALUES(?,?,?,?,?,?,?,?)",
+            params![task, worker.agent, model, worker.permission_mode, connection, effort, tier,worker.context_window],
         )?;
         Ok(task)
     }
 
     pub fn resolved(&self, tx: &Connection) -> Result<crate::model_providers::ResolvedChoice> {
+        super::config::validate_window(self.agent, self.context_window)?;
         let (default_connection, default_model, default_effort, default_tier) =
             crate::model_providers::default_choice(tx, self.topic, self.agent)?;
         let connection = self.provider_id.unwrap_or(&default_connection);
@@ -672,8 +677,8 @@ impl NewTask<'_> {
             params![Uuid::new_v4().to_string(), id, self.agent,crate::model_providers::stored_connection(&connection, self.agent)],
         )?;
         tx.execute(
-            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort,service_tier) VALUES (?1,?2,?3,?4,?5)",
-            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort,tier],
+            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort,service_tier,context_window) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort,tier,self.context_window],
         )?;
         if let Some(account) = crate::model_providers::account(&connection) {
             if self.provider_id.is_some() {

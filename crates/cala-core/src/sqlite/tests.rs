@@ -392,7 +392,7 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
-    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","service_tier":"ultrafast","permission_mode":"ask_for_approval"});
+    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","service_tier":"ultrafast","permission_mode":"ask_for_approval","context_window":272000});
     db.tasks()
         .configuration(&id, Some(serde_json::from_value(config).unwrap()))
         .unwrap();
@@ -420,11 +420,18 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
         Some("high")
     );
     let mut config = crate::task::config::Config::current(&db.tasks().get_task(&id).unwrap());
+    assert_eq!(config.context_window, Some(272000));
+    config.context_window = None;
     assert_eq!(config.service_tier.as_deref(), Some("ultrafast"));
     config.service_tier = Some("default".into());
     config.reasoning_effort = None;
     db.tasks().configuration(&id, Some(config)).unwrap();
     assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["reasoning_effort"].is_null());
+    assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["context_window"].is_null());
+    assert_eq!(
+        db.tasks().get_task(&id).unwrap().session.context_window,
+        Some(272000)
+    );
     assert_eq!(
         db.tasks().configuration(&id, None).unwrap()["selected"]["service_tier"],
         "default"
@@ -438,10 +445,14 @@ fn version_one_upgrade_preserves_existing_tasks() {
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
     db.rewind_bot_jobs().unwrap();
-    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
+    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN context_window; ALTER TABLE orchestration_roots DROP COLUMN context_window; ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
     assert_eq!(db.tasks().get_task(&id).unwrap().title, "task");
+    assert_eq!(
+        db.tasks().get_task(&id).unwrap().session.context_window,
+        None
+    );
     assert!(db
         .tasks()
         .get_task(&id)

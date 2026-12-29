@@ -304,6 +304,13 @@ impl Db {
                 tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))?;
             }
         }
+        for table in ["task_execution", "orchestration_roots"] {
+            if !tx.column_exists(None, table, "context_window")? {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE {table} ADD COLUMN context_window INTEGER"
+                ))?;
+            }
+        }
         for (table, column) in [
             ("radar_evidence", "attempts"),
             ("radar_evidence", "retry_size"),

@@ -708,7 +708,8 @@ fn previous_assignment(
                     && Some(&provider) == config.provider_id.as_ref()
                     && model == config.model
                     && effort == config.reasoning_effort
-                    && tier == config.service_tier)
+                    && tier == config.service_tier
+                    && spec.context_window == config.context_window)
             };
         let mut stmt = db.prepare("SELECT task FROM racers WHERE race=? ORDER BY rowid")?;
         let mut rows = stmt.query([&id])?;

@@ -166,7 +166,7 @@ impl Repository<'_> {
         }
         crate::queries::cards::history::close(&tx, id)?;
         tx.execute("UPDATE sessions SET connection_id=?3, next_config=NULL,effective_config=NULL,provider_name=?1,provider_id=NULL WHERE task_id=?2",params![change.agent,id,crate::model_providers::stored_connection(&id_for_turn, &change.agent)])?;
-        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier",params![id,model,effort,tier])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier,context_window=CASE WHEN ? THEN task_execution.context_window END",params![id,model,effort,tier,change.agent==task.session.agent])?;
         tx.execute(
             "UPDATE tasks SET permission_mode=?,status='running',reply_review=NULL,unread_event=NULL WHERE id=?",
             params![access, id],

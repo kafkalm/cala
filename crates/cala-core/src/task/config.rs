@@ -16,8 +16,24 @@ pub(crate) struct Config {
     pub reasoning_effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     pub permission_mode: String,
 }
+pub(crate) fn validate_window(agent: &str, window: Option<u64>) -> Result<()> {
+    if let Some(tokens) = window {
+        ensure!(
+            agent == "codex",
+            "This agent does not support a session context window"
+        );
+        ensure!(
+            tokens > 1 && tokens <= i64::MAX as u64,
+            "Invalid context window"
+        );
+    }
+    Ok(())
+}
+
 impl Config {
     pub fn current(t: &Task) -> Self {
         let s = &t.session;
@@ -27,6 +43,7 @@ impl Config {
             model: s.model.clone(),
             reasoning_effort: s.reasoning_effort.clone(),
             service_tier: s.service_tier.clone(),
+            context_window: s.context_window,
             permission_mode: t.permission_mode.clone(),
         }
     }
@@ -61,6 +78,7 @@ impl Config {
                 .is_none_or(|m| !m.trim().is_empty() && m.len() <= 100_000),
             "Invalid model"
         );
+        validate_window(&self.agent, self.context_window)?;
         AgentKind::parse(&self.agent)?.validate_mode(&self.permission_mode)
     }
 }
@@ -207,7 +225,7 @@ impl Repository<'_> {
             "UPDATE tasks SET permission_mode=? WHERE id=?",
             params![access, id],
         )?;
-        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier",params![id,selected.model,selected.reasoning_effort,selected.service_tier])?;
+        tx.execute("INSERT INTO task_execution(task_id,model,reasoning_effort,service_tier,context_window) VALUES(?,?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier,context_window=excluded.context_window",params![id,selected.model,selected.reasoning_effort,selected.service_tier,selected.context_window])?;
         if let Some(account) = account {
             if current
                 .provider_id

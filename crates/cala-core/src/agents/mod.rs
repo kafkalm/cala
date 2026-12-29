@@ -148,6 +148,7 @@ pub(crate) struct SessionOptions<'a> {
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
     pub service_tier: Option<&'a str>,
+    pub context_window: Option<model_providers::codex::Window>,
     pub tools: Option<Tools>,
     pub instructions: Instructions,
     pub env: Vec<(String, String)>,
@@ -198,6 +199,7 @@ impl Agent {
             model,
             reasoning_effort,
             service_tier,
+            context_window,
             tools,
             mut instructions,
             mut env,
@@ -326,8 +328,21 @@ impl Agent {
             launch = Some(key);
         }
         let profile = match codex_model {
-            Some(config) => model_providers::codex::configure(&binary, &config, &mut args).await?,
-            None => instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?,
+            Some(config) => {
+                model_providers::codex::configure(&binary, &config, &mut args, context_window)
+                    .await?
+            }
+            None => {
+                if let Some(window) = context_window {
+                    anyhow::ensure!(
+                        kind == AgentKind::Codex && service.is_none(),
+                        "Cannot apply this context window. Retry or select Auto."
+                    );
+                    // Keep the subscription's own catalog, model routing and instructions.
+                    args.extend(["-c".into(), format!("model_context_window={}", window.raw)]);
+                }
+                instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?
+            }
         };
         if kind.uses_mcp_instructions() && !instructions.guide.is_empty() {
             if let Some(server) = &bridge {

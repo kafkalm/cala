@@ -265,24 +265,30 @@ button.mobile-card:active {transform:scale(.988)}
   background:var(--selected);border-color:transparent;box-shadow:none;
 }
 .ios-app .agent-effort-menu [role=menuitemradio] {min-height:44px;font-size:var(--type-control)}
+.ios-app .model-window>button,.ios-app .window-menu button {min-height:44px}
+.ios-app .window-menu {background:var(--card);backdrop-filter:none}
+.ios-app .window-custom input {font-size:16px;min-height:40px}
+.ios-app .window-custom button {width:44px}
 .ios-app .combined-agent-panel {
   --model-height:44px;
   &[data-side=top] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-top,0px)))}
   &[data-side=bottom] {max-height:min(580px,calc(var(--available-height) - env(safe-area-inset-bottom,0px)))}
   padding:8px;gap:6px;background:var(--card);backdrop-filter:none;
   .agent-provider-scroll {scrollbar-width:none}
-  .agent-provider-tabs,.unified-agent-panel .agent-provider-tabs {min-width:calc(var(--agent-count) * 44px);height:45px}
+  .agent-provider-tabs {min-width:calc(var(--agent-count) * 44px);height:45px}
   .agent-provider-tabs button span {display:none}
   .agent-provider-picker .agent-picker-trigger,.agent-model-search {height:44px}
   .agent-model-search input {font-size:1rem}
-  .agent-access {padding-top:6px}
-  .agent-access button {min-height:44px;font-size:var(--type-control);padding:4px}
-  .agent-access:not(:has(.agent-access-label)) button {min-width:min-content;overflow-wrap:normal}
-  .agent-access-label {padding-bottom:2px}
+  .agent-access {flex-direction:column;gap:2px;padding-top:6px}
+  .agent-access button {display:flex;align-items:center;gap:10px;min-height:44px;font-size:var(--type-control);padding:4px 10px}
+  .agent-access [data-permission]>svg {display:block}
+  .agent-access button[aria-pressed=true] {box-shadow:none}
+  .agent-access-label {display:block;font-size:var(--type-meta);color:var(--text-secondary);padding:0 10px 2px;line-height:16px}
+  .agent-access-check {display:grid;place-items:center;margin-left:auto;width:16px;flex:none}
   .agent-fallback {min-height:44px;line-height:17px;padding-block:4px}
-  /* On short phones use the creation picker's compact permission rows. */
+  /* Use compact permission rows on short phones. */
   @media (max-height:664px) {
-    .agent-access:has(.agent-access-label) {
+    .agent-access {
       flex-flow:row wrap;gap:4px;
       .agent-access-label {flex-basis:100%;padding-bottom:0}
       button {flex:1;height:auto;flex-direction:column;justify-content:center;gap:4px;white-space:normal}

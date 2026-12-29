@@ -1,5 +1,6 @@
 {
   "modelSpeed": "Speed",
+  "usableWindow": "{tokens} usable",
   "standardSpeed": "Standard",
   "historyLoadError": "Couldn’t load sessions",
   "historyChanged": "The source changed. Review the session again.",

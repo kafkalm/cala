@@ -386,6 +386,17 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 .agent-access button:not([aria-pressed]) {display:flex;align-items:center;justify-content:center;gap:6px}
 .agent-access button {flex:1;min-width:0;padding:6px;border-radius:10px;background:none;font-size:var(--type-body);line-height:var(--leading-body);color:var(--text-secondary);overflow-wrap:anywhere;text-wrap:balance}
 .agent-access button[aria-pressed=true] {color:var(--text-main);background:var(--selected);box-shadow:inset 0 0 0 1px var(--qt-border-soft)}
+.model-window {border-top:1px solid var(--seam);padding-top:6px}
+.model-window>button {
+  display:flex;align-items:center;gap:6px;width:100%;min-height:34px;padding:4px 10px;
+  background:none;color:var(--text-secondary);font-size:var(--type-control);text-align:start;border-radius:8px;
+}
+.model-window>button:is(:hover,[aria-expanded=true]) {background:var(--selected)}
+.model-window>button>span {flex:1}
+.model-window bdi {color:var(--text-main)}
+.model-window small,.window-menu small {color:var(--text-secondary);font-size:inherit}
+.model-window bdi,.model-window small,.window-menu {font-variant-numeric:tabular-nums}
+.model-window svg {flex:none}
 .combined-agent-panel button:focus-visible {outline:2px solid var(--action-focus);outline-offset:-2px}
 .agent-catalog-status,.agent-catalog-error {display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:var(--type-control);color:var(--text-secondary)}
 .agent-catalog-error {justify-content:space-between;color:var(--status-amber)}
@@ -423,6 +434,22 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
   pointer-events:none;z-index:-1;
 }
 .agent-picker-menu.base-popup{min-width:min(208px,calc(100vw - 16px));width:var(--anchor-width);max-height:min(50vh,var(--available-height))}
+.window-menu.agent-picker-menu {
+  width:max-content;min-width:min(238px,calc(100vw - 24px));max-width:calc(100vw - 24px);
+  max-height:var(--available-height);padding:5px;border-radius:14px;overscroll-behavior:contain;
+}
+.window-menu hr {border:0;border-top:1px solid var(--seam);margin:4px 6px}
+.window-menu button {border-radius:8px;padding-inline:10px;color:inherit}
+.window-menu button[aria-pressed=true] svg {color:var(--action-focus)}
+.window-custom,.window-custom label {display:flex;align-items:center;gap:6px;font-size:var(--type-control)}
+.window-custom label {flex:1;padding-inline-start:10px;color:var(--text-secondary)}
+.window-custom input {
+  width:6.4em;min-width:0;border:1px solid var(--seam);border-radius:7px;padding:5px 7px;
+  font:inherit;font-variant-numeric:tabular-nums;color:inherit;background:var(--card);text-align:center;
+}
+.window-custom input:focus {outline:2px solid var(--action-focus);outline-offset:-1px}
+.window-custom input[aria-invalid=true] {border-color:var(--text-danger);outline-color:var(--text-danger)}
+.window-custom button {width:36px;justify-content:center;color:var(--action-focus)}
 .agent-picker-menu.choice-menu{width:max-content;min-width:min(var(--anchor-width),calc(100vw - 16px));max-width:calc(100vw - 16px)}
 .agent-picker-menu.choice-menu:not([data-trigger-style]) {
   --choice-row:38px;--choice-limit:50dvh;
@@ -530,30 +557,8 @@ button.settings-primary.form-submit[aria-busy=true] {opacity:1;cursor:progress}
 
 .chat-approval:focus {outline:2px solid color-mix(in oklab,var(--status-amber) 50%,transparent);outline-offset:3px}
 
-/* One session popover owns agent, connection, model and permissions. */
-.unified-agent-panel.combined-agent-panel {width:min(480px,var(--anchor-width,480px));max-height:min(580px,var(--available-height,calc(100dvh - 24px)));border-radius:14px}
-.unified-agent-panel .agent-provider-tabs {min-width:calc(var(--agent-count) * 76px);height:62px;border:0;isolation:isolate}
-.unified-agent-panel .agent-provider-tabs button {flex:1 1 auto;flex-direction:column;gap:6px;border-radius:8px;font-size:10px;min-width:32px}
-.unified-agent-panel .agent-provider-tabs button:hover {background:var(--selected)}
-.unified-agent-panel .agent-provider-tabs button span {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.unified-agent-panel .agent-provider-tabs button:before,.unified-agent-panel .agent-provider-tabs button:after {display:none}
-.unified-agent-panel .agent-provider-tabs:has([aria-pressed=true])::after {
-  z-index:-1;height:100%;border-radius:8px;background:var(--selected);
-  box-shadow:inset 0 0 0 1px var(--qt-border-soft);
-}
-.unified-agent-panel .agent-model-search {height:36px;min-height:36px;border:0;border-radius:6px;padding:0 10px;background:transparent}
-.unified-agent-panel .agent-model-search:focus-within {background:var(--selected)}
-.unified-agent-panel .agent-provider-picker {margin-bottom:0}
-.unified-agent-panel .agent-provider-picker .agent-picker-trigger {height:36px;padding-inline:10px;gap:8px;font-size:var(--type-control)}
-.unified-agent-panel .agent-model-option {min-height:36px;padding:8px 10px;gap:12px;font-size:var(--type-control);border-radius:6px}
-.unified-agent-panel .agent-model-option>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.unified-agent-panel .agent-model-option svg {flex:none}
-.unified-agent-panel .agent-access {display:flex;flex-direction:column;gap:2px;flex:none;padding-top:10px}
-.agent-access-label {font-size:var(--type-meta);color:var(--text-secondary);padding:0 10px 6px;line-height:16px}
-.unified-agent-panel .agent-access button {display:flex;align-items:center;gap:10px;flex:none;height:36px;padding:8px 10px;border-radius:6px;font-size:var(--type-control);white-space:nowrap}
-.unified-agent-panel .agent-access button[aria-pressed=true],.unified-agent-panel .agent-model-option[aria-pressed=true] {background:var(--selected);color:inherit;box-shadow:none}
-.unified-agent-panel .agent-access button:hover,.unified-agent-panel .agent-model-option:hover {background:var(--selected)}
-.agent-access-check {margin-left:auto;width:16px;display:grid;place-items:center;flex:none}
+.unified-agent-panel.combined-agent-panel {width:min(480px,var(--anchor-width,480px))}
+.agent-access-label,.agent-access-check,.agent-access [data-permission]>svg {display:none}
 .combined-agent-trigger [data-permission="full_access"],
 .combined-agent-panel .agent-access [data-permission="full_access"] > :is(span, svg) {
   color: var(--text-danger);

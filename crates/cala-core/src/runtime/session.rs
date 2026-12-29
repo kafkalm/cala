@@ -310,6 +310,64 @@ async fn serve(
     } else {
         task_data.session.account.clone()
     };
+    // Resolve against this account, not the union used to populate the picker.
+    // A resumed Codex thread may still contain more text than the new model
+    // accepts. Compact with its previous profile before opening the smaller one.
+    let requested_window = task_data.session.context_window;
+    let changing = kind == AgentKind::Codex
+        && provider.is_some()
+        && task_data.status == "running"
+        && task_data.session.effective_config.is_none();
+    let used = if changing {
+        app.db.task_metrics(&task)?["session"]["context_usage"]["used_tokens"].as_u64()
+    } else {
+        None
+    };
+    let resolve_window = |model, requested| {
+        crate::model_providers::codex::session_window(
+            &app,
+            connection.unwrap_or("native-codex"),
+            &native_account,
+            model,
+            requested,
+        )
+    };
+    let target = if requested_window.is_some() {
+        Some(resolve_window(model, requested_window).await?)
+    } else if used.is_some() {
+        resolve_window(model, None).await.ok()
+    } else {
+        None
+    };
+    let before = if used
+        .zip(target)
+        .is_some_and(|(used, window)| used >= window.usable())
+    {
+        let body: String = app.db.0.lock().unwrap().query_row(
+            "SELECT payload FROM events WHERE task_id=? AND kind='session.ready' ORDER BY id DESC LIMIT 1",
+            [&task], |r|r.get(0))?;
+        let ready: Value = serde_json::from_str(&body)?;
+        anyhow::ensure!(
+            ready["thread_id"].as_str() == provider.as_deref(),
+            "Cannot identify the previous context window"
+        );
+        Some(ready)
+    } else {
+        None
+    };
+    let model = before
+        .as_ref()
+        .and_then(|v| v["configuration"]["model"].as_str())
+        .or(model);
+    let context_window = if let Some(ready) = &before {
+        if let Some(n) = ready["configuration"]["context_window"].as_u64() {
+            Some(resolve_window(model, Some(n)).await?)
+        } else {
+            None
+        }
+    } else {
+        target.filter(|_| requested_window.is_some())
+    };
     let mut env = crate::subscriptions::session_env(
         &app,
         kind,
@@ -378,6 +436,7 @@ async fn serve(
             model,
             reasoning_effort: task_data.session.reasoning_effort.as_deref(),
             service_tier: task_data.session.service_tier.as_deref(),
+            context_window,
             tools: Some(crate::agents::Tools::Mcp(
                 crate::agent_mcp::Bridge::preview(&app, task.clone()),
             )),
@@ -414,6 +473,10 @@ async fn serve(
     }
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
+    if let Some(window) = context_window {
+        effective["context_window"] = window.raw.into();
+        effective["context_limit_tokens"] = window.usable().into();
+    }
     effective["reasoning_effort"] =
         json!(crate::agents::reported::label(&result["reasoningEffort"])
             .or(task_data.session.reasoning_effort.as_deref()));
@@ -447,6 +510,46 @@ async fn serve(
     });
     if provider.is_some() {
         session.sync_history().await?;
+    }
+    if before.is_some() {
+        // On a warm reopen the pending Start is in initial. On a cold launch
+        // the same Start was queued by enqueue_start before this task ran.
+        let start = match initial {
+            Some(action) => action,
+            None => {
+                rx.recv()
+                    .await
+                    .context("Session closed before resize")?
+                    .action
+            }
+        };
+        let Action::Start(prompt) = start else {
+            bail!("Context resize interrupted")
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        session.app.db.tasks().event(
+            &session.task,
+            "session.compact",
+            json!({"id":id,"status":"running"}),
+        )?;
+        let result = session.control(Action::Compact(id), rx).await?;
+        anyhow::ensure!(result["status"] == "succeeded", "Context resize cancelled");
+        if let Some(used) = session.app.db.task_metrics(&session.task)?["session"]["context_usage"]
+            ["used_tokens"]
+            .as_u64()
+        {
+            anyhow::ensure!(
+                target.is_some_and(|w| used < w.usable()),
+                "Compacted context still exceeds the window. Select a larger window or Auto."
+            );
+        }
+        session.close().await?;
+        return Ok(Some((
+            project_dir,
+            prompt,
+            task_data.permission_mode,
+            provider,
+        )));
     }
     session.ready(&cwd, model, &native_account)?;
     let native_source = task_data

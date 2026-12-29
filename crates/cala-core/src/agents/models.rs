@@ -82,11 +82,20 @@ pub(crate) async fn list_with_env(
                     "service_tiers": codex_service_tiers(model),
                     "default_service_tier": model["defaultServiceTier"],
                 });
-                if let Some(window) = model["contextWindow"]
-                    .as_u64()
-                    .or(model["context_window"].as_u64())
-                {
-                    entry["context_window"] = window.into();
+                for (source, field) in [
+                    ("contextWindow", "context_window"),
+                    (
+                        "effectiveContextWindowPercent",
+                        "effective_context_window_percent",
+                    ),
+                ] {
+                    if let Some(n) = model[source]
+                        .as_u64()
+                        .or_else(|| model[field].as_u64())
+                        .filter(|&n| n > 0)
+                    {
+                        entry[field] = n.into();
+                    }
                 }
                 models.push(entry);
             }

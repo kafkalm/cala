@@ -156,6 +156,8 @@ pub(crate) struct Session {
     pub model: Option<String>,
     pub reasoning_effort: Option<String>,
     pub service_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     pub native_session_id: Option<String>,
     pub active_turn_id: Option<String>,
 }

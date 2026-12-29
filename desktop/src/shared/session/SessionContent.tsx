@@ -1,5 +1,6 @@
 import {NativeAgents,type SubagentViewOptions} from './NativeAgents';
 import {speedLabel} from '../topics/ModelSpeed';
+import {windowLabel} from '../settings/modelChoices';
 import {WorkingTime} from '../WorkingTime';
 import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
@@ -329,6 +330,7 @@ function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>})
     value.model&&value.model!=='default'?value.model:uiText('defaultModel'),
     value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort'),
     from.service_tier!==to.service_tier&&speedLabel(value.service_tier),
+    (from.context_window??null)!==(to.context_window??null)&&(value.context_window?windowLabel(value.context_window):'Auto'),
     permission&&(value.permission_mode?permissionLabel(value.permission_mode):uiText('default')),
   ].filter(Boolean).join(' · ');
   const before=label(from),after=label(to);

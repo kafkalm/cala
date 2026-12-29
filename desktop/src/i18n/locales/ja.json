@@ -1,5 +1,6 @@
 {
   "modelSpeed": "速度",
+  "usableWindow": "{tokens} 利用可",
   "standardSpeed": "標準",
   "historyLoadError": "セッションを読み込めません",
   "historyChanged": "元の内容が変わりました。セッションを再確認してください。",

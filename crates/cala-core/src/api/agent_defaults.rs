@@ -36,7 +36,7 @@ pub(super) async fn save(
         s.model.as_deref(),
         s.reasoning_effort.as_deref(),
         s.service_tier.as_deref(),
-        true,
+        tasks::ModelCheck::Model,
     )
     .await?;
     app.db.0.lock().unwrap().execute("INSERT INTO agent_defaults(agent,provider_id,model,reasoning_effort,service_tier) VALUES(?,?,?,?,?) ON CONFLICT(agent) DO UPDATE SET provider_id=excluded.provider_id,model=excluded.model,reasoning_effort=excluded.reasoning_effort,service_tier=excluded.service_tier",params![agent,s.provider_id,s.model,s.reasoning_effort,s.service_tier]).map_err(anyhow::Error::from)?;

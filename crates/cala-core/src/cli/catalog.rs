@@ -35,7 +35,7 @@ pub const ROUTES: &[Route] = &[
     ("task file", "GET", "/v1/tasks/{task}/file", "Read a workspace file to stdout"),
     ("task files", "GET", "/v1/tasks/{task}/files", "Browse, find by name or search file contents"),
     ("task get", "GET", "/v1/tasks/{task}", "Show a task and its session"),
-    ("task config", "GET", "/v1/tasks/{task}/session/config", "Show or change model, reasoning effort and speed for the next turn"),
+    ("task config", "GET", "/v1/tasks/{task}/session/config", "Show or change model, reasoning effort, speed and context window for the next turn"),
     ("task delete", "DELETE", "/v1/tasks/{task}", "Move an idle session to trash. Keeps its Topic and files"),
     ("task retention","GET","/v1/session-retention","View or change how long deleted sessions stay recoverable"),
     ("task purge","POST","/v1/session-trash/purge","Permanently purge a trashed session or empty this executor's trash"),
@@ -375,6 +375,10 @@ pub fn id(s: &str) -> Result<String, String> {
     Ok(s.into())
 }
 
+fn context_window() -> clap::Arg {
+    arg!(--"context-window" <TOKENS> "Codex context window in tokens (e.g. 272k or 1M), or auto")
+}
+
 fn options(c: Command, name: &str, method: &str) -> Command {
     let after = arg!(--after <CURSOR> "Continue from next_after").value_parser(value_parser!(u64));
     let before = arg!(--before <CURSOR> "Read an earlier page").value_parser(value_parser!(u64));
@@ -454,7 +458,7 @@ Read agent installations first. Use null for saved environment values to keep."#
         "topic sources"=>c.arg(arg!(--offset <N>).value_parser(value_parser!(u64))).arg(arg!(--target <ID>)),
         "topic add-source"=>c.arg(arg!(<URL>)).arg(arg!([LABEL])),
         "topic list" => c.arg(arg!([PROJECT] "Defaults to the current project").value_parser(id)),
-        "topic create" | "topic start" => c
+        "topic create" | "topic start" => (if name == "topic start" {c.arg(context_window())} else {c})
             .arg(arg!(<PROJECT> "Project ID, JSON or -"))
             .arg(arg!([TITLE] "Topic title"))
             .arg(arg!(--prompt <TEXT> "Instructions or - for stdin").requires("TITLE")),
@@ -487,6 +491,7 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(after).arg(arg!(--before <EVENT> "Stop before this event").value_parser(value_parser!(i64)))
             .arg(limit),
         "task config" => c
+            .arg(context_window())
             .arg(arg!(--"service-tier" <ID> "Speed tier from the model catalog, or auto to reset"))
             .arg(arg!(--provider <ID> "Switch providers and reset model and effort unless specified").value_parser(id))
             .arg(arg!(--model <ID> "Switch models, or auto for the default. Switching resets effort unless specified"))
@@ -496,6 +501,7 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(<TEXT> "Message or - for stdin"))
             .arg(arg!(--"if-idle" "Send only if the task is idle")),
         "task create" => c
+            .arg(context_window())
             .arg(arg!(--parent <TASK> "Nest under this Task or Session ID").value_parser(id))
             .arg(arg!(--child "Nest under the calling session in the same Topic"))
             .arg(arg!(<TOPIC> "Topic ID, JSON or -"))

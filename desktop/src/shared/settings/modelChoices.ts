@@ -1,8 +1,10 @@
 export type ServiceTier = {id:string;name:string;description?:string};
 export type SpeedOptions = {service_tiers?:ServiceTier[];default_service_tier?:string|null};
-export type ModelEntry = SpeedOptions & {
+export type WindowOptions = {raw:number;auto_tokens?:number;percent:number;standard?:number|null};
+type Capacity = {context_options?:WindowOptions};
+export type ModelEntry = SpeedOptions & Capacity & {
   id: string; name: string; match_id?: string; is_default?: boolean; resolved_model?: string;
-  reasoning_efforts?: string[]; accounts?: (SpeedOptions & {id:string;reasoning_efforts:string[]})[];
+  reasoning_efforts?: string[]; accounts?: (SpeedOptions & Capacity & {id:string;reasoning_efforts:string[]})[];
 };
 export type SourceCatalog = {id:string; name:string; api:boolean; models:ModelEntry[]};
 export type Offer = SpeedOptions & {provider:string; name:string; api:boolean; model:string; account?:string; levels:string[]};
@@ -55,4 +57,32 @@ export function availableSpeeds(model?:Pick<ModelEntry,'accounts'|'service_tiers
   const tiers=new Map<string,ServiceTier>();
   for(const a of accounts)for(const t of a.service_tiers??[])if(!tiers.has(t.id))tiers.set(t.id,t);
   return {service_tiers:[...tiers.values()],default_service_tier:accounts[0]?.default_service_tier};
+}
+
+// Until a pool has chosen an account, offer only sizes supported by every candidate.
+export function availableWindow(model?:ModelEntry,effort?:string,tier?:string):WindowOptions|undefined {
+  if(!model?.accounts||model.context_options)return model?.context_options;
+  const eligible=model.accounts.filter(a=>(!effort||a.reasoning_efforts.includes(effort))&&(!tier||supportsTier(a,tier)));
+  const first=eligible[0]?.context_options;
+  if(!first||eligible.some(a=>!a.context_options))return;
+  if(eligible.length===1)return first;
+  return {raw:Math.min(...eligible.map(a=>a.context_options!.raw)),percent:first.percent,standard:first.standard};
+}
+
+export function windowChoices(options?:WindowOptions){
+  if(!options)return [];
+  const sizes=new Set([128000,200000,500000,1000000]);
+  if(options.standard)sizes.add(options.standard);
+  return [...sizes].filter(n=>n<options.raw).sort((a,b)=>a-b);
+}
+
+export function windowLabel(tokens:number){
+  return tokens>=1000000?tokens/1000000+'M':tokens/1000+'k';
+}
+
+export function customWindow(input:string,options:WindowOptions){
+  const digits=input.trim().replace(',','.');
+  if(!/^\d+(?:\.\d{1,3})?$/.test(digits))return;
+  const tokens=Math.round(Number(digits)*1000);
+  if(tokens<options.raw&&Math.floor(tokens*options.percent/100)>0)return tokens;
 }

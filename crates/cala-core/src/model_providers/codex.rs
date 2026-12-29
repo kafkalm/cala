@@ -23,7 +23,7 @@ impl Service {
 
 // Keep Codex's own instructions and tool defaults for recognized models,
 // including namespaced IDs. The wire ID must stay exactly as selected.
-async fn bundled(binary: &str, id: &str) -> Option<Value> {
+async fn bundled(binary: &str) -> Option<Value> {
     let mut cmd = tokio::process::Command::new(binary);
     cmd.args(["debug", "models", "--bundled"])
         .stdin(Stdio::null())
@@ -32,9 +32,12 @@ async fn bundled(binary: &str, id: &str) -> Option<Value> {
         .await
         .ok()?
         .ok()?;
-    let catalog: Value = serde_json::from_slice(&output.stdout).ok()?;
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+fn template_for<'a>(catalog: &'a Value, id: &str) -> Option<&'a Value> {
     let models = catalog["models"].as_array()?;
-    let name = id.split_once('/').map_or(id, |(_, name)| name);
+    let name = id.rsplit('/').next()?;
     models
         .iter()
         .filter_map(|model| {
@@ -42,7 +45,7 @@ async fn bundled(binary: &str, id: &str) -> Option<Value> {
             (id.starts_with(slug) || name.starts_with(slug)).then_some((slug.len(), model))
         })
         .max_by_key(|(len, _)| *len)
-        .map(|(_, model)| model.clone())
+        .map(|(_, model)| model)
 }
 
 // Codex requires instructions on custom catalog entries. Use the upstream
@@ -85,13 +88,16 @@ pub(crate) async fn configure(
     binary: &str,
     row: &Value,
     args: &mut Vec<String>,
+    selected: Option<Window>,
 ) -> Result<Option<tempfile::TempDir>> {
     let template = if needs_catalog(row) {
-        bundled(binary, row["id"].as_str().unwrap()).await
+        bundled(binary)
+            .await
+            .and_then(|catalog| template_for(&catalog, row["id"].as_str()?).cloned())
     } else {
         None
     };
-    launch(row, template, args)
+    launch(row, template, args, selected)
 }
 
 fn portion(n: u64, percent: u64) -> u64 {
@@ -105,22 +111,156 @@ fn window(row: &Value, template: Option<&Value>) -> Option<(u64, u64)> {
     let Some(total) = row["context_window"].as_u64() else {
         return input.map(|n| (n, 100));
     };
-    let percent = row["effective_context_window_percent"]
-        .as_u64()
-        .or_else(|| template?["effective_context_window_percent"].as_u64())
-        .unwrap_or(DEFAULT_EFFECTIVE_PERCENT);
+    let percent = percentage(row, template);
     match input {
         Some(n) if n < portion(total, percent) => Some((n, 100)),
         _ => Some((total, percent)),
     }
 }
 
+fn percentage(row: &Value, template: Option<&Value>) -> u64 {
+    row["effective_context_window_percent"]
+        .as_u64()
+        .or_else(|| template?["effective_context_window_percent"].as_u64())
+        .filter(|p| (1..=100).contains(p))
+        .unwrap_or(DEFAULT_EFFECTIVE_PERCENT)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Window {
+    pub raw: u64,
+    percent: u64,
+}
+
+impl Window {
+    pub fn usable(self) -> u64 {
+        portion(self.raw, self.percent)
+    }
+
+    // An explicit choice describes a raw window. Only the upstream *input*
+    // limit is already discounted. Do not reuse its 100% when shrinking.
+    fn resolve(options: &Value, requested: Option<u64>) -> Option<Self> {
+        let raw = options["raw"].as_u64()?;
+        match requested {
+            Some(n) if n < raw => Some(Self {
+                raw: n,
+                percent: options["percent"].as_u64()?,
+            }),
+            _ => Some(Self {
+                raw,
+                percent: options["auto_percent"].as_u64()?,
+            }),
+        }
+    }
+}
+
+// Describe the model once per discovery refresh. Never replace a provider's
+// catalog or a subscription's native prompts to offer a window in the picker.
+fn options(row: &Value, template: Option<&Value>, native: bool) -> Option<Value> {
+    let standard = template
+        .and_then(|t| t["context_window"].as_u64())
+        .filter(|n| *n > 0);
+    let percent = percentage(row, template);
+    let (raw, auto_percent) = match window(row, template) {
+        Some(capacity) => capacity,
+        None if native => (standard?, percent),
+        None => return None,
+    };
+    if raw == 0 {
+        return None;
+    }
+    Some(
+        json!({"raw":raw,"auto_tokens":portion(raw,auto_percent),"auto_percent":auto_percent,
+        "percent":percent,"standard":standard}),
+    )
+}
+
+pub(crate) async fn describe_windows(catalog: &mut Value, native: bool) {
+    let Some(models) = catalog["models"]
+        .as_array_mut()
+        .filter(|rows| !rows.is_empty())
+    else {
+        return;
+    };
+    let bundled = bundled(&AgentKind::Codex.binary()).await;
+    for row in models {
+        let template = bundled.as_ref().and_then(|c| {
+            template_for(
+                c,
+                row["resolved_model"]
+                    .as_str()
+                    .or_else(|| row["id"].as_str())?,
+            )
+        });
+        if let Some(accounts) = row["accounts"].as_array_mut() {
+            for offer in accounts.iter_mut() {
+                if let Some(opts) = options(offer, template, native) {
+                    offer["context_options"] = opts;
+                }
+            }
+            // A pool can have different budgets. Don't promise the first account's
+            // limit for a turn that may run under a different subscription.
+            if let Some(first) = accounts
+                .first()
+                .and_then(|a| a.get("context_options"))
+                .cloned()
+            {
+                if accounts.iter().all(|a| a["context_options"] == first) {
+                    row["context_options"] = first;
+                }
+            }
+        } else if let Some(opts) = options(row, template, native) {
+            row["context_options"] = opts;
+        }
+    }
+}
+
+pub(crate) async fn session_window(
+    app: &Arc<App>,
+    provider: &str,
+    account: &str,
+    model: Option<&str>,
+    requested: Option<u64>,
+) -> Result<Window> {
+    let page = app
+        .model_catalogs
+        .get(app, AgentKind::Codex, provider.into())
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!("Could not load the Codex context window. Retry or select Auto.")
+        })?;
+    let row = page.0["models"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter().find(|m| match model {
+                Some(id) => m["id"] == id || m["resolved_model"] == id,
+                None => m["is_default"] == true,
+            })
+        })
+        .context("Unknown model context window. Select a model or use Auto.")?;
+    let source = if let Some(accounts) = row["accounts"].as_array() {
+        accounts
+            .iter()
+            .find(|a| a["id"] == account)
+            .context("Model unavailable on this account")?
+    } else {
+        row
+    };
+    let selected = Window::resolve(&source["context_options"], requested)
+        .context("Unknown model context window. Use Auto.")?;
+    anyhow::ensure!(selected.usable() > 0, "Context window too small");
+    Ok(selected)
+}
+
 fn launch(
     row: &Value,
     template: Option<Value>,
     args: &mut Vec<String>,
+    selected: Option<Window>,
 ) -> Result<Option<tempfile::TempDir>> {
-    let capacity = window(row, template.as_ref());
+    let capacity = selected
+        .map(|w| (w.raw, w.percent))
+        .or_else(|| window(row, template.as_ref()));
     let mut compact = row["auto_compact_token_limit"].as_u64();
     if let Some((n, percent)) = capacity {
         args.extend(["-c".into(), format!("model_context_window={n}")]);
@@ -191,11 +331,63 @@ mod tests {
         let row =
             catalog::entry(&metadata, "vendor/model", AgentKind::Codex, Wire::Responses).unwrap();
         let mut args = vec![];
-        let Some(dir) = launch(&row, template, &mut args)? else {
+        let Some(dir) = launch(&row, template, &mut args, None)? else {
             return Ok((args, Value::Null));
         };
         let mut page: Value = serde_json::from_slice(&fs::read(dir.path().join("models.json"))?)?;
         Ok((args, page["models"][0].take()))
+    }
+
+    #[test]
+    fn selected_raw_budget_uses_model_percent_only_once() -> Result<()> {
+        let template = json!({"context_window":272000,"effective_context_window_percent":95});
+        for source in [
+            json!({"max_input_tokens":922000}),
+            json!({"context_window":1050000,"max_input_tokens":922000}),
+        ] {
+            let opts = options(&source, Some(&template), false).unwrap();
+            assert_eq!(opts["standard"], 272000);
+            for (choice, raw, expected) in [
+                (None, 922000, 922000),
+                (Some(272000), 272000, 258400),
+                (Some(1000000), 922000, 922000),
+            ] {
+                let selection = Window::resolve(&opts, choice).unwrap();
+                assert_eq!((selection.raw, selection.usable()), (raw, expected));
+                let mut args = vec![];
+                let dir =
+                    launch(&source, Some(template.clone()), &mut args, Some(selection))?.unwrap();
+                let profile: Value =
+                    serde_json::from_slice(&fs::read(dir.path().join("models.json"))?)?;
+                assert_eq!(profile["models"][0]["max_context_window"], raw);
+                assert!(args.contains(&format!("model_context_window={raw}")));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn native_fallback_is_model_specific_and_never_guessed_for_an_unknown_api() {
+        let catalog = json!({"models":[{"slug":"gpt-a","context_window":128000},
+            {"slug":"gpt-a-fast","context_window":500000,"effective_context_window_percent":92}]});
+        let model = template_for(&catalog, "vendor/gpt-a-fast").unwrap();
+        let bare = json!({"id":"gpt-a-fast"});
+        assert!(options(&bare, Some(model), false).is_none());
+        assert!(options(&bare, None, true).is_none());
+        let native = options(&bare, Some(model), true).unwrap();
+        assert_eq!(native["auto_tokens"], 460000);
+        let capped = Window::resolve(&native, Some(200000)).unwrap();
+        assert_eq!(capped.usable(), 184000);
+        let smaller = options(
+            &json!({"context_window":128000,"effective_context_window_percent":90}),
+            Some(model),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            Window::resolve(&smaller, Some(200000)).unwrap().usable(),
+            115200
+        );
     }
 
     #[test]
