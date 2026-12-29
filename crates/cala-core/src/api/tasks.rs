@@ -209,6 +209,7 @@ pub(super) async fn delete_session(
         .delete_session(&id)
         .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
     sessions.remove(&id);
+    super::bot::job_changed(&app);
     Ok(Json(json!({"deleted":true,"task_id":id})))
 }
 
@@ -223,6 +224,7 @@ pub(super) async fn restore_session(
             ApiError(StatusCode::CONFLICT, e.to_string())
         }
     })?;
+    super::bot::job_changed(&app);
     Ok(Json(json!({"task_id":id,"restored":true})))
 }
 

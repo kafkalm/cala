@@ -12,7 +12,7 @@ export type TaskAttention = {
   manual?:boolean;
   dismissed?:boolean;
 };
-export interface SessionTask {unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;fork_from?:string;fork_at?:number;completed_event?:number;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
+export interface SessionTask {schedule_count?:number;unread_event?:number;attention?:TaskAttention|null;race_state?:'candidate'|'inactive';worker_config?:SessionChoice;parent_task_id?:string;fork_from?:string;fork_at?:number;completed_event?:number;orchestration_id?:string|null;orchestrate?:boolean;id:string;topic_id:string;title:string;prompt?:string;prompt_heading?:string;status:string;session:SessionChoice&{auto_switch?:boolean;context_usage?:{used_tokens:number;limit_tokens:number|null;remaining_percent:number|null}|null;id?:string;native_session_id?:string|null;model?:string;active_turn_id?:string;effective_config?:SessionChoice|null}}
 export interface SessionEvent {cacheDetail?:boolean;id:number;task_id:string;kind:string;payload:any;created_at?:string}
 export interface FilePatch {path:string;diff:string}
 export interface NativeAgentTurn {
@@ -43,6 +43,7 @@ export interface NativeAgent {
   sourceEvents?:number[];
 }
 export interface ChatEntry {
+  scheduleName?:string;
   subagents?:NativeAgent[];
   subagentsSettled?:boolean;
   agent?:string;
@@ -360,7 +361,7 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     }else if(event.kind==='started'||event.kind==='message.steered'||(event.kind==='session.agent_switched'&&p.prompt)){
       if(question)delete question.question;
       question=undefined;
-      if(p.prompt)put(userMessage(id,p.prompt));
+      if(p.prompt)put({...userMessage(id,p.prompt),scheduleName:p.schedule_name});
       if(event.kind==='started')pendingPrompt=id;
       if(event.kind==='message.steered'&&p.turn_id&&p.prompt)steers.push({id,turn:p.turn_id,prompt:p.prompt});
     }else if(event.kind==='session.external'){

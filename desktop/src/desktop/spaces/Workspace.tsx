@@ -29,6 +29,7 @@ import { FilePanels } from '../../shared/session/filePanels';
 import { SessionPage } from '../session/SessionPage';
 import { WorkspaceSettings } from '../settings/WorkspaceSettings';
 import { TokenStatistics } from '../monitor/TokenStatistics';
+import { ScheduleButton, ScheduleWorkspace } from '../bot/ScheduleButton';
 import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
 const boardScroll = { selector: '.stage-cards,.stage-grid', fallback: '.board-overflow-trigger' };
@@ -124,6 +125,7 @@ function DesktopSpace(
     projectSettings,
   } = useWorkspace(props, appearance, {
     Discussion: DesktopDiscussion,
+    topicSchedules: (topic,count)=> count ? <ScheduleButton topic={topic} count={count}/> : null,
     route,
     receiveTasks: filePanels.receive,
     fullscreenClick: event => clickMatches('fullscreen', event),
@@ -340,7 +342,17 @@ function DesktopSpace(
   ) : (
     <p>{t('spaceLoading')}</p>
   );
+  const scheduleWorkspace = {
+    ...botProps,
+    scheduleTargets: () => Array.from(index.tasksById.values()).flatMap(task=>{
+      const topic=index.topicsById.get(task.topic_id);
+      if(!topic || task.race_state==='inactive') return [];
+      return [{id:task.id,title:task.title,topic:topic.id,project:topic.project_id,
+        label:[index.projectsById.get(topic.project_id)?.name,topic.title,task.title].join(' / ')}];
+    })
+  };
   return (
+    <ScheduleWorkspace value={{ ...scheduleWorkspace, reveal: target => botProps.reveal({ ...target, standalone: true }) }}>
     <div ref={workspace} className="desktop-space" data-expanded={expanded} data-bot={botMode}>
       {dialogs}
       {creatingSpace && (
@@ -439,6 +451,7 @@ function DesktopSpace(
                     <TopicSessionRail
                       key={topicRail.topic.id}
                       topic={topicRail.topic}
+                      schedules={topicRail.schedules}
                       title={topicRail.title}
                       project={topicRail.project}
                       tasks={topicRail.tasks}
@@ -521,7 +534,7 @@ function DesktopSpace(
         ),
       })}
       <CalaBot
-        {...botProps}
+        {...scheduleWorkspace}
         mode={botMode}
         change={changeBot}
         voice={voice}
@@ -531,5 +544,6 @@ function DesktopSpace(
         }}
       />
     </div>
+    </ScheduleWorkspace>
   );
 }

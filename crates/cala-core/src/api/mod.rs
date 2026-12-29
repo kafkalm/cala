@@ -464,6 +464,20 @@ async fn auth(
             )
             .into_response();
         }
+        if req.method() != axum::http::Method::GET
+            && req.uri().path().starts_with("/v1/bot/schedules")
+        {
+            let scheduled=app.db.0.lock().unwrap().query_row(
+                "SELECT EXISTS(SELECT 1 FROM schedule_turns WHERE start=(SELECT id FROM metric_events WHERE task_id=? AND kind='started' ORDER BY id DESC LIMIT 1))",
+                [&identity.task],|r|r.get::<_,bool>(0)).unwrap_or(true);
+            if scheduled {
+                return ApiError(
+                    StatusCode::FORBIDDEN,
+                    "Manage schedules from an interactive request".into(),
+                )
+                .into_response();
+            }
+        }
         req.extensions_mut().insert(identity);
     } else if token != app.token {
         match pairing::authorize_client(&app, token, req.headers()) {

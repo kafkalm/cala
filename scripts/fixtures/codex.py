@@ -432,6 +432,36 @@ for line in sys.stdin:
             subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
             complete(turn, text='Still working')
             continue
+        if prompt=='fixture-session-schedule':
+            ctx=cli('context')
+            schedule=cli('schedule','create','Session brief','--time','09:00','--zone','Asia/Shanghai',
+                         '--days','weekdays','--prompt','fixture-brief','--paused','--independent')
+            key=schedule['id']
+            assert not schedule['enabled'] and schedule['days']==[1,2,3,4,5]
+            assert schedule['project']==ctx['project_id'] and schedule['space']==ctx['space_id']
+            assert cli('schedule','list','--all','--query','Session brief')['items']==[schedule]
+            assert cli('schedule','get',key)==schedule
+            changed=cli('schedule','update',key,'--time','10:30','--updated',str(schedule['updated']))
+            assert changed['time']=='10:30' and changed['prompt']==schedule['prompt']
+            assert 'changed' in cli('schedule','pause',key,'--updated',str(schedule['updated']),reject=True)
+            assert cli('schedule','resume',key)['enabled']
+            assert not cli('schedule','pause',key)['enabled']
+            run=cli('schedule','run',key,'--wait','--timeout','12')
+            assert run['state']=='idle' and run['file']
+            assert cli('schedule','delete',key)['removed']
+            assert cli('schedule','runs',key)['items'][0]['id']==run['flow']
+            bound=cli('schedule','create','Release','--time','09:30','--prompt','fixture-scheduled-turn','--paused')
+            assert bound['task']==ctx['task_id'] and bound['busy']
+            assert cli('schedule','list')['items']==[bound]
+            cli('schedule','run',bound['id'],reject=True)
+            complete(turn,text='session schedule verified')
+            continue
+        if prompt=='fixture-scheduled-turn':
+            bound=cli('schedule','list')['items'][0]
+            assert bound['task']==cli('context')['task_id']
+            cli('schedule','resume',bound['id'],reject=True)
+            complete(turn,text='scheduled turn completed')
+            continue
         if prompt=='fixture-provider-key':
             added=cli('provider','add','custom','Session Gateway','--protocol','messages','--base-url','https://session.example/v1')
             assert added['protocol']=='messages' and 'api_key' not in added

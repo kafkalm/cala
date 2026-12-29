@@ -1164,7 +1164,7 @@ export function useSession(
       '[data-reading-id="' + CSS.escape(searchEntry.id) + '"] > .chat-message > .markdown-content',
     );
     if (!body) return;
-    const ranges = renderedMatches(body, searchHit.query, '.message-code-bar');
+    const ranges = searchHit.query ? renderedMatches(body, searchHit.query, '.message-code-bar') : [];
     // Wrap from the end so earlier offsets in the same text node stay valid.
     const marks = ranges.reverse().map(range => {
       const mark = document.createElement('mark');

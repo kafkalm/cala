@@ -7,7 +7,10 @@ import type { BotTarget, Entry } from './Surface';
 import type { BotClient } from './useBotClient';
 
 export type BotMode = 'full' | 'side';
+export type ScheduleTarget = {id: string; title: string; topic: string; project:string; label:string};
 export type BotProps = {
+  scheduleChanged?: () => void;
+  scheduleTargets?: () => ScheduleTarget[];
   onUnread: (count: number) => void;
   chatFontSize: string;
   client: BotClient;
@@ -70,6 +73,12 @@ export type Delivery = {
   preview?: string;
 };
 export type Schedule = {
+  task?:string;
+  taskName?:string;
+  topic?:string;
+  archived?:boolean;
+  taskStatus?: string;
+  blocked?: boolean;
   id: string;
   name: string;
   prompt: string;
@@ -103,7 +112,7 @@ export type Navigation = {
   refresh: () => void;
   error: (err: unknown) => void;
 };
-export type Page<T> = { items: T[]; next?: number | string };
+export type Page<T> = { archivedCount?:number; items: T[]; next?: number | string };
 export type ChatPage = Page<Entry> & {
   unread?: string[];
   sources?:string[];

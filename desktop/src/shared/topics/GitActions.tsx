@@ -116,6 +116,7 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
               }}>
               {busy === 'delete' ? <LoaderCircle className="spin" size={15}/> : <Trash2 size={15}/>}
               {t(confirmDelete ? 'confirmDelete' : 'deleteSession')}
+              {confirmDelete && !!session.schedule_count && <small>{t('botSchedules')} · {session.schedule_count}</small>}
             </Menu.Item>
           </>}
           {error && <p role="alert">{error}</p>}

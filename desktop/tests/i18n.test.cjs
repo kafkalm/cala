@@ -19,9 +19,9 @@ test('every locale has the same keys and interpolation fields', () => {
     for (const key of ['mobileRadar','openRadar','pauseRadar','resumeRadar','addRadarSource','radarScannerConcurrency']) {
       assert.ok(messages[key].includes(messages.radarLabel),locale+' '+key);
     }
-    // A Topic's Task is always labelled Session. The steward's independent
-    // jobs and recurring tasks have no Topic or Session of their own.
-    const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules']);
+    // Task records are labelled Session. Recurring tasks can belong to a session.
+    const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules',
+      'scheduleFind','scheduleNoMatch']);
     for(const [key,value] of Object.entries(messages)){
       if(messages.radarLabel!=='Radar')assert.doesNotMatch(value,/radar/i,locale+' '+key);
       if(!jobLabels.has(key))assert.doesNotMatch(value,/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale+' '+key);

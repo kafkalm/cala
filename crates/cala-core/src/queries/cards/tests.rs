@@ -86,9 +86,22 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
     db.import_usage(&a)?;
     db.import_usage(&b)?;
     drop(db);
-    let restored = Db::open(&path, dir.path())?.snapshot()?;
+    let db = Db::open(&path, dir.path())?;
+    let restored = db.snapshot()?;
     assert_eq!(restored["topics"], board["topics"]);
     assert_eq!(restored["tasks"], board["tasks"]);
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE tasks SET status='running' WHERE id=?", [&a])?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES(?,'started','{}')",
+        [&a],
+    )?;
+    let resumed = db.snapshot()?;
+    let timing = &resumed["tasks"][0]["timing"];
+    assert_eq!(timing["last_response_at"], 8000);
+    assert!(timing["finished_at"].is_null());
+    assert!(resumed["topics"][0]["timing"]["finished_at"].is_null());
     Ok(())
 }
 

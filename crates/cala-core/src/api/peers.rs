@@ -174,6 +174,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     if path == "connectors/feishu/route" {
         return matches!(*method, Method::GET | Method::POST);
     }
+    if cala_core::session_access::schedule(method, &parts) {
+        return true;
+    }
     if path == "bot/agent" {
         return matches!(*method, Method::GET | Method::PUT);
     }

@@ -143,6 +143,13 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   if (op === 'botAction' && input.action)
     input.action = { ...input.action, surfaceId: use(input.action.surfaceId) };
   if (op === 'botRead') input.ids = input.ids.map(use);
+  if (op === 'botSchedules' || op === 'botSaveSchedule') {
+    for (const key of ['task','topic']) if (input[key]) {
+      const ref=workspaceRef(input[key]);
+      input[key]=ref.id;
+      target = ref.hostId || local;
+    }
+  }
   if (op === 'botWatch' && input.topic) {
     const ref = workspaceRef(input.topic);
     target = ref.hostId;
@@ -153,6 +160,8 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   if (input.project && op !== 'botSend') {
     const project = workspaceRef(input.project);
     input.project = project.id;
+    if (op === 'botSaveSchedule' && target && target !== (project.hostId || local))
+      throw Error(uiText('botMissing'));
     if (project.hostId) target = project.hostId;
   }
   if (op === 'botSend' && input.flow) {
@@ -182,7 +191,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
         if (row.flow) row.flow = source.host_id + '~' + row.flow;
       }
     }
-    if (op === 'botActivity' || op === 'botRuns') {
+    if (op === 'botActivity' || op === 'botRuns' || op === 'botSchedules') {
       for (const row of [...data.items, ...(data.jobs ?? []), ...(data.active ?? [])])
         qualify(row, source, local);
     } else if (op === 'botFile' || op === 'botSchedule' || op === 'botSaveSchedule')
@@ -252,6 +261,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   else items.sort((a, b) => compare(b, a));
   return {
     items,
+    ...(op==='botSchedules'?{archivedCount:good.reduce((n,p)=>n+(p.archivedCount||0),0)}:{}),
     next: Object.keys(next).length ? JSON.stringify(next) : undefined,
     jobs: good.flatMap((p) => p.jobs ?? []),
     active: good.flatMap((p) => p.active ?? []),
@@ -316,6 +326,13 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
     const d = await directory(api);
     if (!d?.personal) {
       const input = { ...(args as Args) };
+      if (op==='botSchedules' || op==='botSaveSchedule') {
+        for (const key of ['task','topic','project']) if (input[key]) {
+          const ref=workspaceRef(input[key]);
+          input[key]=ref.id;
+          if(ref.hostId) input.hostId=ref.hostId;
+        }
+      }
       delete input.lastSeen;
       delete input.changes;
       if (input.source || (input.flow && ownerOf(input.flow)) || (input.id && ownerOf(input.id)))

@@ -172,6 +172,48 @@ pub async fn task(
     poll.await
 }
 
+// A scheduled run has its own history. Do not grant access to unrelated Bot jobs.
+pub async fn schedule(
+    client: &CoreClient,
+    host: Option<&str>,
+    id: &str,
+    data: Value,
+    seconds: Option<u64>,
+) -> Result<Value> {
+    let flow = data["flow"].as_str().context("Missing scheduled run")?;
+    let runs = host_path(host, &format!("/v1/bot/schedules/{id}/runs?flow={flow}"))?;
+    let poll = async {
+        loop {
+            let page: Value = client
+                .request(Method::GET, &runs, None, None)
+                .await?
+                .json()
+                .await?;
+            let mut row = page["items"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["id"] == flow))
+                .context("Scheduled run not found")?
+                .clone();
+            if !matches!(row["state"].as_str(), Some("running" | "stopping")) {
+                row["flow"] = flow.into();
+                return Ok(row);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    match seconds {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), poll)
+            .await
+            .with_context(|| {
+                let target = host.map(|h| format!(" --host {h}")).unwrap_or_default();
+                format!(
+                    "Timed out after {s}s. Check run {flow} with cala{target} schedule runs {id}"
+                )
+            })?,
+        None => poll.await,
+    }
+}
+
 pub async fn bot(client: &CoreClient, data: Value, seconds: Option<u64>) -> Result<Value> {
     let flow = data["flow"].as_str().context("Missing Bot job")?;
     let path = format!("/v1/bot/jobs/{flow}/wait");

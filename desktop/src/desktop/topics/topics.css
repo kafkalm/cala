@@ -23,6 +23,19 @@
   >.card-extension-item:first-child {margin-left:-8px}
   >.card-extension-item[data-extension=usage] {flex-shrink:0;max-width:28%}
 }
+/* Reserve the top right for fullscreen, add and more. */
+.execution-topic-info,.execution-topic-name {display:flex;gap:6px;align-items:center;min-height:24px}
+.execution-topic-info {margin:-3px 88px 5px 0;min-height:28px}
+.execution-topic-info .card-task-progress {flex:none}
+.execution-card[data-has-fullscreen=true] .execution-topic-info .topic-project {
+  min-width:0;max-width:100%;margin-block:0;margin-right:auto;
+}
+.execution-card[data-has-fullscreen=true] .execution-topic-name .execution-title {min-width:0;flex:1;padding-right:0}
+.execution-topic-name>.topic-clock {flex:none;margin:-2px -6px -2px 0}
+@container (max-width:280px) {
+  .execution-task-title .session-agent :is(.session-agent-model,.session-agent-effort) {display:none}
+  .execution-heading .card-task-progress svg {display:none}
+}
 @container (max-width:330px) {
   .session-directory-trigger {gap:6px}
   .card-extension-row[data-zone=footer]>[data-extension=device]+[data-extension=agent] {flex-shrink:0;max-width:44%}

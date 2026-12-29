@@ -193,7 +193,7 @@ export function indexBoard(snapshot?: Snapshot) {
 }
 type BoardIndex = ReturnType<typeof indexBoard>;
 
-export type ArchiveReceiptCard = BoardCard & { position?: number };
+export type ArchiveReceiptCard = BoardCard & { position?: number; schedules?: number };
 
 export function boardView(
   index: BoardIndex,

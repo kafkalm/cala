@@ -82,6 +82,15 @@ pub const ROUTES: &[Route] = &[
     ("bot attention", "GET", "/v1/bot/attention", "Review tasks that need attention"),
     ("bot jobs", "GET", "/v1/bot/jobs", "List unfinished Bot jobs"),
     ("bot wait", "GET", "/v1/bot/jobs/{flow}/wait", "Wait for a verified result from an earlier Bot job"),
+    ("schedule list", "GET", "/v1/bot/schedules", "List schedules for this session, a Topic or all sessions"),
+    ("schedule get", "GET", "/v1/bot/schedules/{schedule}", "Show the prompt, timing and next run"),
+    ("schedule create", "POST", "/v1/bot/schedules", "Schedule work in a session or independently in Cala Bot"),
+    ("schedule update", "POST", "/v1/bot/schedules", "Change only the supplied fields"),
+    ("schedule pause", "POST", "/v1/bot/schedules", "Pause future runs"),
+    ("schedule resume", "POST", "/v1/bot/schedules", "Resume future runs"),
+    ("schedule run", "POST", "/v1/bot/schedules/{schedule}/run", "Run once without changing the schedule"),
+    ("schedule runs", "GET", "/v1/bot/schedules/{schedule}/runs", "List past runs and delivery IDs"),
+    ("schedule delete", "DELETE", "/v1/bot/schedules/{schedule}", "Remove a schedule and retain its runs"),
     ("bot schedules", "GET", "/v1/bot/schedules", "List scheduled work"),
     ("bot run-schedule", "POST", "/v1/bot/schedules/{schedule}/run", "Run a schedule now"),
     ("bot delete-schedule", "DELETE", "/v1/bot/schedules/{schedule}", "Delete a schedule and retain its runs"),
@@ -218,6 +227,10 @@ pub fn cli() -> Command {
         ("task", "Sessions, assignments and progress"),
         ("race", "Competing agents and selection"),
         ("radar", "Monitoring, sources and findings"),
+        (
+            "schedule",
+            "Session and independent schedules and run history",
+        ),
         ("bot", "Jobs, deliveries, attention and history"),
         ("memory", "Cala Bot preferences and decisions"),
         ("agent", "Installed agents and models"),
@@ -495,8 +508,36 @@ Read agent installations first. Use null for saved environment values to keep."#
         }
         "bot operations" => c.arg(arg!([FLOW]).value_parser(id)).arg(before),
         "bot attention" => c.arg(space).arg(project),
+        "schedule list"=>c.arg(query).arg(before).arg(limit)
+            .arg(arg!(--session <ID>).value_parser(id).conflicts_with_all(["topic","all"]))
+            .arg(arg!(--topic <ID>).value_parser(id).conflicts_with("all"))
+            .arg(arg!(--all "Include all sessions and independent jobs")),
         "bot schedules"=>c.arg(query).arg(before).arg(limit),
-        "bot runs"=>c.arg(before).arg(limit),
+        "schedule runs"|"bot runs"=>c.arg(before).arg(limit),
+        "schedule run"=>wait(c),
+        "schedule create"|"schedule update"|"schedule pause"|"schedule resume"=>{
+            let create=name=="schedule create";
+            let c=if create {
+                c.arg(arg!(<NAME> "Schedule name")).arg(arg!(--paused "Start paused"))
+            } else {
+                c.arg(arg!(<ID> "Schedule ID").value_parser(id))
+                  .arg(arg!(--updated <REVISION> "Only change the revision from schedule get").value_parser(value_parser!(u64).range(0..=i64::MAX as u64)))
+            };
+            if matches!(name,"schedule pause"|"schedule resume"){return c}
+            let c=c.arg(arg!(--prompt <TEXT> "Instructions or - for stdin").required(create))
+                .arg(arg!(--time <TIME> "Local time, 24-hour clock").required(create))
+                .arg(arg!(--zone <ZONE> "IANA time zone, e.g. Asia/Shanghai"))
+                .arg(arg!(--days <DAYS> "daily, weekdays, weekends or comma-separated weekdays (Mon=1 to Sun=7)"))
+                .arg(arg!(--session <ID> "Run in this session").value_parser(id).conflicts_with_all(["independent","project","global"]))
+                .arg(arg!(--independent "Run independently in Cala Bot"))
+                .arg(project.conflicts_with("global"))
+                .arg(arg!(--global "No project binding"));
+            if create {
+                c.after_help("Defaults to the current session, or independent Bot work outside a session. --project and --global imply independent work.\nExample: cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'")
+            }else{
+                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","zone","days","project","global","session","independent"]).multiple(true).required(true))
+            }
+        },
         "bot schedule"=>c.arg(body).after_help(r#"Example:
   cala bot schedule '{"name":"Brief","prompt":"Review open questions","time":"09:30","zone":"Asia/Shanghai","days":[1,2,3,4,5]}'
   cala bot schedule '{"id":"...","enabled":false}'"#),

@@ -67,3 +67,27 @@ test('status reads recover, respect cancellation and stop on definitive errors',
   assert.equal(attempts, 1);
   await assert.rejects(readStatus(async () => { throw Object.assign(Error('denied'), {status:403}); }, () => true), /denied/);
 });
+
+test('session schedules stay on the Topic executor and retain run destinations', async () => {
+  const { withMesh } = load('api/mesh.ts');
+  const calls = [];
+  const api = withMesh(async (op, args) => {
+    if (op === 'mesh') return { personal:true, host_id:'a', targets:[{host_id:'b'}] };
+    calls.push([op, args]);
+    const item = { id:'daily', task:'session', topic:'topic', project:'project', next:1 };
+    if (op === 'botSaveSchedule') return item;
+    return { items:[item], archivedCount:2 };
+  });
+  const remote = id => JSON.stringify(['b', id]);
+  const {items} = await api('botSchedules', {topic:remote('topic')});
+  assert.deepEqual(calls, [['botSchedules', {hostId:'b', topic:'topic'}]]);
+  assert.equal(items[0].id, 'b~daily');
+  assert.equal(items[0].task, remote('session'));
+  const saved = await api('botSaveSchedule', {id:items[0].id, task:items[0].task});
+  assert.equal(saved.topic, remote('topic'));
+  assert.deepEqual(calls.at(-1)[1], {hostId:'b', id:'daily', task:'session'});
+  const history = await api('botRuns', {id:saved.id});
+  assert.equal(history.items[0].task, remote('session'));
+  await assert.rejects(api('botSaveSchedule', {id:saved.id,task:'local'}));
+  assert.equal((await api('botSchedules', {archived:'false'})).archivedCount, 4);
+});

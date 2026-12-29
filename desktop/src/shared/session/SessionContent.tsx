@@ -488,6 +488,7 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
     data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
+    {entry.scheduleName&&<div className="schedule-source"><CalendarClock size={14}/>{entry.scheduleName}</div>}
     <Markdown assistant={!user} automationTitles={entry.automationTitles} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>

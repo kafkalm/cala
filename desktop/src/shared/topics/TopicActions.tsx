@@ -87,7 +87,7 @@ export function BoardContext({name,onArchive,onCreate,onStatistics,onRadar,radar
    {onCreate&&<button type="button" className="settings-primary board-new-topic" aria-label={uiText('newTopic')} title={uiText('newTopic')} aria-haspopup="dialog" onClick={onCreate}><Plus size={16} aria-hidden="true"/><span>{uiText('newTopic')}</span></button>}
  </header>;
 }
-export function ArchiveReceipt({title,restore,dismiss}:{title:string;restore:()=>Promise<void>;dismiss:()=>void}){
+export function ArchiveReceipt({title,schedules,restore,dismiss}:{title:string;schedules?:number;restore:()=>Promise<void>;dismiss:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const receipt=useRef<HTMLDivElement>(null),onDismiss=useRef(dismiss);
  onDismiss.current=dismiss;
@@ -106,7 +106,7 @@ export function ArchiveReceipt({title,restore,dismiss}:{title:string;restore:()=
  return <div ref={receipt} className="content-card archive-topic-row archive-receipt">
    <div className="archive-receipt-copy">
      <strong title={title}>{title}</strong>
-     {error?<span role="alert">{error}</span>:<span role="status">{uiText('archived')}</span>}
+     {error?<span role="alert">{error}</span>:<span role="status">{uiText('archived')}{schedules ? ' · '+uiText('botSchedules')+' '+schedules : ''}</span>}
    </div>
    <button autoFocus className="settings-button archive-undo" aria-busy={busy} aria-disabled={busy||undefined} onClick={async()=>{
      if(busy)return;

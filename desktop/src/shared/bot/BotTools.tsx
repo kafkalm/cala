@@ -19,7 +19,7 @@ import {
 } from './model';
 import { DeviceLabel, JobStep, StateIcon } from './Jobs';
 import { Deliveries, FileCard, FileDetail } from './Deliveries';
-import { NewSchedule, ScheduleDetail, ScheduleForm, Schedules } from './Schedules';
+import { NewSchedule, ScheduleDetail, ScheduleForm, Schedules, scheduleBlock } from './Schedules';
 import { ActivityEntry, Recent, SearchRecords } from './History';
 import { Memories, Preferences } from './Preferences';
 import { Choice, CollectionHeader, End, LoadMore, SearchBox, useList } from './lists';
@@ -219,7 +219,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
   const { nav, revision } = controls;
   const rows = activity(controls);
   const files = useList<Delivery>('botFiles', { limit: 3 }, revision);
-  const plans = useList<Schedule>('botSchedules', {}, revision);
+  const plans = useList<Schedule>('botSchedules', {archived:'false'}, revision);
   const shown = useOverviewRows(rows.length, plans.items.length, !!shortcuts);
   return (
     <div className="bot-pulse" ref={shown.overview}>
@@ -262,7 +262,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
           controls={controls}
           pane="schedules"
           title={t('botSchedules')}
-          more={plans.next || plans.items.length > shown.schedules ? t('botViewAll') : undefined}
+          more={plans.archivedCount || plans.next || plans.items.length > shown.schedules ? t('botViewAll') : undefined}
         />
         {plans.error && <End list={plans} />}
         <div className="bot-plan-rows">
@@ -276,7 +276,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
               <CalendarClock size={16} />
               <span>{item.name}</span>
               <small>
-                {item.busy ? t('botWorking') : item.enabled ? stamp(item.next, item.zone) : t('botPaused')}
+                {item.busy ? t('botWorking') : item.enabled ? scheduleBlock(item) || stamp(item.next, item.zone) : t('botPaused')}
               </small>
             </button>
           ))}
@@ -325,22 +325,37 @@ export function BotTools({ controls, shortcuts, pane, details, back, single }: P
         {pane === 'settings' && <Preferences controls={controls} />}
         {pane === 'memory' && <Memories controls={controls} />}
       </div>
-      {details.map((detail, i) => (
-        <div className="bot-tool-scroll" key={i} inert={i < details.length - 1}>
-          {!single && (
-            <button className="bot-back" onClick={back}>
-              <ChevronLeft size={15} />
-              {i ? t('back') : paneTitle(pane)}
-            </button>
-          )}
-          {detail.kind === 'entry' && <ActivityEntry controls={controls} entry={detail.entry} query={detail.query} />}
-          {detail.kind === 'file' && <FileDetail id={detail.id} nav={nav} />}
-          {detail.kind === 'schedule' && <ScheduleDetail id={detail.id} controls={controls} back={back} />}
-          {detail.kind === 'editor' && (
-            <ScheduleForm item={detail.schedule} controls={controls} back={back} />
-          )}
-        </div>
-      ))}
+      {details.map((detail, i) => {
+        const ownBar = !single && (detail.kind === 'schedule' || detail.kind === 'editor');
+        const backLabel = i ? t('back') : paneTitle(pane);
+        return (
+          <div
+            className={ownBar ? 'bot-tool-scroll bot-tool-sheet' : 'bot-tool-scroll'}
+            key={i}
+            inert={i < details.length - 1}
+          >
+            {!single && !ownBar && (
+              <button type="button" className="bot-back" onClick={back}>
+                <ChevronLeft size={15} />
+                {backLabel}
+              </button>
+            )}
+            {detail.kind === 'entry' && <ActivityEntry controls={controls} entry={detail.entry} query={detail.query} />}
+            {detail.kind === 'file' && <FileDetail id={detail.id} nav={nav} />}
+            {detail.kind === 'schedule' && (
+              <ScheduleDetail id={detail.id} controls={controls} back={back} backLabel={ownBar ? backLabel : undefined} />
+            )}
+            {detail.kind === 'editor' && (
+              <ScheduleForm
+                item={detail.schedule}
+                controls={controls}
+                back={back}
+                backLabel={ownBar ? backLabel : undefined}
+              />
+            )}
+          </div>
+        );
+      })}
     </aside>
   );
 }

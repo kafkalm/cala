@@ -118,8 +118,8 @@ test('a large card promotes delegated requests and live sessions without hiding 
   const tasks=[lead,task('running',null,'running'),task('a'),task('b'),task('c'),
     task('queued',null,'queued'),task('recent'),task('request','team','waiting_for_approval')];
   const {top,branches}=sessionTree(tasks,raceBoard(tasks,[main]).current);
-  assert.deepEqual(orderSessions(top,branches,true).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
-  assert.deepEqual(orderSessions(top.slice(0,4),branches,false),top.slice(0,4));
+  assert.deepEqual(orderSessions(top,branches).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id,tasks[6].id]);
+  assert.deepEqual(orderSessions(top.slice(0,4),branches).map(nodeKey),['race',lead.id,tasks[1].id,tasks[5].id]);
 });
 
 test('global race decisions keep executor identity and wait for nested rounds only',()=>{
@@ -147,23 +147,22 @@ test('ordinary session children nest under their creator, independent sessions s
  assert.deepEqual(branches.get('p').map(nodeKey),[child.id]);
 });
 
-test('overflow prioritizes actionable sessions and unread results without reversing creation order',()=>{
+test('missing timestamps retain the prior status priority and stable creation order',()=>{
  const tasks=[task('old'),task('working',null,'running'),task('read'),{...task('unread'),unread_event:12},
    {...task('later'),attention:{kind:'reply',manual:true}},task('approval',null,'waiting_for_approval'),
    {...task('dismissed'),attention:{kind:'reply',dismissed:true}}, {...task('second'),unread_event:18}];
  const {top,branches}=sessionTree(tasks,[]);
- const order=overflow=>orderSessions(top,branches,overflow).map(n=>n.task.title);
- assert.deepEqual(order(false),tasks.map(t=>t.title));
- assert.deepEqual(order(true),['later','approval','unread','second','working','old','read','dismissed']);
+ const order=()=>orderSessions(top,branches).map(n=>n.task.title);
+ assert.deepEqual(order(),['later','approval','unread','second','working','old','read','dismissed']);
  tasks[3].unread_event=undefined;
- assert.deepEqual(order(true),['later','approval','second','working','old','read','unread','dismissed']);
+ assert.deepEqual(order(),['later','approval','second','working','old','read','unread','dismissed']);
 });
 
 test('a collapsed parent inherits a nested request ahead of unread and running sessions',()=>{
  const tasks=[{...task('news'),unread_event:12},task('work',null,'running'),task('parent'),
    {...task('child',null,'needs_input'),parent_task_id:'parent'}];
  const {top,branches}=sessionTree(tasks,[]);
- assert.deepEqual(orderSessions(top,branches,true).map(n=>n.task.title),['parent','news','work']);
+ assert.deepEqual(orderSessions(top,branches).map(n=>n.task.title),['parent','news','work']);
 });
 
 test('topic fullscreen picks highest-priority session and tracks collapsed sibling rail badge',()=>{
@@ -185,4 +184,30 @@ test('topic fullscreen picks highest-priority session and tracks collapsed sibli
  assert.equal(siblingRailStatus([approvalEarly,unread,doneOld],approvalEarly.id),'unread');
  assert.equal(siblingRailStatus([unread,doneOld],unread.id),undefined);
  assert.equal(siblingRailStatus([inactive,doneOld],doneOld.id),undefined);
+});
+
+test('recent replies lead at any list size, without jumping on read or tool progress',()=>{
+ const older={...task('older'),unread_event:6,timing:{finished_at:500}};
+ const latest={...task('latest'),timing:{finished_at:900}};
+ const running={...task('running',null,'running'),timing:{started_at:100,last_response_at:700}};
+ const {top,branches}=sessionTree([older,latest,running],[]);
+ const names=()=>orderSessions(top,branches).map(n=>n.task.title);
+ assert.deepEqual(names(),['latest','running','older']);
+ older.unread_event=undefined;
+ running.preview={kind:'tool',at:1100,event_id:999};
+ assert.deepEqual(names(),['latest','running','older']);
+ running.status='completed';
+ running.timing.finished_at=1200;
+ assert.deepEqual(names(),['running','latest','older']);
+ assert.deepEqual(top.map(n=>n.task.title),['older','latest','running']);
+});
+
+test('a new child response moves the whole family and never buries a pending question',()=>{
+ const parent={...task('parent'),timing:{finished_at:100}};
+ const child=(name,at)=>({...task(name),parent_task_id:'parent',timing:{finished_at:at}});
+ const peer={...task('peer'),timing:{finished_at:300}};
+ const {top,branches}=sessionTree([peer,parent,child('c1',200),child('c2',400),task('question',null,'needs_input')],[]);
+ const names=nodes=>orderSessions(nodes,branches).map(n=>n.task.title);
+ assert.deepEqual(names(top),['question','parent','peer']);
+ assert.deepEqual(names(branches.get('parent')),['c2','c1']);
 });

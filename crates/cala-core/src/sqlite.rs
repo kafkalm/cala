@@ -81,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 21, "Unsupported Cala database schema");
+        ensure!(version <= 22, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -322,6 +322,20 @@ impl Db {
                 tx.execute_batch(include_str!("sqlite/feishu.sql"))?;
             }
             tx.execute_batch("PRAGMA user_version=21;")?;
+        }
+        if version < 22 {
+            if !tx.column_exists(None, "bot_schedules", "task")? {
+                tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN task TEXT REFERENCES tasks(id) ON DELETE CASCADE;")?;
+            }
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS schedules_by_task ON bot_schedules(task);
+                CREATE TABLE IF NOT EXISTS schedule_turns (
+                    start INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+                    schedule TEXT NOT NULL, at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS turns_by_schedule ON schedule_turns(schedule,start);
+                PRAGMA user_version=22;",
+            )?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

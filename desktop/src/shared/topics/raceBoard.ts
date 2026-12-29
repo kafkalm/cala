@@ -187,25 +187,43 @@ export function siblingRailStatus(tasks:ExecutionTask[],activeTaskId:string):'at
 
 export const nodeKey=(node:SessionNode)=>'task' in node?node.task.id:node.round.race.id;
 
-// A team inherits its most urgent child's position. Keep live race controls in view.
-export function orderSessions(nodes:SessionNode[],branches:Map<string,SessionNode[]>,overflow:boolean){
-  if(!overflow)return nodes;
-  function rank(node:SessionNode):number{
-    if('round' in node){
-      const {race,groups}=node.round;
-      if(!race.decision){
-        if(race.needs_decision??(!node.round.pending&&!race.automatic))return -1;
-        return Math.min(3,...groups.flat().map(sessionRank));
-      }
-      const winner=groups[race.roots.indexOf(race.decision)]?.[0];
-      return winner?rank({task:winner}):5;
-    }
-    const {task}=node;
-    let value=sessionRank(task);
-    for(const child of branches.get(workspaceRef(task.id).id)??[])value=Math.min(value,rank(child));
-    return value;
+// Only a turn boundary changes recency. Reading a reply, token deltas and
+// tool previews must not move a session while the user is scanning it.
+type SessionOrder = {rank:number; at:number};
+export function sessionOrder(task:ExecutionTask):SessionOrder {
+  const {timing}=task;
+  return {
+    rank:sessionRank(task),
+    at:timing?.finished_at ?? timing?.waiting_since ?? task.attention?.since ??
+      timing?.last_response_at ?? timing?.started_at ?? 0,
+  };
+}
+
+export function compareSessionOrder(a:SessionOrder,b:SessionOrder){
+  // Decisions and requests stay pinned. Status breaks ties for legacy snapshots.
+  return Math.min(a.rank,2)-Math.min(b.rank,2) || b.at-a.at || a.rank-b.rank;
+}
+
+// A collapsed team occupies the position of its highest-priority member.
+// Order rounds as units, never rearrange the contestants inside a round.
+export function orderSessions(nodes:SessionNode[],branches:Map<string,SessionNode[]>){
+  if(nodes.length<2)return nodes;
+  function first(a:SessionOrder,b:SessionOrder){
+    return compareSessionOrder(a,b)<=0?a:b;
   }
-  const sorted=nodes.map(node=>({node,rank:rank(node)}))
-    .sort((a,b)=>a.rank-b.rank);
-  return sorted.map(item=>item.node);
+  function position(node:SessionNode):SessionOrder{
+    if('round' in node){
+      const {race,groups,pending}=node.round;
+      if(race.decision){
+        const winner=groups[race.roots.indexOf(race.decision)]?.[0];
+        return winner?position({task:winner}):{rank:5,at:0};
+      }
+      const best=groups.flat().map(sessionOrder).reduce(first,{rank:3,at:0});
+      return (race.needs_decision??(!pending&&!race.automatic))?{rank:-1,at:best.at}:best;
+    }
+    let best=sessionOrder(node.task);
+    for(const child of branches.get(workspaceRef(node.task.id).id)??[])best=first(best,position(child));
+    return best;
+  }
+  return nodes.map(node=>({node,...position(node)})).sort(compareSessionOrder).map(item=>item.node);
 }

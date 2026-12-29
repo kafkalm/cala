@@ -107,7 +107,8 @@ impl Card {
         let next = match event {
             "started" | "session.agent_switched" | "turn.started" => {
                 self.timeline.start.get_or_insert(at);
-                self.timeline.end = None;
+                // Keep the previous turn's end for ordering during a follow-up.
+                // Timeline::view hides finished_at until the new turn settles.
                 if event == "turn.started" {
                     self.usage.event(event, p);
                 }
@@ -319,7 +320,12 @@ pub(super) fn project(
             tokens.add(*extra);
         }
         group.tokens.add(tokens);
-        let timing = card.timeline.view(now, done);
+        let mut timing = card.timeline.view(now, done);
+        if !done {
+            if let Some(at) = card.timeline.end {
+                timing["last_response_at"] = json!(at);
+            }
+        }
         // Streaming a large Done column through the LRU would displace the
         // very same entries the next snapshot is about to read.
         if !done || (parallel && i >= cold) {

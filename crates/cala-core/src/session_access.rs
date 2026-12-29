@@ -1,6 +1,19 @@
 //! Shared by Core authorization and the CLI's role-specific help.
 use reqwest::Method;
 
+pub fn schedule(method: &Method, parts: &[&str]) -> bool {
+    matches!(
+        (method, parts),
+        (
+            &Method::GET,
+            ["bot", "schedules"] | ["bot", "schedules", _] | ["bot", "schedules", _, "runs"]
+        ) | (
+            &Method::POST,
+            ["bot", "schedules"] | ["bot", "schedules", _, "run"]
+        ) | (&Method::DELETE, ["bot", "schedules", _])
+    )
+}
+
 pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool {
     let Some(path) = path.strip_prefix("/v1/") else {
         return false;
@@ -40,6 +53,6 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
         }
         (&Method::POST, ["races", _, "adopt"]) => commander,
         (&Method::GET | &Method::POST, ["connectors", "feishu" | "slack", "setup"]) => true,
-        _ => false,
+        _ => schedule(method, &parts),
     }
 }

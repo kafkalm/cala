@@ -281,6 +281,16 @@ async fn run(
             "task send" if data["status"] == "compacting" => {
                 wait::compact(&client, &path, &data, timeout).await?
             }
+            "schedule run" => {
+                wait::schedule(
+                    &client,
+                    host,
+                    args.get_one::<String>("schedule").unwrap(),
+                    data,
+                    timeout,
+                )
+                .await?
+            }
             "bot ask" => wait::bot(&client, data, timeout).await?,
             _ => wait::task(&client, host, data, timeout).await?,
         };
@@ -310,6 +320,13 @@ async fn run(
             name,
             data["status"],
             data["error"].as_str().unwrap_or_default()
+        );
+    }
+    if waiting && name == "schedule run" {
+        ensure!(
+            matches!(data["state"].as_str(), Some("idle" | "waiting")),
+            "Scheduled run ended in state {}",
+            data["state"]
         );
     }
     if waiting && matches!(name, "task dispatch" | "task rework" | "task result") {
@@ -353,6 +370,42 @@ mod tests {
             package.body.unwrap(),
             json!({"source":"registry","id":"vendor.pkg","version":"1.2.3"})
         );
+    }
+
+    #[test]
+    fn schedule_edits_leave_unrelated_fields_alone() {
+        let ctx = json!({"project_id":"current","space_id":"personal"});
+        let patch = |args: &[&str]| parse(args, ctx.clone()).unwrap().body.unwrap();
+        assert_eq!(
+            patch(&[
+                "schedule",
+                "update",
+                "job",
+                "--days",
+                "weekends",
+                "--updated",
+                "42"
+            ]),
+            json!({"id":"job","days":[6,7],"updated":42})
+        );
+        assert_eq!(
+            patch(&["schedule", "pause", "job"]),
+            json!({"id":"job","enabled":false})
+        );
+        assert_eq!(
+            patch(&["schedule", "update", "job", "--global"]),
+            json!({"id":"job","project":null,"task":null})
+        );
+        assert!(parse(
+            &["schedule", "update", "job", "--updated", "42"],
+            ctx.clone()
+        )
+        .is_err());
+        assert!(parse(
+            &["schedule", "update", "job", "--global", "--project", "p"],
+            ctx
+        )
+        .is_err());
     }
 
     #[test]
@@ -426,6 +479,12 @@ mod tests {
             }
             if name == "race start" {
                 words.extend(["--agent", "codex", "--agent", "pi"]);
+            }
+            if name == "schedule create" {
+                words.extend(["--prompt", "test", "--time", "12:00"]);
+            }
+            if name == "schedule update" {
+                words.extend(["--time", "12:00"]);
             }
             if name == "task purge" {
                 words.extend(["id", "--yes"]);

@@ -138,7 +138,7 @@ impl Repository<'_> {
         mut project_prompt: impl FnMut(&mut Value),
     ) -> Result<(Vec<Value>, Vec<Option<String>>)> {
         let mut stmt = c.prepare_cached(&format!(
-            "{},s.usage_state,t.unread_event {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+            "{},s.usage_state,t.unread_event,(SELECT count(*) FROM bot_schedules WHERE task=t.id) schedule_count {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
             Self::TASK_FIELDS, Self::TASK_JOINS
         ))?;
         let mut rows = stmt.query([topics])?;
@@ -150,6 +150,10 @@ impl Repository<'_> {
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
             if let Some(event) = row.get::<_, Option<i64>>("unread_event")? {
                 task["unread_event"] = json!(event);
+            }
+            let count: i64 = row.get("schedule_count")?;
+            if count > 0 {
+                task["schedule_count"] = count.into();
             }
             project_prompt(&mut task);
             tasks.push(task);

@@ -140,10 +140,13 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         schedule = cli(['bot','schedule','-'],body=dict(name='工作日简报',prompt='fixture-brief',zone='Asia/Shanghai',
                                                        time='09:30',days=[1,2,3,4,5],enabled=False))
         assert schedule['id']==cli(['bot','schedules'])['items'][0]['id']
+        assert cli(['schedule','get',schedule['id']])==schedule
         return '已保存'
     if 'fixture-brief' in prompt:
         assert context['schedule'] and not context.get('client') and not tools
         cli(['bot','schedule','-'],body=dict(id=context['schedule'],enabled=True),reject=True)
+        cli(['schedule','resume',context['schedule']],reject=True)
+        cli(['schedule','run',context['schedule']],reject=True)
         cli(['bot','deliver','简报.md','--text','# 今天\n已整理。'])
         return '简报已交付'
     if '分别导出所有发行记录' in prompt:

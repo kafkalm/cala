@@ -68,6 +68,7 @@ export type TopicRailProps = {
   title: string;
   project?: { name: string; icon?: string | null };
   tasks: ExecutionTask[];
+  schedules?: React.ReactNode;
   rounds?: { ordinary: ExecutionTask[]; current: BoardRace[]; history: BoardRace[] };
   activeTask: string;
   snapshotAt?: number;
@@ -84,6 +85,7 @@ export type TopicRailProps = {
 export function TopicSessionRail({
   topic,
   title,
+  schedules,
   project,
   tasks,
   rounds,
@@ -157,7 +159,7 @@ export function TopicSessionRail({
     [matchedRows, filter],
   );
 
-  const sortedTop = useMemo(() => orderSessions(top, branches, tasks.length > 6), [top, branches, tasks.length]);
+  const sortedTop = useMemo(() => orderSessions(top, branches), [top, branches]);
   const displayTop = useMemo(() => {
     if (!held) return sortedTop;
     const remaining = new Map(sortedTop.map((node) => [nodeKey(node), node]));
@@ -411,7 +413,7 @@ export function TopicSessionRail({
         )}
         <Collapsible.Panel className="topic-rail-branch">
           <div className="topic-rail-children">
-            {orderSessions(team, branches, false).map((node) => renderNode(node, true, history))}
+            {orderSessions(team, branches).map((node) => renderNode(node, true, history))}
           </div>
         </Collapsible.Panel>
       </Collapsible.Root>
@@ -584,6 +586,7 @@ export function TopicSessionRail({
           </span>
         )}
         <div className="topic-rail-topbar-actions">
+          {schedules}
           <button
             type="button"
             className="topic-rail-icon-btn"

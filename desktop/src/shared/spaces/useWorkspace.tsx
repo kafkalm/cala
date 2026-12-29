@@ -47,6 +47,7 @@ import type { BotTarget } from '../bot/Surface';
 import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 
 type Navigation = {
+  topicSchedules?: (topic: string, count: number) => React.ReactNode;
   Discussion: React.ComponentType<import('../topics/Criteria').DiscussionProps>;
   fullscreenClick?: (event: React.MouseEvent) => boolean;
   sessionExpanded?: boolean;
@@ -519,6 +520,9 @@ export function useWorkspace(
       ),
     })),
   };
+  function scheduleDestination(item:Destination,target: WorkspaceTarget) {
+    return target.event && target.taskId ? {...item,match:{task:target.taskId,event:target.event,query:''}} : item;
+  }
   function revealTarget(target: WorkspaceTarget) {
     archiveVisit.current = null;
     pendingDestination.current = undefined;
@@ -543,7 +547,7 @@ export function useWorkspace(
       return true;
     }
     if (!target.standalone) alongside();
-    visit(destination, target.requestId);
+    visit(scheduleDestination(destination,target), target.requestId);
     return true;
   }
   useEffect(() => {
@@ -553,7 +557,7 @@ export function useWorkspace(
     const destination = boardDestination(index, space.name, target);
     if (destination) {
       if (!target.standalone) alongside();
-      visit(destination, target.requestId);
+      visit(scheduleDestination(destination,target), target.requestId);
     } else if (target.taskId || target.topicId) {
       const key = target.taskId || target.topicId!;
       archiveVisit.current = target;
@@ -662,6 +666,7 @@ export function useWorkspace(
           <ArchiveReceipt
             key={card.id}
             title={card.title || ''}
+            schedules={card.schedules}
             restore={async () => {
               const ref = workspaceRef(card.id);
               await host('archiveTopic', { id: ref.id, hostId: ref.hostId, archived: false });
@@ -712,6 +717,7 @@ export function useWorkspace(
         progress,
       );
       const project = projectsById.get(item.project_id);
+      const schedules = cardTasks.reduce((n, task) => n + (task.schedule_count || 0), 0);
       const races = item.races || [];
       const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
       return (
@@ -723,6 +729,7 @@ export function useWorkspace(
           zones={project?.card_extension_zones}
           api={host}
           refresh={syncAfterWrite}
+          schedules={nav.topicSchedules?.(item.id, schedules)}
           actions={(anchor, closeContext, canReview) => (
             <TopicActions
               anchor={anchor}
@@ -730,7 +737,7 @@ export function useWorkspace(
               canReview={canReview}
               onArchived={() => {
                 const position = visibleBoardRows.indexOf(card);
-                setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position }]);
+                setUndoCards((rows) => [...rows.filter((row) => row.id !== card.id), { ...card, position, schedules }]);
               }}
               onOpenFullscreen={nav.fullscreenClick ? (trigger) => openTopicFullscreen(card.id, trigger) : undefined}
               onSources={() => setSourceTopic(item.id)}
@@ -897,8 +904,10 @@ export function useWorkspace(
     const races = item.races || [];
     const rounds = races.length ? raceBoard(cardTasks, races) : undefined;
     const boardCard = visibleBoardRows.find((row) => row.id === item.id);
+    const schedules = cardTasks.reduce((n, task) => n + (task.schedule_count || 0), 0);
     return {
       topic: item,
+      schedules: nav.topicSchedules?.(item.id, schedules),
       title: boardCard?.titleKey ? t(boardCard.titleKey) : item.title,
       project: project ? { name: project.name, icon: project.icon } : undefined,
       tasks: cardTasks,
@@ -935,7 +944,7 @@ export function useWorkspace(
       onArchived: () => {
         if (boardCard) {
           const position = visibleBoardRows.indexOf(boardCard);
-          setUndoCards((rows) => [...rows.filter((row) => row.id !== boardCard.id), { ...boardCard, position }]);
+          setUndoCards((rows) => [...rows.filter((row) => row.id !== boardCard.id), { ...boardCard, position, schedules }]);
         }
         setEmptyFullscreen(false);
         focusSession(false);
@@ -1076,6 +1085,7 @@ export function useWorkspace(
   );
   const [botUnread, setBotUnread] = useState(0);
   const botProps = {
+    scheduleChanged: syncAfterWrite,
     onUnread: setBotUnread,
     space: space.id,
     pending,

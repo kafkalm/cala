@@ -11,6 +11,7 @@ import { uiText } from '../../i18n';
 
 import { useSessionFind } from './SessionFind';
 import { skipFile, type FilePanel } from '../../shared/session/filePanels';
+import { ScheduleButton } from '../bot/ScheduleButton';
 import { DesktopRace } from './DesktopRace';
 
 export type TopicRailControls = {
@@ -146,6 +147,9 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, topicRail, ...props 
 
   const railToggleLabel = uiText(topicRail?.open ? 'collapseTopicSidebar' : 'expandTopicSidebar');
   const inFullscreenWithRail = Boolean(expanded && topicRail);
+  const schedules = task.race_state !== 'inactive' && (
+    <ScheduleButton task={workspaceKey(hostId || '', task.id)} count={task.schedule_count || 0} />
+  );
 
   const header = inFullscreenWithRail ? (
     <>
@@ -170,6 +174,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, topicRail, ...props 
         )}
         <h1 className="session-topic-title session-title">{heading}</h1>
         <div className="session-view-actions">
+          {schedules}
           {sessionMeta}
           {session.toggleReview && (
             <button
@@ -234,6 +239,7 @@ function ChatPage({ files, paired, onTools, closeBot, tabs, topicRail, ...props 
           {context}
         </span>
         <div className="session-view-actions">
+          {schedules}
           {expanded && sessionMeta}
           {session.toggleReview && (
             <button

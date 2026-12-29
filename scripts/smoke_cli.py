@@ -2,6 +2,7 @@
 """CLI contract and injection under all supported process protocols. No provider calls."""
 import json
 import os
+import sqlite3
 from pathlib import Path
 import subprocess
 import tempfile
@@ -83,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
     assert 'task config' in task_routes and 'bot ask' in task_routes and 'task dispatch' not in task_routes
     for routes in (bot_routes,task_routes):
         assert 'provider list' in routes and 'provider add' in routes
+        assert 'schedule create' in routes and 'schedule runs' in routes
     assert 'agent models' in run('help','api')
     assert cli('context') == {}
     assert cli('skill')['content'] == (ROOT/'skills/cala/SKILL.md').read_text()
@@ -346,6 +348,63 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         schedule=cli('bot','schedule',json.dumps(dict(name='test',time='06:30',zone='UTC',prompt='hello',agent='codex')))
         assert cli('bot','run-schedule',schedule['id'])['flow']
         assert cli('bot','delete-schedule',schedule['id'])['removed']
+        scheduled=cli('topic','start','inspiration','Schedule','--prompt','fixture-session-schedule','--wait','--timeout','20')
+        assert scheduled['summary']=='session schedule verified'
+        st,topic_id=scheduled['task_id'],scheduled['topic_id']
+        bound=cli('schedule','list','--topic',topic_id)['items'][0]
+        assert bound['task']==st and not bound['enabled']
+        key=bound['id']
+        r=cli('schedule','run',key,'--wait','--timeout','15')
+        assert r['state']=='idle' and r['task']==st and r['start']
+        assert cli('task','get',st)['status']=='completed'
+        second=cli('schedule','create','Daily','--session',st,'--prompt','hello','--time','09:30')['id']
+        assert len(cli('schedule','list','--topic',topic_id)['items'])==2
+        assert next(t for t in cli('snapshot')['tasks'] if t['id']==st)['schedule_count']==2
+        def make_due():
+            with sqlite3.connect(work/'data'/'cala.sqlite') as conn:
+                assert conn.execute('UPDATE bot_schedules SET next_at=1 WHERE id=?',(second,)).rowcount==1
+        for archive_first in [True,False]:
+            cli('topic','archive',topic_id)
+            make_due()
+            assert cli('schedule','get',second)['archived']
+            run('schedule','run',key,fail=True)
+            cli('task','delete',st)
+            assert not cli('schedule','list','--topic',topic_id)['items']
+            if archive_first:
+                cli('topic','restore',topic_id)
+                run('schedule','run',key,fail=True)
+                cli('task','restore',st)
+            else:
+                cli('task','restore',st)
+                assert cli('schedule','get',key)['archived']
+                cli('topic','restore',topic_id)
+            assert not cli('schedule','get',key)['enabled']
+            live=cli('schedule','get',second)
+            assert live['enabled'] and not live['archived'] and live['next']>time.time()*1000
+        assert not cli('schedule','runs',second)['items']
+        make_due()
+        for _ in range(80):
+            runs=cli('schedule','runs',second)['items']
+            if runs and runs[0]['state']=='idle': break
+            time.sleep(.15)
+        assert len(runs)==1 and runs[0]['state']=='idle' and runs[0]['task']==st
+        assert cli('schedule','get',second)['next']>time.time()*1000
+        assert cli('schedule','update',key,'--independent')['task'] is None
+        assert cli('schedule','runs',key)['items'][0]['start']==r['start']
+        for i in (key,second): cli('schedule','delete',i)
+        print('PASS: session schedules, turn results, topic archive, trash, both restore orders')
+        create=('schedule','create','CLI brief','--time','10:00','--prompt','-','--paused')
+        brief=cli(*create,stdin='Daily\nnotes')
+        assert brief['zone'] and brief['days']==list(range(1,8)) and brief['prompt']=='Daily\nnotes'
+        assert brief in cli('bot','schedules')['items']
+        key=brief['id']
+        changed=cli('schedule','update',key,'--project','inspiration','--days','7,2,2','--zone','UTC')
+        assert changed['days']==[2,7] and changed['project']=='inspiration'
+        assert cli('schedule','update',key,'--global')['project'] is None
+        assert 'paused' in run('schedule','get',key)
+        run('schedule','update',key,fail=True)
+        run('schedule','update',key,'--days','0,5',fail=True)
+        assert cli('schedule','delete',key)['removed']
         print('PASS: file contents, Topic changes, account pinning and scheduled jobs')
         first=cli('topic','start','inspiration','Keep Topic','--prompt','hello','--wait','--timeout','8')
         keep=first['topic_id']

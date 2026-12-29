@@ -42,7 +42,7 @@ export function useList<T extends Row>(route: string, filter: Filter, revision =
         setPage((old) => {
           if (!before) return data;
           const ids = new Set(old.items.map(keyOf));
-          return { items: old.items.concat(data.items.filter((i) => !ids.has(keyOf(i)))), next: data.next };
+          return { ...old, items: old.items.concat(data.items.filter((i) => !ids.has(keyOf(i)))), next: data.next };
         });
       } catch (e) {
         if (n === ticket.current) setError(workspaceError(e));
@@ -129,7 +129,7 @@ export function End<T>({ list, empty = t('botEmpty') }: { list: Results<T>; empt
       </div>
     );
   if (list.next) return <LoadMore next={list.next} more={list.more} />;
-  return list.items.length ? null : <p className="bot-empty">{empty}</p>;
+  return list.items.length || !empty ? null : <p className="bot-empty">{empty}</p>;
 }
 
 export function CollectionHeader({
@@ -139,7 +139,7 @@ export function CollectionHeader({
   children,
 }: {
   title: string;
-  nav: Navigation;
+  nav: Pick<Navigation,'open'>;
   action?: React.ReactNode;
   children: React.ReactNode;
 }) {

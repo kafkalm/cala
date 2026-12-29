@@ -7,6 +7,7 @@ import { responseReceipt, type SessionReply } from '../session/transcript';
 import { BotMarkdown } from './BotMarkdown';
 
 export type BotTarget = {
+  event?: number;
   projectId?: string;
   topicId?: string;
   taskId?: string;

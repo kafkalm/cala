@@ -23,6 +23,26 @@ fn input(raw: &str) -> Result<String> {
     Ok(text)
 }
 
+fn weekdays(raw: &str) -> Result<Vec<u8>> {
+    match raw {
+        "daily" => Ok((1..=7).collect()),
+        "weekdays" => Ok((1..=5).collect()),
+        "weekends" => Ok(vec![6, 7]),
+        _ => raw
+            .split(',')
+            .map(|part| {
+                part.trim()
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|day| (1..=7).contains(day))
+                    .context(
+                        "Use daily, weekdays, weekends or weekday numbers 1–7 separated by commas",
+                    )
+            })
+            .collect(),
+    }
+}
+
 fn data(raw: &str) -> Result<Value> {
     serde_json::from_str(&input(raw)?).context("Expected JSON or - for stdin")
 }
@@ -539,8 +559,72 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "changes" => param("after", Some(&number("CURSOR").unwrap_or(0).to_string())),
         "bot capabilities" => param("group", get("GROUP")),
-        "bot schedules" | "bot runs" => {
-            if name == "bot schedules" {
+        "schedule create" | "schedule update" | "schedule pause" | "schedule resume" => {
+            let create = name == "schedule create";
+            let mut draft = if create {
+                json!({"name":required("NAME"),"enabled":!args.get_flag("paused")})
+            } else {
+                let mut patch = json!({"id":required("ID")});
+                if let Some(revision) = number("updated") {
+                    patch["updated"] = revision.into()
+                }
+                patch
+            };
+            if matches!(name, "schedule pause" | "schedule resume") {
+                draft["enabled"] = json!(name == "schedule resume");
+            } else {
+                if !create {
+                    if let Some(title) = get("name") {
+                        draft["name"] = title.into()
+                    }
+                }
+                for key in ["time", "zone"] {
+                    if let Some(value) = get(key) {
+                        draft[key] = value.into()
+                    }
+                }
+                if let Some(prompt) = get("prompt") {
+                    draft["prompt"] = input(prompt)?.into()
+                }
+                if let Some(days) = get("days") {
+                    draft["days"] = json!(weekdays(days)?)
+                }
+                if let Some(task) = get("session") {
+                    draft["task"] = task.into()
+                } else if args.get_flag("independent")
+                    || args.get_flag("global")
+                    || get("project").is_some()
+                {
+                    draft["task"] = Value::Null;
+                } else if create && ctx["role"] != "bot" {
+                    draft["task"] = ctx["task_id"].clone()
+                }
+                if args.get_flag("global") {
+                    draft["project"] = Value::Null
+                } else if let Some(project) = get("project").or_else(|| {
+                    ctx["project_id"]
+                        .as_str()
+                        .filter(|_| create && get("session").is_none())
+                }) {
+                    draft["project"] = project.into()
+                }
+                if create {
+                    if let Some(space) = ctx["space_id"].as_str() {
+                        draft["space"] = space.into()
+                    }
+                }
+            }
+            body = Some(draft);
+        }
+        "schedule list" | "schedule runs" | "bot schedules" | "bot runs" => {
+            if name == "schedule list" {
+                param("topic", get("topic"));
+                let current = ctx["task_id"].as_str().filter(|_| {
+                    ctx["role"] != "bot" && !args.get_flag("all") && get("topic").is_none()
+                });
+                param("task", get("session").or(current));
+            }
+            if matches!(name, "schedule list" | "bot schedules") {
                 param("q", get("query"));
             }
             param("before", number("before").map(|v| v.to_string()).as_deref());

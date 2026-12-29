@@ -26,16 +26,16 @@ import {TaskPreviewLine} from './TaskPreviewLine';
 import {formatTaskPreview,previewState,type TaskPreview} from './taskPreview';
 
 export type ExecutionMetrics={
-  timing?:{finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
+  timing?:{started_at?:number|null;last_response_at?:number|null;finished_at?:number|null;elapsed_ms?:number|null;running_ms?:number|null;waiting_ms?:number|null;waiting_since?:number|null};
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
 export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent, checks?: boolean) => void;
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
-function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:boolean;setOverflow:(value:boolean)=>void;nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
+function SessionList({nodes,branches,render,large}:{large:boolean;nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
   const [held,hold]=useState<string[]>();
-  const sorted=orderSessions(nodes,branches,overflow);
+  const sorted=orderSessions(nodes,branches);
   // Keep rows under the pointer or keyboard stable while the snapshot updates.
   let rows=sorted;
   if(held){
@@ -53,11 +53,10 @@ function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:bool
     el.toggleAttribute('data-more-below',el.scrollHeight-el.clientHeight-el.scrollTop>2);
   }
   const observe=React.useCallback((el:HTMLDivElement|null)=>{
-    if(!el)return;
+    if(!el||!large)return;
     const measure=()=>{
       if(!el.clientHeight)return;
       edges(el);
-      setOverflow(el.scrollHeight>el.clientHeight+2);
     }
     const observer=new ResizeObserver(measure);
     observer.observe(el);
@@ -65,12 +64,12 @@ function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:bool
     for(const child of el.children)observer.observe(child);
     measure();
     return ()=>observer.disconnect();
-  },[nodes.length]);
+  },[nodes.length,large]);
   function pin(){if(!held)hold(rows.map(nodeKey))}
   function release(el:HTMLElement){
     if(!el.scrollTop&&!el.matches(':hover,:focus-within'))hold(undefined);
   }
-  return <div ref={observe} className="session-tree" data-scroll
+  return <div ref={observe} className="session-tree" data-scroll={large||undefined}
     onMouseEnter={pin} onMouseLeave={e=>release(e.currentTarget)}
     onFocus={pin} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)&&!e.currentTarget.scrollTop)hold(undefined)}}
     onScroll={e=>{edges(e.currentTarget);if(e.currentTarget.scrollTop)pin();else release(e.currentTarget)}}>
@@ -78,7 +77,7 @@ function SessionList({nodes,branches,render,overflow,setOverflow}:{overflow:bool
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,onOpenFullscreen,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;onOpenFullscreen?:(trigger:HTMLElement)=>void;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void,canReview:boolean)=>React.ReactNode}){
+export function TopicExecutionCard({title,projectHeading,schedules,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,onOpenFullscreen,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;schedules?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;onOpenFullscreen?:(trigger:HTMLElement)=>void;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void,canReview:boolean)=>React.ReactNode}){
   const [anchor,setAnchor]=useState<TopicMenuAnchor>();
   function openTopicMenu(event:React.MouseEvent<HTMLElement>){
     const {currentTarget:card,target,clientX,clientY}=event;
@@ -108,7 +107,6 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
   const single=visible.length===1?visible[0]:undefined;
   const sharedTitle=!rounds&&!single?.orchestrate&&single?.title===title;
   const races=rounds?[...rounds.current,...rounds.history]:[];
-  const [overflow,setOverflow]=useState(false);
   const {top,branches,large}=sessionTree(tasks,races);
   const selectedId=selected&&workspaceRef(selected.id).id;
   const canDelete=!!selected&&!!selectedId&&!selection?.whole&&topic.device?.state!=='offline'
@@ -227,10 +225,17 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
         <span className="execution-attention-head"><Diamond size={14}/><span>{pending.attention?.title||pending.title}</span><ArrowRight size={14}/></span>
       </button>}
       <Collapsible.Panel className="session-branch">
-        <div className="session-children">{orderSessions(team,branches,large&&overflow).map(node=>renderNode(node,true,history))}</div>
+        <div className="session-children">{orderSessions(team,branches).map(node=>renderNode(node,true,history))}</div>
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
+  const progressLabel=progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
+    <ListChecks size={14} aria-hidden="true"/>{progress}
+  </span>;
+  const titleLabel=<span className="execution-title">
+    <ChevronDown size={14}/><strong title={title}>{title}</strong>
+    {hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}
+  </span>;
   return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined} data-has-fullscreen={onOpenFullscreen?'true':undefined}>
     {onOpenFullscreen&&<button type="button" className="execution-fullscreen" aria-label={uiText('openTopicFullscreen')} title={uiText('openTopicFullscreen')} onClick={e=>onOpenFullscreen(e.currentTarget)}><Maximize2 size={14}/></button>}
     <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
@@ -241,15 +246,13 @@ export function TopicExecutionCard({title,projectHeading,topic,order=defaultExte
     }}>
       <summary className="execution-heading" onPointerDown={titleSelection.onPointerDown}
         onClick={event=>{if(titleSelection.didSelectText(event))event.preventDefault()}}>
-        {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
-          <ListChecks size={14} aria-hidden="true"/>{progress}
-        </span>}
-        {projectHeading}
-        <span className="execution-title"><ChevronDown size={14}/><strong title={title}>{title}</strong>{hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}</span>
+        {schedules ? <>
+          <span className="execution-topic-info">{projectHeading}{progressLabel}{!projectHeading&&schedules}</span>
+          <span className="execution-topic-name">{titleLabel}{projectHeading&&schedules}</span>
+        </> : <>{progressLabel}{projectHeading}{titleLabel}</>}
       </summary>
       <CardExtensions onGit={onGit} topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
-        {large?<SessionList nodes={top} {...{branches,overflow,setOverflow}} render={node=>renderNode(node)}/>:
-          <div className="session-tree">{top.map(node=>renderNode(node))}</div>}
+        <SessionList nodes={top} branches={branches} large={large} render={node=>renderNode(node)}/>
         {large&&<SessionDirectory {...{title,topic,tasks,races,onTask,onAttention}}/>}
       </CardExtensions>
     </details>

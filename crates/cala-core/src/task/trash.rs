@@ -100,6 +100,7 @@ impl Repository<'_> {
             anyhow::bail!("Restore parent session {parent} first");
         }
         tx.execute("DELETE FROM session_trash WHERE task_id=?", [&id])?;
+        crate::api::bot::schedules::restore(&tx, &topic, Some(&id))?;
         if was_entry {
             tx.execute(
                 "UPDATE topics SET entry_task_id=? WHERE id=? AND entry_task_id IS NULL",

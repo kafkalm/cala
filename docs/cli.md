@@ -31,7 +31,7 @@ flowchart LR
 | 查找并读取文件 | `cala task files ID --content TEXT` → `cala task file ID PATH`。原始内容可重定向，JSON 返回 `text` 或 `base64` |
 | 修改 Topic 与查看变更 | `cala topic rename TOPIC TITLE`、`cala topic changes TOPIC --path FILE` |
 | 管理关联来源 | `cala topic add-source TOPIC URL [LABEL]` → `cala topic sources TOPIC` → `cala topic remove-source TOPIC MANUAL_ID` |
-| 运行或删除定时任务 | `cala bot run-schedule ID`、`cala bot delete-schedule ID`，删除后保留历史 |
+| [管理定时任务](#定时任务) | `cala schedule list`、`cala schedule create --help` |
 | 管理本机 Agent | `cala agent installations`、`versions AGENT`、`update AGENT`、`install-log AGENT`、`executable AGENT PATH`、`launch AGENT JSON` |
 | 查看或调整回收站保留时间 | `cala task retention`，修改加 `--days 7`（1–3650 天，适用于本机回收站已有会话） |
 | 永久删除回收站中的会话 | `cala task purge ID --yes`，清空用 `cala task purge --all --yes` |
@@ -53,7 +53,7 @@ flowchart LR
 | 查看并行进度 | `cala bot jobs` |
 | 等上个委托创建项目 | `cala --json bot wait FLOW --until project` |
 | 交付物与版本 | `cala bot files`、`cala bot files --series ID`、`cala bot file ID` |
-| 定时任务和运行记录 | `cala bot schedules`、`cala bot runs ID` |
+| 定时任务和运行记录 | `cala schedule list`、`cala schedule runs ID` |
 | 查看命令与 API 的对应关系 | `cala help api` |
 | 调用其他 Core 接口 | `cala api METHOD /v1/… [JSON\|-]` |
 
@@ -61,7 +61,7 @@ flowchart LR
 
 在管家委托里，Agent 用 `cala bot progress TITLE STEP` 报告进度。只有知道真实总数时才传 `--completed N --total N`。同一句话里的独立工作用 `cala bot delegate TITLE PROMPT` 启动，补充要求用 `cala bot forward FLOW` 转交一次，明确要求停止时用 `cala bot stop FLOW`。依赖另一项的结果时，`wait` 支持 `project`、`topic`、`task`、`file`、`done`，按 `ready` 和 `objects` 取已创建对象的 ID。仅当 `pending` 为真时继续等待。
 
-用 `cala bot deliver NAME --text -` 从标准输入交付文本，或用 `--task TASK --path PATH` 保存工作目录下的文件。修订需传 `--previous FILE_ID`。`cala bot schedule --help` 给出创建和暂停示例。窗口导航、外观和授权由发起设备提供的 Frontend Tools 执行。
+用 `cala bot deliver NAME --text -` 从标准输入交付文本，或用 `--task TASK --path PATH` 保存工作目录下的文件。修订需传 `--previous FILE_ID`。窗口导航、外观和授权由发起设备提供的 Frontend Tools 执行。
 
 ```sh
 cala --json project create Tide --space personal
@@ -71,6 +71,30 @@ JSON
 ```
 
 独立终端默认连 `http://127.0.0.1:4318`，从 `CALA_DATA_DIR` 或 `~/.cala` 读取本机凭据。可用 `CALA_URL` 和 `CALA_TOKEN` 选择其他 Core。独立终端需显式传 Task ID 或 `--commander ID`。终端使用 `--host ID` 访问已配对执行机时，命令不会沿用本地会话目标。凭据管理和跨主机代理仍由主机控制。
+
+## 定时任务
+
+普通会话里新建的定时任务默认跟随本会话，到点在原对话中继续一轮。终端和 Cala Bot 默认独立运行。Topic 只汇总各会话的定时任务。旧版 `cala bot schedule` 仍创建独立任务。
+
+```sh
+cala schedule create 日报 --time 09:30 --days weekdays --prompt '汇总今天的待办'
+cala schedule list
+cala schedule list --topic TOPIC_ID
+cala schedule list --session SESSION_ID
+cala schedule list --all
+cala schedule get ID
+cala schedule update ID --time 10:00
+cala schedule pause ID
+cala schedule run ID --wait
+cala schedule runs ID
+cala schedule resume ID
+cala schedule delete ID
+```
+
+- 默认每天按执行设备的时区运行。可指定 `--zone Asia/Shanghai`，用 `--days weekdays` 选工作日、`--days weekends` 选周末，或用 `--days 1,3,5` 指定星期（周一为 1）。用 `--prompt -` 从标准输入读取指令。
+- 会话内 `list` 默认只列本会话。创建或修改时用 `--session ID` 指定会话，或用 `--independent` 改为独立执行。显式指定 `--project ID` 或 `--global` 也会改为独立执行。
+- 会话须完成首轮。忙碌、等待回复或错误待处理时跳过本次。Topic 归档或会话进回收站后停跑，两者均恢复时保留原开关，从下次计划时间继续。永久删除会话会清理绑定任务，独立任务不受影响。
+- 创建时可加 `--paused`。手动运行一次不会解除暂停。删除后仍可按原 ID 查询运行记录，已交付的文件也会保留。
 
 ## 注册 ACP Agent
 

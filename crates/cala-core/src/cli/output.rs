@@ -47,25 +47,31 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             }
         }
         "bot file" => println!("{}", text(data, "text")),
-        "bot schedules" => {
+        "schedule list" | "bot schedules" => {
             for row in rows(data, "items") {
-                println!(
-                    "{}  {}  {} {}  {}",
-                    text(row, "id"),
-                    text(row, "name"),
-                    text(row, "time"),
-                    text(row, "zone"),
-                    if row["enabled"] == true {
-                        "enabled"
-                    } else {
-                        "paused"
-                    }
-                );
+                schedule(row)
             }
         }
-        "bot runs" => {
+        "schedule get" | "schedule create" | "schedule update" | "schedule pause"
+        | "schedule resume" => {
+            schedule(data);
+            if command == "schedule get" {
+                println!("updated {}\n{}", data["updated"], text(data, "prompt"))
+            }
+        }
+        "schedule delete" => println!(
+            "{}",
+            if data["removed"] == true {
+                "Deleted schedule"
+            } else {
+                "Schedule not found"
+            }
+        ),
+        "schedule run" if data["state"].is_null() => println!("Started {}", text(data, "flow")),
+        "schedule run" => run(data),
+        "schedule runs" | "bot runs" => {
             for row in rows(data, "items") {
-                println!("{}  {}  {}", text(row, "id"), row["at"], text(row, "state"));
+                run(row)
             }
         }
         "bot files" => {
@@ -348,12 +354,94 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
     }
     if matches!(
         command,
-        "bot files" | "bot schedules" | "bot runs" | "task search"
+        "bot files"
+            | "bot schedules"
+            | "bot runs"
+            | "schedule list"
+            | "schedule runs"
+            | "task search"
     ) {
         if let Some(cursor) = data["next"].as_i64() {
             println!("Next page: --before {cursor}");
         }
     }
+}
+
+fn instant(ms: &Value, zone: &str) -> String {
+    let Some(time) = ms
+        .as_i64()
+        .and_then(|n| jiff::Timestamp::from_millisecond(n).ok())
+    else {
+        return "-".into();
+    };
+    time.in_tz(zone)
+        .map(|local| local.strftime("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_else(|_| time.to_string())
+}
+
+fn schedule(row: &Value) {
+    let days = rows(row, "days")
+        .iter()
+        .filter_map(Value::as_u64)
+        .collect::<Vec<_>>();
+    let frequency = match days.as_slice() {
+        [1, 2, 3, 4, 5, 6, 7] => "daily".into(),
+        [1, 2, 3, 4, 5] => "weekdays".into(),
+        [6, 7] => "weekends".into(),
+        _ => days
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+    };
+    let zone = text(row, "zone");
+    let when = if row["archived"] == true {
+        "archived".to_owned()
+    } else if row["enabled"] == true && row["blocked"] == true {
+        if row["taskStatus"] == "queued" {
+            "waiting for the first turn".to_owned()
+        } else {
+            "needs attention".to_owned()
+        }
+    } else if row["enabled"] == true {
+        format!("next {}", instant(&row["next"], zone))
+    } else {
+        "paused".to_owned()
+    };
+    println!(
+        "{}  {}  {} {} {}  {}{}  {}",
+        text(row, "id"),
+        text(row, "name"),
+        frequency,
+        text(row, "time"),
+        zone,
+        when,
+        if row["busy"] == true { " · busy" } else { "" },
+        if let Some(task) = row["task"].as_str() {
+            format!(
+                "{} · {} ({task})",
+                text(row, "projectName"),
+                text(row, "taskName")
+            )
+        } else {
+            format!("Bot · {}", text(row, "projectName"))
+        }
+    );
+}
+
+fn run(row: &Value) {
+    print!(
+        "{}  {} UTC  {}",
+        text(row, "id"),
+        instant(&row["at"], "UTC"),
+        text(row, "state")
+    );
+    for key in ["result", "file"] {
+        if let Some(id) = row[key].as_str() {
+            print!("  {key} {id}")
+        }
+    }
+    println!();
 }
 
 fn text<'a>(obj: &'a Value, field: &str) -> &'a str {
