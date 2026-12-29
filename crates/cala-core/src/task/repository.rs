@@ -496,11 +496,10 @@ impl Repository<'_> {
             params![id, started_payload.to_string()],
         )?;
         let raw_agent_prompt = first_reply.unwrap_or_else(|| user_prompt.to_owned());
-        let agent_prompt = super::references::format_for_agent(
-            &effective_refs,
-            &raw_agent_prompt,
-            |src| Self::task_exists_on(tx, src),
-        );
+        let agent_prompt =
+            super::references::format_for_agent(&effective_refs, &raw_agent_prompt, |src| {
+                Self::task_exists_on(tx, src)
+            });
         Ok((workdir, agent_prompt, access, provider))
     }
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {
