@@ -1318,7 +1318,7 @@ impl Cala {
     ) -> Div {
         let c = self.colors;
         let task = self.board.task(&ch.id);
-        let empty = ch.input.read(cx).value().trim().is_empty();
+        let empty = ch.composer_empty(cx);
         let stop = active(task) && empty;
         let (glyph, action_name) = if stop {
             ("square", "chatStop")
@@ -1340,7 +1340,9 @@ impl Cala {
                 wrap = wrap.child(self.completion_menu(cx))
             }
         }
-        wrap = wrap.children(self.composer_files(ch, session::FileLayout::Compact, w, cx));
+        wrap = wrap
+            .children(self.composer_references(ch, cx))
+            .children(self.composer_files(ch, session::FileLayout::Compact, w, cx));
         let file_owner = ch.id.clone();
         wrap.child(
             row()

@@ -11,6 +11,10 @@ pub(crate) struct Pending {
     existing: usize,
     pub(crate) edited: bool,
     files_edited: bool,
+    #[serde(default)]
+    references_edited: bool,
+    #[serde(default)]
+    forwarded: bool,
 }
 
 /// Older desktops saved just the set of task ids. Without a key those
@@ -38,6 +42,7 @@ impl Pending {
         mut item: Queued,
         paths: Vec<PathBuf>,
         mode: Delivery,
+        forwarded: bool,
         core: &Core,
     ) -> anyhow::Result<(Self, bool)> {
         let existing = item.uploads.len();
@@ -50,7 +55,8 @@ impl Pending {
                 "{}?metrics=true",
                 resource("tasks", &item.task, "")
             ))?;
-            queue = Cala::scheduled_turn(&current);
+            queue = Cala::scheduled_turn(&current)
+                || (forwarded && super::forwarding::must_queue(&current));
             let id = current["session"].s("active_turn_id");
             if !queue && !id.is_empty() {
                 turn = Some(id.to_owned());
@@ -62,13 +68,24 @@ impl Pending {
                 turn,
                 paths,
                 existing,
+                forwarded,
                 ..Default::default()
             },
             queue,
         ))
     }
 
-    pub(crate) fn note_changes(&mut self, text: &str, paths: &[PathBuf], uploads: &[Value]) {
+    pub(crate) fn note_changes(
+        &mut self,
+        text: &str,
+        paths: &[PathBuf],
+        uploads: &[Value],
+        references: &[Value],
+    ) {
+        if self.forwarded {
+            return;
+        }
+        self.references_edited |= self.item.references != references;
         self.edited |= self.item.text != text;
         self.files_edited |=
             self.paths != paths || self.item.uploads.get(..self.existing) != Some(uploads);
@@ -77,7 +94,7 @@ impl Pending {
     // Once uploaded, a path is no longer the identity of the attachment.
     // Move the comparison baseline with the draft so this isn't seen as an edit.
     fn pin_uploads(&mut self, prefs: &mut Preferences) -> bool {
-        if self.files_edited || self.paths.is_empty() {
+        if self.forwarded || self.files_edited || self.paths.is_empty() {
             return false;
         }
         let id = &self.item.task;
@@ -96,11 +113,12 @@ impl Pending {
             prefs.drafts.get(id).map_or("", String::as_str),
             prefs.draft_files.get(id).map_or(&[], Vec::as_slice),
             prefs.draft_uploads.get(id).map_or(&[], Vec::as_slice),
+            prefs.draft_references.get(id).map_or(&[], Vec::as_slice),
         );
     }
 
     fn retry_after_rejection(&self, live: bool, error: &str) -> Option<Delivery> {
-        if !live || !self.item.uploads.is_empty() {
+        if !live || (!self.forwarded && !self.item.uploads.is_empty()) {
             return None;
         }
         if self.turn.is_some()
@@ -116,16 +134,12 @@ impl Pending {
 
     fn refresh(&mut self, app: &Cala, cx: &App) {
         let id = &self.item.task;
-        if let Some(chat) = app
-            .chat
-            .as_ref()
-            .filter(|ch| ch.id == *id)
-            .or_else(|| app.peer(id))
-        {
+        if let Some(chat) = app.entry(id) {
             self.note_changes(
                 &chat.input.read(cx).value(),
                 chat.files.paths(),
                 &chat.uploads,
+                &chat.references,
             );
         } else {
             self.refresh_saved(&app.prefs);
@@ -173,12 +187,19 @@ impl Cala {
         let send = pending.item.clone();
         let key = send.id.clone();
         let turn = pending.turn.clone();
+        let forwarded = pending.forwarded;
         self.prefs.unknown.insert(id.clone(), pending);
         if !self.persist_drafts(cx) {
             self.prefs.unknown.remove(&id);
             self.outbox.sending.remove(&id);
+            if forwarded {
+                self.forward_result(id, Err(tr("draftSaveFailed")), w, cx);
+            }
             cx.notify();
             return;
+        }
+        if forwarded {
+            self.outbox.forward_key = Some(key.clone());
         }
         self.job(
             w,
@@ -201,18 +222,32 @@ impl Cala {
         self.prefs.queue.push(pending.item.clone());
         if !self.persist_drafts(cx) {
             self.prefs.queue.pop();
+            if pending.forwarded {
+                self.forward_result(id.clone(), Err(tr("draftSaveFailed")), w, cx);
+            }
             cx.notify();
             return;
         }
-        pending.refresh(self, cx);
-        self.clear_delivered(&pending, w, cx);
+        if pending.forwarded {
+            self.forward_result(id.clone(), Ok(crate::forward::Outcome::Queued), w, cx);
+        } else {
+            pending.refresh(self, cx);
+            self.clear_delivered(&pending, w, cx);
+        }
         self.drain_queue(w, cx);
         cx.notify();
     }
 
     fn clear_delivered(&mut self, pending: &Pending, w: &mut Window, cx: &mut Cx) {
         let id = &pending.item.task;
+        if pending.forwarded {
+            self.persist_drafts(cx);
+            return;
+        }
         if let Some(chat) = self.chat_mut(id) {
+            if !pending.references_edited {
+                chat.references.clear();
+            }
             if !pending.edited {
                 chat.input.update(cx, |s, cx| s.set_value("", w, cx));
             }
@@ -220,6 +255,9 @@ impl Cala {
                 chat.files.clear_sent(&pending.paths);
                 chat.uploads.clear();
             }
+        }
+        if !pending.references_edited {
+            self.prefs.draft_references.remove(id);
         }
         if !pending.edited {
             self.prefs.drafts.remove(id);
@@ -247,14 +285,20 @@ impl Cala {
         if !self.prefs.unknown.get(id).is_some_and(|p| p.item.id == key) {
             return;
         }
+        let dialog = self.outbox.forward_key.as_deref() == Some(key);
         if let Err(e) = &result
             && !api::is_rejected(e)
         {
-            if live {
+            if live && dialog {
+                self.forward_result(id.to_owned(), Err(tr("deliveryUnknown")), w, cx);
+            } else if live {
                 self.outbox.failed.insert(id.to_owned(), e.to_string());
                 cx.notify();
             }
             return;
+        }
+        if dialog {
+            self.outbox.forward_key = None;
         }
         let mut pending = self.prefs.unknown.remove(id).unwrap();
         pending.refresh(self, cx);
@@ -262,6 +306,9 @@ impl Cala {
         match result {
             Ok(v) => {
                 self.clear_delivered(&pending, w, cx);
+                if dialog {
+                    self.forward_result(id.to_owned(), Ok(crate::forward::Outcome::Sent), w, cx);
+                }
                 if live {
                     self.after_send(id, &v, w, cx);
                 } else {
@@ -279,7 +326,14 @@ impl Cala {
                     } else {
                         self.enqueue_message(pending, w, cx);
                     }
-                } else if pending.edited || pending.files_edited {
+                } else if dialog {
+                    self.persist_drafts(cx);
+                    self.forward_result(id.to_owned(), Err(error), w, cx);
+                } else if pending.forwarded
+                    || pending.edited
+                    || pending.files_edited
+                    || pending.references_edited
+                {
                     // Keep the rejected original available without replacing any new draft.
                     pending.item.stage = Stage::Paused;
                     pending.item.error = error;
@@ -514,10 +568,10 @@ mod tests {
             turn: Some("turn".to_owned()),
             ..Default::default()
         };
-        pending.note_changes("hello", &["图片.png".into()], &[json!({"id":"held"})]);
+        pending.note_changes("hello", &["图片.png".into()], &[json!({"id":"held"})], &[]);
         assert!(!pending.edited && !pending.files_edited);
-        pending.note_changes("新草稿", &["图片.png".into()], &[json!({"id":"held"})]);
-        pending.note_changes("hello", &["图片.png".into()], &[json!({"id":"held"})]);
+        pending.note_changes("新草稿", &["图片.png".into()], &[json!({"id":"held"})], &[]);
+        pending.note_changes("hello", &["图片.png".into()], &[json!({"id":"held"})], &[]);
         assert!(pending.edited && !pending.files_edited);
         prefs.unknown.insert(pending.item.task.clone(), pending);
         let mut prefs: Preferences =
@@ -525,7 +579,44 @@ mod tests {
         let saved = prefs.unknown.get_mut("remote@task").unwrap();
         assert_eq!(saved.item.id, "op");
         assert_eq!(saved.turn.as_deref(), Some("turn"));
-        saved.note_changes("hello", &[], &[]);
+        saved.note_changes("hello", &[], &[], &[]);
         assert!(saved.edited && saved.files_edited);
+    }
+
+    #[test]
+    fn forward_restart_does_not_pin_files_into_identical_target_draft() {
+        let (mut prefs, mut pending) = uploaded();
+        let id = "host@task";
+        pending.forwarded = true;
+        pending.item.references = vec![json!({"source_task_id":"from","text":"quote"})];
+        prefs
+            .draft_references
+            .insert(id.into(), pending.item.references.clone());
+        prefs.unknown.insert(id.into(), pending);
+        let mut prefs: Preferences = serde_json::from_value(json!(prefs)).unwrap();
+        prefs.recover_queue();
+        let pending = &prefs.unknown[id];
+        assert!(pending.forwarded);
+        assert_eq!(prefs.draft_files[id], pending.paths);
+        assert_eq!(prefs.draft_uploads[id], pending.item.uploads[..1]);
+        assert_eq!(prefs.draft_references[id], pending.item.references);
+        let busy = "HTTP 409 · Task is still active";
+        assert_eq!(
+            pending.retry_after_rejection(true, busy),
+            Some(Delivery::Queue)
+        );
+        assert_eq!(pending.retry_after_rejection(false, busy), None);
+    }
+
+    #[test]
+    fn reference_edits_are_independent_of_text_and_files() {
+        let mut pending = Pending::default();
+        let original = [json!({"source_task_id":"from","text":"quote"})];
+        pending.item.references = original.to_vec();
+        pending.note_changes("", &[], &[], &original);
+        assert!(!pending.references_edited);
+        pending.note_changes("", &[], &[], &[]);
+        pending.note_changes("", &[], &[], &original);
+        assert!(pending.references_edited && !pending.edited && !pending.files_edited);
     }
 }

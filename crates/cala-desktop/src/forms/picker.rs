@@ -171,10 +171,19 @@ impl Cala {
         }
     }
     pub(super) fn fork_candidates(&self) -> impl Iterator<Item = &Value> {
-        self.board.tasks(&self.form.target).filter(|t| {
-            t.s("id") == self.form.fork
-                || (t.s("status") == "completed" && t.s("race_state") != "inactive")
-        })
+        let f = &self.form;
+        let pinned = f
+            .turn
+            .as_ref()
+            .map(|turn| self.board.task(&turn.task))
+            .filter(|task| task.s("topic_id") == f.target);
+        pinned
+            .into_iter()
+            .chain(self.board.tasks(&f.target).filter(move |t| {
+                f.turn_for(t.s("id")).is_none()
+                    && (t.s("id") == f.fork
+                        || (t.s("status") == "completed" && t.s("race_state") != "inactive"))
+            }))
     }
     fn option_rows(&self, which: &Pick, cx: &App) -> Vec<OptionRow> {
         let f = &self.form;
@@ -234,7 +243,7 @@ impl Cala {
                 for t in self.fork_candidates() {
                     rows.push(OptionRow::new(
                         t.s("id"),
-                        title(t),
+                        f.fork_label(t),
                         agent_icon(t["session"].s("agent")),
                         t.s("id") == f.fork,
                     ));

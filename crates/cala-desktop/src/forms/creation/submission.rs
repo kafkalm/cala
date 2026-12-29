@@ -21,6 +21,7 @@ enum Action {
 pub(super) enum Created {
     Task {
         id: String,
+        fork: Option<(String, i64)>,
         run: String,
         run_key: String,
     },
@@ -57,7 +58,11 @@ impl Receipt {
     pub(super) fn payload(&self) -> Value {
         let mut body = self.body.clone();
         if let Some(files) = &self.uploaded {
-            body["attachments"] = Value::Array(files.clone());
+            if let Some(existing) = body["attachments"].as_array_mut() {
+                existing.extend_from_slice(files);
+            } else {
+                body["attachments"] = Value::Array(files.clone());
+            }
         }
         body
     }
@@ -92,14 +97,27 @@ impl Creation {
     pub(super) fn submission(&self, topic: Option<&str>, fork_at: &Value) -> Option<Submission> {
         let text = self.text.trim();
         let mut body = json!({"prompt":text});
+        if let Some(reference) = &self.reference {
+            body["references"] = json!([reference]);
+        }
+        if !self.uploads.is_empty() {
+            body["attachments"] = json!(self.uploads);
+        }
         if topic.is_none() || !self.race {
-            let title = prompt_title(text);
+            let title = prompt_title(if text.is_empty() {
+                body["references"][0]["text"].as_str().unwrap_or_default()
+            } else {
+                text
+            });
             body["title"] = if title.is_empty() {
                 json!(
-                    self.files
-                        .first()
-                        .and_then(|p| p.file_name())
-                        .and_then(|s| s.to_str())
+                    body["attachments"][0]["name"]
+                        .as_str()
+                        .or_else(|| self
+                            .files
+                            .first()
+                            .and_then(|p| p.file_name())
+                            .and_then(|s| s.to_str()))
                         .unwrap_or_default()
                 )
             } else {
@@ -209,6 +227,9 @@ impl Submission {
                 let task = id(&answer["id"])?;
                 Created::Task {
                     id: local(task),
+                    fork: id(&answer["fork_from"])
+                        .map(local)
+                        .zip(answer["fork_at"].as_i64()),
                     run: routed(&self.host, &format!("tasks/{task}/run")),
                     run_key: self.receipt.run_key?,
                 }
@@ -243,6 +264,8 @@ mod tests {
             project: qualified("peer", "checkout"),
             branch: "refs/remotes/origin/main".into(),
             fork: String::new(),
+            reference: None,
+            uploads: vec![],
             files: vec!["notes.md".into()],
             race: false,
             collab: false,
@@ -252,6 +275,53 @@ mod tests {
             receipt: None,
             discussion: Default::default(),
         }
+    }
+
+    #[test]
+    fn reference_only_starts_a_topic_with_a_snapshot_title_and_empty_prompt() {
+        let mut d = draft();
+        d.text.clear();
+        d.files.clear();
+        d.reference =
+            Some(json!({"text":"核对退款。 下一步","source_task_id":"source","source_event_id":7}));
+        let first = d.submission(None, &Value::Null).unwrap().receipt;
+        let body = first.payload();
+        assert_eq!(first.route, "hosts/peer/topics/start");
+        assert_eq!(body["prompt"], "");
+        assert_eq!(body["title"], "核对退款。");
+        assert_eq!(body["references"][0], *d.reference.as_ref().unwrap());
+        assert!(body.get("attachments").is_none());
+        d.receipt = Some(first.clone());
+        d.text = "新的附言".into();
+        d.reference = None;
+        let edited = d.submission(None, &Value::Null).unwrap().receipt;
+        assert_ne!(edited.key, first.key);
+        assert_eq!(edited.body["title"], "新的附言");
+        assert!(edited.body.get("references").is_none());
+    }
+
+    #[test]
+    fn forwarded_uploads_and_local_files_merge_once_on_race_retry() {
+        let mut d = draft();
+        d.race = true;
+        d.choices.extend_from_within(..2);
+        d.reference = Some(json!({"text":"original"}));
+        d.uploads = vec![json!({"id":"original","name":"notes.txt"})];
+        let mut first = d.submission(None, &Value::Null).unwrap().receipt;
+        assert!(first.uploading());
+        first.uploaded = Some(vec![json!({"id":"local","name":"notes.md"})]);
+        d.receipt = Some(first.clone());
+        let retry = d.submission(None, &Value::Null).unwrap().receipt;
+        assert_eq!(retry.key, first.key);
+        assert!(!retry.uploading());
+        let body = retry.payload();
+        assert_eq!(
+            body["attachments"],
+            json!([{"id":"original","name":"notes.txt"},{"id":"local","name":"notes.md"}])
+        );
+        assert_eq!(body["references"][0]["text"], "original");
+        assert_eq!(body["race"]["kind"], "individual");
+        assert_eq!(body, first.payload());
     }
 
     #[test]
@@ -317,6 +387,45 @@ mod tests {
     }
 
     #[test]
+    fn forward_back_and_reopen_reuses_only_the_same_dialog_and_request() {
+        let dialog = gpui::EntityId::from(1_u64);
+        let mut form = crate::forms::Form::default().reset_for_forward(dialog);
+        let mut d = draft();
+        d.reference = Some(json!({"text":"退款明细","source_task_id":"parent"}));
+        let mut first = d.submission(None, &Value::Null).unwrap().receipt;
+        first.uploaded = Some(vec![json!({"id":"uploaded"})]);
+        form.receipt = Some(first.clone());
+
+        let mut chooser = form.reset_for_forward(dialog);
+        let mut reopened = chooser.reset_for_forward(dialog);
+        d.receipt = reopened.receipt.clone();
+        let retry = d.submission(None, &Value::Null).unwrap().receipt;
+        assert_eq!(retry.key, first.key);
+        assert_eq!(retry.payload(), first.payload());
+        assert!(!retry.uploading());
+
+        d.reference.as_mut().unwrap()["text"] = json!("已裁剪");
+        assert_ne!(
+            d.submission(None, &Value::Null).unwrap().receipt.key,
+            first.key
+        );
+        let mut chooser = reopened.reset_for_forward(dialog);
+        assert!(chooser.reset_for_forward(2_u64.into()).receipt.is_none());
+    }
+
+    #[test]
+    fn created_fork_uses_the_confirmed_cutoff_and_source_host() {
+        let mut d = draft();
+        d.fork = qualified("peer", "parent");
+        let submission = d.submission(Some("topic"), &Value::Null).unwrap();
+        let answer = json!({"id":"child","fork_from":"parent","fork_at":37});
+        let Some(Created::Task { fork, .. }) = submission.created(&answer) else {
+            panic!("expected a created task");
+        };
+        assert_eq!(fork, Some((d.fork, 37)));
+    }
+
+    #[test]
     fn only_a_task_uses_the_submitted_host_to_run_after_upload() {
         let mut draft = draft();
         let topic = qualified("peer", "topic");
@@ -332,6 +441,7 @@ mod tests {
             task.created(&json!({"id":"session"})),
             Some(Created::Task {
                 id: qualified("peer", "session"),
+                fork: None,
                 run: "hosts/peer/tasks/session/run".into(),
                 run_key,
             })
@@ -371,6 +481,24 @@ mod tests {
                 .run_key
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_rejected_turn_retries_the_same_boundary_for_single_and_race_forks() {
+        let mut d = draft();
+        d.fork = qualified("peer", "source");
+        d.choices.extend_from_within(..2);
+        for race in [false, true] {
+            d.race = race;
+            let mut receipt = d.submission(Some("topic"), &json!(7)).unwrap().receipt;
+            let key = receipt.key.clone();
+            receipt.renew_key();
+            d.receipt = Some(receipt);
+            let mut retry = d.submission(Some("topic"), &json!(7)).unwrap().receipt;
+            assert_ne!(key, retry.key);
+            assert_eq!(options(&mut retry.body)["fork_from"], "source");
+            assert_eq!(options(&mut retry.body)["fork_at"], 7);
+        }
     }
 
     #[test]

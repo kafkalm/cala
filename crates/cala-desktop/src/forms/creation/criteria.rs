@@ -179,9 +179,10 @@ impl Cala {
             "fork_from":race["fork_from"],
             "fork_at":race["fork_at"],
             "prompt":body["prompt"],
+            "references":body["references"].items(),
             "branches":branches,
             "agent":f.discussion.agent,
-            "attachments":submission.receipt.uploaded.as_deref().unwrap_or_default()
+            "attachments":body["attachments"].items()
         });
         let route = routed(&f.host, "race-criteria");
         let d = &mut self.form.discussion;

@@ -27,6 +27,7 @@ pub(crate) struct Preferences {
     pub(crate) creations: HashMap<String, forms::Creation>,
     pub(crate) last_workdir: Option<std::path::PathBuf>,
     pub(crate) draft_files: HashMap<String, Vec<std::path::PathBuf>>,
+    pub(crate) draft_references: HashMap<String, Vec<Value>>,
     pub(crate) draft_uploads: HashMap<String, Vec<Value>>,
     pub(crate) terminal_theme: String,
     pub(crate) pane_layouts: HashMap<String, terminal::Layout>,
@@ -65,6 +66,25 @@ impl Preferences {
         } else {
             self.drafts.insert(key, text);
         }
+    }
+
+    pub(crate) fn set_draft_parts(
+        &mut self,
+        task: &str,
+        files: &[std::path::PathBuf],
+        uploads: &[Value],
+        references: &[Value],
+    ) {
+        fn put<T: Clone>(map: &mut HashMap<String, Vec<T>>, key: &str, items: &[T]) {
+            if items.is_empty() {
+                map.remove(key);
+            } else {
+                map.insert(key.to_owned(), items.to_vec());
+            }
+        }
+        put(&mut self.draft_files, task, files);
+        put(&mut self.draft_uploads, task, uploads);
+        put(&mut self.draft_references, task, references);
     }
 
     pub(crate) fn save(&self) {

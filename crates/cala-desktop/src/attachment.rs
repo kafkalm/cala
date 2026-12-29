@@ -44,8 +44,8 @@ impl Selection {
         &self.missing
     }
 
-    pub(crate) fn can_add(&self) -> bool {
-        self.paths.len() < MAX_FILES || !self.missing.is_empty()
+    pub(crate) fn can_add(&self, uploaded: usize) -> bool {
+        self.paths.len() + uploaded < MAX_FILES || !self.missing.is_empty()
     }
 
     pub(crate) fn remove(&mut self, index: usize) {

@@ -35,7 +35,7 @@ impl Cala {
         ch.draft_save = None;
         let text = ch.input.read(cx).value();
         if let Some(pending) = self.prefs.unknown.get_mut(&ch.id) {
-            pending.note_changes(&text, ch.files.paths(), &ch.uploads);
+            pending.note_changes(&text, ch.files.paths(), &ch.uploads, &ch.references);
         }
         self.prefs.set_draft(ch.id.clone(), text.to_string());
         if let Some(side) = &ch.side_input {
@@ -46,20 +46,8 @@ impl Cala {
             };
             self.prefs.set_draft(format!("side:{}", ch.id), draft);
         }
-        if ch.files.paths().is_empty() {
-            self.prefs.draft_files.remove(&ch.id);
-        } else {
-            self.prefs
-                .draft_files
-                .insert(ch.id.clone(), ch.files.paths().to_vec());
-        }
-        if ch.uploads.is_empty() {
-            self.prefs.draft_uploads.remove(&ch.id);
-        } else {
-            self.prefs
-                .draft_uploads
-                .insert(ch.id.clone(), ch.uploads.clone());
-        }
+        self.prefs
+            .set_draft_parts(&ch.id, ch.files.paths(), &ch.uploads, &ch.references);
     }
 
     fn collect_reading(&mut self) {

@@ -2,6 +2,7 @@ use super::*;
 use gpui_component::{input::InputEvent, scroll::ScrollableElement};
 use std::path::PathBuf;
 mod attachments;
+pub(crate) use attachments::ComposerFiles;
 mod creation;
 mod navigation;
 mod picker;
@@ -65,6 +66,18 @@ fn form_width(w: &Window) -> Pixels {
     (w.viewport_size().width - px(32.)).clamp(px(0.), px(540.))
 }
 
+struct Turn {
+    task: String,
+    event: i64,
+    preview: String,
+}
+
+struct Forward {
+    host: String,
+    draft: crate::forward::Draft,
+    removed: bool,
+}
+
 #[derive(Default)]
 pub struct Form {
     pub kind: Kind,
@@ -76,6 +89,8 @@ pub struct Form {
     icon: String,
     branch: String,
     fork: String,
+    turn: Option<Turn>,
+    forward: Option<Forward>,
     key: String,
     draft_save: Option<Task<()>>,
     auto_prompt: Option<String>,
@@ -98,6 +113,7 @@ pub struct Form {
     submenu_timer: Option<std::time::Instant>,
     commander_pending: bool,
     receipt: Option<creation::Receipt>,
+    forward_dialog: Option<EntityId>,
     discussion: creation::Discussion,
     discussion_scroll: ScrollHandle,
     drafting: Option<String>,
@@ -111,6 +127,51 @@ pub struct Form {
     tray: ScrollHandle,
 }
 impl Form {
+    // A trip back to the chooser keeps the operation alive. A new chooser,
+    // even for the same message, represents a separate send.
+    fn reset_for_forward(&mut self, dialog: EntityId) -> Self {
+        Self {
+            forward_dialog: Some(dialog),
+            receipt: self
+                .receipt
+                .take()
+                .filter(|_| self.forward_dialog == Some(dialog)),
+            ..Default::default()
+        }
+    }
+
+    fn creation_key(&self, project: &str) -> String {
+        let key = format!("new:{project}:{}:{}", self.target, self.fork);
+        match &self.turn {
+            Some(turn) => format!("{key}:{}", turn.event),
+            None => key,
+        }
+    }
+    fn turn_for(&self, task: &str) -> Option<&Turn> {
+        self.turn.as_ref().filter(|turn| turn.task == task)
+    }
+    fn fork_label<'a>(&'a self, task: &'a Value) -> &'a str {
+        self.turn_for(task.s("id"))
+            .map(|t| t.preview.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| title(task))
+    }
+    fn fork_event(&self, parent: &Value) -> Value {
+        self.turn_for(&self.fork)
+            .map_or_else(|| parent["completed_event"].clone(), |t| json!(t.event))
+    }
+    fn reference(&self) -> Option<&Value> {
+        self.forward
+            .as_ref()
+            .filter(|f| !f.removed)
+            .map(|f| &f.draft.reference)
+    }
+    fn uploads(&self) -> &[Value] {
+        self.forward
+            .as_ref()
+            .filter(|f| f.host == self.host)
+            .map_or(&[], |f| f.draft.uploads.as_slice())
+    }
     fn body_gutter(&self, cx: &App) -> Pixels {
         if self.body_scroll.max_offset().y > px(0.) {
             px(scrollbar_gutter(cx))
@@ -217,7 +278,7 @@ pub(crate) fn qualified(host: &str, id: &str) -> String {
 }
 impl Cala {
     pub(crate) fn new_topic(&mut self, project: Option<String>, w: &mut Window, cx: &mut Cx) {
-        self.begin_form(Kind::Topic, "", project, "", w, cx)
+        self.begin_form(Kind::Topic, "", project, Form::default(), w, cx)
     }
     pub(crate) fn add_task(&mut self, topic: &str, w: &mut Window, cx: &mut Cx) {
         self.form_for(Kind::Task, topic, w, cx)
@@ -240,10 +301,90 @@ impl Cala {
         if kind == Kind::EditProject {
             return self.open_project_settings(id, 0, w, cx);
         }
-        self.begin_form(kind, id, None, "", w, cx)
+        self.begin_form(kind, id, None, Form::default(), w, cx)
     }
     pub(crate) fn fork_task(&mut self, topic: &str, fork: &str, w: &mut Window, cx: &mut Cx) {
-        self.begin_form(Kind::Task, topic, None, fork, w, cx)
+        self.begin_form(
+            Kind::Task,
+            topic,
+            None,
+            Form {
+                fork: fork.into(),
+                ..Default::default()
+            },
+            w,
+            cx,
+        )
+    }
+    pub(crate) fn fork_turn(
+        &mut self,
+        topic: &str,
+        task: &str,
+        event: i64,
+        preview: String,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        let form = Form {
+            fork: task.into(),
+            turn: Some(Turn {
+                task: task.into(),
+                event,
+                preview: preview
+                    .split_whitespace()
+                    .flat_map(|word| word.chars().chain(std::iter::once(' ')))
+                    .take(120)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned(),
+            }),
+            ..Default::default()
+        };
+        self.begin_form(Kind::Task, topic, None, form, w, cx)
+    }
+    pub(crate) fn forward_creation(
+        &mut self,
+        project: &str,
+        mut draft: crate::forward::Draft,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        let Some(dialog) = &self.popup.forward else {
+            return;
+        };
+        let form = Form {
+            files: attachment::Selection::restore(std::mem::take(&mut draft.files), false),
+            forward: Some(Forward {
+                host: crate::api::owner(project),
+                draft,
+                removed: false,
+            }),
+            ..self.form.reset_for_forward(dialog.note.entity_id())
+        };
+        self.begin_form(Kind::Topic, "", Some(project.into()), form, w, cx)
+    }
+    fn return_to_forward(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.busy {
+            return;
+        }
+        // The chooser still needs its original source if the chip was removed here.
+        if let Some(Forward { mut draft, .. }) = self.form.forward.take()
+            && let Some(dialog) = &self.popup.forward
+        {
+            draft.prompt = self.form.prompt(cx);
+            draft.files = self.form.files.paths().to_vec();
+            self.form = self.form.reset_for_forward(dialog.note.entity_id());
+            self.back_to_forward(draft, w, cx)
+        }
+    }
+    fn remove_creation_reference(&mut self, _: usize, w: &mut Window, cx: &mut Cx) {
+        if !self.busy
+            && let Some(forward) = &mut self.form.forward
+        {
+            forward.removed = true;
+            self.align_prompts(w, cx);
+            self.creation_changed(w, cx);
+        }
     }
     fn bind_form_field(
         field: &Entity<InputState>,
@@ -284,7 +425,7 @@ impl Cala {
         kind: Kind,
         id: &str,
         initial: Option<String>,
-        fork: &str,
+        seed: Form,
         w: &mut Window,
         cx: &mut Cx,
     ) {
@@ -304,14 +445,13 @@ impl Cala {
         let mut form = Form {
             kind,
             target: id.into(),
-            fork: fork.into(),
             fork_trigger: (kind == Kind::Task).then(|| cx.focus_handle().tab_stop(true)),
             icon: match kind {
                 Kind::Space => "🏝️",
                 _ => "📁",
             }
             .into(),
-            ..Default::default()
+            ..seed
         };
         if kind == Kind::Project {
             form.setup.folder_focus = Some(cx.focus_handle().tab_stop(true));
@@ -353,13 +493,16 @@ impl Cala {
             form.fields.insert(key, field);
         }
         if matches!(kind, Kind::Topic | Kind::Task) {
-            form.key = format!("new:{project}:{id}:{fork}");
-            let draft = self
-                .prefs
-                .creations
-                .get(&form.key)
-                .map(|saved| saved.text.clone())
-                .unwrap_or_default();
+            let draft = if let Some(forward) = &mut form.forward {
+                std::mem::take(&mut forward.draft.prompt)
+            } else {
+                form.key = form.creation_key(&project);
+                self.prefs
+                    .creations
+                    .get(&form.key)
+                    .map(|saved| saved.text.clone())
+                    .unwrap_or_default()
+            };
             let prompt = cx.new(|cx| {
                 let mut cap = draft_rows(w);
                 cx.observe_window_bounds(w, move |input: &mut TextareaState, w, cx| {
@@ -407,7 +550,11 @@ impl Cala {
         self.select_project(&project, w, cx);
         if self.form.prompt.is_some() {
             self.form.initial_project = project;
-            self.restore_creation(w, cx)
+            if self.form.forward.is_some() {
+                self.align_prompts(w, cx)
+            } else {
+                self.restore_creation(w, cx)
+            }
         }
         if matches!(kind, Kind::Rename) {
             self.form.host = self.board.topic(id).s("hostId").to_string()
@@ -505,7 +652,10 @@ impl Form {
                 !self.project.is_empty()
                     && self.files.missing().is_empty()
                     && !(self.collab && self.commander_pending)
-                    && (!self.files.paths().is_empty()
+                    && self.files.paths().len() + self.uploads().len() <= attachment::MAX_FILES
+                    && (self.reference().is_some()
+                        || !self.uploads().is_empty()
+                        || !self.files.paths().is_empty()
                         || !self.prompt(cx).trim().is_empty()
                         || (self.race
                             && !self.fork.is_empty()
@@ -529,7 +679,7 @@ impl Cala {
         self.form = Form::default();
     }
     pub(crate) fn complete_form(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.form.prompt.is_some() && self.prefs.creations.remove(&self.form.key).is_some() {
+        if !self.form.key.is_empty() && self.prefs.creations.remove(&self.form.key).is_some() {
             self.prefs.save()
         }
         self.form = Form::default();
@@ -900,6 +1050,22 @@ impl Cala {
         };
         let gutter = f.body_gutter(cx);
         let scroll = f.body_scroll.clone();
+        let back = f.forward.as_ref().map(|_| {
+            tool_sized(
+                "back-to-forward",
+                "chevron-left",
+                18.,
+                c,
+                cx,
+                Self::return_to_forward,
+            )
+            .size(px(30.))
+            .tool_label(tr("backToSessions"))
+            .when(self.busy, |v| {
+                v.tab_stop(false).opacity(0.45).cursor_default()
+            })
+        });
+        let header = heading_with_back(f.heading(), back, c, cx);
         dialog("form", f32::from(form_width(w)), c)
             // The native shadow is drawn under the entire sheet.
             .bg(if self.popup.frost.is_some() {
@@ -911,7 +1077,7 @@ impl Cala {
             // rounds ties toward zero. A one-device-pixel leading margin
             // only shifts sheets whose centered origin falls between pixels.
             .when(f.kind == Kind::Task, |v| v.mt(px(1. / w.scale_factor())))
-            .child(heading(f.heading(), c, cx))
+            .child(header)
             .child(
                 col()
                     .relative()

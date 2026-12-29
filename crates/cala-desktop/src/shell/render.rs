@@ -396,6 +396,7 @@ impl Render for Cala {
                 self.panel,
                 Some(
                     Panel::Form
+                        | Panel::Forward
                         | Panel::Account
                         | Panel::Connector
                         | Panel::Task(_)

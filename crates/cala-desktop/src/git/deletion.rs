@@ -267,10 +267,7 @@ impl Cala {
                     .px(px(16.))
                     .rounded(px(8.))
                     .when(destructive, |v| {
-                        // CSS mixes 28% danger with a translucent seam using premultiplied alpha.
-                        let alpha = 0.28 + 0.72 * c.seam.a;
-                        let outline = c.seam.blend(c.red.opacity(0.28 / alpha)).alpha(alpha);
-                        v.border_1().border_color(outline)
+                        v.border_1().border_color(c.tinted_seam(c.red, 0.28))
                     })
                     .when(!disabled, |v| {
                         v.hover(move |s| {

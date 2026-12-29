@@ -238,6 +238,7 @@ impl Cala {
         self.board_layout
             .update(&self.board, previous, &self.prefs.project, &self.receipts);
         self.refresh_stacks();
+        self.refresh_forward_targets();
     }
 
     pub(crate) fn remeasure(&self, topic: &str) {

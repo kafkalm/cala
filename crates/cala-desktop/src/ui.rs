@@ -292,6 +292,11 @@ impl Colors {
             info: c(0x506491, 0xa8b5de),
         }
     }
+    // CSS color-mix weights sRGB channels by alpha when one color is translucent.
+    pub fn tinted_seam(self, color: Hsla, weight: f32) -> Hsla {
+        let alpha = weight + (1. - weight) * self.seam.a;
+        self.seam.blend(color.opacity(weight / alpha)).alpha(alpha)
+    }
     // Single-density Linux controls snap the entire seam to one pixel.
     // Match the lighter antialiased outline of the desktop form.
     pub fn control_border(self) -> Hsla {
@@ -1236,6 +1241,14 @@ pub fn dialog(id: impl Into<ElementId>, width: f32, c: Colors) -> Stateful<Div> 
         .on_click(|_, _, cx| cx.stop_propagation())
 }
 pub fn heading(name: impl Into<SharedString>, c: Colors, cx: &Cx) -> Div {
+    heading_with_back(name, None, c, cx)
+}
+pub fn heading_with_back(
+    name: impl Into<SharedString>,
+    back: Option<Stateful<Div>>,
+    c: Colors,
+    cx: &Cx,
+) -> Div {
     let name = name.into();
     let han = cfg!(target_os = "linux") && contains_han(&name);
     row()
@@ -1243,6 +1256,7 @@ pub fn heading(name: impl Into<SharedString>, c: Colors, cx: &Cx) -> Div {
         .h(px(54.))
         .pt(px(24.))
         .px(px(24.))
+        .children(back.map(|button| button.mr(px(16.))))
         .child(
             label(name, 22., c.text)
                 .font_weight(FontWeight::SEMIBOLD)

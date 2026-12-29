@@ -25,6 +25,7 @@ mod explorer;
 mod extensions;
 mod file_picker;
 mod forms;
+mod forward;
 mod git;
 mod inspection;
 mod links;

@@ -19,9 +19,15 @@ impl Ancestry {
         if t.s("fork_from").is_empty() {
             return Self::default();
         }
+        Self::fork(
+            forms::qualified(&owner(t.s("id")), &forms::native_id(t.s("fork_from"))),
+            t.n("fork_at"),
+        )
+    }
+    pub(crate) fn fork(id: String, cutoff: i64) -> Self {
         Self {
-            id: forms::qualified(&owner(t.s("id")), &forms::native_id(t.s("fork_from"))),
-            cutoff: t.n("fork_at"),
+            id,
+            cutoff,
             ..Self::default()
         }
     }
@@ -148,6 +154,7 @@ impl Cala {
         if index == 0 {
             let open = p.open;
             let id = p.id.clone();
+            let label_text = format!("{} · {}", tr("forkFrom"), title(task));
             let summary = action("ancestor", cx, |a, w, cx| {
                 let Some(ch) = &mut a.chat else { return };
                 ch.parent.open = !ch.parent.open;
@@ -157,12 +164,14 @@ impl Cala {
                 }
                 cx.notify()
             })
+            .aria_label(label_text.clone())
+            .aria_expanded(open)
             .flex_1()
             .min_w_0()
             .h(px(30.))
             .gap(px(2.))
             .child(label(if open { "▼" } else { "▶" }, 9., c.sub))
-            .child(label(format!("{} · {}", tr("forkFrom"), title(task)), 12., c.sub).flex_1());
+            .child(label(label_text, 12., c.sub).flex_1());
             let jump = action("open-parent", cx, move |a, w, cx| {
                 a.open_relative(&id, w, cx)
             })

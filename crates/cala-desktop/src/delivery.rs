@@ -3,7 +3,9 @@
 use super::*;
 use session::active;
 
+mod forwarding;
 mod receipts;
+const MAX_REFERENCES: usize = 8;
 pub(crate) use receipts::{Pending, read_unknown};
 
 #[derive(Clone, Serialize, Deserialize, Default, PartialEq, Eq, Debug)]
@@ -21,12 +23,15 @@ pub(crate) struct Queued {
     pub(crate) task: String,
     text: String,
     uploads: Vec<Value>,
+    references: Vec<Value>,
     restore_from: Option<String>,
     stage: Stage,
     error: String,
 }
 #[derive(Default)]
 pub(crate) struct Outbox {
+    // Keep the dialog associated with a lost receipt until dismissed or retargeted.
+    pub(crate) forward_key: Option<String>,
     pub sending: HashSet<String>,
     checking: HashSet<String>,
     restoring: HashMap<String, std::time::Instant>,
@@ -39,10 +44,13 @@ pub(crate) enum Delivery {
     Reply,
     Queue,
 }
-fn between_turns(text: &str) -> bool {
-    matches!(text.trim(), "/clear" | "/compact")
+fn between_turns(text: &str, references: &[Value]) -> bool {
+    references.is_empty() && matches!(text.trim(), "/clear" | "/compact")
 }
-fn side(text: &str) -> Option<&str> {
+fn side<'a>(text: &'a str, references: &[Value]) -> Option<&'a str> {
+    if !references.is_empty() {
+        return None;
+    }
     let rest = text.trim().strip_prefix("/side")?;
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
@@ -70,19 +78,32 @@ impl Preferences {
     }
 }
 impl Queued {
-    fn submit(&self, core: &Core, turn: Option<&str>) -> anyhow::Result<Value> {
+    fn payload(&self, turn: Option<&str>) -> Value {
         let mut payload =
             json!({"prompt":self.text, "attachments":self.uploads, "expected_idle":true});
-        let op = if let Some(turn) = turn {
+        if !self.references.is_empty() {
+            payload["references"] = json!(self.references);
+        }
+        if let Some(turn) = turn {
             payload["expected_turn_id"] = json!(turn);
-            "steer"
+        }
+        payload
+    }
+
+    fn preview(&self) -> &str {
+        if self.text.trim().is_empty() {
+            self.references.first().map_or(&self.text, |r| r.s("text"))
         } else {
-            "reply"
-        };
+            &self.text
+        }
+    }
+
+    fn submit(&self, core: &Core, turn: Option<&str>) -> anyhow::Result<Value> {
+        let op = if turn.is_some() { "steer" } else { "reply" };
         core.send(
             "POST",
             &resource("tasks", &self.task, op),
-            payload,
+            self.payload(turn),
             Some(&self.id),
         )
     }
@@ -164,25 +185,38 @@ impl Cala {
         )
     }
     fn delivery(&self, chat: &session::Chat, t: &Value, text: &str) -> Delivery {
-        let id = &chat.id;
+        self.delivery_for(
+            &chat.id,
+            Some(chat),
+            t,
+            chat.attachment_count() == 0 && between_turns(text, &chat.references),
+        )
+    }
+
+    fn delivery_for(
+        &self,
+        id: &str,
+        chat: Option<&session::Chat>,
+        t: &Value,
+        mut command: bool,
+    ) -> Delivery {
         let mut pending = false;
-        let mut command = chat.attachment_count() == 0 && between_turns(text);
         for m in self.prefs.queued(id).filter(|m| m.stage != Stage::Paused) {
             pending = true;
-            command |= m.uploads.is_empty() && between_turns(&m.text)
+            command |= m.uploads.is_empty() && between_turns(&m.text, &m.references)
         }
         if !active(t) {
             return if pending
                 || self.outbox.restoring.contains_key(id)
-                || chat.context.running()
-                || chat.compact_operation(t).is_some()
+                || chat.is_some_and(|ch| ch.context.running() || ch.compact_operation(t).is_some())
             {
                 Delivery::Queue
             } else {
                 Delivery::Reply
             };
         }
-        let agents = self.data(if owner(id).is_empty() {
+        // Forward targets need not have an open pane or a session-agents lookup.
+        let agents = self.data(if owner(id).is_empty() || chat.is_none() {
             "agents"
         } else {
             "session-agents"
@@ -208,7 +242,7 @@ impl Cala {
         if self.outbox.sending.contains(&ch.id) {
             return ("loader-circle", "sending");
         }
-        if side(&text).is_some() {
+        if side(&text, &ch.references).is_some() {
             return ("git-branch", "sideChat");
         }
         match self.delivery(ch, t, &text) {
@@ -231,12 +265,12 @@ impl Cala {
             return;
         }
         let draft = ch.input.read(cx).value().to_string();
-        if draft.trim().is_empty() && ch.attachment_count() == 0 {
+        if draft.trim().is_empty() && ch.attachment_count() == 0 && ch.references.is_empty() {
             return;
         }
         let id = ch.id.clone();
         self.outbox.failed.remove(&id);
-        if let Some(question) = side(&draft) {
+        if let Some(question) = side(&draft, &ch.references) {
             if ch.attachment_count() > 0 {
                 self.error = tr("sideAttachments");
                 cx.notify();
@@ -251,10 +285,6 @@ impl Cala {
         }
         let files = ch.files.paths().to_vec();
         let mode = self.delivery(ch, task, &draft);
-        let topic_state = (self.outbox.restoring.contains_key(&id)
-            && !active(task)
-            && self.prefs.queued(&id).next().is_none())
-        .then(|| task.s("status").to_string());
         let uploads = ch.uploads.clone();
         if files.len() + uploads.len() > attachment::MAX_FILES {
             self.error = tr("upTo8Attachments8MiBEach");
@@ -265,24 +295,48 @@ impl Cala {
             id: uuid::Uuid::new_v4().to_string(),
             task: id.clone(),
             text: draft,
+            references: ch.references.clone(),
             uploads,
-            restore_from: topic_state,
             ..Default::default()
         };
-        self.outbox.sending.insert(id.clone());
         self.error.clear();
         self.save_draft(cx);
+        self.start_delivery(item, files, mode, false, w, cx);
+    }
+
+    fn start_delivery(
+        &mut self,
+        mut item: Queued,
+        files: Vec<std::path::PathBuf>,
+        mode: Delivery,
+        forwarded: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        let id = item.task.clone();
+        let task = self.board.task(&id);
+        if self.outbox.restoring.contains_key(&id)
+            && !active(task)
+            && self.prefs.queued(&id).next().is_none()
+        {
+            item.restore_from = Some(task.s("status").to_owned());
+        }
+        self.outbox.sending.insert(id.clone());
         cx.notify();
         self.job(
             w,
             cx,
-            move |api| Pending::prepare(item, files, mode, &api),
+            move |api| Pending::prepare(item, files, mode, forwarded, &api),
             move |a, result, w, cx| match result {
                 Ok((pending, true)) => a.enqueue_message(pending, w, cx),
                 Ok((pending, false)) => a.issue_message(pending, w, cx),
                 Err(e) => {
                     a.outbox.sending.remove(&id);
-                    a.outbox.failed.insert(id, e.to_string());
+                    if forwarded {
+                        a.forward_result(id, Err(e.to_string()), w, cx);
+                    } else {
+                        a.outbox.failed.insert(id, e.to_string());
+                    }
                     cx.notify();
                 }
             },
@@ -354,8 +408,9 @@ impl Cala {
                             return;
                         }
                     };
-                    if task_state.s("status") != "completed"
-                        && m.restore_from.as_deref() != Some(task_state.s("status"))
+                    if forwarding::must_queue(&task_state)
+                        || (task_state.s("status") != "completed"
+                            && m.restore_from.as_deref() != Some(task_state.s("status")))
                     {
                         if !m.error.is_empty() {
                             m.error.clear();
@@ -402,10 +457,18 @@ impl Cala {
             cx.notify();
             return;
         }
+        if ch.references.len() + self.prefs.queue[i].references.len() > MAX_REFERENCES {
+            self.error = tr("upTo8References");
+            cx.notify();
+            return;
+        }
         let m = self.prefs.queue.remove(i);
+        ch.references.extend(m.references);
         ch.uploads.extend(m.uploads);
         let text = ch.input.read(cx).value();
-        let next = if text.is_empty() {
+        let next = if m.text.is_empty() {
+            text.to_string()
+        } else if text.is_empty() {
             m.text
         } else {
             format!("{text}\n{}", m.text)
@@ -479,6 +542,7 @@ impl Cala {
             let sending = item.stage == Stage::Sending;
             let disabled = sending
                 || self.outbox.sending.contains(&ch.id)
+                || ch.references.len() + item.references.len() > MAX_REFERENCES
                 || ch.attachment_count() + item.uploads.len() > attachment::MAX_FILES;
             let mut entry = col()
                 .flex_none()
@@ -487,13 +551,13 @@ impl Cala {
                 .text_color(c.text)
                 .child(
                     div()
-                        .when(han_label(&item.text), |v| {
+                        .when(han_label(item.preview()), |v| {
                             v.font_family(cjk_family())
                                 .font_weight(FontWeight(365.))
                                 .relative()
                                 .top(han_baseline(w, 11., 16.5))
                         })
-                        .child(item.text.clone()),
+                        .child(item.preview().to_owned()),
                 );
             if sending {
                 entry = entry.child(label(tr("sending"), 10., c.attention))
@@ -618,8 +682,8 @@ mod tests {
         assert!(!busy("HTTP 409 · file_changed"));
         assert!(!busy("No active turn"));
         assert!(busy("HTTP 409 · Task is still active"));
-        assert_eq!(side("/side 中英"), Some("中英"));
-        assert_eq!(side("/sidebar"), None);
-        assert!(!between_turns("/compact later"));
+        assert_eq!(side("/side 中英", &[]), Some("中英"));
+        assert_eq!(side("/sidebar", &[]), None);
+        assert!(!between_turns("/compact later", &[]));
     }
 }

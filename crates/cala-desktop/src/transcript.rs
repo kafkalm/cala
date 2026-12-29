@@ -87,6 +87,13 @@ pub enum Role {
 pub struct Message {
     pub event: i64,
     pub source: i64,
+    // A completed reply takes the completion ID for list identity. The first
+    // provider event still identifies a receipt created while streaming.
+    reply_start: i64,
+    // A centered read may end its first page mid-stream. Retain just that
+    // exact event, never a range that would also match interleaved items.
+    seek_event: i64,
+    pub references: Vec<Value>,
     // Event at which this row closes a turn. A page may stop on either
     // side of it, but we must never evict only half of a streamed turn.
     closed: i64,
@@ -133,6 +140,11 @@ impl Message {
     pub fn bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.subagents.iter().map(NativeAgent::bytes).sum::<usize>()
+            + self
+                .references
+                .iter()
+                .map(|r| r.s("text").len())
+                .sum::<usize>()
             + self.text.capacity()
             + self.command.capacity()
             + self.path.capacity()
@@ -162,9 +174,23 @@ impl Message {
     pub fn activity(&self) -> bool {
         matches!(self.role, Role::Tool | Role::Diff)
     }
-    pub fn contains(&self, event: i64) -> bool {
+    pub(super) fn completion_event(&self) -> Option<i64> {
+        (self.reply_start != 0).then_some(self.event)
+    }
+    pub(super) fn receipt_event(&self) -> i64 {
+        if self.reply_start != 0 {
+            self.reply_start
+        } else {
+            self.event
+        }
+    }
+    pub(super) fn owns_event(&self, event: i64) -> bool {
         event == self.event
             || event == self.source
+            || (event > 0 && (event == self.reply_start || event == self.seek_event))
+    }
+    pub fn contains(&self, event: i64) -> bool {
+        self.owns_event(event)
             || self.subagents.iter().any(|a| a.contains(event))
             || self.steps.iter().any(|m| m.contains(event))
     }
@@ -203,6 +229,9 @@ pub struct Transcript {
     native_rows: Vec<usize>,
     command_updates: HashMap<String, i64>,
     head: Vec<Frame>,
+    // Slice::centered reads through the requested event, then reads after it.
+    // Replay the same boundary if a partial first turn needs an earlier page.
+    page_anchor: i64,
     partial: bool,
     clock: String,
     now_ms: Option<i64>,
@@ -223,21 +252,23 @@ fn text_items(v: &Value) -> String {
 fn file_name(s: &str) -> &str {
     s.rsplit(['/', '\\']).next().unwrap_or(s)
 }
+pub(super) fn attachment_parts(path: &str) -> Option<(&str, &str)> {
+    let mut parts = path.rsplit(['/', '\\']);
+    let name = parts.next()?;
+    let hash = parts.next()?;
+    (parts.next()?.eq_ignore_ascii_case("attachments")
+        && parts.next().is_some()
+        && !path.contains('\n')
+        && !name.is_empty()
+        && hash.len() == 64
+        && hash.bytes().all(|c| c.is_ascii_hexdigit()))
+    .then_some((hash, name))
+}
 pub(super) fn split_files(prompt: &str) -> (&str, Vec<String>) {
     let mut text = prompt;
     let mut files = vec![];
     while let Some((before, path)) = text.rsplit_once("\nCala attachment: ") {
-        let mut parts = path.rsplit(['/', '\\']);
-        let (Some(name), Some(hash), Some("attachments")) =
-            (parts.next(), parts.next(), parts.next())
-        else {
-            break;
-        };
-        if path.contains('\n')
-            || name.is_empty()
-            || hash.len() != 64
-            || !hash.bytes().all(|c| c.is_ascii_hexdigit())
-        {
+        if attachment_parts(path).is_none() {
             break;
         }
         files.push(path.to_string());
@@ -261,6 +292,9 @@ impl Transcript {
         panel
             .filter(|value| *value != id.as_str())
             .or_else(|| (*active && !id.is_empty()).then_some(id.as_str()))
+    }
+    pub(super) fn pending_reply(&self, index: usize) -> bool {
+        !self.ended && index >= self.turn.start
     }
     pub(super) fn live_reply(&self, m: &Message) -> bool {
         !self.ended
@@ -300,6 +334,9 @@ impl Transcript {
         self.turn.changed = self.turn.changed.min(i);
         let row = &mut self.rows[i];
         row.source = self.last;
+        if role == Role::Agent && self.last == self.page_anchor {
+            row.seek_event = self.last;
+        }
         row.time.clone_from(&self.clock);
         if !heading.is_empty() {
             row.heading = heading.into()
@@ -317,15 +354,32 @@ impl Transcript {
         }
         row
     }
-    fn prompt(&mut self, text: &str) {
-        if text.is_empty() {
+    fn prompt(&mut self, kind: &str, payload: &Value) {
+        let text = payload.s("prompt");
+        let references: Vec<_> = payload["references"]
+            .items()
+            .iter()
+            .filter(|r| !r.s("source_task_id").trim().is_empty() && !r.s("text").trim().is_empty())
+            .cloned()
+            .collect();
+        if text.is_empty() && references.is_empty() {
             return;
+        }
+        if kind == "started" {
+            self.turn.pending_prompt = Some(self.rows.len())
+        } else if kind == "message.steered" && !payload.s("turn_id").is_empty() {
+            self.turn
+                .steers
+                .push((self.rows.len(), payload.s("turn_id").into()))
         }
         if let Some(i) = self.turn.last_agent {
             self.rows[i].question = None;
         }
         let (text, files) = split_files(text);
-        self.put("", Role::User, "", text, false).attachments = files;
+        let row = self.put("", Role::User, "", text, false);
+        row.attachments = files;
+        row.references = references;
+        row.schedule_name = payload.s("schedule_name").into();
     }
     fn finish(&mut self, p: &Value, kind: &str) {
         self.finish_native(kind);
@@ -362,6 +416,7 @@ impl Transcript {
             }
             if let Some(answer) = self.turn.last_agent {
                 let mut final_message = std::mem::take(&mut self.rows[answer]);
+                final_message.reply_start = final_message.event;
                 final_message.event = self.last;
                 final_message.elapsed = elapsed;
                 final_message.interval = self.turn.start_ms.zip(self.now_ms);
@@ -633,7 +688,28 @@ impl Transcript {
                                 value = "";
                             }
                         }
+                        // In a partial Codex turn we skip orphan deltas. A full
+                        // snapshot of the same item can resolve the anchor
+                        // immediately, even thousands of frames into a turn.
+                        let anchor = self.page_anchor;
+                        let anchored = self.partial
+                            && done
+                            && !id.is_empty()
+                            && anchor < self.last
+                            && self
+                                .head
+                                .binary_search_by_key(&anchor, |f| f.event.n("id"))
+                                .ok()
+                                .is_some_and(|i| {
+                                    let p = &self.head[i].event["payload"];
+                                    p.s("method") == "item/agentMessage/delta"
+                                        && p["params"].s("turnId") == turn
+                                        && p["params"].s("itemId") == id
+                                });
                         let msg = self.put(key, Role::Agent, "", value, false);
+                        if anchored {
+                            msg.seek_event = anchor;
+                        }
                         msg.final_answer = it.s("phase") == "final_answer";
                         if it.s("delivery") == "async" && !it["questions"].items().is_empty() {
                             msg.question = Some(json!({"turn":turn,"questions":it["questions"]}));
@@ -975,23 +1051,7 @@ impl Transcript {
                     if kind == "session.agent_switched" {
                         self.agent = p.s("to").into()
                     }
-                    if kind == "started" && !p.s("prompt").is_empty() {
-                        self.turn.pending_prompt = Some(self.rows.len())
-                    }
-                    if kind == "message.steered"
-                        && !p.s("turn_id").is_empty()
-                        && !p.s("prompt").is_empty()
-                    {
-                        self.turn
-                            .steers
-                            .push((self.rows.len(), p.s("turn_id").into()))
-                    }
-                    self.prompt(p.s("prompt"));
-                    if !p.s("prompt").is_empty()
-                        && let Some(row) = self.rows.last_mut()
-                    {
-                        row.schedule_name = p.s("schedule_name").into();
-                    }
+                    self.prompt(kind, p);
                 }
                 "session.external" => {
                     let role = if p.s("role") == "user" {
@@ -1146,9 +1206,22 @@ impl Transcript {
             .find(|m| m.closed != 0)
             .map(|m| m.closed)
     }
+    pub(super) fn needs_earlier_for(&self, event: i64) -> bool {
+        self.older
+            && event >= self.first
+            && self
+                .head
+                .last()
+                .is_some_and(|frame| event <= frame.event.n("id"))
+    }
     pub fn apply(&mut self, page: &EventPage) -> usize {
         let events = &page.events;
         if self.first == 0 {
+            if self.page_anchor == 0
+                && let Some(last) = events.last()
+            {
+                self.page_anchor = last.event.n("id");
+            }
             self.older = events.len() == 100 && events[0].event.n("id") > 1;
         }
         self.reduce(events)
@@ -1273,7 +1346,10 @@ impl Transcript {
             self.older = false;
             return (0, 0, vec![]);
         }
-        let mut prev = Self::default();
+        let mut prev = Self {
+            page_anchor: self.page_anchor,
+            ..Default::default()
+        };
         prev.apply(page);
         let cut = self.head.last().map_or(0, |e| e.event.n("id"));
         let removed = self.rows.iter().take_while(|m| m.event <= cut).count();
@@ -1660,6 +1736,102 @@ mod tests {
         assert_eq!(t.rows[1].steps[0].event, 3);
     }
     #[test]
+    fn quote_only_prompts_survive_resume_and_steering() {
+        let mut t = Transcript::default();
+        let quote = json!({"source_task_id":"from","source_event_id":23,"text":"  snapshot  "});
+        t.apply(&page!({"events":[
+            event(1,"started",json!({"references":[null,{"text":"bad"},quote],"schedule_name":"daily"})),
+            event(2,"session.external",json!({"role":"user","text":"history"})),
+            event(3,"message.steered",json!({"turn_id":"a","references":[quote]})),
+            event(4,"message.steered",json!({"references":[{"source_task_id":"a","text":" "}]}))
+        ]}));
+        assert_eq!(t.prompts, [0, 1, 2]);
+        assert_eq!(t.rows[1].schedule_name, "daily");
+        for m in &t.rows[1..] {
+            assert!(m.text.is_empty());
+            assert_eq!(m.references, std::slice::from_ref(&quote));
+        }
+    }
+    #[test]
+    fn only_completed_answers_are_fork_points() {
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":[
+            event(1,"started",json!({"prompt":"first"})),
+            event(2,"completed",json!({"summary":"answer"})),
+            event(3,"started",json!({"prompt":"next"})),
+            frame(4,"item/completed",json!({"item":{"id":"m","type":"agentMessage","text":"partial"}})),
+            event(5,"request.pending",json!({"id":"q","interaction":{"blocking":true}}))
+        ]}));
+        assert!(!t.pending_reply(1));
+        assert!(t.pending_reply(3));
+        t.apply(&page!({"events":[event(6,"interrupted",json!({}))]}));
+        assert!(!t.pending_reply(3));
+        assert_eq!(
+            t.rows
+                .iter()
+                .filter_map(|m| m.completion_event())
+                .collect::<Vec<_>>(),
+            [2]
+        );
+    }
+    #[test]
+    fn centered_stream_jump_and_receipt_survive_an_interleaved_completion() {
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":[
+            event(10,"started",json!({"prompt":"review"})),
+            frame(11,"item/agentMessage/delta",json!({"itemId":"a","delta":"one"})),
+            event(13,"message.steered",json!({"prompt":"more"})),
+            frame(17,"item/agentMessage/delta",json!({"itemId":"a","delta":" two"}))
+        ]}));
+        let receipt = t.rows[1].event;
+        let source = t.rows[1].source;
+        assert_eq!((receipt, source), (11, 17));
+        t.apply(&page!({"events":[
+            frame(20,"item/completed",json!({"item":{"id":"a","type":"agentMessage","text":"one two three"}})),
+            event(22,"completed",json!({"summary":"one two three"}))
+        ]}));
+        let answer = &t.rows[1];
+        assert_eq!((answer.event, answer.source), (22, 20));
+        assert_eq!(answer.receipt_event(), receipt);
+        assert!(answer.owns_event(source));
+        assert!(!answer.contains(13));
+        assert!(t.rows[2].contains(13));
+    }
+    #[test]
+    fn centered_delta_replays_only_the_incomplete_leading_turn() {
+        let mut t = Transcript::default();
+        let events: Vec<_> = (101..=200)
+            .map(|id| {
+                frame(
+                    id,
+                    "item/agentMessage/delta",
+                    json!({"itemId":"m","delta":"x"}),
+                )
+            })
+            .collect();
+        t.apply(&page!({"events":events}));
+        t.apply(&page!({"events":[
+            frame(201,"item/completed",json!({"item":{"id":"m","type":"agentMessage","text":"done"}})),
+            event(202,"completed",json!({"summary":"done"}))
+        ]}));
+        // The matching item snapshot is enough without the start of the turn.
+        assert!(t.rows.last().unwrap().owns_event(200));
+        t.prepend(&page!({"events":[event(100,"started",json!({"prompt":"start"}))]}));
+        assert!(t.rows.last().unwrap().owns_event(200));
+        assert!(!t.needs_earlier_for(200));
+    }
+    #[test]
+    fn missing_reference_in_a_complete_turn_does_not_backfill_the_session() {
+        let mut t = Transcript::default();
+        let events: Vec<_> = (501..=600)
+            .map(|id| event(id, "started", json!({"prompt":"turn"})))
+            .collect();
+        t.apply(&page!({"events":events}));
+        assert!(t.older);
+        assert!(!t.needs_earlier_for(499));
+        assert!(!t.needs_earlier_for(550));
+    }
+    #[test]
     fn stream_collapses_without_repeating_final() {
         let mut t = Transcript::default();
         let page = page!({"events":[event(1,"started",json!({"prompt":"你好"})),frame(4,"item/agentMessage/delta",json!({"itemId":"m","delta":"行"})),frame(6,"item/completed",json!({"item":{"id":"m","type":"agentMessage","text":"行了"}})),event(9,"completed",json!({"summary":"行了"}))]});
@@ -1668,6 +1840,8 @@ mod tests {
         assert_eq!(t.rows.len(), 2);
         assert_eq!(t.rows[1].text, "行了");
         assert!(t.rows[1].contains(6));
+        assert_eq!(t.rows[1].source, 6);
+        assert_eq!(t.rows[1].completion_event(), Some(9));
         assert!(t.ended);
     }
     #[test]

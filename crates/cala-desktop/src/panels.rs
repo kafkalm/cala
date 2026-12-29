@@ -11,6 +11,9 @@ pub(crate) struct Popup {
     pub sources: sources::Sources,
     pub changes: changes::Changes,
     pub directory: Option<directory::Directory>,
+    pub project_picker: Option<search::ProjectPicker>,
+    pub forward: Option<Box<forward::Dialog>>,
+    pub expanded_reference: Option<(EntityId, usize)>,
     frost_active: bool,
     pub(super) frost: Option<std::sync::Arc<RenderImage>>,
     pub image: Option<rich::Zoom>,
@@ -215,6 +218,7 @@ impl Cala {
                 modal(shade).child(self.project_history_dialog(w.viewport_size(), cx))
             }
             Panel::SessionDelete => modal(shade).child(self.session_delete_dialog(cx)),
+            Panel::Forward => modal(shade).children(self.forward_dialog(w, cx)),
             Panel::Form if self.form.kind.picker_only() => {
                 shade.when_some(self.picker_layer(w, cx), |v, layer| v.child(layer))
             }
@@ -428,6 +432,7 @@ impl Cala {
             Some(Panel::Form) => !self.form.kind.picker_only(),
             Some(
                 Panel::FileReview
+                | Panel::Forward
                 | Panel::SessionDelete
                 | Panel::ProjectHistory
                 | Panel::RaceEntries

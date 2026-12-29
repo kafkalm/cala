@@ -65,6 +65,7 @@ impl Cala {
                     || a.document_key(key, w, cx)
                     || a.project_key(key, w, cx)
                     || a.goto_key(key, w, cx)
+                    || a.forward_key(key, w, cx)
                     || a.directory_key(key, w, cx)
                     || a.git_key(key, w, cx)
                     || a.topic_key(key, w, cx)

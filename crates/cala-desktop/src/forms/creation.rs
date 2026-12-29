@@ -61,6 +61,11 @@ pub(crate) struct Creation {
     host: String,
     branch: String,
     fork: String,
+    // Forwarding is transient and must never replace a regular saved draft.
+    #[serde(skip)]
+    reference: Option<Value>,
+    #[serde(skip)]
+    uploads: Vec<Value>,
     files: Vec<PathBuf>,
     race: bool,
     collab: bool,
@@ -83,6 +88,8 @@ impl Form {
             host: self.host.clone(),
             branch: self.branch.clone(),
             fork: self.fork.clone(),
+            reference: self.reference().cloned(),
+            uploads: self.uploads().to_vec(),
             files: self.files.paths().to_vec(),
             race: self.race,
             collab: self.collab,
@@ -214,7 +221,7 @@ impl Cala {
     pub(crate) fn collect_creation(&mut self, cx: &App) -> bool {
         self.form.draft_save = None;
         let f = &self.form;
-        if f.prompt.is_none() {
+        if f.key.is_empty() {
             return false;
         }
         let draft = f.snapshot(cx);
@@ -247,7 +254,9 @@ impl Cala {
             self.form.auto_prompt = None
         }
         self.error.clear();
-        self.form.draft_save = Some(Self::draft_timer(w, cx, 300, |a, cx| a.save_creation(cx)));
+        if !self.form.key.is_empty() {
+            self.form.draft_save = Some(Self::draft_timer(w, cx, 300, |a, cx| a.save_creation(cx)));
+        }
         cx.notify()
     }
     pub(super) fn restore_creation(&mut self, w: &mut Window, cx: &mut Cx) {
@@ -266,7 +275,10 @@ impl Cala {
             f.collab = saved.collab;
             f.race = saved.race;
             f.branch = saved.branch;
-            if saved.fork.is_empty() || self.board.task(&saved.fork).s("status") == "completed" {
+            if saved.fork.is_empty()
+                || (f.turn.is_some() && self.board.task(&saved.fork).s("topic_id") == f.target)
+                || self.board.task(&saved.fork).s("status") == "completed"
+            {
                 f.fork = saved.fork;
                 f.staged = saved
                     .staged
@@ -359,7 +371,9 @@ impl Cala {
         if let Some(field) = &f.prompt {
             field.update(cx, |s, cx| {
                 s.set_placeholder(
-                    tr(if f.race && !f.fork.is_empty() {
+                    tr(if f.reference().is_some() {
+                        "forwardNotePlaceholder"
+                    } else if f.race && !f.fork.is_empty() {
                         "sharedTask"
                     } else {
                         "topicPromptPlaceholder"
@@ -465,11 +479,12 @@ impl Cala {
         }
         let previous = self.form.files.paths().len();
         let paths = paths.into_iter().filter(|p| p.is_file()).collect();
-        if self.form.files.try_add(paths, None, 0) {
+        let uploaded = self.form.uploads().len();
+        if self.form.files.try_add(paths, None, uploaded) {
             self.error.clear();
             let count = self.form.files.paths().len();
             if count > previous {
-                self.form.tray.scroll_to_item(count - 1);
+                self.form.tray.scroll_to_item(uploaded + count - 1);
             }
             self.save_creation(cx);
         } else {
@@ -500,7 +515,9 @@ impl Cala {
     fn track_creation(&mut self, receipt: Receipt) {
         // Persist only the receipt as the upload progresses. The draft was
         // captured at submit time, before any asynchronous callback ran.
-        if let Some(draft) = self.prefs.creations.get_mut(&self.form.key) {
+        if !self.form.key.is_empty()
+            && let Some(draft) = self.prefs.creations.get_mut(&self.form.key)
+        {
             draft.receipt = Some(receipt.clone());
             self.prefs.save();
         }
@@ -515,12 +532,13 @@ impl Cala {
         }
         let draft = f.snapshot(cx);
         let topic = (f.kind == Kind::Task).then_some(f.target.as_str());
-        let Some(mut submission) =
-            draft.submission(topic, &self.board.task(&f.fork)["completed_event"])
+        let Some(mut submission) = draft.submission(topic, &f.fork_event(self.board.task(&f.fork)))
         else {
             return;
         };
-        self.prefs.creations.insert(f.key.clone(), draft);
+        if !f.key.is_empty() {
+            self.prefs.creations.insert(f.key.clone(), draft);
+        }
         self.form.draft_save = None;
         self.queries.remove(AUTO_PROMPT);
         self.track_creation(submission.receipt.clone());
@@ -583,7 +601,13 @@ impl Cala {
                     Ok((created, failed)) => {
                         a.complete_form(w, cx);
                         match created {
-                            Created::Task { id, .. } => a.open_session(&id, false, w, cx),
+                            Created::Task { id, fork, .. } => {
+                                a.open_session(&id, false, w, cx);
+                                // The first board snapshot with this child may still be in flight.
+                                if let (Some((parent, cutoff)), Some(chat)) = (fork, &mut a.chat) {
+                                    chat.parent = ancestry::Ancestry::fork(parent, cutoff);
+                                }
+                            }
                             Created::Topic { project, task } => {
                                 a.project(&project, w, cx);
                                 a.open_session(&task, false, w, cx)
@@ -768,7 +792,7 @@ impl Cala {
                                 "fork",
                                 (!f.fork.is_empty())
                                     .then(|| agent_mark(parent["session"].s("agent"), 16., c)),
-                                title(parent).to_owned(),
+                                f.fork_label(parent).to_owned(),
                                 c,
                                 cx,
                                 |a, w, cx| a.pick(Pick::Fork, w, cx),
@@ -868,7 +892,23 @@ impl Cala {
             .child(drop_surface(14., c, cx, |a, files, _, cx| {
                 a.creation_files(files, cx)
             }));
-        fields = fields.child(editor);
+        fields = if let Some(reference) = f.reference() {
+            fields.child(
+                col()
+                    .gap(px(6.))
+                    .flex_none()
+                    .child(self.reference_chips(
+                        std::slice::from_ref(reference),
+                        prompt.entity_id(),
+                        self.busy,
+                        Self::remove_creation_reference,
+                        cx,
+                    ))
+                    .child(editor),
+            )
+        } else {
+            fields.child(editor)
+        };
         let show_switch = !topic["races"]
             .items()
             .iter()
@@ -1166,7 +1206,7 @@ pub(crate) fn creation_state(a: &Cala, state: &mut Value, cx: &App) {
     state["racing"] = json!(f.race);
     state["fork"] = json!(!f.fork.is_empty());
     state["branch"] = json!(!f.branch.is_empty());
-    state["staged"] = json!(f.files.paths().len());
+    state["staged"] = json!(f.files.paths().len() + f.uploads().len());
     state["staged_missing"] = json!(f.files.missing().len());
     state["tray_x"] = json!(f32::from(f.tray.offset().x) as i32);
     state["tray_end"] = json!(f.tray.offset().x + f.tray.max_offset().x <= px(1.));
@@ -1179,6 +1219,64 @@ pub(crate) fn creation_state(a: &Cala, state: &mut Value, cx: &App) {
 #[cfg(test)]
 mod tests {
     use super::{Form, json, qualified, selection};
+    #[test]
+    fn a_turn_has_its_own_draft_and_follows_only_its_source_across_modes() {
+        let mut f = Form {
+            target: "topic".into(),
+            choices: vec![json!({"agent":"codex"}); 2],
+            ..Default::default()
+        };
+        let blank = f.creation_key("project");
+        f.fork = qualified("peer", "source");
+        let latest = f.creation_key("project");
+        let parent = json!({"id":f.fork,"status":"running","completed_event":99,"title":"source"});
+        f.turn = Some(super::Turn {
+            task: f.fork.clone(),
+            event: 7,
+            preview: "earlier answer".into(),
+        });
+        let pinned = f.creation_key("project");
+        assert_ne!(pinned, blank);
+        assert_ne!(pinned, latest);
+        assert_eq!(f.fork_label(&parent), "earlier answer");
+        assert_eq!(f.fork_event(&parent), 7);
+        f.switch_mode(false, true, None);
+        f.fork = "source".into();
+        let other = json!({"id":"source","completed_event":31,"title":"another host"});
+        assert_eq!(f.fork_label(&other), "another host");
+        assert_eq!(f.fork_event(&other), 31);
+        f.fork.clear();
+        assert!(f.fork_event(&json!(null)).is_null());
+        f.switch_mode(true, true, None);
+        f.fork = qualified("peer", "source");
+        assert_eq!(f.fork_event(&parent), 7);
+        f.turn.as_mut().unwrap().event = 8;
+        assert_ne!(f.creation_key("project"), pinned);
+    }
+
+    #[test]
+    fn changing_host_hides_only_source_uploads_and_removing_the_chip_preserves_the_source() {
+        let mut f = Form {
+            forward: Some(super::Forward {
+                host: "peer".into(),
+                draft: crate::forward::Draft {
+                    reference: json!({"text":"original"}),
+                    uploads: vec![json!({"id":"remote"})],
+                    ..Default::default()
+                },
+                removed: false,
+            }),
+            ..Default::default()
+        };
+        assert!(f.uploads().is_empty());
+        assert_eq!(f.reference().unwrap()["text"], "original");
+        f.host = "peer".into();
+        assert_eq!(f.uploads()[0]["id"], "remote");
+        f.forward.as_mut().unwrap().removed = true;
+        assert!(f.reference().is_none());
+        assert_eq!(f.forward.unwrap().draft.reference["text"], "original");
+    }
+
     #[test]
     fn new_sessions_use_agent_defaults_without_overwriting_project_settings() {
         let project = json!({"default_agent":"claude","default_model":"project","agent_default":{"provider_id":"api","model":"custom","reasoning_effort":"high","service_tier":null}});

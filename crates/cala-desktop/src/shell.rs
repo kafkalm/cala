@@ -20,6 +20,7 @@ pub(crate) enum Page {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Panel {
     Form,
+    Forward,
     NewTool,
     SessionDelete,
     ProjectHistory,
@@ -94,6 +95,10 @@ impl Cala {
         }
         self.popup.emoji = None;
         self.popup.directory = None;
+        self.popup.project_picker = None;
+        self.popup.forward = None;
+        self.outbox.forward_key = None;
+        self.popup.expanded_reference = None;
         self.leave_project_settings();
         self.leave_radar();
         if page != Page::Archive {
@@ -154,6 +159,10 @@ impl Cala {
         self.popup.sources = Default::default();
         self.popup.changes = Default::default();
         self.popup.directory = None;
+        self.popup.project_picker = None;
+        self.popup.forward = None;
+        self.outbox.forward_key = None;
+        self.popup.expanded_reference = None;
         self.completions.clear();
         self.panel = None;
         self.error.clear();
@@ -165,6 +174,9 @@ impl Cala {
         cx.notify()
     }
     pub(crate) fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.panel == Some(Panel::Forward) && self.busy {
+            return;
+        }
         if self.busy
             && matches!(
                 self.panel,

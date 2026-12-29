@@ -198,8 +198,20 @@ pub(super) fn agent_line(agent: &str, turn: usize, c: Colors, w: &Window) -> Div
         .child(label(agent_name(agent).to_owned(), 11., c.sub))
 }
 pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut App) -> Div {
+    action_strip(m, c, false, w, cx)
+        .0
+        .child(label(m.time.clone(), 11., c.sub))
+}
+fn action_strip(
+    m: &Message,
+    c: Colors,
+    receipt: bool,
+    w: &mut Window,
+    cx: &mut App,
+) -> (Div, bool) {
     let question = m.role == Role::User;
-    row()
+    let mut copied = false;
+    let strip = row()
         .h(px(28.))
         .gap(px(4.))
         .when(!question, |v| {
@@ -212,8 +224,11 @@ pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut A
             }))
         })
         .when(!m.text.is_empty(), |v| {
-            v.child(copy_button(
-                m.event as usize,
+            let status = w.use_keyed_state(("copy-feedback", m.event as usize), cx, |_, _| 0u64);
+            copied = *status.read(cx) != 0;
+            v.child(copy_control(
+                status,
+                receipt,
                 if question {
                     CopyKind::Question
                 } else {
@@ -221,11 +236,72 @@ pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut A
                 },
                 m.copy_text(w, cx),
                 c,
-                w,
                 cx,
             ))
-        })
-        .child(label(m.time.clone(), 11., c.sub))
+        });
+    (strip, copied)
+}
+
+impl Cala {
+    fn chat_actions(&self, ch: &Chat, m: &Message, i: usize, w: &mut Window, cx: &mut Cx) -> Div {
+        let c = self.colors;
+        let parent = i < ch.prefix();
+        let event = m.event;
+        let receipt = ch
+            .message_receipt(m)
+            .and_then(|key| self.forward_receipt(&ch.id, key, w, cx));
+        let (mut strip, copied) = action_strip(m, c, receipt.is_some(), w, cx);
+        if !parent && let Some(completion) = m.completion_event() {
+            let task = self.board.task(&ch.id);
+            let topic = task.s("topic_id");
+            if !topic.is_empty()
+                && task.s("race_state") != "inactive"
+                && self.board.topic(topic)["device"].s("state") != "offline"
+            {
+                let id = ch.id.clone();
+                let topic = topic.to_owned();
+                strip = strip.child(
+                    tool_sized("fork-turn", "git-fork", 17., c, cx, move |a, w, cx| {
+                        let Some(answer) = a
+                            .entry(&id)
+                            .and_then(|ch| ch.history_from(i))
+                            .and_then(|rows| rows.first())
+                            .filter(|m| m.completion_event() == Some(completion))
+                        else {
+                            return;
+                        };
+                        let preview = answer.answer_preview().into_owned();
+                        a.fork_turn(&topic, &id, completion, preview, w, cx);
+                    })
+                    .tool_label(tr("forkSession")),
+                );
+            }
+        }
+        if !m.text.trim().is_empty() || !m.references.is_empty() {
+            let id = ch.id.clone();
+            let user = m.role == Role::User;
+            strip = strip.child(
+                tool_sized(
+                    "message-forward",
+                    "forward",
+                    if user { 14. } else { 17. },
+                    c,
+                    cx,
+                    move |a, w, cx| a.forward_message(&id, i, event, None, w, cx),
+                )
+                .tool_label(tr("forward"))
+                .when(user && !copied && receipt.is_none(), question_hover),
+            );
+        }
+        strip
+            .children(receipt)
+            .child(label(m.time.clone(), 11., c.sub))
+    }
+}
+fn question_hover(v: Stateful<Div>) -> Stateful<Div> {
+    v.invisible()
+        .focus(|s| s.visible())
+        .group_hover("chat-question", |s| s.visible())
 }
 pub(super) fn question_row(
     m: &Message,
@@ -235,12 +311,18 @@ pub(super) fn question_row(
     w: &mut Window,
     cx: &mut App,
 ) -> Div {
+    question_with_actions(m, bubble, files, message_actions(m, c, w, cx))
+}
+fn question_with_actions(m: &Message, bubble: Div, files: bool, actions: Div) -> Div {
     col()
         .group("chat-question")
         .max_w(relative(0.94))
         .items_end()
-        .when(!m.text.is_empty() || files, |v| v.child(bubble))
-        .child(message_actions(m, c, w, cx))
+        .when(
+            !m.text.is_empty() || !m.references.is_empty() || files,
+            |v| v.child(bubble),
+        )
+        .child(actions)
 }
 // Label otherwise applies a fixed 1.25rem line box, even inside chat
 // text. Give selectable text the same leading as its Markdown sibling.
@@ -578,7 +660,7 @@ impl Cala {
                 ch.expanded.insert(m.event);
                 start
             } else {
-                if m.event != event && m.source != event {
+                if !m.owns_event(event) {
                     ch.expanded.insert(m.event);
                     if let Some(step) = m.steps.iter().find(|step| step.contains(event)) {
                         ch.expanded.insert(step.event);
@@ -596,6 +678,10 @@ impl Cala {
                 offset_in_item: px(0.),
             });
             ch.turn_index = ch.transcript.turn_at(i);
+        } else if ch.find.term.is_empty() && !ch.transcript.needs_earlier_for(event) {
+            // A reference already requested a centered page. Only an unfinished
+            // leading turn can gain a missing message by reading backwards.
+            ch.find.jump = None;
         } else if (ch.transcript.older && event < ch.transcript.first)
             || (ch.later && event > ch.transcript.last)
         {
@@ -672,7 +758,10 @@ impl Cala {
                         let end = starts.get(i + 1).copied().unwrap_or(rows.len());
                         let msg = &rows[target];
                         let question = if msg.text.trim().is_empty() {
-                            msg.attachments.join(", ")
+                            msg.references
+                                .first()
+                                .map(|r| r.s("text").chars().take(160).collect())
+                                .unwrap_or_else(|| msg.attachments.join(", "))
                         } else {
                             msg.text.chars().take(160).collect()
                         };
@@ -1139,12 +1228,17 @@ impl Cala {
     pub(super) fn question_bubble(
         &self,
         m: &Message,
-        search: Option<&Chat>,
+        row: Option<(&Chat, usize)>,
         available: f32,
         c: Colors,
         w: &mut Window,
         cx: &mut Cx,
     ) -> Div {
+        let search =
+            row.and_then(|(ch, _)| ch.find.hit().is_some_and(|id| m.contains(id)).then_some(ch));
+        let quotes = row
+            .filter(|_| !m.references.is_empty())
+            .map(|(ch, index)| self.sent_quotes(ch, m, index, cx));
         let size = self.prefs.chat_size as f32;
         let event = m.event;
         let text = &m.text;
@@ -1154,7 +1248,11 @@ impl Cala {
             .px(px(12.))
             .bg(c.selected)
             .rounded(px(12.))
-            .rounded_br(px(4.));
+            .rounded_br(px(4.))
+            .children(quotes);
+        if text.is_empty() {
+            return bubble;
+        }
         if search.is_some()
             || text.contains(['*', '[', '`', '#', '~', '\n', '<', '_'])
             || text.contains("://")
@@ -1166,7 +1264,7 @@ impl Cala {
                 available * 0.94 - 24.,
                 cx,
             ));
-        } else if !text.is_empty() {
+        } else {
             bubble = bubble.child(question_label(text.clone(), size, c, w))
         }
         bubble
@@ -1236,13 +1334,13 @@ impl Cala {
                         .child(label(m.schedule_name.clone(), 12., c.sub)),
                 );
             }
-            let search = ch.find.hit().is_some_and(|id| m.contains(id)).then_some(ch);
             let ink = if parent {
                 Colors { text: c.sub, ..c }
             } else {
                 c
             };
-            let mut bubble = self.question_bubble(m, search, available, ink, w, cx);
+            let mut bubble = self.question_bubble(m, Some((ch, i)), available, ink, w, cx);
+            bubble = self.selection_target(bubble, ch, i, event, w, cx);
             let mut pictures = row()
                 .flex_wrap()
                 .justify_end()
@@ -1290,15 +1388,24 @@ impl Cala {
                         .group("chat-question")
                         .w(relative(0.94))
                         .mb(px(6.))
-                        .when(!m.text.is_empty() || has_files, |v| {
-                            v.child(bubble.w_full())
-                        })
-                        .child(message_actions(m, c, w, cx).absolute().top_full().right_0()),
+                        .when(
+                            !m.text.is_empty() || !m.references.is_empty() || has_files,
+                            |v| v.child(bubble.w_full()),
+                        )
+                        .child(
+                            self.chat_actions(ch, m, i, w, cx)
+                                .absolute()
+                                .top_full()
+                                .right_0(),
+                        ),
                 );
             }
-            return body
-                .items_end()
-                .child(question_row(m, bubble, has_files, c, w, cx));
+            return body.items_end().child(question_with_actions(
+                m,
+                bubble,
+                has_files,
+                self.chat_actions(ch, m, i, w, cx),
+            ));
         }
         if matches!(m.role, Role::Tool | Role::Diff) {
             if i > ch.prefix() && ch.previous_message(i).is_some_and(Message::activity) {
@@ -1401,9 +1508,13 @@ impl Cala {
         if expanded {
             body = body.child(self.execution(ch, m, i, available, w, cx))
         }
-        body = body.child(self.rich_answer(ch, m, available, Some(turn), w, cx));
-        if !last || ch.transcript.ended {
-            body = body.child(message_actions(m, c, w, cx));
+        let answer = self.rich_answer(ch, m, available, Some(turn), w, cx);
+        body = body.child(self.selection_target(answer, ch, i, event, w, cx));
+        if parent || !ch.transcript.pending_reply(i - ch.prefix()) {
+            body = body.child(self.chat_actions(ch, m, i, w, cx));
+        } else if let Some(receipt) = self.forward_receipt(&ch.id, event, w, cx) {
+            // A selection can be forwarded before the reply has a footer.
+            body = body.child(row().mt(px(4.)).h(px(28.)).child(receipt));
         }
         if !m.files.is_empty() {
             body = body.child(self.patch_group(ch, m, i, false, cx).mt(px(24.)))
@@ -1901,11 +2012,22 @@ impl Cala {
                 )
             })
             .when(ch.find.open, |v| v.child(self.find_bar(ch, w, cx)))
-            .child(
+            // The GPUI paint cache replays pixels and handlers, but doesn't rebuild
+            // AccessKit nodes. Publish the visible message controls on every
+            // frame while assistive technology is connected.
+            .child(if w.is_a11y_active() {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(ch.messages.clone())
+                    .into_any_element()
+            } else {
                 ch.messages
                     .clone()
-                    .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
-            )
+                    .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
+                    .into_any_element()
+            })
             .children(self.race_session_actions(ch, cx))
             .child(
                 row()
@@ -1961,6 +2083,119 @@ impl ScrollbarHandle for HistoryTrack {
     }
     fn end_drag(&self) {
         self.list.end_drag()
+    }
+}
+
+// The regular transcript and the race comparison use different list views.
+// Keep the drag and its popover on the body that owns both endpoints.
+#[derive(Default)]
+struct MessageSelection {
+    start: Option<Point<Pixels>>,
+    pill: Option<(Point<Pixels>, String, Size<Pixels>)>,
+}
+
+impl Cala {
+    fn selection_target(
+        &self,
+        body: Div,
+        ch: &Chat,
+        i: usize,
+        event: i64,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        use gpui_base::ElementExt as _;
+        let state = w.use_keyed_state(("message-selection", event as usize), cx, |_, _| {
+            MessageSelection::default()
+        });
+        let owner = cx.weak_entity();
+        let body = body
+            .capture_any_mouse_down(w.listener_for(&state, |s, e: &MouseDownEvent, _, _| {
+                s.start = (e.button == MouseButton::Left).then_some(e.position);
+            }))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                w.listener_for(&state, |s, _, _, _| s.start = None),
+            )
+            .capture_any_mouse_up(w.listener_for(&state, move |s, e: &MouseUpEvent, w, cx| {
+                let Some(from) = s.start.take() else { return };
+                if e.button != MouseButton::Left {
+                    return;
+                }
+                let to = e.position;
+                let handle = cx.weak_entity();
+                let owner = owner.clone();
+                // Read the selection after GPUI has processed the release.
+                w.defer(cx, move |w, cx| {
+                    let text = gpui_base::TextSelection::selected_text(w, cx);
+                    if text.trim().is_empty() {
+                        return;
+                    }
+                    let text = owner
+                        .upgrade()
+                        .and_then(|a| a.read(cx).selected_body(&text))
+                        .unwrap_or(text);
+                    let anchor = point((from.x + to.x) * 0.5, from.y.min(to.y).max(px(94.)));
+                    let _ = handle.update(cx, |s, cx| {
+                        s.pill = Some((anchor, text, w.viewport_size()));
+                        cx.notify();
+                    });
+                });
+            }));
+        let Some((anchor, viewport)) = state
+            .read(cx)
+            .pill
+            .as_ref()
+            .map(|(anchor, _, viewport)| (*anchor, *viewport))
+        else {
+            return body;
+        };
+        if viewport != w.viewport_size() || !gpui_base::TextSelection::has_selection(w, cx) {
+            state.update(cx, |s, _| s.pill = None);
+            return body;
+        }
+        let id = ch.id.clone();
+        let click = state.clone();
+        let c = self.colors;
+        let pill = action("forward-selection", cx, move |a, w, cx| {
+            let Some((_, text, _)) = click.update(cx, |s, cx| {
+                cx.notify();
+                s.pill.take()
+            }) else {
+                return;
+            };
+            gpui_base::TextSelection::clear(w, cx);
+            a.forward_message(&id, i, event, Some(&text), w, cx);
+        })
+        .aria_label(tr("forwardSelection"))
+        .keep_text_selection("forward-selected-text")
+        .on_mouse_down_out(w.listener_for(&state, |s, _, _, cx| {
+            s.pill = None;
+            cx.notify();
+        }))
+        .gap(px(6.))
+        .px(px(11.))
+        .h(px(30.))
+        .rounded_full()
+        .shadow_md()
+        .border_1()
+        .border_color(c.seam)
+        .bg(c.panel)
+        .hover(move |v| v.bg(c.card))
+        .child(icon("forward", 13., c.accent))
+        .child(label(tr("forwardSelection"), 12., c.text).font_weight(FontWeight::MEDIUM));
+        let layer = gpui_base::Positioner::side(Bounds::new(anchor, Size::default()))
+            .placement(gpui_base::Placement::Top)
+            .align(gpui_base::Align::Center)
+            .margin(px(16.))
+            .offset(px(8.))
+            .occlude()
+            .child(pill);
+        body.on_scroll(w.listener_for(&state, |s, _, _, cx| {
+            s.pill = None;
+            cx.notify();
+        }))
+        .child(deferred(layer).with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY)))
     }
 }
 
@@ -2102,6 +2337,16 @@ pub(super) fn copy_button(
     cx: &mut App,
 ) -> Stateful<Div> {
     let status = w.use_keyed_state(("copy-feedback", key), cx, |_, _| 0u64);
+    copy_control(status, false, kind, text, c, cx)
+}
+fn copy_control(
+    status: Entity<u64>,
+    receipt: bool,
+    kind: CopyKind,
+    text: SharedString,
+    c: Colors,
+    cx: &App,
+) -> Stateful<Div> {
     let copied = *status.read(cx) != 0;
     let color = if copied { c.done } else { c.sub };
     let hint = tr(if copied { "copied" } else { "copy" });
@@ -2139,11 +2384,7 @@ pub(super) fn copy_button(
     part.size(px(28.))
         .flex_none()
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx))
-        .when(user && !copied, |v| {
-            v.invisible()
-                .focus(|s| s.visible())
-                .group_hover("chat-question", |s| s.visible())
-        })
+        .when(user && !copied && !receipt, question_hover)
         .child(icon(
             if copied { "check" } else { "copy" },
             if user { 14. } else { 17. },

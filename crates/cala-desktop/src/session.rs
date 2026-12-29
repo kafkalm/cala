@@ -143,6 +143,9 @@ pub struct Chat {
     pub target_request: Option<String>,
     pub files: attachment::Selection,
     pub uploads: Vec<Value>,
+    pub references: Vec<Value>,
+    pub expanded_quotes: HashSet<(i64, usize)>,
+    pub(super) forward_receipt: Option<forward::Receipt>,
     draft_save: Option<Task<()>>,
     _focus: Subscription,
     pub loading: bool,
@@ -587,6 +590,14 @@ impl Cala {
                 .get(id)
                 .cloned()
                 .unwrap_or_default(),
+            references: self
+                .prefs
+                .draft_references
+                .get(id)
+                .cloned()
+                .unwrap_or_default(),
+            expanded_quotes: Default::default(),
+            forward_receipt: None,
             draft_save: None,
             _focus: focus,
             loading: false,
@@ -963,7 +974,7 @@ impl Cala {
         let c = self.colors;
         let id = chat.id.clone();
         let t = self.board.task(&id);
-        let empty = chat.input.read(cx).value().trim().is_empty() && chat.attachment_count() == 0;
+        let empty = chat.composer_empty(cx);
         let inset = if chat.full { 16. } else { 12. };
         let mut area = col()
             .px(px(inset))
@@ -1011,6 +1022,7 @@ impl Cala {
             .gap(px(6.))
             .shadow_md();
         input = input
+            .children(self.composer_references(chat, cx))
             .children(self.composer_files(chat, FileLayout::Standard, w, cx))
             .child(self.chat_textarea(chat, w, cx))
             .when(current, |v| {

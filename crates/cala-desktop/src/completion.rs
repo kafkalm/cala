@@ -325,6 +325,7 @@ impl Cala {
     fn composer_field(&self) -> Option<Entity<TextareaState>> {
         match &self.panel {
             Some(Panel::Form) if self.form.picker.is_none() => self.form.prompt.clone(),
+            Some(Panel::Forward) => self.popup.forward.as_ref().map(|v| v.note.clone()),
             None => self.chat.as_ref().map(|ch| ch.input.clone()),
             _ => None,
         }
@@ -363,7 +364,7 @@ impl Cala {
         let value = field.value();
         let project = self.panel == Some(Panel::Form);
         if edited
-            && !project
+            && self.panel.is_none()
             && let Some(ch) = self.chat.as_mut()
         {
             ch.dismissed = false;
@@ -382,6 +383,17 @@ impl Cala {
                 f.project.clone(),
                 choice.s("agent").to_string(),
                 choice.s("provider_id").to_string(),
+            )
+        } else if self.panel == Some(Panel::Forward) {
+            let Some(id) = self.forward_completion_target() else {
+                return;
+            };
+            let session = &self.board.task(id)["session"];
+            (
+                "tasks",
+                id.to_owned(),
+                session.s("agent").to_string(),
+                String::new(),
             )
         } else {
             let Some(ch) = &self.chat else { return };
@@ -404,7 +416,14 @@ impl Cala {
         state.token = Some(token.clone());
         state.selected = 0;
         state.scroll = ScrollHandle::new();
-        if !project && token.mark == '/' && token.start == 0 {
+        if self.panel.is_none()
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|ch| ch.references.is_empty())
+            && token.mark == '/'
+            && token.start == 0
+        {
             for (name, key, glyph) in [
                 ("side", "sideChat", "git-branch"),
                 ("clear", "clearContext", "eraser"),
@@ -504,7 +523,14 @@ impl Cala {
         if !text.is_char_boundary(token.start) || !text.is_char_boundary(token.end) {
             return;
         }
-        if self.panel.is_none() && token.start == 0 && token.end == text.len() {
+        if self.panel.is_none()
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|ch| ch.references.is_empty())
+            && token.start == 0
+            && token.end == text.len()
+        {
             if choice.insert == "/side" {
                 input.update(cx, |s, cx| s.set_value("", w, cx));
                 self.open_side("", w, cx);

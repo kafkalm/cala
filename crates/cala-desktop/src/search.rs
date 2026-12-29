@@ -48,14 +48,18 @@ pub(super) struct Search {
     remote: Vec<Value>,
     scroll: UniformListScrollHandle,
     list: ScrollHandle,
-    picker: Option<usize>,
-    options: ScrollHandle,
     request: Option<Instant>,
     next: Option<Pager>,
     pending: bool,
     posting: bool,
     error: String,
     key: String,
+}
+/// Go To and Forward use the same project list, key navigation and anchor.
+pub(super) struct ProjectPicker {
+    index: usize,
+    anchor: Bounds<Pixels>,
+    scroll: ScrollHandle,
 }
 fn rank(title: &str, term: &str, scoped: bool, snippet: bool) -> Option<u8> {
     let folded = title.to_lowercase();
@@ -76,7 +80,7 @@ impl Cala {
             state["matches"] = json!(s.hits.len());
             state["snippets"] = json!(s.remote.len());
             state["cursor"] = json!(s.current);
-            state["goto_menu"] = json!(s.picker.is_some());
+            state["goto_menu"] = json!(self.popup.project_picker.is_some());
             state["goto_error"] = json!(!s.error.is_empty());
             state["goto_scoped"] = json!(!s.project.is_empty());
             state["goto_active"] = json!(s.hits.get(s.current).map(|h| format!("{:?}", h.kind)))
@@ -450,7 +454,7 @@ impl Cala {
     }
 }
 
-fn marked(text: &str, re: Option<&regex::Regex>, c: Colors) -> StyledText {
+pub(super) fn marked(text: &str, re: Option<&regex::Regex>, c: Colors) -> StyledText {
     let style = HighlightStyle {
         color: Some(c.info),
         background_color: Some(c.info.opacity(0.14)),
@@ -462,7 +466,7 @@ fn marked(text: &str, re: Option<&regex::Regex>, c: Colors) -> StyledText {
         .map(|m| (m.range(), style));
     StyledText::new(text.to_owned()).with_highlights(ranges)
 }
-fn wrapped(key: &str, current: usize, len: usize) -> usize {
+pub(super) fn wrapped(key: &str, current: usize, len: usize) -> usize {
     if len == 0 {
         return 0;
     }
@@ -475,54 +479,78 @@ fn wrapped(key: &str, current: usize, len: usize) -> usize {
 }
 impl Cala {
     pub(super) fn back_search(&mut self, w: &mut Window, cx: &mut Cx) -> bool {
-        if self.panel != Some(Panel::Search) {
-            return false;
-        }
-        if self.goto.posting {
+        if self.panel == Some(Panel::Search) && self.goto.posting {
             return true;
         }
-        if self.goto.picker.take().is_some() {
-            self.query.update(cx, |s, cx| s.focus(w, cx));
+        if self.popup.project_picker.take().is_some() {
+            self.focus_project_query(w, cx);
             cx.notify();
             return true;
         }
         false
     }
-    fn open_scope(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.goto.posting {
+    fn focus_project_query(&self, w: &mut Window, cx: &mut Cx) {
+        self.popup
+            .forward
+            .as_ref()
+            .map_or(&self.query, |v| &v.search)
+            .update(cx, |s, cx| s.focus(w, cx));
+    }
+    fn scope_project(&self) -> &str {
+        self.popup
+            .forward
+            .as_ref()
+            .map_or(&self.goto.project, |v| &v.project)
+    }
+    pub(super) fn open_scope(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.goto.posting || self.busy {
             return;
         }
         let i = self.board.data["projects"]
             .items()
             .iter()
-            .position(|p| p.s("id") == self.goto.project)
+            .position(|p| p.s("id") == self.scope_project())
             .map_or(0, |i| i + 1);
-        self.goto.picker = Some(i);
-        self.goto.options = ScrollHandle::new();
-        self.goto.options.scroll_to_item(i);
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_item(i);
+        self.popup.project_picker = Some(ProjectPicker {
+            index: i,
+            scroll,
+            anchor: if self.panel == Some(Panel::Forward) {
+                self.popup.trigger
+            } else {
+                self.goto.scope.get()
+            },
+        });
+        self.completions.clear();
         self.panel_focus.focus(w, cx);
         cx.notify()
     }
     fn select_scope(&mut self, index: usize, w: &mut Window, cx: &mut Cx) {
-        self.goto.project = if index == 0 {
+        let project = if index == 0 {
             String::new()
         } else {
             self.board.data["projects"][index - 1].s("id").to_owned()
         };
-        self.query.update(cx, |s, cx| s.focus(w, cx));
-        self.query_changed(w, cx)
+        self.popup.project_picker = None;
+        self.focus_project_query(w, cx);
+        if let Some(d) = &mut self.popup.forward {
+            d.project = project;
+            self.filter_forwards(cx)
+        } else {
+            self.goto.project = project;
+            self.query_changed(w, cx)
+        }
     }
     pub(super) fn goto_key(&mut self, k: &Keystroke, w: &mut Window, cx: &mut Cx) -> bool {
-        if self.panel != Some(Panel::Search) || self.query.read(cx).is_composing() {
-            return false;
-        }
         let key = k.key.as_str();
-        if let Some(i) = self.goto.picker {
+        if let Some(menu) = &mut self.popup.project_picker {
+            let i = menu.index;
             match key {
                 "down" | "up" | "home" | "end" => {
                     let next = wrapped(key, i, self.board.data["projects"].items().len() + 1);
-                    self.goto.picker = Some(next);
-                    self.goto.options.scroll_to_item(next)
+                    menu.index = next;
+                    menu.scroll.scroll_to_item(next)
                 }
                 "enter" | "space" => self.select_scope(i, w, cx),
                 "escape" => {
@@ -531,6 +559,9 @@ impl Cala {
                 _ => return false,
             }
             return true;
+        }
+        if self.panel != Some(Panel::Search) || self.query.read(cx).is_composing() {
+            return false;
         }
         if key == "escape" {
             self.back(w, cx);
@@ -553,25 +584,26 @@ impl Cala {
         true
     }
     pub(super) fn goto_picker(&self, w: &Window, cx: &Cx) -> Option<Stateful<Div>> {
-        if self.panel != Some(Panel::Search) {
-            return None;
-        }
-        let i = self.goto.picker?;
+        let menu = self.popup.project_picker.as_ref()?;
+        let i = menu.index;
         let c = self.colors;
-        let b = self.goto.scope.get();
+        let b = menu.anchor;
         let items = self.board.data["projects"].items();
-        let mut list = popup(
-            "goto-projects",
-            (f32::from(b.size.width) + 28.).clamp(116., 296.),
-            c,
-        )
-        .max_w(px(296.))
-        .max_h((w.viewport_size().height - px(144.)).clamp(px(82.), px(388.)))
-        .overflow_y_scroll()
-        .track_scroll(&self.goto.options)
-        .p(px(4.))
-        .gap_0()
-        .rounded(px(10.));
+        let forward = self.panel == Some(Panel::Forward);
+        let width = (f32::from(b.size.width) + if forward { 0. } else { 28. }).clamp(116., 296.);
+        let offset = if forward {
+            point((b.size.width - px(width)) * 0.5, px(6.))
+        } else {
+            point(px(0.), px(5.))
+        };
+        let mut list = popup("goto-projects", width, c)
+            .max_w(px(296.))
+            .max_h((w.viewport_size().height - px(144.)).clamp(px(82.), px(388.)))
+            .overflow_y_scroll()
+            .track_scroll(&menu.scroll)
+            .p(px(4.))
+            .gap_0()
+            .rounded(px(10.));
         for j in 0..=items.len() {
             let (id, name) = if j == 0 {
                 ("", tr("allProjects"))
@@ -591,7 +623,7 @@ impl Cala {
                 .when(i == j, |v| v.bg(c.selected))
                 .hover(move |v| v.bg(c.selected))
                 .child(label(name, 12., c.text).flex_1())
-                .when(self.goto.project == id, |v| {
+                .when(self.scope_project() == id, |v| {
                     v.child(icon("check", 15., c.text))
                 }),
             )
@@ -606,7 +638,7 @@ impl Cala {
                     anchored()
                         .attach(b, Anchor::BottomLeft)
                         .anchor(Anchor::TopLeft)
-                        .offset(point(px(0.), px(5.)))
+                        .offset(offset)
                         .snap_to_window_with_margin(px(8.))
                         .child(list),
                 ),
@@ -783,7 +815,7 @@ impl Cala {
     pub(super) fn inline_web_visible(&self, ch: &session::Chat, w: &Window) -> bool {
         match self.panel {
             None => true,
-            Some(Panel::Search) if self.goto.picker.is_none() && self.split.is_none() => {
+            Some(Panel::Search) if self.popup.project_picker.is_none() && self.split.is_none() => {
                 let (left, width) = self.search_span(w);
                 w.viewport_size().width - px(self.session_width(ch.full, w)) >= left + width
             }

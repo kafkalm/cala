@@ -93,6 +93,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
     state["working_scrolled"] = json!(a.board_layout.scrolled(1));
     state["link_preview"] = json!(a.popup.link.as_ref().is_some_and(|t| t.visible));
     bot::state(a, &mut state, cx);
+    forward::state(a, &mut state, cx);
     if let Some(ch) = &a.chat {
         state["task_id"] = json!(ch.id);
         state["session_scroll"] = json!([
