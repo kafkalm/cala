@@ -73,6 +73,19 @@ impl Cala {
         self.assistant.schedules.scope.is_some()
     }
 
+    pub(crate) fn schedule_composing(&self, w: &Window, cx: &App) -> bool {
+        let composing = |input: &Entity<InputState>| {
+            input.focus_handle(cx).is_focused(w) && input.read(cx).is_composing()
+        };
+        self.assistant.find.query.as_ref().is_some_and(composing)
+            || self.assistant.schedules.editing.as_ref().is_some_and(|e| {
+                [&e.name, &e.time, &e.minutes, &e.cron, &e.at]
+                    .into_iter()
+                    .any(composing)
+                    || (e.prompt.focus_handle(cx).is_focused(w) && e.prompt.read(cx).is_composing())
+            })
+    }
+
     pub(crate) fn schedule_back(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.assistant.schedules.pending {
             return;
@@ -137,6 +150,13 @@ impl Cala {
             .border_color(c.seam)
             .bg(c.card)
             .overflow_hidden()
+            // GPUI's input Escape action unmarks the composition, then propagates
+            // to key-down. Preserve ownership for this event without blocking IME.
+            .capture_action(cx.listener(|a, _: &gpui_base::input::Escape, w, cx| {
+                if a.schedule_composing(w, cx) {
+                    w.prevent_default();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!self.assistant.error.is_empty(), |v| {
                 v.child(label(self.assistant.error.clone(), 13., c.red).p(px(12.)))

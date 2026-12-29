@@ -190,7 +190,9 @@ impl Render for Cala {
                 }
                 if a.schedule_open() {
                     if k.key == "escape" {
-                        a.schedule_back(w, cx);
+                        if !w.default_prevented() && !a.schedule_composing(w, cx) {
+                            a.schedule_back(w, cx);
+                        }
                         w.prevent_default();
                         cx.stop_propagation();
                     }

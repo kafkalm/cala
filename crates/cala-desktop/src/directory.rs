@@ -468,6 +468,7 @@ impl Cala {
                     cards::TaskLabel::Direct
                 },
                 r.has_children,
+                size.width,
                 row_leading(w, PREVIEW_LINE, index),
                 cx,
             );

@@ -4,12 +4,13 @@ const {withCore}=require('./core.cjs');
 const {native}=require('./native.cjs');
 const board=c=>c.api('workspace/spaces/personal/snapshot?cards=true');
 const entry='wait=720 wait=1880 click=612,204 wait=340 click=461,280 move=5,3 wait=785';
+const shortTitle='验证局域网设备配对';
+const arrow='click=305,233';
 const longTitle='验证局域网设备配对后连续重连，处理 Checkout/支付与离线设备的重复回调';
 async function extendTitle(c,extend=true){
-  const short='验证局域网设备配对';
-  const previous=extend?short:longTitle;
+  const previous=extend?shortTitle:longTitle;
   const topic=(await board(c)).topics.find(t=>t.title===previous);
-  await c.api('topics/'+topic.id,{previous,title:extend?longTitle:short,project_id:topic.project_id},'PATCH');
+  await c.api('topics/'+topic.id,{previous,title:extend?longTitle:shortTitle,project_id:topic.project_id},'PATCH');
 }
 async function slide(c){
   const state=await native(c,[
@@ -52,11 +53,11 @@ async function slide(c){
   console.log('PASS session open, close, reversal, interrupted close and reduced motion');
 }
 async function disclosure(c){
-  // Draw the first frame immediately, including on an occluded Mac window.
+  // Sample animation from the immediate chevron, independent of title click arbitration.
   const samples=await native(c,('wait=600 wait=1810 spot=expanded reduce-motion=false '+
-    'click=383,230 wait=0 wait=48 spot=closing click=380,228 wait=0 wait=402 spot=restored '+
-    'click=391,235 wait=0 wait=420 spot=folded click=386,232 wait=0 wait=53 spot=opening wait=454 spot=reopened '+
-    'reduce-motion=true click=382,234 wait=0 wait=25 spot=instantFold click=308,233 wait=0 wait=25 spot=instantExpand').split(' '));
+    `${arrow} wait=0 wait=48 spot=closing ${arrow} wait=0 wait=402 spot=restored `+
+    `${arrow} wait=0 wait=420 spot=folded ${arrow} wait=0 wait=53 spot=opening wait=454 spot=reopened `+
+    `reduce-motion=true ${arrow} wait=0 wait=25 spot=instantFold ${arrow} wait=0 wait=25 spot=instantExpand`).split(' '));
   const h=Object.fromEntries(Object.entries(samples).filter(([,v])=>v.boardFirst!=null).map(([k,v])=>[k,v.boardFirst]));
   console.log('Topic disclosure heights',h);
   assert(h.expanded>h.closing && h.closing>h.folded);
@@ -68,20 +69,75 @@ async function disclosure(c){
   console.log('PASS Topic collapse, reverse in flight and reduced motion');
 }
 async function heading(c){
-  const steps='wait=640 wait=1860 drag=321,233,456,233 wait=265 selected=验证局域网设备配对 heading-mark '+
-    'right=410,233 wait=430 expect=copy_menu:text,card_menu:false key=escape wait=320 '+
-    'click=420,232 wait=0 move=5,3 wait=540 expect=folded:1 heading-fold '+
-    'click=483,232 wait=0 wait=360 expect=folded:0 click=494,204 wait=0 wait=360 expect=folded:1 '+
-    'click=306,234 wait=0 wait=360 expect=folded:0 click=330,204 wait=0 move=5,3 wait=440 expect=folded:1 '+
-    'probe=extend button=Topic~·~'+longTitle.replaceAll(' ','~')+' wait=380 heading-long '+
-    'drag=321,233,381,233 move=5,3 wait=290 selected=验证局域 expect=folded:1 heading-partial '+
-    'click=420,232 wait=0 move=5,3 wait=440 expect=folded:0';
-  await native(c,steps.split(' '),async() => extendTitle(c));
-  console.log('PASS Topic selection, copy menu, heading toggles and long title');
+  const snapshot=await board(c);
+  const topic=snapshot.topics.find(t=>t.title===shortTitle);
+  const task=snapshot.tasks.find(t=>t.topic_id===topic.id);
+  const title='420,232';
+  const onBoard=folded=>`expect=session:false,folded:${folded},error:false`;
+  // capture's double= dispatches only the second down/up pair (click_count=2).
+  const fullscreen=(folded,late=false)=>[
+    `click=${title}`,late?'idle=340':'idle=75',onBoard(late?1-folded:folded),
+    `double=${title}`,`until=session:true,session_full:true,task_id:${task.id}`,
+    'wait=410',`expect=session_full:true,folded:${folded},error:false`,
+    'tap=返回看板','until=session:false','wait=420',onBoard(folded),'selected=',
+  ];
+  const steps=[
+    'wait=640','wait=1860',onBoard(0),
+    'drag=321,233,456,233','wait=380',`selected=${shortTitle}`,onBoard(0),'heading-mark',
+    'right=410,233','wait=430','expect=copy_menu:text,card_menu:false',
+    'key=escape','wait=350',onBoard(0),
+    ...fullscreen(0),
+    // Bound the 280 ms timer without forcing extra renders between observations.
+    `click=${title}`,'idle=200',onBoard(0),'idle=160',onBoard(1),'move=5,3','wait=360','heading-fold',
+    ...fullscreen(1),
+    // macOS may still report a double click after the single-click timer fired.
+    ...fullscreen(1,true),
+    arrow,'wait=35',onBoard(0),'wait=360',onBoard(0),
+    `native=ax:focus:Topic~·~${shortTitle}`,'key=enter','wait=35',onBoard(1),'wait=360',onBoard(1),
+    'key=space','wait=35',onBoard(0),'wait=360',onBoard(0),
+    'click=494,204','wait=360',onBoard(1),arrow,'wait=360',onBoard(0),
+    'click=330,204','move=5,3','wait=440',onBoard(1),
+    'right=334,226','until=card_menu:true','wait=280','key=end','key=up','key=enter','until=form:true','wait=340',
+    'click=712,425','key=cmd-a','text='+longTitle,'key=enter','until=form:false,error:false',
+    'button=Topic~·~'+longTitle.replaceAll(' ','~'),'move=5,3','wait=520','heading-long',
+    'drag=321,233,381,233','move=5,3','wait=380','selected=验证局域',onBoard(1),'heading-partial',
+    `click=${title}`,'idle=200',onBoard(1),'idle=160',onBoard(0),'move=5,3','wait=380',onBoard(0),
+  ];
+  await native(c,steps);
+  assert.equal((await board(c)).topics.find(t=>t.id===topic.id).title,longTitle);
+  console.log('PASS Topic selection and copy menu, delayed title toggle, fullscreen round trips, immediate arrow and keyboard');
+}
+async function counts(c){
+  const {parent}=await require('./related-test.cjs').branch(c);
+  await c.api('bot/schedules',{task:parent.id,name:'每日退款核对',prompt:'核对退款',rule:{every:60}});
+  if(!process.env.NATIVE_ONLY)await require('./electron.cjs').electron(c,async({page,open,shot,resize})=>{
+    await open();
+    const name=page.locator('.execution-topic-name').filter({hasText:'核对退款金额'});
+    await name.locator('.topic-clock').waitFor();
+    assert.equal(await name.locator('.card-task-progress').textContent(),'2/2');
+    await shot('heading-counts');
+    await page.locator('.project-name').filter({hasText:/^Checkout$/}).first().click();
+    await name.locator('.topic-clock').waitFor();
+    await shot('heading-project');
+    await resize(1100,840);
+    await shot('heading-compact');
+  });
+  if(process.env.REFERENCE_ONLY)return;
+  await native(c,[
+    'until=connected:true','wait=1850','move=5,3','heading-counts',
+    'tap=Checkout','until=scoped:true','move=5,3','wait=600','heading-project',
+    'resize=1100,840','wait=760','heading-compact',
+    'tap=定时任务|right','until=schedule_open:true,schedule_scope:'+parent.topic_id+',schedule_count:1,folded:0',
+    'tap=每日退款核对','tap=编辑任务','until=bot_edit:true','wait=360',
+    'marked=zhong','expect-mark=5','key=escape','wait=120','expect-mark=0','expect=bot_edit:true,schedule_open:true',
+    'key=escape','until=bot_edit:false,schedule_open:true','key=escape','wait=220','expect=schedule_open:true',
+    'key=escape','until=schedule_open:false','expect=folded:0,session:false,error:false',
+  ]);
+  console.log('PASS Topic schedule, completion count and IME Escape in a compact lane');
 }
 async function menu(c){
-  await native(c,("wait=800 wait=1700 click=612,204 move=5,3 wait=460 expect=card_menu:true card-menu click=449,317 move=5,3 wait=580 card-rename key=escape wait=400 right=403,228 wait=480 move=5,3 wait=200 card-context key=escape wait=400 click=1382,203 wait=510 move=5,3 wait=200 card-done-menu click=1301,354 move=5,3 until=receipts:1 wait=360 card-undo"+
-    " click=1384,275 wait=390 key=end key=enter until=receipts:2,error:false wait=360 probe=two"+
+  await native(c,("wait=800 wait=1700 click=612,204 move=5,3 wait=460 expect=card_menu:true card-menu key=end key=up key=enter move=5,3 until=form:true wait=450 card-rename key=escape wait=400 right=403,228 wait=480 move=5,3 wait=200 card-context key=escape wait=400 click=1382,203 wait=510 move=5,3 wait=200 card-done-menu key=end key=enter move=5,3 until=receipts:1 wait=360 card-undo"+
+    " right_button=Topic~·~核对退款金额 until=card_menu:true wait=300 key=end key=enter until=receipts:2,error:false wait=360 probe=two"+
     " tap=撤销~·~恢复工具标签页 until=receipts:1,error:false wait=360 card-undo-last probe=one"+
     " tap=撤销~·~核对退款金额 until=receipts:0,error:false probe=none").split(' '), async stage=>{
     const visible=(await board(c)).topics.filter(t=>t.status!=='archived').length;
@@ -199,7 +255,7 @@ async function titleTip(c){
 }
 module.exports={directorySeed,extendTitle,longTitle,titleSeed,sessionTitle};
 if(require.main===module)(async()=>{
- for(const [name,test] of Object.entries({heading,titleTip,disclosure,slide,menu,rename,background,sources,paging,changes,drag,command,directory})){
+ for(const [name,test] of Object.entries({heading,counts,titleTip,disclosure,slide,menu,rename,background,sources,paging,changes,drag,command,directory})){
    if(process.argv.length>2&&!process.argv.includes(name))continue;
    await withCore(test);
  }

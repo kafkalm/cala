@@ -60,6 +60,7 @@ async function editor(c, bound) {
     'tap=删除 until=bot_remove:true tap=取消 until=bot_remove:false probe=cancelled',
     'tap=删除 until=bot_remove:true tap=确认删除 until=bot_writing:false,schedule_count:0', shot + 'removed',
   ];
+  if (bound) steps.push('key=escape until=schedule_open:false expect=session:true,task_id:' + task.id);
   await native(c, steps.join(' ').trim().split(/\s+/), async stage => {
     probes.push(stage);
     const rows = await list();

@@ -121,7 +121,7 @@ async function reference(c) {
     await open();
     await page.locator('.project-name').filter({hasText: /^Checkout$/}).first().click();
     const card = page.getByRole('article').filter({has: page.locator('.execution-title', {hasText: title})});
-    await card.getByRole('button', {name: '全屏打开', exact: true}).click();
+    await card.locator('.execution-title > strong').dblclick();
     const row = page.locator(`[data-rail-task="${parent.id}"]`);
     await row.click();
     await row.click({button: 'right'});

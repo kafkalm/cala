@@ -15,7 +15,7 @@ const tests={
   'native-agents':'',
   board:'',
   surfaces:'empty sidebar home settings device form tools focus',
-  topic:'heading titleTip disclosure slide background menu rename sources paging changes drag command directory',
+  topic:'heading counts titleTip disclosure slide background menu rename sources paging changes drag command directory',
   messaging:'queue steer prediction recall streaming receipt steerReceipt attachmentReceipt',
   configuration:'change wide keys retry tiers extended reviewer context',
   requests:'question approval approvalKey expired secret',

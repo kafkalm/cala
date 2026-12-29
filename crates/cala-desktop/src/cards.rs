@@ -3,6 +3,7 @@ use gpui_base::Scrollbar;
 use gpui_base::{Easing, Transition, TransitionState, animation::cubic_bezier};
 use gpui_component::scroll::ScrollbarAxis;
 use std::{cell::Cell, rc::Rc};
+mod heading;
 mod preview;
 mod roster;
 use preview::{Attention, Preview};
@@ -17,6 +18,7 @@ struct Disclosure {
     arrow: TransitionState<f32>,
     measured: Cell<Pixels>,
     unread: TransitionState<f32>,
+    title_click: Cell<Option<(bool, gpui::Task<()>)>>,
 }
 impl Disclosure {
     fn sample(&self, collapsed: bool, w: &mut Window, cx: &mut App) -> (f32, f32, f32) {
@@ -121,9 +123,18 @@ fn config_model_effort(cfg: &Value) -> String {
     }
 }
 
-fn agent_chip(t: &Value, c: Colors, max_width: f32) -> Div {
+// The lane includes the 10 px inset at either edge of the card.
+fn compact_lane(width: f32) -> bool {
+    width - 20. <= 280.
+}
+
+fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool) -> Div {
     let cfg = config(t);
     let agent = first(cfg.s("agent"), t["session"].s("agent"));
+    let mark = icon(agent_icon(agent), 14., c.sub);
+    if icon_only {
+        return row().flex_none().child(mark);
+    }
     let effort = effort_label(cfg);
     let model = match cfg.s("model") {
         "" | "default" => agent_name(agent),
@@ -133,7 +144,7 @@ fn agent_chip(t: &Value, c: Colors, max_width: f32) -> Div {
         .gap(px(4.))
         .min_w_0()
         .max_w(relative(max_width))
-        .child(icon(agent_icon(agent), 14., c.sub))
+        .child(mark)
         .child(label(model.to_owned(), 11., c.sub).min_w_0())
         .when(!effort.is_empty(), |v| {
             v.child(label(effort, 11., c.muted).flex_none())
@@ -198,8 +209,6 @@ impl Cala {
     ) -> Stateful<Div> {
         let c = self.colors;
         let id = topic.s("id");
-        let pid = topic.s("project_id");
-        let project = self.board.project(pid);
         let all = self.prefs.project.is_empty();
         let (tasks, show_progress) = self.board.card_tasks(topic);
         let collapsed = self.collapsed.contains(id);
@@ -223,63 +232,15 @@ impl Cala {
                 cx,
             )
             .value;
-        let btn_full = id.to_string();
-        let btn_add = id.to_string();
-        let btn_menu = id.to_string();
-        let context = id.to_string();
-        let key = id.to_string();
+        let context = id.to_owned();
+        let key = id.to_owned();
+        let title_id = id.to_owned();
+        let folding = motion.clone();
+        let clicking = motion.clone();
         let schedules = tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
-        let controls = row()
-            .flex_none()
-            .gap(px(2.))
-            .when(show_progress, |x| {
-                let done = tasks.iter().filter(|t| status(t) == "completed").count();
-                let progress = format!("{done}/{}", tasks.len());
-                let hint = format!("{progress} {}", tr("progressDone"));
-                x.child(
-                    row()
-                        .id("progress")
-                        .gap(px(2.))
-                        .mr(px(2.))
-                        .role(gpui::Role::Label)
-                        .aria_label(hint.clone())
-                        .tooltip(move |w, cx| {
-                            gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
-                        })
-                        .child(icon("list-checks", 14., c.sub))
-                        .child(label(format!(" {progress}"), 12., c.sub)),
-                )
-            })
-            .child(
-                tool_sized(
-                    "topic-fullscreen",
-                    "maximize-2",
-                    14.,
-                    c,
-                    cx,
-                    move |a, w, cx| a.open_topic_fullscreen(&btn_full, w, cx),
-                )
-                .tool_label(tr("openTopicFullscreen")),
-            )
-            .child(
-                tool("add-task", "plus", c, cx, move |a, w, cx| {
-                    a.add_task(&btn_add, w, cx)
-                })
-                .tool_label(tr("addTask")),
-            )
-            .child(
-                trigger("menu", cx, move |a, w, cx| {
-                    a.show(Panel::Topic(btn_menu.clone()), w, cx)
-                })
-                .role(gpui::Role::Button)
-                .aria_label(tr("topicActions"))
-                .size(px(28.))
-                .justify_center()
-                .rounded(px(7.))
-                .hover(move |s| s.bg(c.selected))
-                .child(icon("ellipsis", 16., c.sub)),
-            );
-        let mut head = col()
+        let compact = !all && compact_lane(width);
+        let head = col()
+            .relative()
             .id("fold")
             .track_focus(&heading)
             .key_button(c.focus())
@@ -293,24 +254,22 @@ impl Cala {
                 {
                     return;
                 }
-                let closing = !a.collapsed.remove(&key);
-                if closing {
-                    a.collapsed.insert(key.clone());
-                }
-                a.remeasure(&key);
-                cx.notify();
+                folding.title_click.take();
+                a.set_topic_folded(&key, !a.collapsed.contains(&key), cx);
             }))
-            .gap(px(6.))
-            .pt(px(if all { 9. } else { 8. }))
-            .pb(px(
-                if all { 8. } else { 4. } + if shared { 2. * (1. - fraction) } else { 0. }
-            ))
-            .px(px(8.));
-        let mut title_row =
+            .pt(px(12.))
+            .pb(px(8. + if shared { 2. * (1. - fraction) } else { 0. }))
+            .px(px(if compact { 8. } else { 16. }))
+            .when(all, |v| {
+                v.child(heading::project(
+                    self.board.project(topic.s("project_id")),
+                    c,
+                ))
+            });
+        let title_text =
             row()
-                .pl(px(8.))
-                .when(all, |v| v.pr(px(8.)))
-                .gap(px(8.))
+                .flex_1()
+                .gap(px(if compact { 4. } else { 8. }))
                 .min_h(px(20.))
                 .child(icon("chevron-down", 14., c.sub).with_transformation(
                     Transformation::rotate(radians((turn - 1.) * std::f32::consts::FRAC_PI_2)),
@@ -318,6 +277,9 @@ impl Cala {
                 .child(
                     selectable_label("heading-title", title(topic).to_owned(), 15., c.text)
                         .min_w_0()
+                        .on_click(cx.listener(move |a, event: &ClickEvent, w, cx| {
+                            a.click_topic_title(&title_id, &clicking, event, w, cx);
+                        }))
                         .font_weight(FontWeight::SEMIBOLD)
                         .when(
                             cfg!(target_os = "macos") && contains_han(title(topic)),
@@ -331,10 +293,11 @@ impl Cala {
                             }
                         }),
                 )
-                .when(done || collapsed || highlight > 0., |v| {
+                .when(beacon || highlight > 0., |v| {
                     v.child(
                         div()
                             .id("unread")
+                            .ml(px(2.))
                             .when(beacon, |v| {
                                 v.role(gpui::Role::Label).aria_label(tr("unread"))
                             })
@@ -350,55 +313,27 @@ impl Cala {
                             )]),
                     )
                 });
-        if all {
-            if schedules > 0 {
-                title_row = title_row
-                    .child(spacer())
-                    .child(self.schedule_button(id, true, schedules, cx));
-            }
-            head = head.child(
-                row()
-                    .h(px(28.))
-                    .child(
-                        row()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .gap(px(8.))
-                            .h(px(24.))
-                            .px(px(8.))
-                            .rounded(px(6.))
-                            .bg(c.selected.opacity(0.7))
-                            .child(
-                                row()
-                                    .w(px(14.))
-                                    .flex_none()
-                                    .justify_center()
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .child(first(project.s("icon"), "📁").to_owned()),
-                                    ),
-                            )
-                            .child(
-                                label(project.s("name").to_owned(), 12., c.sub)
-                                    .font_weight(FontWeight::MEDIUM),
-                            ),
-                    )
-                    .child(spacer())
-                    .child(controls),
-            )
-        } else if schedules > 0 {
-            head = head.child(
-                row()
-                    .child(self.schedule_button(id, true, schedules, cx))
-                    .child(spacer())
-                    .child(controls),
-            );
-        } else {
-            title_row = title_row.child(spacer()).child(controls)
-        }
+        let title_row = row()
+            .gap(px(if compact { 6. } else { 8. }))
+            .when(!all, |v| v.pr(px(if compact { 50. } else { 58. })))
+            .child(title_text)
+            .when(schedules > 0, |v| {
+                v.child(
+                    self.schedule_button(id, true, schedules, cx)
+                        .flex_none()
+                        .h(px(28.))
+                        .my(px(-4.))
+                        .when(compact, |v| v.px(px(2.)))
+                        .when(!compact, |v| v.mx(px(-2.)))
+                        .when(all && !show_progress, |v| v.mr(px(-6.))),
+                )
+            })
+            .when(show_progress, |v| {
+                v.child(heading::progress(&tasks, compact, c))
+            })
+            .when(!all && (show_progress || schedules > 0), |v| {
+                v.child(div().flex_none().w(px(1.)).h(px(14.)).bg(c.seam))
+            });
         let card = col()
             .id(id.to_owned())
             .w_full()
@@ -472,7 +407,10 @@ impl Cala {
                     a.show(Panel::Topic(context.clone()), w, cx)
                 }),
             )
-            .child(head.child(title_row));
+            .child(
+                head.child(title_row)
+                    .child(self.topic_buttons(id, compact, cx)),
+            );
         if collapsed && fraction == 0. {
             return card;
         }
@@ -526,6 +464,7 @@ impl Cala {
         t: &Value,
         display: TaskLabel,
         team: bool,
+        width: f32,
         preview_line: Pixels,
         cx: &Cx,
     ) -> Stateful<Div> {
@@ -632,7 +571,9 @@ impl Cala {
                 )
             })
             .child(spacer())
-            .when(show_agent, |v| v.child(agent_chip(t, c, 0.46)));
+            .when(show_agent, |v| {
+                v.child(agent_chip(t, c, 0.46, named && compact_lane(width)))
+            });
         let running = status(t) == "running" && !c.dark;
         self.task_context(
             card.aria_label(row_label)
@@ -915,7 +856,11 @@ impl Cala {
                         .flex_1(),
                     )
                     .when(forked, |v| {
-                        v.child(agent_chip(t, c, 0.4).flex_none().opacity(detail_opacity))
+                        v.child(
+                            agent_chip(t, c, 0.4, compact_lane(width))
+                                .flex_none()
+                                .opacity(detail_opacity),
+                        )
                     });
                 if history || t.s("race_state") == "inactive" {
                     title = title.child(icon("chevron-right", 14., c.sub).opacity(detail_opacity));
@@ -1025,6 +970,7 @@ impl Cala {
                         child,
                         TaskLabel::Title,
                         false,
+                        width,
                         px(17.4),
                         cx,
                     )));
@@ -1107,6 +1053,7 @@ impl Cala {
                     round.groups[i].root,
                     TaskLabel::Adopted,
                     false,
+                    width,
                     px(17.4),
                     cx,
                 )
