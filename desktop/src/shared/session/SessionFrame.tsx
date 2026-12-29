@@ -436,14 +436,13 @@ export function useSession(
         setPicture({ src: value.src, name: value.name, trigger });
         return;
       }
-      resizeSession(() => {
-        if (!current()) return;
-        auto?.opened();
-        setRestoredPanel(!!auto);
-        setArtifact({ ...value });
-        setExpanded(true);
-        setToolsOpen(true);
-      });
+      // File previews update the tool tabs without transitioning the entire session.
+      if ((!expanded || !toolsOpen) && scroller.current) beforeLayout?.(scroller.current, stick.current);
+      auto?.opened();
+      setRestoredPanel(!!auto);
+      setArtifact({ ...value });
+      setExpanded(true);
+      setToolsOpen(true);
     } catch (e) {
       if (!current()) return;
       const message = workspaceError(e);
@@ -451,7 +450,7 @@ export function useSession(
       if (!value.path || !missingFile(message)) onError(message);
       auto?.skipped();
     }
-  }, [resolveFile, resizeSession]);
+  }, [resolveFile, expanded, toolsOpen, beforeLayout]);
   const openFromChat = useCallback(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],

@@ -11,7 +11,6 @@
   display:contents;
 }
 .topic-fullscreen-shell[data-fullscreen=true] {
-  --topic-rail-width:216px;
   display:flex;
   flex:1;
   min-width:0;
@@ -62,6 +61,7 @@
 
 .topic-fullscreen-main {
   position:relative;
+  isolation:isolate;
   flex:1;
   min-width:0;
   min-height:0;
@@ -663,6 +663,11 @@ button.topic-rail-git:is(:hover,:focus-visible) {
   display:inline-flex;
   align-items:center;
   gap:5px;
+}
+
+.topic-fullscreen-shell:has(.topic-rail-foot-device) .files-checkout-device,
+.topic-fullscreen-shell:has(.topic-rail-foot-device) .files-checkout:has(> .files-checkout-device:only-child) {
+  display:none;
 }
 
 .topic-rail-footer {

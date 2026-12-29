@@ -32,7 +32,7 @@ import { TokenStatistics } from '../monitor/TokenStatistics';
 import { CalaBot, BotTrigger } from '../bot/CalaBot';
 
 const boardScroll = { selector: '.stage-cards,.stage-grid', fallback: '.board-overflow-trigger' };
-const RAIL_DEFAULT = 216;
+const RAIL_DEFAULT = 240;
 const RAIL_MIN = 188;
 const RAIL_MAX = 300;
 const RAIL_KEY = 'cala.topicRailWidth';

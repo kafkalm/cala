@@ -298,7 +298,7 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
     const tab={id,name:value.name,artifact:value,status:hasDraft(keyFor(id))?'pending' as const:undefined};
     setTabs(list=>list.some(item=>item.id===id)?list.map(item=>item.id===id?{...item,...tab}:item):[...list,tab]);setActive(id);
   }
-  useEffect(()=>{if(artifact)openArtifact(artifact)},[artifact]);
+  React.useLayoutEffect(()=>{if(artifact)openArtifact(artifact)},[artifact]);
   const currentTabs=useRef({tabs,active});
   currentTabs.current={tabs,active};
   async function close(id:string){
@@ -478,7 +478,7 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
           open={path=>{setError('');contentProps.open({kind:'diff',name:(path.split('/').pop()||path)+' · Diff',path},setError)}}/>}
       </div>
       <div className="files-checkout">
-        {fileRoot?.device && <span title={fileRoot.device}><Server size={13}/><bdi>{fileRoot.device}</bdi></span>}
+        {fileRoot?.device && <span className="files-checkout-device" title={fileRoot.device}><Server size={13}/><bdi>{fileRoot.device}</bdi></span>}
         {fileRoot?.branch && <span title={fileRoot.branch}><GitBranch size={13}/><bdi>{fileRoot.branch}</bdi></span>}
       </div>
     </div>
