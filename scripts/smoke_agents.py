@@ -521,6 +521,17 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 assert session['output_rate']['output_tokens']==21 and session['output_rate']['basis']=='observed_active_turn', agent
                 assert session['output_tokens_per_second']>0
             assert session['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
+            path='/v1/tasks/'+context_task
+            commands=request(path+'/skills').get('commands',[])
+            if agent=='agy':
+                assert commands[-1]=={'name':'plan','description':'Plan first','hint':'<task>'}
+                request(path+'/reply',{'prompt':'/plan check cache'})
+                wait(context_task)
+                assert request(path+'/skills')['commands']==[]
+            elif agent=='claude':
+                assert [c['name'] for c in commands]==['review','plugin:check']
+            else:
+                assert not commands
 
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
@@ -876,6 +887,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert request(reply,{'prompt':'/clear','expected_idle':True})['status']=='cleared'
             cleared=wait(tid)['session']
             assert cleared['id']==session['id'] and not cleared['native_session_id'] and not cleared['context_usage'],agent
+            assert not request('/v1/tasks/'+tid+'/skills').get('commands')
             request(reply,{'prompt':'hello','expected_idle':True})
             assert wait(tid)['session']['native_session_id'],agent
             with sqlite3.connect(data/'cala.sqlite') as c:

@@ -187,7 +187,9 @@ for line in sys.stdin:
             continue
         reply(req,{'sessionId':session,'configOptions':agy_config() if agy else acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
-            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})
+            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[
+                {'name':'compact','description':'Compact context'},
+                {'name':'plan','description':'Plan first','input':{'hint':'<task>'}}]}}})
     elif method=='session/set_config_option' and agy:
         assert req['params']['configId']=='mode' and req['params']['sessionId']==session
         agy_mode=req['params']['value']
@@ -272,7 +274,14 @@ for line in sys.stdin:
             finish(text='Desktop verified')
             continue
         if prompt=='context sample':
+            if claude:
+                send({'type':'system','subtype':'init','session_id':session,'slash_commands':['review','plugin:check']})
+                send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','slash_commands':['child-only']})
             finish(context=True)
+            continue
+        if agy and prompt=='/plan check cache':
+            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[]}}})
+            finish()
             continue
         if guide.startswith('Answer only the side question'):
             assert not server and model=='fixture-lead'

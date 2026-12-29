@@ -625,6 +625,15 @@ export function useSession(
   const inactive = task.race_state === 'inactive';
   const running = task && ['running', 'waiting_for_approval', 'needs_input'].includes(task.status);
   const activeAgent = task.session.agent;
+  const commandRevision = useMemo(() => {
+    const thread = task.session.native_session_id;
+    if (!thread || activeAgent === 'codex') return;
+    const update = events.findLast(({payload}) => payload?.params?.threadId === thread && (
+      payload.params.event?.params?.update?.sessionUpdate === 'available_commands_update' ||
+      payload.params.event?.slash_commands
+    ));
+    return thread + ':' + (update?.id ?? 0);
+  }, [events, activeAgent, task.session.native_session_id]);
   const [panelOperation, setPanelOperation] = useState<string>();
   const last = !hasLater && !running ? events.findLast(e =>
     e.kind === 'session.compact' || e.kind === 'session.compact.turn' || e.kind === 'turn.started') : undefined;
@@ -1580,6 +1589,7 @@ export function useSession(
                 if (!busy) pasteImages(event, attach);
               }}
               turn={predictionTurn}
+              commandRevision={commandRevision}
             />
             <div className="session-compose-actions">
               <button

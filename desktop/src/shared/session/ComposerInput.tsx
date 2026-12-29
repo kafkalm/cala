@@ -6,11 +6,12 @@ import {Popover} from '@base-ui/react/popover';
 import {ArrowRightToLine,CornerDownLeft,Eraser,FileText,Folder,GitBranch,LoaderCircle,Sparkles} from 'lucide-react';
 import {uiText} from '../../i18n';
 import {frontmatter} from './frontmatter';
-import {commandChoice,continuation,insertChoice,skillChoices,tokenAt,type Choice} from './completion';
+import {commandChoice,continuation,insertChoice,skillChoices,tokenAt,type Choice,type NativeCommand} from './completion';
 
 type ProjectContext={optional?:boolean;id:string;hostId:string;providerId?:string};
 type Props={
   composer:React.RefObject<HTMLTextAreaElement|null>;api:WorkspaceApi;agent:string;
+  commandRevision?:string;
   recall?:()=>Promise<string|undefined>;draft:string;setDraft:(value:string)=>void;rows?:number;tabHint?:string;multiline?:boolean;
   disabled:boolean;label:string;placeholder?:string;paste:React.ClipboardEventHandler<HTMLTextAreaElement>;
 }&(
@@ -20,7 +21,7 @@ type Props={
 type Files={entries:{path:string;directory:boolean}[];cursor?:string};
 
 async function readSkills(api:WorkspaceApi,id:string,agent:string,project?:ProjectContext){
-  const {headers}=await api<{headers:string[]}>(project?'projectSkills':'sessionSkills',project
+  const {headers,commands}=await api<{headers:string[];commands?:NativeCommand[]}>(project?'projectSkills':'sessionSkills',project
     ?{id,hostId:project.hostId,agent,...(project.providerId?{provider_id:project.providerId}:{})}
     :{id});
   const found=new Map<string,{name:string;detail:string}>();
@@ -30,10 +31,10 @@ async function readSkills(api:WorkspaceApi,id:string,agent:string,project?:Proje
     if(!name||found.has(name))continue;
     found.set(name,{name,detail:fields?.find(field=>field.key==='description')?.value.replace(/\s+/g,' ')||''});
   }
-  return [...found.values()];
+  return {skills:[...found.values()],commands};
 }
 
-function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typeof tokenAt>,project?:ProjectContext){
+function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typeof tokenAt>,project?:ProjectContext,commandRevision?:string){
   const call=useRef(api);call.current=api;
   const [reload,retry]=React.useReducer(n=>n+1,0);
   const [error,setError]=useState(false);
@@ -42,7 +43,7 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
   useLayoutEffect(()=>{
     loadedAt.current=0;
     setSkills(undefined);
-  },[id,agent,project?.hostId,project?.providerId]);
+  },[id,agent,project?.hostId,project?.providerId,commandRevision]);
   const [files,setFiles]=useState<Choice[]>();
   const query=token?.query||'';
   const file=token?.mark==='@';
@@ -83,12 +84,14 @@ function useChoices(api:WorkspaceApi,id:string,agent:string,token:ReturnType<typ
       finally{if(cursor)void request(filesOp,{...target,cursor,cancel:true}).catch(()=>{})}
     },q?120:0);
     return ()=>{stale=true;clearTimeout(timer)};
-  },[id,agent,project?.hostId,project?.providerId,lookup,reload]);
-  const choices=useMemo(()=>file?files:skills&&token?skillChoices(skills,query,agent):undefined,[files,skills,query,agent,!!token,file]);
+  },[id,agent,project?.hostId,project?.providerId,lookup,reload,commandRevision]);
+  const slash=token?.mark==='/'&&token.start===0;
+  const choices=useMemo(()=>file?files:skills&&token?
+    skillChoices(skills.skills,query,agent,slash?skills.commands:undefined):undefined,[files,skills,query,agent,!!token,file,slash]);
   return {choices,error,retry};
 }
 
-export function ComposerInput({composer,recall,api,taskId,project,agent,turn,draft,setDraft,send,openSide,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
+export function ComposerInput({composer,recall,api,taskId,project,agent,turn,commandRevision,draft,setDraft,send,openSide,multiline,rows=2,tabHint="Tab",disabled,label,placeholder,paste}:Props){
   const id=useId(),list=useRef<HTMLDivElement>(null);
   const [caret,setCaret]=useState(-1),[dismissed,dismiss]=useState(false),[composing,compose]=useState(false);
   const compositionEnd=useRef(-Infinity),nextCaret=useRef<number|null>(null);
@@ -112,7 +115,7 @@ export function ComposerInput({composer,recall,api,taskId,project,agent,turn,dra
     if(ghost&&!draft&&!multiline&&field?.closest('.session-page')===document.activeElement)
       field.focus({preventScroll:true});
   },[ghost,draft,multiline,composer]);
-  const lookup=useChoices(api,project?project.id:taskId,agent,token,project);
+  const lookup=useChoices(api,project?project.id:taskId,agent,token,project,commandRevision);
   const side=openSide&&commandChoice(token,'side',uiText('sideChat'));
   const context=send&&token?.end===draft.length?token:undefined;
   const clear=commandChoice(context,'clear',uiText('clearContext'));

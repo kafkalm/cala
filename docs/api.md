@@ -290,6 +290,8 @@ Tasks waiting for approval or ordinary blocking user input keep the same pending
 
 The shared composer asks the task executor for `GET /v1/tasks/{id}/skills` on `$` or `/`. The `headers` array contains the YAML blocks of local SKILL.md files in project and user skill directories, in that order. The client uses its existing Markdown metadata parser, filters locally, and keeps the list for 30 seconds. `@` reuses the task file listing and name search. Choosing a suggestion inserts a text reference in the draft.
 
+For an existing native session, the response may also contain `commands` with `name`, nullable `description` and nullable `hint`. The latest ACP `available_commands_update` or Claude root `system/init.slash_commands` replaces the previous list. A leading `/` shows these alongside local skills. Cala handles `/side`, standalone `/clear` and standalone `/compact` first. Other commands go to the Agent as ordinary input, including their arguments.
+
 Before creating a Topic, the same triggers use the selected executor’s `GET /v1/projects/{id}/skills?agent=…&provider_id=…` and `GET /v1/projects/{id}/files`. The project directory supplies the root until a task worktree exists. No conversation or prediction is created for this draft.
 
 For a visible completed Codex session, `POST /v1/tasks/{id}/session/prediction` takes only `{"turn":"…"}`. The executor shares a single `thread/sample` response for the latest completed live turn. Returns `{"text":"…"}` or `{"text":null}` when unavailable. This can consume model quota. The request uses the existing conversation and a fixed prediction prompt. Draft matching happens on the client. Accepting a suggestion does not submit a turn.
