@@ -38,9 +38,10 @@ impl ModelCatalogs {
                 Some(name) => row["id"] == name,
                 None => row["is_default"] == true,
             })?;
-            let limit = row["context_window"]
-                .as_u64()?
-                .min(row["max_input_tokens"].as_u64().unwrap_or(u64::MAX));
+            let limit = ["context_window", "max_input_tokens"]
+                .iter()
+                .filter_map(|key| row[*key].as_u64())
+                .min()?;
             usize::try_from(limit).ok().filter(|n| *n > 0)
         };
         if !crate::model_providers::native(id) {

@@ -60,7 +60,7 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.end_headers()
-        self.wfile.write(b'{"data":[],"object":"list","models":[]}')
+        self.wfile.write(json.dumps(dict(data=getattr(self.server, 'catalog', []), object='list', models=[])).encode())
 
     def event(self, event=None, **payload):
         header = ''
@@ -117,8 +117,13 @@ class Model(http.server.BaseHTTPRequestHandler):
                 item = dict(id='msg_' + rid, type='message', role='assistant', content=[dict(type='output_text', text=text)])
             for kind in ('added', 'done'):
                 self.event('response.output_item.' + kind, output_index=0, item=item)
+            total = 520
+            if body.get('model') == 'window-fixture':
+                last = body['input'][-1]
+                if last.get('role') == 'user' and last['content'][0].get('text') == 'Measure context':
+                    total = self.server.used
             self.event('response.completed', response=dict(id=rid, status='completed', output=[item],
-                       usage=dict(input_tokens=500, output_tokens=20, total_tokens=520)))
+                       usage=dict(input_tokens=total-20, output_tokens=20, total_tokens=total)))
         elif '/messages' in self.path:
             self.event('message_start', message=dict(type='message', id='msg_' + rid, role='assistant', content=[],
                        model=body['model'], stop_reason=None, usage=dict(input_tokens=500, output_tokens=1)))
@@ -200,6 +205,37 @@ requires_openai_auth=false
         save('.gemini/antigravity-cli/settings.json', dict(modelProvider='gemini'))
         env.update(GEMINI_API_KEY='local-only', GOOGLE_GEMINI_BASE_URL=url)
     return env
+
+
+def codex_window(api, topic, model):
+    # Exercise the installed app-server's effective window and automatic compact boundary.
+    model.catalog = [dict(id='window-fixture', context_window=1050000, max_input_tokens=922000)]
+    provider = api('providers', dict(kind='api', source='custom', protocol='openai-responses',
+                   base_url=f'http://127.0.0.1:{model.server_port}/v1', api_key='local-only'))
+    for used, compact in [(829799, False), (829800, True)]:
+        model.used = used
+        task = api('tasks', dict(topic_id=topic, title='Window', prompt='Measure context', agent='codex',
+                   provider_id=provider['id'], model='window-fixture'))
+        route = 'tasks/' + task['id']
+        for action, body in [('/run', {}), ('/reply', dict(prompt='Continue'))]:
+            api(route + action, body)
+            deadline = time.monotonic() + 45
+            while time.monotonic() < deadline:
+                result = api(route)
+                if result['status'] != 'running':
+                    break
+                time.sleep(.05)
+            assert result['status'] == 'completed', result['status']
+            if action == '/run':
+                usage = result['session']['context_usage']
+                assert (usage['used_tokens'], usage['limit_tokens']) == (used, 922000), usage
+        events = api('events?task_id=' + task['id'] + '&tail=true')['events']
+        frames = [e['payload'] for e in events if e['kind'] == 'agent.frame']
+        compacted = any(f['method'] == 'thread/compacted' or
+                        (f['method'] == 'item/completed' and f['params']['item']['type'] == 'contextCompaction')
+                        for f in frames)
+        assert compacted == compact, (used, compacted)
+    print('PASS codex · API input budget and automatic compaction', flush=True)
 
 
 def exercise(agent, home, model):
@@ -357,6 +393,9 @@ def exercise(agent, home, model):
             assert any('Cala Skill (bot)' in r and 'call_cli_'+color in r and cli_field in r for r in model.requests), agent
             assert any(action_id in r and 'applied' in r and color in r for r in model.requests), agent
         print(f'PASS {agent} · injected Skill and CLI, tool discovery, receipt, resume on another window', flush=True)
+        if agent == 'codex':
+            model.color = None
+            codex_window(api, topic['id'], model)
     finally:
         core.terminate()
         core.wait(timeout=10)

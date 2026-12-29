@@ -161,21 +161,25 @@ pub(super) fn entry(row: &Value, id: &str, agent: AgentKind, wire: Wire) -> Opti
         "name": row["name"].as_str().or(row["display_name"].as_str()).unwrap_or(id),
         "reasoning_efforts": levels,
     });
-    if let Some(window) = ["context_length", "context_window", "max_input_tokens"]
+    if let Some(window) = ["context_length", "context_window"]
         .iter()
         .find_map(|key| row[*key].as_i64().filter(|n| *n > 0))
     {
         entry["context_window"] = window.into();
-        if let Some(input) = row["max_input_tokens"]
-            .as_i64()
-            .filter(|n| *n > 0 && *n < window)
-        {
-            entry["max_input_tokens"] = input.into();
-        }
+    }
+    // An input-only budget is already usable, so keep it separate from total context.
+    if let Some(input) = row["max_input_tokens"].as_i64().filter(|n| *n > 0) {
+        entry["max_input_tokens"] = input.into();
     }
     if agent == AgentKind::Codex {
         if let Some(limit) = row["auto_compact_token_limit"].as_i64().filter(|n| *n > 0) {
             entry["auto_compact_token_limit"] = limit.into();
+        }
+        if let Some(percent) = row["effective_context_window_percent"]
+            .as_u64()
+            .filter(|p| (1..=100).contains(p))
+        {
+            entry["effective_context_window_percent"] = percent.into();
         }
         if let Some(search) = row["supports_search_tool"].as_bool() {
             entry["supports_search_tool"] = search.into();
@@ -199,6 +203,25 @@ pub(super) fn entry(row: &Value, id: &str, agent: AgentKind, wire: Wire) -> Opti
 mod tests {
     use super::*;
     use crate::agents::AgentKind::{Claude, Codex};
+
+    #[test]
+    fn codex_keeps_total_input_and_compaction_independent() {
+        let metadata = json!({"context_window":1050000,"max_input_tokens":922000,
+            "auto_compact_token_limit":800000,"effective_context_window_percent":95});
+        let model = entry(&metadata, "alias", Codex, Wire::Responses).unwrap();
+        for (key, value) in metadata.as_object().unwrap() {
+            assert_eq!(&model[key], value);
+        }
+        let input = entry(
+            &json!({"max_input_tokens":128000}),
+            "alias",
+            Codex,
+            Wire::Responses,
+        )
+        .unwrap();
+        assert!(input.get("context_window").is_none());
+        assert_eq!(input["max_input_tokens"], 128000);
+    }
 
     #[test]
     fn missing_metadata_keeps_gateway_aliases_but_filters_non_agent_models() {
