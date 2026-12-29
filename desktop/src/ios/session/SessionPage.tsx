@@ -33,7 +33,6 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
   const readingAnchor = useRef(initialPosition);
   const [topicSheetOpen, setTopicSheetOpen] = useState(false);
   const topicTrigger = useRef<HTMLButtonElement>(null);
-  const hasMultipleSessions = Boolean(props.related && props.related.tasks.length > 1);
   const interaction = mobileInteraction(props);
   const session = useSession(props, {
     ...interaction,
@@ -128,7 +127,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
           </Menu.Portal>
         </Menu.Root>
       )}
-      {hasMultipleSessions ? (
+      {props.related ? (
         <button
           ref={topicTrigger}
           type="button"
@@ -139,7 +138,7 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
         >
           <Folder size={15} aria-hidden="true" />
           <span title={context}>{context}</span>
-          <span className="mobile-topic-count">{props.related!.tasks.length}</span>
+          <span className="mobile-topic-count">{props.related.tasks.length}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       ) : (

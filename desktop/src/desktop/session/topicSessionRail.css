@@ -238,15 +238,16 @@ button.topic-rail-git:is(:hover,:focus-visible) {
 
 .topic-rail-filters {
   position:relative;
-  display:flex;
-  align-items:center;
-  gap:2px;
+  margin-inline:-4px;
+  text-wrap:balance;
+  line-height:22px;
 }
 .topic-rail-filters button {
   display:inline-flex;
+  vertical-align:middle;
   align-items:center;
   gap:3px;
-  padding:3px 6px;
+  padding:3px 4px;
   border-radius:6px;
   font-size:var(--type-meta);
   line-height:14px;

@@ -49,14 +49,42 @@ export function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:B
     const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),agent.modelEffort].filter(Boolean).join(' · ');
     const name=taskHeading(task,race?.index,topic);
     const text=[name,context,agent.title,task.title].join(' ').toLocaleLowerCase();
-    return {task,name,context,agent,text,state:sessionState(task),...sessionOrder(task)};
+    return {task,name,context,agent,text,state:sessionState(task),...sessionOrder(task)} as const;
   }).sort(compareSessionOrder);
 }
 
+const sessionFilters = [
+  ['all', 'all'],
+  ['attention', 'sessionsAttention'],
+  ['working', 'boardWorking'],
+  ['done', 'boardDone'],
+] as const;
+
+export type SessionFilter = typeof sessionFilters[number][0];
+
+export function SessionFilters({ className, rows, filter, onChange }: {
+  className: string;
+  rows: ReturnType<typeof directoryRows>;
+  filter: SessionFilter;
+  onChange: (filter: SessionFilter) => void;
+}) {
+  const tabs = useSelectionMotion<HTMLDivElement>(filter, '[aria-pressed=true]');
+  const counts = { all: rows.length, attention: 0, working: 0, done: 0 };
+  for (const row of rows) counts[row.state]++;
+  return (
+    <div className={className} ref={tabs}>
+      {sessionFilters.map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={filter === key} onClick={() => onChange(key)}>
+          {uiText(label)} <span>{counts[key]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask,event?:React.MouseEvent)=>void}){
-  const [query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[selected,setSelected]=useState('');
+  const [query,setQuery]=useState(''),[filter,setFilter]=useState<SessionFilter>('all'),[selected,setSelected]=useState('');
   const input=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null),id=useId();
-  const tabs=useSelectionMotion<HTMLDivElement>(filter,'[aria-pressed=true]');
   const locale=currentLocale();
   const rows=useMemo(()=>directoryRows(topic,tasks,races),[topic,tasks,races,locale]);
   const term=query.trim().toLocaleLowerCase();
@@ -94,13 +122,10 @@ function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title
         }}/>
       {query&&<button aria-label={uiText('clearSearch')} onClick={()=>{setQuery('');setSelected('');input.current?.focus()}}><X size={14}/></button>}
     </label>
-    <div className="directory-tabs" ref={tabs}>
-      {([['all','all'],['attention','sessionsAttention'],['working','sessionsWorking']] as const).map(([key,label])=>
-        <button key={key} aria-pressed={filter===key} onClick={()=>{
-          setFilter(key);setSelected('');
-          if(matchMedia('(pointer:fine)').matches)input.current?.focus();
-        }}>{uiText(label)} <span>{key==='all'?matches.length:matches.filter(row=>row.state===key).length}</span></button>)}
-    </div>
+    <SessionFilters className="directory-tabs" rows={matches} filter={filter} onChange={key=>{
+      setFilter(key);setSelected('');
+      if(matchMedia('(pointer:fine)').matches)input.current?.focus();
+    }}/>
     <div className="directory-results" ref={list} role="listbox" id={id} aria-label={uiText('allSessions')}>
       <div style={{height:virtual.getTotalSize(),position:'relative'}}>
         {virtual.getVirtualItems().map(({index,start})=>{
