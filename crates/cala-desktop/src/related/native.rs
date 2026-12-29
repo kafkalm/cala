@@ -96,6 +96,24 @@ fn elapsed(r: &NativeAgent, working: bool) -> Option<String> {
         duration(n)
     })
 }
+fn native_rule(inset: f32, color: Hsla) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top(px(inset))
+        .bottom(px(inset))
+        .w(px(2.))
+        .rounded(px(2.))
+        .bg(color)
+}
+fn disclosure(c: Colors) -> Div {
+    col()
+        .border_1()
+        .border_color(c.seam)
+        .bg(c.card.opacity(0.7))
+        .rounded(px(8.))
+        .overflow_hidden()
+}
 fn anomaly(r: &NativeAgent) -> bool {
     matches!(r.status, "failed" | "interrupted")
 }
@@ -143,9 +161,7 @@ impl Cala {
             .rounded(px(12.))
             .bg(c.card.opacity(0.58))
             .overflow_hidden()
-            .border_color(c.seam)
-            .py(px(4.))
-            .gap(px(2.));
+            .border_color(c.seam);
         if !single {
             let mut header = action(
                 ("native", event as usize),
@@ -275,7 +291,11 @@ impl Cala {
                 v.max_h(px(340.).min(w.viewport_size().height * 0.42))
                     .overflow_y_scroll()
             });
-        for &j in visible.iter().take(if open { usize::MAX } else { 2 }) {
+        for (index, &j) in visible
+            .iter()
+            .take(if open { usize::MAX } else { 2 })
+            .enumerate()
+        {
             let r = &rows[j];
             let (symbol, key, color) = tone(r.status, c);
             let expanded = !(large && side) && state.expanded == Some(j);
@@ -301,9 +321,15 @@ impl Cala {
                     color,
                 ))
                 .when(single, |v| {
-                    v.child(strong(format!("{} ·", tr("subagent")), 13., c.text))
+                    v.child(strong(tr("subagent"), 13., c.text).flex_none())
+                        .child(label("·", 13., c.muted).mx(px(-2.)).flex_none())
                 })
-                .child(strong(name, 13., c.text).flex_1().min_w_0().truncate())
+                .child(
+                    label(name, 13., c.text)
+                        .when(!single, |v| v.font_weight(FontWeight::SEMIBOLD))
+                        .flex_1()
+                        .min_w_0(),
+                )
                 .when(r.round > 1, |v| {
                     v.child(
                         label(tr("subagentFollowup"), 11., c.sub)
@@ -329,15 +355,30 @@ impl Cala {
             if has_detail && !(large && side) {
                 line = line.child(icon(
                     if expanded {
-                        "chevron-down"
+                        "chevron-up"
                     } else {
-                        "chevron-right"
+                        "chevron-down"
                     },
-                    13.,
+                    14.,
                     c.sub,
                 ));
             }
-            let mut contents = col().w_full().px(px(12.)).py(px(2.)).child(line);
+            let mut contents = col()
+                .relative()
+                .w_full()
+                .px(px(12.))
+                .py(px(2.))
+                .child(line)
+                .when(selected, |v| {
+                    v.bg(c.selected).child(native_rule(
+                        4.,
+                        if r.status == "failed" {
+                            c.red
+                        } else {
+                            c.accent
+                        },
+                    ))
+                });
             let preview = if r.status == "running" {
                 r.note.as_str()
             } else if !open && anomaly(r) {
@@ -365,8 +406,13 @@ impl Cala {
             let mut item = col()
                 .id(format!("native-row-{event}-{j}"))
                 .flex_none()
-                .rounded(px(8.))
-                .when(selected || expanded, |v| v.bg(c.selected));
+                .when(!single, |v| {
+                    v.border_t_1().border_color(if index == 0 {
+                        c.seam
+                    } else {
+                        c.seam.opacity(0.6)
+                    })
+                });
             if has_detail {
                 let show_side = large && side;
                 let sequence = order.clone();
@@ -384,8 +430,7 @@ impl Cala {
                     })
                     .aria_label(accessible)
                     .aria_expanded(expanded)
-                    .rounded(px(8.))
-                    .hover(move |v| v.bg(c.selected))
+                    .when(!selected, |v| v.hover(move |v| v.bg(c.selected)))
                     .child(contents),
                 );
             } else {
@@ -397,7 +442,7 @@ impl Cala {
                     m,
                     j,
                     Detail::Inline {
-                        width: width - 24.,
+                        width: width - 2. - 35. - 12. - 14. - 12.,
                         order: side.then_some(order.as_ref()),
                     },
                     w,
@@ -476,12 +521,10 @@ impl Cala {
         let c = self.colors;
         let (symbol, _, color) = tone(r.status, c);
         let mut header = row()
-            .gap(px(6.))
-            .px(px(12.))
-            .h(px(44.))
+            .gap(px(8.))
+            .px(px(20.))
+            .h(px(46.))
             .flex_none()
-            .border_b_1()
-            .border_color(c.seam)
             .child(icon(
                 if r.status == "running" && (ch.transcript.ended || cx.reduce_motion()) {
                     "clock"
@@ -492,7 +535,7 @@ impl Cala {
                 color,
             ))
             .child(
-                strong(title(r, j), 14., c.text)
+                strong(title(r, j), 13., c.text)
                     .flex_1()
                     .min_w_0()
                     .truncate(),
@@ -542,28 +585,33 @@ impl Cala {
                 }
             })
             .aria_label(tr("closeDetail"))
-            .size(px(28.))
+            .size(px(26.))
             .justify_center()
             .rounded(px(6.))
             .hover(move |v| v.bg(c.selected))
             .child(icon("x", 16., c.sub)),
         );
         Some(
-            col().size_full().min_h_0().bg(c.panel).child(header).child(
-                col()
-                    .id(format!("native-pane-{event}-{j}"))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(self.native_detail(
-                        ch,
-                        m,
-                        j,
-                        Detail::Inspector { width: width - 24. },
-                        w,
-                        cx,
-                    )),
-            ),
+            col()
+                .size_full()
+                .min_h_0()
+                .bg(c.bg.opacity(0.46))
+                .child(header)
+                .child(
+                    col()
+                        .id(format!("native-pane-{event}-{j}"))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.native_detail(
+                            ch,
+                            m,
+                            j,
+                            Detail::Inspector { width: width - 41. },
+                            w,
+                            cx,
+                        )),
+                ),
         )
     }
     fn native_detail(
@@ -587,68 +635,188 @@ impl Cala {
         let prior = state.is_some_and(|s| s.prior);
         let prompt = state.is_some_and(|s| s.prompt);
         let (_, key, color) = tone(r.status, c);
-        let mut meta = row().gap(px(8.)).child(label(tr(key), 12., color));
-        if pane && let Some(time) = elapsed(r, !ch.transcript.ended && !ch.later) {
-            meta = meta.child(label(time, 11., c.sub));
-        }
-        if r.round > 1 {
-            meta = meta.child(label(
-                tr("subagentRound").replace("{count}", &r.round.to_string()),
-                11.,
-                c.info,
-            ));
-        }
-        meta = meta.child(
-            label(
-                [r.role.as_str(), r.model.as_str()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-                11.,
-                c.sub,
-            )
-            .min_w_0()
-            .flex_1()
-            .truncate(),
-        );
+        let section = |key: &str| {
+            label(tr(key), 11., c.sub)
+                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(14.3))
+        };
+        let mut actions = row().flex_none().gap(px(2.));
         let copy = if r.message.is_empty() {
             &r.prompt
         } else {
             &r.message
         };
         if !copy.is_empty() {
-            meta = meta.child(conversation::copy_button(
-                (event as usize).wrapping_mul(4099).wrapping_add(j),
-                conversation::CopyKind::Answer,
-                copy.clone(),
-                c,
-                w,
-                cx,
-            ));
+            actions = actions.child(
+                conversation::copy_button(
+                    (event as usize).wrapping_mul(4099).wrapping_add(j),
+                    conversation::CopyKind::Answer,
+                    copy.clone(),
+                    c,
+                    w,
+                    cx,
+                )
+                .size(px(26.)),
+            );
         }
         if let Some(order) = side {
             let order = order.to_vec();
-            meta = meta.child(
+            actions = actions.child(
                 action("native-side", cx, move |a, _, _| {
                     a.inspect_native(field, event, j, &order)
                 })
                 .aria_label(tr("subagentOpenSide"))
-                .size(px(28.))
+                .size(px(26.))
                 .rounded(px(6.))
                 .justify_center()
                 .hover(move |v| v.bg(c.selected))
                 .child(icon("maximize-2", 14., c.sub)),
             );
         }
-        let mut body = col()
-            .flex_none()
-            .w_full()
-            .gap(px(8.))
-            .p(px(12.))
-            .text_size(px(13.))
-            .line_height(px(20.))
-            .child(meta);
+        let mut body = col().flex_none().text_size(px(13.)).line_height(px(19.5));
+        let long_prompt = r.prompt.contains('\n') || r.prompt.chars().nth(160).is_some();
+        let prompt_text = || {
+            div()
+                .text_size(px(12.))
+                .text_color(c.sub)
+                .line_height(px(if pane { 19.2 } else { 18. }))
+                .when(!pane && long_prompt && !prompt, |v| {
+                    v.line_clamp(3).overflow_hidden()
+                })
+                .child(
+                    gpui_base::SelectableText::new("agent-prompt", r.prompt.clone())
+                        .in_paint_order(),
+                )
+        };
+        let mut result = col().gap(px(8.));
+        if pane {
+            let mut meta = row().flex_wrap().gap(px(8.)).child(
+                label(tr(key), 11., color)
+                    .font_weight(FontWeight(550.))
+                    .line_height(px(16.5))
+                    .bg(color.opacity(0.14))
+                    .rounded_full()
+                    .px(px(8.))
+                    .py(px(2.)),
+            );
+            for text in [
+                Some(r.model.as_str()),
+                (r.role != r.name).then_some(r.role.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .filter(|t| !t.is_empty())
+            {
+                meta = meta.child(label(text.to_owned(), 12., c.sub).min_w_0().max_w_full());
+            }
+            if let Some(time) = elapsed(r, !ch.transcript.ended && !ch.later) {
+                meta = meta.child(label(time, 12., c.sub));
+            }
+            if r.round > 1 {
+                meta = meta.child(label(
+                    tr("subagentRound").replace("{count}", &r.round.to_string()),
+                    11.,
+                    c.info,
+                ));
+            }
+            if r.message.is_empty() {
+                if !copy.is_empty() {
+                    meta = meta.child(spacer()).child(actions);
+                }
+            } else {
+                result = result.child(
+                    row()
+                        .justify_between()
+                        .child(section("results"))
+                        .child(actions),
+                );
+            }
+            body = body
+                .w_full()
+                .px(px(20.))
+                .pt(px(16.))
+                .pb(px(24.))
+                .gap(px(14.))
+                .child(meta);
+            if !r.prompt.is_empty() {
+                let summary = action(
+                    "native-prompt",
+                    cx,
+                    update(field, event, move |s| s.prompt = !prompt),
+                )
+                .aria_expanded(prompt)
+                .h(px(34.))
+                .px(px(10.))
+                .gap(px(6.))
+                .hover(move |v| v.bg(c.selected))
+                .child(icon(
+                    if prompt {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    14.,
+                    c.sub,
+                ))
+                .child(strong(tr("subagentPrompt"), 12., c.text).flex_none())
+                .child(
+                    label(
+                        r.prompt
+                            .chars()
+                            .take(160)
+                            .collect::<String>()
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        11.,
+                        c.sub,
+                    )
+                    .min_w_0()
+                    .flex_1(),
+                );
+                body = body.child(disclosure(c).child(summary).when(prompt, |v| {
+                    v.child(prompt_text().pl(px(30.)).pr(px(12.)).pb(px(10.)))
+                }));
+            }
+        } else {
+            let mut lead = col().flex_1().min_w_0().gap(px(4.));
+            if r.prompt.is_empty() {
+                lead = lead.child(section("results"));
+            } else {
+                lead = lead.child(section("subagentPrompt")).child(prompt_text());
+                if long_prompt {
+                    lead = lead.child(
+                        action(
+                            "native-prompt",
+                            cx,
+                            update(field, event, move |s| s.prompt = !prompt),
+                        )
+                        .aria_expanded(prompt)
+                        .child(label(
+                            tr(if prompt { "collapse" } else { "readMore" }),
+                            12.,
+                            c.accent,
+                        )),
+                    );
+                }
+            }
+            body = body
+                .relative()
+                .ml(px(35.))
+                .mr(px(12.))
+                .mb(px(10.))
+                .py(px(10.))
+                .pl(px(14.))
+                .pr(px(12.))
+                .rounded(px(8.))
+                .bg(c.panel.opacity(0.59))
+                .gap(px(8.))
+                .child(native_rule(
+                    8.,
+                    if r.status == "failed" { c.red } else { c.seam },
+                ))
+                .child(row().items_start().gap(px(8.)).child(lead).child(actions));
+        }
         let render =
             |turn: &NativeAgent, part: &str, text: &SharedString, w: &mut Window, cx: &mut Cx| {
                 let view = rich::search_view(
@@ -660,82 +828,50 @@ impl Cala {
                 );
                 self.markdown(view, turn.source, width, cx)
             };
-        if !r.prompt.is_empty() {
-            let long = pane || r.prompt.contains('\n') || r.prompt.chars().nth(160).is_some();
-            if long {
-                body = body.child(
-                    action(
-                        "native-prompt",
-                        cx,
-                        update(field, event, move |s| s.prompt = !prompt),
-                    )
-                    .gap(px(6.))
-                    .child(icon(
-                        if prompt {
-                            "chevron-down"
-                        } else {
-                            "chevron-right"
-                        },
-                        13.,
-                        c.sub,
-                    ))
-                    .child(label(tr("subagentPrompt"), 12., c.sub))
-                    .when(!prompt, |v| {
-                        v.child(
-                            label(
-                                r.prompt
-                                    .lines()
-                                    .next()
-                                    .unwrap_or("")
-                                    .chars()
-                                    .take(160)
-                                    .collect::<String>(),
-                                12.,
-                                c.sub,
-                            )
-                            .min_w_0()
-                            .flex_1()
-                            .truncate(),
-                        )
-                    }),
-                );
-            } else {
-                body = body.child(label(tr("subagentPrompt"), 12., c.sub));
-            }
-            if !long || prompt {
-                body = body.child(render(r, "prompt", &r.prompt, w, cx));
-            }
+        if !r.message.is_empty() {
+            result = result.child(render(r, "result", &r.message, w, cx));
+        } else if !r.note.is_empty() {
+            result = result.child(div().text_color(c.sub).child(r.note.clone()));
+        }
+        let mut result = (!r.message.is_empty() || !r.note.is_empty()).then_some(result);
+        if !pane {
+            body = body.children(result.take());
         }
         if r.previous.is_some() {
-            body = body.child(
+            let mut history_card = disclosure(c).child(
                 action(
                     "native-history",
                     cx,
                     update(field, event, move |s| s.prior = !prior),
                 )
+                .aria_expanded(prior)
+                .h(px(34.))
+                .px(px(10.))
                 .gap(px(6.))
+                .hover(move |v| v.bg(c.selected))
                 .child(icon(
                     if prior {
                         "chevron-down"
                     } else {
                         "chevron-right"
                     },
-                    13.,
+                    14.,
                     c.sub,
                 ))
-                .child(label(
+                .child(strong(
                     tr("subagentPreviousRounds").replace("{count}", &(r.round - 1).to_string()),
                     12.,
-                    c.sub,
+                    c.text,
                 )),
             );
             if prior {
+                let mut rounds = col().px(px(12.)).pb(px(12.)).gap(px(10.));
                 let history =
                     std::iter::successors(r.previous.as_deref(), |r| r.previous.as_deref())
                         .collect::<Vec<_>>();
                 for old in history.into_iter().rev() {
                     let (_, key, color) = tone(old.status, c);
-                    body = body.child(label(
+                    rounds = rounds.child(label(
                         format!(
                             "{} · {} {}",
                             tr("subagentRound").replace("{count}", &old.round.to_string()),
@@ -746,21 +882,16 @@ impl Cala {
                         color,
                     ));
                     if !old.prompt.is_empty() {
-                        body = body.child(render(old, "prompt", &old.prompt, w, cx));
+                        rounds = rounds.child(render(old, "prompt", &old.prompt, w, cx));
                     }
                     if !old.message.is_empty() {
-                        body = body.child(render(old, "result", &old.message, w, cx));
+                        rounds = rounds.child(render(old, "result", &old.message, w, cx));
                     }
                 }
+                history_card = history_card.child(rounds);
             }
+            body = body.child(history_card);
         }
-        if !r.message.is_empty() {
-            body = body
-                .child(label(tr("results"), 12., c.sub))
-                .child(render(r, "result", &r.message, w, cx));
-        } else if !r.note.is_empty() {
-            body = body.child(div().text_color(c.sub).child(r.note.clone()));
-        }
-        body
+        body.children(result)
     }
 }

@@ -1551,8 +1551,10 @@ impl Cala {
             offset = block.span.end;
             if let Embed::Automation(id) = &block.source {
                 let c = self.colors;
+                // Receipts use an 8px block margin instead of the prose gap.
                 out = out.child(
                     row()
+                        .when(block.span.start > 0, |v| v.mt(px(8. - font * 0.9)))
                         .gap(px(8.))
                         .px(px(12.))
                         .py(px(10.))
@@ -1566,6 +1568,7 @@ impl Cala {
                                 .min_w_0()
                                 .flex_1()
                                 .text_size(px(13.))
+                                .line_height(px(20.8))
                                 .text_color(c.text)
                                 .child(m.automation_title(id)),
                         ),

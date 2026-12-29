@@ -1598,7 +1598,7 @@ impl Cala {
             .children(self.race_nav(cx));
         let mut body = row().flex_1().min_h_0().w_full().items_start();
         if let Some(width) = self.main_chat_width(w)
-            && let Some(other) = self.child_chat()
+            && let Some(pane) = self.side_pane(ch, self.stage_width(w) - width - 1., w, cx)
         {
             let parent_header = row()
                 .px(px(20.))
@@ -1607,18 +1607,6 @@ impl Cala {
                 .flex_none()
                 .child(icon("message-square", 16., c.sub))
                 .child(strong(tr("mainChat"), 13., c.text));
-            let child_header = row()
-                .pl(px(20.))
-                .pr(px(12.))
-                .gap(px(8.))
-                .h(px(46.))
-                .flex_none()
-                .child(strong(title(self.board.task(&other.id)).to_owned(), 13., c.text).flex_1())
-                .child(
-                    tool("close-child", "x", c, cx, Self::close_child)
-                        .tool_label(tr("chatClose"))
-                        .size(px(32.)),
-                );
             let main = col()
                 .id("main-chat")
                 .h_full()
@@ -1626,27 +1614,6 @@ impl Cala {
                 .w(px(width))
                 .child(parent_header)
                 .child(self.timeline(ch, w, cx));
-            let mut pane = col()
-                .id("child-chat")
-                .h_full()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .child(child_header);
-            if other.show_tools && self.tools_visible() {
-                pane = pane
-                    .child(button(
-                        "return-chat",
-                        tr("back"),
-                        false,
-                        c,
-                        cx,
-                        Self::hide_tools,
-                    ))
-                    .child(self.tools_view(w, cx).w_full().flex_1().min_h_0())
-            } else {
-                pane = pane.child(self.timeline(other, w, cx))
-            }
             body = body.relative().child(main).child(pane.ml(px(1.))).child(
                 self.splitter(tools::Resize::Child, w, cx)
                     .absolute()
@@ -1654,20 +1621,8 @@ impl Cala {
                     .left(px(width)),
             )
         } else {
-            let inspector = self.native_pane_width(ch, w).and_then(|width| {
-                self.native_inspector(ch, width, w, cx)
-                    .map(|panel| (width, panel))
-            });
             body = body.child(self.timeline(ch, w, cx));
-            if let Some((width, panel)) = inspector {
-                body = body.child(
-                    panel
-                        .w(px(width))
-                        .flex_none()
-                        .border_l_1()
-                        .border_color(c.seam),
-                )
-            } else if ch.show_tools {
+            if ch.show_tools {
                 body = body.child(self.tools_view(w, cx))
             }
         }
@@ -1676,9 +1631,58 @@ impl Cala {
             |panel| panel.child(div().absolute().inset_0().occlude()),
         )
     }
-    fn native_pane_width(&self, ch: &Chat, w: &Window) -> Option<f32> {
-        (ch.full && self.split.is_none() && ch.related.inspecting())
-            .then(|| (self.stage_width(w) * 0.44).round())
+    // Both kinds of detail use the parent session's divider and heading.
+    fn side_pane(
+        &self,
+        ch: &Chat,
+        width: f32,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Option<Stateful<Div>> {
+        let Some(other) = self.child_chat() else {
+            return self.native_inspector(ch, width, w, cx).map(|panel| {
+                panel
+                    .id("agent-inspector")
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+            });
+        };
+        let c = self.colors;
+        let child_header = row()
+            .pl(px(20.))
+            .pr(px(12.))
+            .gap(px(8.))
+            .h(px(46.))
+            .flex_none()
+            .child(strong(title(self.board.task(&other.id)).to_owned(), 13., c.text).flex_1())
+            .child(
+                tool("close-child", "x", c, cx, Self::close_child)
+                    .tool_label(tr("chatClose"))
+                    .size(px(32.)),
+            );
+        let mut pane = col()
+            .id("child-chat")
+            .h_full()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .child(child_header);
+        if other.show_tools && self.tools_visible() {
+            pane = pane
+                .child(button(
+                    "return-chat",
+                    tr("back"),
+                    false,
+                    c,
+                    cx,
+                    Self::hide_tools,
+                ))
+                .child(self.tools_view(w, cx).w_full().flex_1().min_h_0())
+        } else {
+            pane = pane.child(self.timeline(other, w, cx))
+        }
+        Some(pane)
     }
 
     fn messages(&self, ch: &Chat, track: &HistoryTrack, w: &mut Window, cx: &mut Cx) -> Div {
@@ -1694,15 +1698,12 @@ impl Cala {
             f32::from(ch.list.viewport_bounds().size.width)
         } else if !ch.full {
             self.session_width(false, w) - 1.
+        } else if let Some(width) = self.main_chat_width(w) {
+            width
+        } else if ch.show_tools {
+            self.stage_width(w) - self.session_tool_width(w)
         } else {
             self.stage_width(w)
-                - if let Some(width) = self.native_pane_width(ch, w) {
-                    width
-                } else if ch.show_tools {
-                    self.session_tool_width(w)
-                } else {
-                    0.
-                }
         };
         let gutter = if ch.full && self.split.is_none() {
             scrollbar_gutter(cx)

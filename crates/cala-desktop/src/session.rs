@@ -131,6 +131,7 @@ pub struct Chat {
     pub id: String,
     pub full: bool,
     pub related: related::Related,
+    pub side_share: f32,
     pub tools: tools::Tools,
     pub show_tools: bool,
     pub input: Entity<TextareaState>,
@@ -574,6 +575,7 @@ impl Cala {
             transcript: Default::default(),
             requests: Vec::new(),
             related: Default::default(),
+            side_share: 0.56,
             target_request: None,
             files: attachment::Selection::restore(
                 self.prefs.draft_files.get(id).cloned().unwrap_or_default(),

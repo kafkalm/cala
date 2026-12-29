@@ -553,9 +553,17 @@ impl Cala {
         (self.workspace_width(w) - self.session_rail_width()).max(1.)
     }
     pub(crate) fn main_chat_width(&self, w: &Window) -> Option<f32> {
-        let share = self.split.as_ref()?.share;
+        let main = self.main_chat()?;
+        if self.split.is_none() && !(main.full && main.related.inspecting()) {
+            return None;
+        }
         let width = self.stage_width(w);
-        Some((width * share).round().min(width - 261.).max(300.))
+        Some(
+            (width * main.side_share)
+                .round()
+                .min(width - 261.)
+                .max(300.),
+        )
     }
     pub(crate) fn file_pane_width(&self, w: &Window) -> f32 {
         let stage = self.stage_width(w);
@@ -593,8 +601,8 @@ impl Cala {
                 }
             }
             Resize::Child => {
-                if let Some(split) = &mut self.split {
-                    split.share = value.unwrap_or(56.).clamp(30., 65.) / 100.;
+                if let Some(main) = self.main_chat_mut() {
+                    main.side_share = value.unwrap_or(56.).clamp(30., 65.) / 100.;
                 }
             }
             Resize::Chat => self.desk_mut().chat_share = value.map(|v| v.clamp(30., 65.) / 100.),
@@ -656,7 +664,7 @@ impl Cala {
             Resize::Child => (
                 "child-size",
                 "toolsResize",
-                self.split.as_ref().map_or(56., |v| v.share * 100.),
+                self.main_chat().map_or(56., |ch| ch.side_share * 100.),
                 30.,
                 65.,
                 2.,

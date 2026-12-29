@@ -6,7 +6,6 @@ use session::Chat;
 pub(super) struct Split {
     pub held: Chat,
     pub main: String,
-    pub share: f32,
 }
 impl Cala {
     pub(crate) fn peer(&self, id: &str) -> Option<&Chat> {
@@ -32,11 +31,15 @@ impl Cala {
     }
     pub(super) fn parallel_state(&self, state: &mut Value, cx: &App) {
         state["split_session"] = json!(self.split.is_some());
+        if let Some(main) = self.main_chat()
+            && (self.split.is_some() || main.related.inspecting())
+        {
+            state["split_ratio"] = json!((main.side_share * 100.).round() as u32);
+        }
         if let Some(split) = &self.split
             && let Some(ch) = &self.chat
         {
             state["split_main"] = json!(ch.id == split.main);
-            state["split_ratio"] = json!((split.share * 100.).round() as u32);
             state["other_draft"] = json!(split.held.input.read(cx).value().chars().count());
             state["other_turns"] = json!(split.held.transcript.prompts.len());
             state["other_status"] = self.board.task(&split.held.id)["status"].clone()
@@ -48,6 +51,13 @@ impl Cala {
             .filter(|p| p.main == p.held.id)
             .map(|p| &p.held)
             .or(self.chat.as_ref())
+    }
+    pub(super) fn main_chat_mut(&mut self) -> Option<&mut Chat> {
+        self.split
+            .as_mut()
+            .filter(|p| p.main == p.held.id)
+            .map(|p| &mut p.held)
+            .or(self.chat.as_mut())
     }
     pub(super) fn child_chat(&self) -> Option<&Chat> {
         let p = self.split.as_ref()?;
@@ -118,7 +128,6 @@ impl Cala {
             return;
         }
         self.resize_session(w, cx);
-        let share = self.split.as_ref().map_or(0.56, |p| p.share);
         self.release_child(cx);
         // The held parent won't receive layout updates until it becomes active again.
         self.sync_default_explorer(false, w, cx);
@@ -131,7 +140,6 @@ impl Cala {
         self.split = Some(Split {
             main: parent.id.clone(),
             held: parent,
-            share,
         });
         self.start_chat(id, w, cx);
         if let Some(ch) = &self.chat {
