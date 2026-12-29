@@ -4,7 +4,7 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
-| Topic Full-Screen 模式 | [方案与定稿](proposals/topic-fullscreen/README.md) · [桌面浅色](proposals/topic-fullscreen/desktop-light.jpg) · [桌面深色](proposals/topic-fullscreen/desktop-dark.jpg) · [入口与 iOS](proposals/topic-fullscreen/states-and-ios.jpg) | 将 Session 展开态演进为 Topic Full-Screen：进入全屏时外围项目栏 `#project-nav` 自动轻收为 `60px` 图标条（退出恢复，手动切换优先）；中心区最左侧展开默认 `216px`（可拖拽 `188–300px`、一键收起）的 Topic 会话侧栏，采用窄栏两行排布并完整呈现子会话树、竞赛组与 `>6` 条自动内联检索筛选；右侧保留正常会话与工具面板，`.workspace-body < 1140px` 打开工具或 Bot 时自动临时收起侧栏并挂角标点。看板卡片右上角及菜单新增「全屏打开」入口；iOS 点击会话顶栏 Topic 标题呼出原生底部会话切换面板。 |
+| Topic Full-Screen 模式 | [方案与定稿](proposals/topic-fullscreen/README.md) · [桌面浅色](proposals/topic-fullscreen/desktop-light.jpg) · [桌面深色](proposals/topic-fullscreen/desktop-dark.jpg) · [入口与 iOS](proposals/topic-fullscreen/states-and-ios.jpg) | 进出全屏时保留项目栏的当前状态。中心区最左侧展开默认 `216px`（可拖拽 `188–300px`、一键收起）的 Topic 会话侧栏，采用窄栏两行排布并完整呈现子会话树、竞赛组与 `>6` 条自动内联检索筛选；右侧保留正常会话与工具面板，`.workspace-body < 1140px` 打开工具或 Bot 时自动临时收起 Topic 会话栏并挂角标点。看板卡片右上角及菜单新增「全屏打开」入口；iOS 点击会话顶栏 Topic 标题呼出原生底部会话切换面板。 |
 | Unread Topic 卡片 | [桌面浅色](proposals/unread-card/desktop-light.png) · [桌面深色](proposals/unread-card/desktop-dark.png) · [iOS 浅色](proposals/unread-card/ios-light.png) · [iOS 深色](proposals/unread-card/ios-dark.png) | 去掉标题与任务名前置小蓝点及「未读」文字标签，未读与已读标题严格左对齐。已完成列未读卡（及折叠态未读卡）采用轻冷蓝底、四边对称蓝光描边与标题后置 `8px` 光晕蓝珠，已读卡微沉退后；单任务未读块浅蓝底+细蓝描边，多任务未读行加 `2.5px` 左蓝边、加粗标题与后置蓝点。标记已读平滑过渡且零高度/位置抖动。 |
 | 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |

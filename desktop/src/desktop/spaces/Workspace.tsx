@@ -83,7 +83,6 @@ function DesktopSpace(
   const [railWidth, setRailWidth] = useState(readRailWidth);
   const [draggingRail, setDraggingRail] = useState(false);
   const [bodyWidth, setBodyWidth] = useState(1440);
-  const navBeforeFullscreen = useRef<boolean | null>(null);
   const railDragStart = useRef({ x: 0, width: RAIL_DEFAULT });
   const {
     workspace,
@@ -167,18 +166,6 @@ function DesktopSpace(
       setSessionExpanded(true);
     }
   }, [selectedTask, topicRail?.emptyFullscreen]);
-  useLayoutEffect(() => {
-    if (topicFullscreen) {
-      if (navBeforeFullscreen.current === null) {
-        navBeforeFullscreen.current = expanded;
-        if (expanded) setExpanded(false);
-      }
-    } else if (navBeforeFullscreen.current !== null) {
-      const restore = navBeforeFullscreen.current;
-      navBeforeFullscreen.current = null;
-      setExpanded(restore);
-    }
-  }, [topicFullscreen]);
   useEffect(() => {
     const root = workspace.current;
     const node = root?.querySelector<HTMLElement>('.workspace-body');
@@ -399,10 +386,7 @@ function DesktopSpace(
         activeView={tools.open ? 'TOOLS' : view}
         setActiveView={setView}
         iconRail={!expanded}
-        onCollapse={() => {
-          if (topicFullscreen) navBeforeFullscreen.current = !expanded;
-          setExpanded((value) => !value);
-        }}
+        onCollapse={() => setExpanded((value) => !value)}
         openUserSettings={openSettings}
         inspirationIcon={projectsById.get(space.inspiration_id)?.icon}
         openStatistics={openStatistics}

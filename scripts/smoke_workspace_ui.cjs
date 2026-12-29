@@ -55,10 +55,14 @@ async function checkSessionShortcut(page, link) {
  const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
  const primary = mac ? 'Meta' : 'Control';
  async function check(modifiers, expanded) {
+   const navigation = page.locator('#project-nav .project-toggle');
+   const initial = await navigation.getAttribute('aria-expanded');
    await link.click({ modifiers });
    await page.locator('.session-page[data-expanded="'+expanded+'"]').waitFor();
+   assert.equal(await navigation.getAttribute('aria-expanded'), initial);
    await page.locator('.session-toolbar .session-back').first().click();
    await page.locator('.session-page').waitFor({state:'hidden'});
+   assert.equal(await navigation.getAttribute('aria-expanded'), initial);
  }
  async function choose(label) {
    await page.locator('.sidebar-user-settings').click();
