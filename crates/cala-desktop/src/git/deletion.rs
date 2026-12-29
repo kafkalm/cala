@@ -242,13 +242,10 @@ impl Cala {
                                 "confirmDelete"
                             }),
                             !retry,
-                            c,
+                            c.destructive(),
                             cx,
                             Self::confirm_session_delete,
                         )
-                        .when(!retry, |v| {
-                            v.bg(c.red).border_color(c.red).hover(|s| s.opacity(0.85))
-                        })
                         .when(disabled, |v| {
                             v.opacity(0.5).tab_stop(false).cursor_default()
                         }),

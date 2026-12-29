@@ -314,6 +314,14 @@ impl Colors {
             ..self
         }
     }
+    pub fn destructive(self) -> Self {
+        Self {
+            accent: self.red,
+            info: self.red.opacity(0.85),
+            ..self
+        }
+    }
+
     pub fn focus(self) -> Hsla {
         rgb(if self.dark { 0xa7b5cb } else { 0x6074a4 }).into()
     }

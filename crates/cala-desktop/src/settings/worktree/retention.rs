@@ -199,23 +199,18 @@ impl Cala {
                     .tool_label(format!("{caption} · {name}")),
             )
         } else {
-            controls.child(
-                button(
-                    format!("purge-{id}"),
-                    if asking && all {
-                        format!("{caption} · {name}")
-                    } else {
-                        caption
-                    },
-                    asking,
-                    c,
-                    cx,
-                    act,
-                )
-                .when(asking, |v| {
-                    v.bg(c.red).border_color(c.red).hover(|s| s.opacity(0.85))
-                }),
-            )
+            controls.child(button(
+                format!("purge-{id}"),
+                if asking && all {
+                    format!("{caption} · {name}")
+                } else {
+                    caption
+                },
+                asking,
+                c.destructive(),
+                cx,
+                act,
+            ))
         }
     }
     fn trash_row(&self, i: usize, cx: &Cx) -> Div {

@@ -368,6 +368,7 @@ impl Cala {
                         a.choose_git(&task, item.command.clone(), w, cx)
                     }
                 })
+                .aria_label(item.label.clone())
                 .h(px(36.))
                 .rounded(px(6.))
                 .px(px(10.))
