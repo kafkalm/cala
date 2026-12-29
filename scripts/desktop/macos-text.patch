@@ -1,0 +1,32 @@
+--- a/src/text_system.rs
++++ b/src/text_system.rs
+@@ -178,4 +178,12 @@
+             let candidate_properties = candidates
+                 .iter()
+-                .map(|font_id| lock.fonts[font_id.0].properties())
++                .map(|font_id| {
++                    let mut properties = lock.fonts[font_id.0].properties();
++                    // Core Text reports SF and PingFang Medium as 0.23. FontKit
++                    // maps that to 530, so a CSS 500 query selects Regular.
++                    if properties.weight == FontkitWeight(530.) {
++                        properties.weight = FontkitWeight(500.);
++                    }
++                    properties
++                })
+                 .collect::<SmallVec<[_; 4]>>();
+@@ -515,4 +523,6 @@
+             cx.set_allows_antialiasing(true);
+             cx.set_should_antialias(true);
++            // Match -webkit-font-smoothing: antialiased without changing user defaults.
++            cx.set_allows_font_smoothing(false);
+             cx.set_allows_font_subpixel_positioning(true);
+             cx.set_should_subpixel_position_fonts(true);
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -319,3 +319,6 @@
+ [lints.rust.unexpected_cfgs]
+ level = "allow"
+ priority = 0
++
++# The shader build script runs cargo metadata in this extracted crate.
++[workspace]

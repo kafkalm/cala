@@ -275,18 +275,13 @@ impl Preview {
             .min_w_0()
             .overflow_hidden()
             .text_size(px(12.))
-            .font_weight(FontWeight(365.))
+            .font_weight(FontWeight::NORMAL)
             .line_height(leading)
             .text_color(color)
             .when(!self.mono && contains_han(&full), |v| {
                 if cfg!(target_os = "macos") {
                     if full.contains(|c: char| c.is_ascii_alphabetic()) {
-                        v.font(prose_font())
-                            .font_weight(FontWeight(365.))
-                            .text_size(px(11.95))
-                            .when(!compact && !self.tail, |v| v.pr(px(2.)))
-                            .relative()
-                            .bottom(px(0.5))
+                        v.font(prose_font()).relative().bottom(px(0.5))
                     } else {
                         v.font_family(cjk_family())
                     }

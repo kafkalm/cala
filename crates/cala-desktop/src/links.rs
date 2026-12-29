@@ -252,7 +252,7 @@ impl Cala {
         };
         let menu = popup("link-actions", 336., c)
             .max_w(px(336.))
-            .font_weight(FontWeight(365.))
+            .font_weight(FontWeight::NORMAL)
             .gap_0()
             .p(px(4.))
             .rounded(px(10.))

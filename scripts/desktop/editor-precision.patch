@@ -162,7 +162,7 @@
                  level,
 --- a/src/text/mod.rs
 +++ b/src/text/mod.rs
-@@ -35,6 +35,63 @@
+@@ -35,6 +35,60 @@
  pub use style::*;
  pub use text_view::*;
  
@@ -216,9 +216,6 @@
 +    if let Some(family) = family {
 +        part.font.family = family.to_owned().into();
 +        part.font.fallbacks = None;
-+        if part.font.weight == gpui::FontWeight::NORMAL && family.starts_with("PingFang ") {
-+            part.font.weight = gpui::FontWeight(365.);
-+        }
 +    }
 +    part
 +}

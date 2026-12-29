@@ -63,7 +63,7 @@ impl Cala {
         );
     }
 
-    pub(crate) fn statistics_button(&self, rail: bool, cx: &Cx) -> Stateful<Div> {
+    pub(crate) fn statistics_button(&self, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let active = self.page == Page::Stats && !self.full_bot();
         action("stats", cx, move |a, w, cx| {
@@ -77,8 +77,8 @@ impl Cala {
         .when(active, |v| v.bg(selected(c)))
         .hover(move |s| s.bg(c.selected))
         .child(icon(
-            "chart-no-axes-column",
-            if rail { 17. } else { 19. },
+            "chart-no-axes-column@1.75",
+            19.,
             if active { c.info } else { c.sub },
         ))
         .on_hover(cx.listener(|a, over: &bool, w, cx| {

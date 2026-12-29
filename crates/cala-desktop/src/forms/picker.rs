@@ -1391,7 +1391,7 @@ impl Cala {
                 }),
             );
         }
-        let mut body = col().gap(px(8.)).min_h_0().font_weight(FontWeight(365.));
+        let mut body = col().gap(px(8.)).min_h_0().font_weight(FontWeight::NORMAL);
         if f.kind != Kind::DefaultModel {
             if !agents.s("error").is_empty() {
                 return body.child(button(

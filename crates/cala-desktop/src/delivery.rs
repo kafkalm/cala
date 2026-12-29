@@ -553,7 +553,7 @@ impl Cala {
                     div()
                         .when(han_label(item.preview()), |v| {
                             v.font_family(cjk_family())
-                                .font_weight(FontWeight(365.))
+                                .font_weight(FontWeight::NORMAL)
                                 .relative()
                                 .top(han_baseline(w, 11., 16.5))
                         })

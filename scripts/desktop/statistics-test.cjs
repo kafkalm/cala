@@ -28,8 +28,10 @@ async function ledger(c){
   assert.equal(data.days.at(-1).total_tokens,50000);
   assert.equal(data.days.at(-1).turns,9);
   const date=new Date(),n=Math.round((date.setHours(0,0,0,0)-new Date(date.getFullYear(),0,1))/86400000);
+  const middle=new Date(date.getFullYear(),0,1+Math.floor(n/2));
   let flow=start+'stat-data-brief '+year+'expect=report_turns:9,report_token:50000,report_groups:1 stat-data '+
     'click=1329,349 move=5,3 wait=480 expect=report_model:true,report_groups:2,report_refresh:1 stat-data-model '+
+    `hover_button=${middle.getFullYear()}年${middle.getMonth()+1}月${middle.getDate()}日 wait=100 stat-day-hover expect=report_selection:${n} `+
     'move=820,414 wait=420 stat-data-bar move=1350,788 wait=630 stat-data-day scroll=-7,1184,648 move=5,3 wait=450 stat-data-detail '+
     'scroll=8,1190,566 move=4,3 wait=360 ';
   if(n>=43){
@@ -40,6 +42,16 @@ async function ledger(c){
     'until=report_days:2,report_range:false,report_load:false expect=report_turns:0,report_token:0,report_custom:true stat-custom '+
     'click=313,110 wait=460 expect=statistics:false';
   await native(c,flow.split(/\s+/));
+  // Before the tooltip opens, the only repaint should fit inside one day slot.
+  require('node:child_process').execFileSync('python3',['-c',`
+from PIL import Image, ImageChops
+def calendar(name):
+    image = Image.open('native-stat-'+name+'.png').convert('RGB')
+    return image.crop((image.width//5, image.height*2//3, image.width, image.height))
+before = calendar('data-model')
+bounds = ImageChops.difference(before, calendar('day-hover')).getbbox()
+assert bounds and bounds[2]-bounds[0] <= before.width / ${Math.max(7,Math.ceil((n+1)/7))}, bounds
+`],{cwd:c.out,stdio:'inherit'});
 }
 async function scope(c){
   await native(c,('wait=720 wait=1950 click=70,346 wait=400 '+year+

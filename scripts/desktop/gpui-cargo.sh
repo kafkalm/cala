@@ -38,7 +38,14 @@ if [[ "${1:-}" == --base-path ]]; then
   exit
 fi
 paths="\"$source_dir\""
-if [[ $(uname -s) == Linux ]]; then
+if [[ $(uname -s) == Darwin ]]; then
+  patch_source gpui_platform_apple 0.3.0 macos-text.patch apple
+  if [[ "${1:-}" == --apple-path ]]; then
+    printf '%s\n' "$source_dir"
+    exit
+  fi
+  paths="$paths,\"$source_dir\""
+elif [[ $(uname -s) == Linux ]]; then
   patch_source gpui_renderer_wgpu 0.3.0 linux-fallback.patch renderer
   if [[ "${1:-}" == --renderer-path ]]; then
     printf '%s\n' "$source_dir"

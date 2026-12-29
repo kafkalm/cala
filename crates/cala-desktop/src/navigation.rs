@@ -30,7 +30,11 @@ impl Group {
             return label(icon.clone(), 16., c.text);
         }
         div().size(px(16.)).child(icon(
-            if collapsed { "folder" } else { "folder-open" },
+            if collapsed {
+                "folder@1.7"
+            } else {
+                "folder-open@1.7"
+            },
             16.,
             c.accent,
         ))
@@ -718,24 +722,43 @@ pub(crate) fn badge(count: usize) -> String {
     }
 }
 pub(crate) fn badges(counts: Counts, c: Colors) -> Div {
+    let unread_ink = rgb(if c.dark { 0x7ab3ff } else { 0x375fa1 }).into();
     row().w_full().pl(px(26.)).gap(px(4.)).children(
         [
-            (counts.attention, "diamond", c.attention),
-            (counts.active, "circle-dashed", c.work),
-            (counts.unread, "dot", c.info),
-            (counts.merge, "git-branch", c.sub),
+            (
+                counts.attention,
+                Some("diamond"),
+                c.attention,
+                c.attention.opacity(0.12),
+            ),
+            (
+                counts.active,
+                Some("circle-dashed"),
+                c.info,
+                c.info.opacity(0.11),
+            ),
+            (
+                counts.unread,
+                None,
+                unread_ink,
+                c.unread_dot().opacity(if c.dark { 0.16 } else { 0.12 }),
+            ),
+            (counts.merge, Some("git-branch"), c.sub, c.selected),
         ]
         .into_iter()
         .filter(|x| x.0 > 0)
-        .map(|(n, s, color)| {
+        .map(|(n, symbol, color, background)| {
             row()
-                .rounded(px(5.))
+                .rounded(px(6.))
                 .h(px(19.))
-                .px(px(6.5))
+                .px(px(6.))
                 .gap(px(4.))
-                .bg(color.opacity(0.10))
-                .child(icon(s, 11., color))
-                .child(label(badge(n), 11., color))
+                .bg(background)
+                .child(match symbol {
+                    Some(name) => icon(name, 11., color).into_any_element(),
+                    None => unread_dot(c, 6.).into_any_element(),
+                })
+                .child(strong(badge(n), 11., color).font_features(tabular_numbers()))
         }),
     )
 }
@@ -749,7 +772,7 @@ pub(crate) fn indicator(counts: Counts, c: Colors) -> Div {
         .bg(if counts.attention > 0 {
             c.attention
         } else if counts.unread > 0 {
-            c.info
+            c.unread_dot()
         } else if counts.active > 0 {
             c.work
         } else {
@@ -926,7 +949,7 @@ impl Cala {
                     .gap(px(8.))
                     .rounded(px(8.))
                     .hover(move |s| s.bg(c.selected))
-                    .child(icon("plus", 16., c.sub))
+                    .child(icon("plus@1.7", 16., c.sub))
                     .child(label(tr("newProjectGroup"), 12., c.sub)),
                 )
                 .child(
@@ -936,7 +959,11 @@ impl Cala {
                         .h(px(30.))
                         .pl(px(10.))
                         .pr(px(4.))
-                        .child(label(tr("projects"), 11., c.muted).flex_1())
+                        .child(
+                            label(tr("projects"), 11., c.muted)
+                                .font_weight(FontWeight::MEDIUM)
+                                .flex_1(),
+                        )
                         .child(
                             tool("new-project", "plus", c, cx, |a, w, cx| {
                                 a.show_form(forms::Kind::Project, w, cx)
@@ -1161,7 +1188,12 @@ impl Cala {
             .gap(px(8.))
             .when(!items.is_empty(), |v| v.border_b_1().border_color(c.line))
             .child(label(symbol.to_owned(), 14., c.text).flex_none())
-            .child(strong(hover.name.clone(), 13., c.text).flex_1().min_w_0())
+            .child(
+                label(hover.name.clone(), 13., c.text)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex_1()
+                    .min_w_0(),
+            )
             .child(label(summary, 11., c.sub).flex_none());
         let card = col()
             .w(px(276.))
@@ -1179,22 +1211,16 @@ impl Cala {
                         .px(px(12.))
                         .gap(px(8.))
                         .children(items.into_iter().map(|(rank, name, detail)| {
-                            let (symbol, color) = [
-                                ("diamond", c.attention),
-                                ("dot", c.info),
-                                ("circle-dashed", c.work),
-                                ("git-branch", c.sub),
-                            ][rank];
+                            let mark = match rank {
+                                0 => icon("diamond", 12., c.attention).into_any_element(),
+                                1 => unread_dot(c, 6.).into_any_element(),
+                                2 => icon("circle-dashed", 12., c.work).into_any_element(),
+                                _ => icon("git-branch", 12., c.sub).into_any_element(),
+                            };
                             row()
                                 .items_start()
                                 .gap(px(8.))
-                                .child(
-                                    row()
-                                        .h(px(17.))
-                                        .w(px(14.))
-                                        .justify_center()
-                                        .child(icon(symbol, 12., color)),
-                                )
+                                .child(row().h(px(17.)).w(px(14.)).justify_center().child(mark))
                                 .child(
                                     col()
                                         .flex_1()

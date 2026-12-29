@@ -651,7 +651,7 @@ impl Cala {
         .rounded(px(6.))
         .pr(px(8.))
         .h(px(if tree.searching { 40. } else { 24. }))
-        .font_weight(FontWeight(365.))
+        .font_weight(FontWeight::NORMAL)
         .when(selected, |v| v.bg(c.selected))
         .hover(move |v| v.bg(c.selected))
         .when(dir, |v| {

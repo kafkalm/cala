@@ -1,7 +1,8 @@
 use super::*;
 mod rail;
 use forms::native_id;
-use gpui_component::scroll::ScrollableElement;
+use gpui_base::Scrollbar;
+use gpui_component::scroll::{ScrollableElement, ScrollbarAxis};
 pub(crate) use rail::SessionRail;
 use std::cmp::Reverse;
 
@@ -115,6 +116,7 @@ pub(super) struct Row {
     key: String,
     round: Option<usize>,
     depth: usize,
+    root: usize,
     count: usize,
     done: usize,
     closing: usize,
@@ -241,7 +243,11 @@ impl Plan {
         });
         let mut rows = Vec::new();
         let mut pending = roots.into_iter().rev().map(|i| (i, 0)).collect::<Vec<_>>();
+        let mut root = 0;
         while let Some((i, depth)) = pending.pop() {
+            if depth == 0 {
+                root = rows.len();
+            }
             let n = &nodes[i];
             let sub = &children[i];
             let workers = sub.iter().flat_map(|&j| nodes[j].members.iter().copied());
@@ -264,6 +270,7 @@ impl Plan {
                 key: n.key.clone(),
                 round: n.round,
                 depth,
+                root,
                 closing: 0,
                 pending: attention,
                 has_children: !sub.is_empty(),
@@ -369,24 +376,52 @@ impl Cala {
         } else {
             c.sub
         };
+        let divider = open || r.pending.is_some();
+        let working = !c.dark
+            && (status(t) == "running"
+                || (status(t) == "completed" && lane(self.board.topic(t.s("topic_id"))) == 1));
         action(format!("toggle-{id}"), cx, move |a, _, _| {
             a.toggle_expanded(&id, &topic)
         })
         .aria_expanded(open)
         .aria_label(format!("{} · {}", tr("subSessions"), title(t)))
         .w_full()
-        .h(px(32.))
+        .h(px(if divider { 34. } else { 33. }))
         .flex_none()
         .gap(px(6.))
         .pl(px(10.))
         .pr(px(12.))
         .border_t_1()
-        .border_color(c.seam)
-        .when(open || r.pending.is_some(), |v| v.border_b_1())
-        .when(!open && r.pending.is_none(), |v| v.rounded_b(px(9.)))
-        .bg(c.selected.opacity(0.46))
-        .hover(move |v| v.bg(c.selected))
-        .child(icon("list-tree", 13., tone))
+        .border_color(if working {
+            c.work.opacity(0.12)
+        } else {
+            c.seam.opacity(0.52)
+        })
+        .when(divider, |v| v.border_b_1())
+        .when(!divider, |v| {
+            v.rounded_b(px(if r.depth > 0 { 7. } else { 9. }))
+        })
+        .bg(if working {
+            c.work.opacity(0.045)
+        } else {
+            c.text.opacity(0.037)
+        })
+        .hover(move |v| {
+            v.bg(if working {
+                c.work.opacity(0.085)
+            } else {
+                c.text.opacity(0.07)
+            })
+        })
+        .child(icon(
+            "list-tree",
+            13.,
+            if r.working || r.pending.is_some() {
+                tone
+            } else {
+                c.sub
+            },
+        ))
         .child(label(tr("subSessions"), 12., c.text).font_weight(FontWeight::MEDIUM))
         .when(r.count > 0, |v| {
             v.child(
@@ -411,33 +446,100 @@ impl Cala {
             c.sub,
         ))
     }
+    fn team_footer(&self, r: &Row, t: &Value, cx: &Cx) -> Div {
+        let footer = col().child(self.subtree_toggle(r, t, cx));
+        let Some(id) = r
+            .pending
+            .as_ref()
+            .filter(|_| !self.expanded.contains(&r.key))
+        else {
+            return footer;
+        };
+        let task = self.board.task(id);
+        let text = first(task["attention"].s("title"), title(task)).to_owned();
+        let request = task["attention"]
+            .get("request_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let id = id.clone();
+        let c = self.colors;
+        let tone = if rank(task) == 1 { c.red } else { c.attention };
+        footer.child(
+            action(format!("pending-{id}"), cx, move |a, w, cx| {
+                a.view_activity(&id, request.clone(), true, w, cx)
+            })
+            .m(px(6.))
+            .px(px(10.))
+            .gap(px(8.))
+            .h(px(34.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(tone.opacity(0.18))
+            .bg(c.card.blend(tone.opacity(0.09)))
+            .hover(move |v| v.bg(c.card.blend(tone.opacity(0.16))))
+            .child(icon("diamond", 14., tone))
+            .child(
+                label(text, 12., tone)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex_1(),
+            )
+            .child(icon("arrow-right", 14., tone)),
+        )
+    }
     fn group_row(
         &self,
         topic: &Value,
-        (index, r): (usize, &Row),
+        (index, rows): (usize, &[Row]),
         size: Size<f32>,
         multi: bool,
         w: &mut Window,
         cx: &mut Cx,
     ) -> Div {
-        let mut container = col().flex_none();
+        let r = &rows[index];
+        // Keep spacing inside the branch background, including in the virtual list.
+        let gap = if index == 0 {
+            0.
+        } else if r.depth > rows[index - 1].depth {
+            8.
+        } else {
+            6.
+        };
+        let mut container = col().flex_none().pt(px(gap));
         let c = self.colors;
         let depth = r.depth.min(4) as f32;
         if r.depth > 0 {
+            // The parent can be offscreen. Continue its unread mark down the whole group.
+            let parent = self.board.task(&rows[r.root].key);
+            let (fill, edge, stripe) = if unread(parent) {
+                let (fill, edge, stripe) = cards::unread_panel(c);
+                (fill, edge, Some(stripe))
+            } else {
+                (c.weak, c.seam.opacity(0.52), None)
+            };
             container = container
                 .relative()
-                .pl(px(depth * 20.))
-                .pr(px(depth * 6.))
-                .pb(px((r.closing.min(4) * 6) as f32))
-                .bg(c.weak)
-                .when(r.closing > 0, |v| v.rounded_b(px(9.)))
+                .pl(px(depth * 26.))
+                .pr(px(depth * 8.))
+                .pb(px((r.closing.min(4) * 8) as f32))
+                .bg(fill)
+                .when_some(stripe, |v, stripe| v.shadow(vec![stripe]))
+                .when(r.closing == r.depth, |v| v.rounded_b(px(9.)))
                 .child(
                     div()
                         .absolute()
-                        .left(px(depth * 20. - 8.))
+                        .inset_0()
+                        .border_l_1()
+                        .border_r_1()
+                        .when(r.closing == r.depth, |v| v.rounded_b(px(9.)).border_b_1())
+                        .border_color(edge),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(depth * 26. - 10.))
                         .top_0()
-                        .h(px(17.))
-                        .w(px(8.))
+                        .h(px(17. + gap))
+                        .w(px(10.))
                         .border_l_1()
                         .border_b_1()
                         .rounded_bl(px(4.))
@@ -447,9 +549,9 @@ impl Cala {
                     v.child(
                         div()
                             .absolute()
-                            .left(px(depth * 20. - 8.))
+                            .left(px(depth * 26. - 10.))
                             .top_0()
-                            .bottom(px(-6.))
+                            .bottom_0()
                             .w(px(1.))
                             .bg(c.seam),
                     )
@@ -460,55 +562,24 @@ impl Cala {
             container.child(self.race_row(topic, race, size, w, cx).id(r.key.clone()))
         } else {
             let t = self.board.task(&r.key);
-            let mut tile = self.task_row(
+            container.child(self.task_row(
                 t,
-                if multi || r.has_children || t.yes("orchestrate") || title(t) != title(topic) {
+                if r.depth > 0 {
+                    cards::TaskLabel::Child
+                } else if multi
+                    || r.has_children
+                    || t.yes("orchestrate")
+                    || title(t) != title(topic)
+                {
                     cards::TaskLabel::Title
                 } else {
                     cards::TaskLabel::Direct
                 },
-                r.has_children,
+                r.has_children.then(|| self.team_footer(r, t, cx)),
                 size.width,
                 row_leading(w, PREVIEW_LINE, index),
                 cx,
-            );
-            if r.depth > 0 {
-                tile = tile.bg(c.selected)
-            }
-            if r.has_children {
-                container = container
-                    .rounded(px(9.))
-                    .bg(c.weak)
-                    .child(tile.rounded_b(px(0.)))
-                    .child(self.subtree_toggle(r, t, cx));
-            } else {
-                container = container.child(tile);
-            }
-            if !self.expanded.contains(&r.key)
-                && let Some(id) = r.pending.clone()
-            {
-                let task = self.board.task(&id);
-                let text = first(task["attention"].s("title"), title(task)).to_owned();
-                let request = task["attention"]
-                    .get("request_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-                container = container.child(
-                    action(format!("pending-{id}"), cx, move |a, w, cx| {
-                        a.view_activity(&id, request.clone(), true, w, cx)
-                    })
-                    .m(px(6.))
-                    .px(px(8.))
-                    .gap(px(6.))
-                    .h(px(32.))
-                    .rounded(px(7.))
-                    .bg(c.attention.opacity(0.1))
-                    .child(icon("diamond", 14., c.attention))
-                    .child(label(text, 12., c.attention).flex_1())
-                    .child(icon("arrow-right", 13., c.attention)),
-                )
-            }
-            container
+            ))
         }
     }
     pub(super) fn session_tree(
@@ -540,12 +611,19 @@ impl Cala {
                 })
                 .unwrap_or_default();
             let plan = Plan::make(&self.board, topic, &self.expanded, held);
-            let tree = col().px(px(10.)).gap(px(6.)).pb(px(8.)).children(
-                plan.rows
-                    .iter()
-                    .enumerate()
-                    .map(|r| self.group_row(topic, r, size(width, height), total > 1, w, cx)),
-            );
+            let tree = col()
+                .px(px(10.))
+                .pb(px(8.))
+                .children((0..plan.rows.len()).map(|i| {
+                    self.group_row(
+                        topic,
+                        (i, &plan.rows),
+                        size(width, height),
+                        total > 1,
+                        w,
+                        cx,
+                    )
+                }));
             let Some(state) = state else { return tree };
             if state.read(cx).0 != plan.rows {
                 state.update(cx, |s, _| s.0 = plan.rows);
@@ -584,13 +662,16 @@ impl Cala {
                 } else {
                     0.
                 };
-                let toggle = if row.has_children { 32. } else { 0. };
-                let pending = if row.pending.is_some() && !self.expanded.contains(&row.key) {
-                    44.
-                } else {
+                let footer = if !row.has_children {
                     0.
+                } else if self.expanded.contains(&row.key) {
+                    34.
+                } else if row.pending.is_some() {
+                    34. + 46.
+                } else {
+                    33.
                 };
-                preview + metrics + toggle + pending
+                preview + metrics + footer
             };
             if cap >= limit {
                 break;
@@ -599,71 +680,74 @@ impl Cala {
         let pane = list(
             s.list.clone(),
             cx.processor(move |a, i: usize, w, cx| {
-                let Some(r) = a.stacks.get(&key).and_then(|s| s.rows.get(i)) else {
+                let Some(s) = a.stacks.get(&key).filter(|s| i < s.rows.len()) else {
                     return div().into_any_element();
                 };
                 let topic = a.board.topic(&key);
-                a.group_row(topic, (i, r), size(width, height), true, w, cx)
+                let tile = a.group_row(topic, (i, &s.rows), size(width, height), true, w, cx);
+                // Keep the gutter outside the nested branch's own right/bottom insets.
+                col()
                     .w_full()
                     .pr(px(scrollbar_gutter(cx)))
-                    .pb(px(6.))
+                    .child(tile)
                     .into_any_element()
             }),
         )
         .w_full()
         .h_full();
+        let viewport =
+            col()
+                .id("stack")
+                .relative()
+                .mx(px(10.))
+                .h(px(limit.min(cap + 2.)))
+                .overflow_hidden()
+                .on_hover(cx.listener(move |a, on: &bool, _, cx| {
+                    if let Some(s) = a.stacks.get_mut(&focus) {
+                        s.hovered = *on;
+                        if !s.held() {
+                            a.refresh_stacks();
+                            cx.notify()
+                        }
+                    }
+                }))
+                .child(list_height_hint(&s.list, px(TASK_HEIGHT)))
+                .child(pane)
+                .when(s.list.logical_scroll_top().item_ix > 0, |v| {
+                    v.child(div().absolute().top_0().left_0().right_0().h(px(14.)).bg(
+                        linear_gradient(
+                            180.,
+                            linear_color_stop(c.card, 0.),
+                            linear_color_stop(c.card.opacity(0.), 1.),
+                        ),
+                    ))
+                })
+                .when(s.list.is_scrolled_to_end() != Some(true), |v| {
+                    v.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(12.))
+                            .bg(linear_gradient(
+                                180.,
+                                linear_color_stop(c.card.opacity(0.), 0.),
+                                linear_color_stop(c.card, 1.),
+                            )),
+                    )
+                });
+        let bar = board::board_bar(Scrollbar::vertical(&s.list).id("session-scroll"))
+            .styles(|style| style.thumb(|thumb| thumb.bg(c.seam)));
         col()
             .flex_none()
             .child(
-                col()
-                    .id("stack")
-                    .relative()
-                    .mx(px(10.))
-                    .h(px(limit.min(cap + 2.)))
-                    .overflow_hidden()
-                    .on_hover(cx.listener(move |a, on: &bool, _, cx| {
-                        if let Some(s) = a.stacks.get_mut(&focus) {
-                            s.hovered = *on;
-                            if !s.held() {
-                                a.refresh_stacks();
-                                cx.notify()
-                            }
-                        }
-                    }))
-                    .child(pane)
-                    .when(s.list.logical_scroll_top().item_ix > 0, |v| {
-                        v.child(div().absolute().top_0().left_0().right_0().h(px(14.)).bg(
-                            linear_gradient(
-                                180.,
-                                linear_color_stop(c.card, 0.),
-                                linear_color_stop(c.card.opacity(0.), 1.),
-                            ),
-                        ))
-                    })
-                    .when(s.list.is_scrolled_to_end() != Some(true), |v| {
-                        v.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .left_0()
-                                .right_0()
-                                .h(px(12.))
-                                .bg(linear_gradient(
-                                    180.,
-                                    linear_color_stop(c.card.opacity(0.), 0.),
-                                    linear_color_stop(c.card, 1.),
-                                )),
-                        )
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .right_0()
-                            .w(px(11.))
-                            .vertical_scrollbar(&s.list),
-                    ),
+                Scrollbar::bind_scroll_parent(
+                    viewport,
+                    std::rc::Rc::new(s.list.clone()),
+                    ScrollbarAxis::Vertical,
+                )
+                .child(div().absolute().inset_0().child(bar)),
             )
             .child(
                 action("directory", cx, move |a, w, cx| {
@@ -674,14 +758,15 @@ impl Cala {
                 .mt(px(4.))
                 .mb(px(10.))
                 .mx(px(12.))
-                .gap(px(6.))
+                .gap(px(8.))
                 .px(px(8.))
                 .rounded(px(9.))
                 .bg(c.accent.opacity(0.08))
                 .hover(move |s| s.bg(c.accent.opacity(0.14)))
                 .child(icon("list", 15., c.accent))
-                .child(strong(tr("allSessions"), 12., c.accent))
-                .child(strong(total.to_string(), 12., c.accent))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label(tr("allSessions"), 12., c.accent))
+                .child(label(total.to_string(), 12., c.accent))
                 .child(spacer())
                 .child(icon("chevron-right", 15., c.accent)),
             )
@@ -1194,6 +1279,8 @@ mod tests {
         assert!(p.large);
         assert_eq!(p.rows[0].key, "t4");
         assert_eq!(p.rows[1].key, "urgent");
+        assert_eq!(p.rows[1].root, 0);
+        assert_eq!(p.rows[2].root, 2);
         p.rows.swap(0, 5);
         let held = Plan::make(&board, board.topic("topic"), &open, &p.rows);
         assert_eq!(held.rows[0].key, p.rows[0].key);

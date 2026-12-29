@@ -672,7 +672,7 @@ fn json_source(text: String, color: Hsla, w: &Window, width: f32) -> Div {
         .text_size(px(12.))
         .line_height(px(20.4))
         .text_color(color)
-        .font_weight(FontWeight(365.));
+        .font_weight(FontWeight::NORMAL);
     let mut lines = text.lines().enumerate().peekable();
     while let Some((index, line)) = lines.next() {
         const PATH: &str = "\": \"/";
@@ -700,7 +700,7 @@ fn plain(text: String, color: Hsla) -> Label {
         .text_size(px(12.))
         .line_height(px(20.4))
         .text_color(color)
-        .font_weight(FontWeight(365.))
+        .font_weight(FontWeight::NORMAL)
         .selectable(true)
 }
 
@@ -755,7 +755,7 @@ impl Cala {
             });
             let card = self
                 .receipt_card(status, text, &done.text, false)
-                .font_weight(FontWeight(365.))
+                .font_weight(FontWeight::NORMAL)
                 .w_full();
             return col()
                 .w_full()

@@ -709,7 +709,7 @@ impl Cala {
         let bottom = (w.viewport_size().height - trigger.top() + px(10.)).max(px(15.));
         let loading = state.loading && !state.running() && state.breakdown.is_null();
         let root = popup("context-window", f32::from(width), c)
-            .font_weight(FontWeight(365.))
+            .font_weight(FontWeight::NORMAL)
             .absolute()
             .left(left)
             .bottom(bottom)

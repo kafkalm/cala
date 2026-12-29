@@ -162,7 +162,6 @@ impl RenderOnce for Heading {
             .text_size(px(13.))
             .line_height(px(20.15))
             .text_color(c.text)
-            .font_weight(FontWeight(365.))
             .whitespace_normal()
             .child(
                 div()
@@ -339,7 +338,6 @@ pub(super) fn question_label(
         .selectable(true)
         .text_size(px(size))
         .line_height(px(size * 1.6))
-        .font_weight(FontWeight(365.))
         .when(han, |v| {
             v.font_family(cjk_family())
                 .relative()
@@ -856,27 +854,24 @@ impl Cala {
             .px(px(8.))
             .h(px(24.))
             .gap(px(4.))
-            .rounded(px(6.))
-            .bg(tone.opacity(0.09))
+            .rounded(px(7.))
+            .bg(tone.opacity(0.10))
             .when(dot, |v| v.child(div().size(px(5.)).rounded_full().bg(tone)))
             .when(!dot, |v| v.child(icon(glyph, 13., tone)))
-            .child(label(status_text, 12., tone));
+            .child(label(status_text, 12., tone).font_weight(FontWeight::MEDIUM));
         let mut meta = row().min_w_0().gap(px(6.)).child(pill);
         let git = &topic["git"];
         if !matches!(git.s("state"), "" | "checking") && task.s("race_state").is_empty() {
             let key = topic.s("id").to_owned();
-            let (glyph, tone) = match git.s("state") {
-                "dirty" => ("pen-line", c.sub),
-                "pending" => ("git-branch", c.attention),
-                "merged" => ("git-merge", c.done),
-                "unpushed" => ("arrow-up-from-line", c.attention),
-                _ => ("circle-help", c.sub),
-            };
-            let text = if git.s("state") == "dirty" {
-                tr("codeUncommitted")
+            let (glyph, mut text) = activity::git_status(git);
+            let tone = if git.s("state") == "merged" {
+                c.done
             } else {
-                navigation::git_detail(git)
+                c.sub
             };
+            if git.s("state") == "dirty" {
+                text = tr("codeUncommitted");
+            }
             let oid = git.s("oid").chars().take(7).collect::<String>();
             meta = meta.child(
                 trigger("git", cx, move |a, w, cx| {
@@ -885,12 +880,12 @@ impl Cala {
                 .gap(px(4.))
                 .px(px(8.))
                 .h(px(24.))
-                .rounded(px(6.))
-                .bg(tone.opacity(0.09))
+                .rounded(px(7.))
+                .bg(tone.opacity(0.10))
                 .when(ch.full, |v| v.max_w(px(114.)))
                 .when(!ch.full, |v| v.max_w(px(188.)))
                 .child(icon(glyph, 14., tone))
-                .child(label(text, 12., tone))
+                .child(label(text, 12., tone).font_weight(FontWeight::MEDIUM))
                 .when(!oid.is_empty(), |v| {
                     v.child(
                         selectable_label("git-oid", oid, 11., c.sub)
@@ -926,7 +921,11 @@ impl Cala {
         .rounded(px(7.))
         .justify_center()
         .hover(move |s| s.bg(c.selected))
-        .child(icon("x", if full { 18. } else { 21. }, c.sub));
+        .child(if full {
+            icon("x@1.7", 18., c.sub)
+        } else {
+            icon("x@1.6", 21., c.sub)
+        });
         let context = if entry.is_some() || name != title(topic) {
             title(topic).to_owned()
         } else {
@@ -984,9 +983,10 @@ impl Cala {
                 );
         }
         actions = actions.child(
-            tool(
+            tool_sized(
                 "expand",
                 if full { "minimize-2" } else { "maximize-2" },
+                15.,
                 c,
                 cx,
                 |a, w, cx| {
@@ -1207,18 +1207,10 @@ impl Cala {
             .flex_none()
             .w_full()
             .text_size(px(size))
-            .font_weight(if m.role == Role::Agent {
-                FontWeight(365.)
-            } else {
-                FontWeight::NORMAL
-            })
+            .font_weight(FontWeight::NORMAL)
             .when(
                 cfg!(target_os = "macos") && m.role == Role::Agent && contains_han(&m.text),
-                |v| {
-                    v.font(prose_font()).when(!self.colors.dark, |s| {
-                        s.text_color(self.colors.text.opacity(0.95))
-                    })
-                },
+                |v| v.font(prose_font()),
             )
             .line_height(px(size * 1.6))
     }
@@ -1255,12 +1247,7 @@ impl Cala {
             || text.contains("://")
         {
             let view = rich::search_view(format!("question-{event}"), text, search, w, cx);
-            bubble = bubble.font_weight(FontWeight(365.)).child(self.markdown(
-                view,
-                m.source,
-                available * 0.94 - 24.,
-                cx,
-            ));
+            bubble = bubble.child(self.markdown(view, m.source, available * 0.94 - 24., cx));
         } else {
             bubble = bubble.child(question_label(text.clone(), size, c, w))
         }

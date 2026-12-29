@@ -57,6 +57,7 @@ impl Disclosure {
 pub(super) enum TaskLabel {
     Direct,
     Title,
+    Child,
     Adopted,
 }
 
@@ -143,6 +144,7 @@ fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool) -> Div {
     };
     row()
         .gap(px(4.))
+        .flex_none()
         .min_w_0()
         .max_w(relative(max_width))
         .child(mark)
@@ -167,6 +169,15 @@ pub(crate) fn config_info(cfg: &Value, fallback: &str) -> String {
 
 pub(crate) fn unread_color(c: Colors) -> Hsla {
     rgb(if c.dark { 0x4c95ff } else { 0x2574f4 }).into()
+}
+pub(super) fn unread_panel(c: Colors) -> (Hsla, Hsla, BoxShadow) {
+    let accent = unread_color(c);
+    (
+        c.card
+            .blend(accent.opacity(if c.dark { 0.10 } else { 0.06 })),
+        accent.opacity(if c.dark { 0.26 } else { 0.22 }),
+        BoxShadow::new(px(2.5), px(0.), accent).inset(),
+    )
 }
 fn glow(color: Hsla, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
@@ -303,15 +314,18 @@ impl Cala {
                                 v.role(gpui::Role::Label).aria_label(tr("unread"))
                             })
                             .size(px(8.))
+                            .relative()
                             .rounded_full()
                             .flex_none()
                             .bg(accent)
                             .opacity(highlight)
-                            .shadow(vec![glow(
-                                accent.opacity(if c.dark { 0.24 } else { 0.18 }),
-                                0.,
-                                3.5,
-                            )]),
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset(px(-3.5))
+                                    .rounded_full()
+                                    .bg(accent.opacity(if c.dark { 0.24 } else { 0.18 })),
+                            ),
                     )
                 });
         let title_row = row()
@@ -464,11 +478,11 @@ impl Cala {
         &self,
         t: &Value,
         display: TaskLabel,
-        team: bool,
+        team: Option<Div>,
         width: f32,
         preview_line: Pixels,
         cx: &Cx,
-    ) -> Stateful<Div> {
+    ) -> Div {
         let c = self.colors;
         let id = t.s("id");
         let key = id.to_owned();
@@ -515,7 +529,7 @@ impl Cala {
                     preview
                         .map(|p| p.render_line(c, !alert.issue, alert.issue, 0., px(12. * 1.42))),
                 );
-            return self.task_context(direct, t, cx);
+            return col().child(self.task_context(direct, t, cx));
         }
         let (sym, name, color) = task_style(t, c);
         let row_label = format!("{} · {}", title(t), name);
@@ -529,23 +543,22 @@ impl Cala {
         let multi = self.board.tasks(t.s("topic_id")).nth(1).is_some();
         let unseen = unread(t);
         let accent = unread_color(c);
+        let selected = self.main_chat().is_some_and(|ch| ch.id == id);
+        let child = display == TaskLabel::Child;
+        let team_icon = attention.is_none() && team.is_some();
         let main = row()
-            .w_full()
+            .flex_1()
+            .min_w_0()
             .gap(px(8.))
-            .h(px(if named { 16. } else { 14. }))
             .child(icon(
-                if attention.is_none() && team {
-                    "users-round"
-                } else {
-                    sym
-                },
-                14.,
+                if team_icon { "users-round" } else { sym },
+                if team_icon { 15. } else { 14. },
                 color,
             ))
             .child(
                 label(
-                    if display == TaskLabel::Title {
-                        title(t).to_owned()
+                    if matches!(display, TaskLabel::Title | TaskLabel::Child) {
+                        directory::session_heading(t, topic_row, None)
                     } else {
                         name
                     },
@@ -554,6 +567,8 @@ impl Cala {
                 )
                 .font_weight(if named && unseen {
                     FontWeight::SEMIBOLD
+                } else if child {
+                    FontWeight::NORMAL
                 } else {
                     FontWeight::MEDIUM
                 })
@@ -565,89 +580,124 @@ impl Cala {
                         .id("unread-task")
                         .role(gpui::Role::Label)
                         .aria_label(tr("unread"))
-                        .size(px(6.))
+                        .size(px(6.5))
                         .flex_none()
                         .rounded_full()
                         .bg(accent),
                 )
             })
-            .child(spacer())
             .when(show_agent, |v| {
-                v.child(agent_chip(t, c, 0.46, named && compact_lane(width)))
+                v.child(agent_chip(t, c, 0.46, named && compact_lane(width)).ml_auto())
             });
-        let running = status(t) == "running" && !c.dark;
-        self.task_context(
+        let running = !c.dark && status(t) == "running";
+        let in_progress = !c.dark && lane(topic_row) == 1 && status(t) == "completed";
+        let radius = px(if child { 7. } else { 9. });
+        let fill = if let Some(a) = &attention {
+            c.card
+                .blend(color.opacity(if a.issue { 0.06 } else { 0.09 }))
+        } else if running {
+            c.card
+                .blend(c.work.opacity(if child { 0.015 } else { 0.055 }))
+        } else if in_progress {
+            c.card
+                .blend(c.work.opacity(if child { 0.01 } else { 0.028 }))
+        } else if child {
+            c.text.opacity(if c.dark { 0.064 } else { 0.046 })
+        } else if named || preview.is_some() {
+            c.weak
+        } else {
+            transparent_black()
+        };
+        let edge = if running {
+            Some(c.work.opacity(if child { 0.20 } else { 0.13 }))
+        } else if in_progress && child {
+            Some(c.work.opacity(0.07))
+        } else {
+            team.as_ref().map(|_| c.seam.opacity(0.52))
+        };
+        // The inset follows the rounded edge and spans the team controls too.
+        // The current session marker belongs only to the clickable heading.
+        let panel = col()
+            .rounded(radius)
+            .when(team.is_some() && self.expanded.contains(id), |v| {
+                v.rounded_b(px(0.))
+            });
+        let panel = if unseen {
+            let (fill, edge, stripe) = unread_panel(c);
+            let mut shadows = vec![glow(edge, 0., 1.).inset()];
+            if named {
+                shadows.push(stripe);
+            }
+            panel.bg(fill).shadow(shadows)
+        } else {
+            panel
+                .bg(fill)
+                .when_some(edge, |v, edge| v.shadow(vec![glow(edge, 0., 1.).inset()]))
+        };
+        let working = running || in_progress;
+        let hover = if unseen {
+            accent.opacity(if c.dark { 0.07 } else { 0.05 })
+        } else if working {
+            c.work.opacity(0.045)
+        } else {
+            c.text.opacity(0.05)
+        };
+        let row = self.task_context(
             card.aria_label(row_label)
-                .rounded(px(9.))
+                .rounded(radius)
+                .when(team.is_some(), |v| v.rounded_b(px(0.)))
                 .gap(px(4.))
                 .min_h(px(if named { 34. } else { 36. }))
-                .py(px(7.))
-                .px(px(9.))
-                .relative()
-                .bg(if unseen {
-                    c.card
-                        .blend(accent.opacity(if c.dark { 0.10 } else { 0.06 }))
-                } else if let Some(a) = &attention {
-                    color.opacity(if a.issue { 0.06 } else { 0.09 })
-                } else if running {
-                    color.opacity(0.055)
-                } else if named || preview.is_some() {
-                    c.weak
-                } else {
-                    transparent_black()
-                })
-                .border_1()
-                .border_color(if unseen {
-                    accent.opacity(if c.dark { 0.26 } else { 0.22 })
-                } else if running {
-                    color.opacity(0.16)
-                } else {
-                    transparent_black()
-                })
-                .hover(move |s| {
-                    s.bg(if unseen {
-                        c.card
-                            .blend(accent.opacity(if c.dark { 0.14 } else { 0.09 }))
+                .py(px(8.))
+                .px(px(10.))
+                .when(!selected, |v| v.hover(move |s| s.bg(hover)))
+                .when(selected, |v| {
+                    let tone = if unseen {
+                        accent
+                    } else if working {
+                        c.work
+                    } else {
+                        c.focus()
+                    };
+                    v.bg(if unseen {
+                        accent.opacity(if c.dark { 0.11 } else { 0.08 })
+                    } else if working {
+                        c.work.opacity(if named { 0.075 } else { 0.037 })
                     } else {
                         c.selected
                     })
-                })
-                .when(unseen && named, |v| {
-                    v.overflow_hidden().child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left_0()
-                            .w(px(2.5))
-                            .bg(accent),
-                    )
+                    .shadow(vec![BoxShadow::new(px(2.), px(0.), tone).inset()])
                 })
                 .child(
-                    main.child(
-                        trigger("more", cx, move |a, w, cx| {
-                            a.show(Panel::Task(menu.clone()), w, cx)
-                        })
-                        .role(gpui::Role::Button)
-                        .aria_label(format!(
-                            "{} · {}",
-                            tr("sessionActions"),
-                            crate::model::title(t)
-                        ))
-                        .w(px(30.))
-                        .h(px(28.))
-                        .justify_center()
-                        .flex_none()
-                        .rounded(px(7.))
-                        .mt(px(-5.))
-                        .mb(px(-6.))
-                        .mr(px(if named { 4. } else { -4. }))
-                        .relative()
-                        .bottom(px(1.))
-                        .ml(px(if named { -7. } else { -2. }))
-                        .hover(move |s| s.bg(c.selected))
-                        .child(icon("ellipsis", 16., c.sub)),
-                    ),
+                    row()
+                        .w_full()
+                        .gap(px(8.))
+                        .h(px(if named { 16. } else { 14. }))
+                        .child(main)
+                        .child(
+                            trigger("more", cx, move |a, w, cx| {
+                                a.show(Panel::Task(menu.clone()), w, cx)
+                            })
+                            .role(gpui::Role::Button)
+                            .aria_label(format!(
+                                "{} · {}",
+                                tr("sessionActions"),
+                                crate::model::title(t)
+                            ))
+                            .w(px(30.))
+                            .h(px(28.))
+                            .justify_center()
+                            .flex_none()
+                            .rounded(px(7.))
+                            .mt(px(-5.))
+                            .mb(px(-6.))
+                            .mr(px(if named { 4. } else { -4. }))
+                            .relative()
+                            .bottom(px(1.))
+                            .ml(px(if named { -7. } else { -2. }))
+                            .hover(move |s| s.bg(c.selected))
+                            .child(icon("ellipsis", 16., c.sub)),
+                        ),
                 )
                 .children(
                     attention
@@ -674,7 +724,8 @@ impl Cala {
                 }),
             t,
             cx,
-        )
+        );
+        panel.child(row).children(team)
     }
     pub(super) fn race_row(
         &self,
@@ -969,8 +1020,8 @@ impl Cala {
                 for child in &group.others {
                     entries = entries.child(col().pl(px(16.)).child(self.task_row(
                         child,
-                        TaskLabel::Title,
-                        false,
+                        TaskLabel::Child,
+                        None,
                         width,
                         px(17.4),
                         cx,
@@ -1053,7 +1104,7 @@ impl Cala {
                 self.task_row(
                     round.groups[i].root,
                     TaskLabel::Adopted,
-                    false,
+                    None,
                     width,
                     px(17.4),
                     cx,

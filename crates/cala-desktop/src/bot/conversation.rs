@@ -835,7 +835,7 @@ impl Cala {
                             },
                         )
                         .text_color(c.text)
-                        .font_weight(FontWeight(365.))
+                        .font_weight(FontWeight::NORMAL)
                         .text_size(px(size))
                         .line_height(px(size * 1.64)),
                 ),

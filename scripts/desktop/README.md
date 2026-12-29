@@ -34,7 +34,7 @@ macOS 的 `diff` 读取同一目录中已通过的原生用例，核对存档的
 
 日常构建只需要当前分支。仅在重新采集 Electron 基线时，才需要下面的独立检出。
 
-GPUI 用 [gpui-cargo.sh](gpui-cargo.sh) 构建。脚本核对 `Cargo.lock` 中的校验和，在本工作树 `target/` 下解包 `gpui-base 1.1.0` 并应用[文字布局补丁](editor-precision.patch)，通过 Cargo 路径覆盖生效。它保留自动增长输入框的半像素行高，调整 macOS 插入光标和中文字体选择，补偿 Markdown 连续段落累积的行高舍入误差，并按可见文字高度绘制搜索背景。脚本不改 Cargo 公共缓存内的源码。安装包带上游 Apache 许可证及变更补丁。直接运行普通 Cargo 会用到原版编辑器，无法重现草稿的排版测试。macOS 通过 [Cargo 工作区脚本](../../.cargo/workspace-rustc)恢复 Rust 工具链动态库搜索路径，避免发布版本剥离符号时找不到 LLVM。
+GPUI 用 [gpui-cargo.sh](gpui-cargo.sh) 构建。脚本核对 `Cargo.lock` 中的校验和，在本工作树 `target/` 下解包 `gpui-base 1.1.0` 并应用[文字布局补丁](editor-precision.patch)，通过 Cargo 路径覆盖生效。它保留自动增长输入框的半像素行高，调整 macOS 插入光标和中文字体选择，补偿 Markdown 连续段落累积的行高舍入误差，并按可见文字高度绘制搜索背景。macOS 还会为 `gpui_platform_apple 0.3.0` 应用[字体补丁](macos-text.patch)，让 500 字重匹配系统 Medium，保留灰度抗锯齿并关闭额外增粗。脚本不改 Cargo 公共缓存内的源码。安装包带上游 Apache 许可证及变更补丁。直接运行普通 Cargo 会用到原版编辑器，无法重现草稿的排版测试。macOS 通过 [Cargo 工作区脚本](../../.cargo/workspace-rustc)恢复 Rust 工具链动态库搜索路径，避免发布版本剥离符号时找不到 LLVM。
 
 先执行 `npm ci --ignore-scripts --prefix desktop` 和 `npm ci --prefix crates/cala-core/browser`。原生应用构建时读取翻译、图标、表情和 Mermaid 资源。Core 会嵌入桌面 HTML。连接器使用仓库内已有的产物。
 

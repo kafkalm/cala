@@ -858,7 +858,7 @@ impl Cala {
                             }),
                     )
                     .child(
-                        tool(("close-tab", i), "x", c, cx, move |a, w, cx| {
+                        tool_sized(("close-tab", i), "x", 13., c, cx, move |a, w, cx| {
                             a.remove_tool(i, w, cx)
                         })
                         .tool_label(tr("closeNamed").replace("{name}", &name))
@@ -894,7 +894,7 @@ impl Cala {
             )
         } else if !t.files {
             strip = strip.child(
-                tool("files", "panel-right-open", c, cx, |a, w, cx| {
+                tool_sized("files", "panel-right-open", 15., c, cx, |a, w, cx| {
                     a.set_explorer(true, w, cx)
                 })
                 .tool_label(tr("showExplorer")),

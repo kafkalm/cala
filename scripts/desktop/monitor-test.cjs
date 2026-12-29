@@ -33,7 +33,7 @@ async function seedUnread(c){
 async function unread(c){
   const snapshot=await seedUnread(c);
   await run(c,'click=1293,32 wait=650 notice-unread expect=alerts:true,unread:2 '+
-    'click=1260,430 wait=1360 notice-read expect=alerts:true,unread:0,reading_all:false,error:false');
+    'tap=全部已读 move=5,3 until=alerts:true,unread:0,reading_all:false,error:false wait=360 notice-read');
   assert.equal((await snapshot()).tasks.filter(t=>t.unread_event).length,0);
   console.log('Marked only the unread group seen, verified against the Core.');
 }

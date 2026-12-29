@@ -225,7 +225,7 @@ impl Document {
         let width = (frame.borrow().bounds.size.width - gutter - px(26.)).max(px(24.));
         let mut style = w.text_style();
         style.font_family = gpui::font(MONO).family;
-        style.font_weight = FontWeight(365.);
+        style.font_weight = FontWeight::NORMAL;
         style.color = c.text;
         let theme = syntax_theme(c.dark, true);
         let selected = editor.selected_range();

@@ -236,7 +236,13 @@ impl Cala {
                     .when(active, |v| {
                         v.role(gpui::Role::Button)
                             .aria_label(day_title(date, zh))
-                            .hover(move |s| s.border_1().border_color(c.sub))
+                            // Paint in the gap. A border would redistribute the row's width.
+                            .hover(move |s| {
+                                s.shadow(vec![
+                                    BoxShadow::new(px(0.), px(0.), c.sub)
+                                        .spread_radius(px(spacing.min(2.))),
+                                ])
+                            })
                     })
                     .when(short, |v| {
                         v.child(label(

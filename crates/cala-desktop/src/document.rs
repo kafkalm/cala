@@ -1890,7 +1890,7 @@ impl Render for Document {
                 .pb(px(28.))
                 .font_features(tabular_numbers())
                 .text_size(px(14.))
-                .font_weight(FontWeight(380.))
+                .font_weight(FontWeight::NORMAL)
                 .when(cfg!(target_os = "macos"), |v| v.font(prose_font()))
                 .line_height(px(23.8));
             // A link definition occupies an invisible final block. Its
@@ -2023,7 +2023,7 @@ impl Render for Document {
                             .readonly(self.mode != Mode::Edit || self.moving)
                             .text_size(px(13.))
                             .text_color(c.text)
-                            .font_weight(FontWeight(365.))
+                            .font_weight(FontWeight::NORMAL)
                             .line_height(px(13. * 1.65))
                             .h(relative(1.0)),
                     )

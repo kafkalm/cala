@@ -210,6 +210,15 @@ impl Choices {
         self.rows.extend(choices);
     }
 }
+fn save_clipboard_image(root: &std::path::Path, image: &gpui::Image) -> std::io::Result<PathBuf> {
+    // Drafts need distinct paths, while both the composer and Core use the basename.
+    let dir = root.join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("image.{}", image.format().extension()));
+    std::fs::write(&path, image.bytes())?;
+    Ok(path)
+}
+
 pub(crate) fn paste_files(item: &ClipboardItem) -> std::io::Result<Vec<PathBuf>> {
     let mut files = vec![];
     for entry in item.entries() {
@@ -218,15 +227,7 @@ pub(crate) fn paste_files(item: &ClipboardItem) -> std::io::Result<Vec<PathBuf>>
                 files.extend(paths.0.iter().filter(|p| p.is_file()).cloned())
             }
             ClipboardEntry::Image(image) => {
-                let dir = data_dir().join("clipboard");
-                std::fs::create_dir_all(&dir)?;
-                let path = dir.join(format!(
-                    "{}.{}",
-                    uuid::Uuid::new_v4(),
-                    image.format().extension()
-                ));
-                std::fs::write(&path, image.bytes())?;
-                files.push(path)
+                files.push(save_clipboard_image(&data_dir().join("clipboard"), image)?)
             }
             _ => (),
         }
@@ -750,7 +751,7 @@ impl Cala {
                 .appearance(false)
                 .bordered(false)
                 .text_size(px(size))
-                .font_weight(FontWeight(365.))
+                .font_weight(FontWeight::NORMAL)
                 .line_height(px(line))
                 .max_h(px(rows * line + 10.))
                 .px(px(0.))
@@ -830,7 +831,7 @@ impl Cala {
                 .left(px(4.))
                 .right(px(2.))
                 .h(px(line))
-                .font_weight(FontWeight(365.))
+                .font_weight(FontWeight::NORMAL)
                 .when(!value.is_empty(), |v| {
                     v.child(label(value.to_string(), size, c.text.opacity(0.)).flex_none())
                 })
@@ -856,6 +857,29 @@ impl Cala {
 #[cfg(test)]
 mod tests {
     use super::{SkillIndex, continuation, token_at};
+    #[test]
+    fn pasted_images_keep_readable_names_and_independent_draft_paths() {
+        use gpui::{Image, ImageFormat};
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let paste = |format, byte| {
+            super::save_clipboard_image(&root, &Image::from_bytes(format, vec![byte])).unwrap()
+        };
+        let first = paste(ImageFormat::Png, 1);
+        let second = paste(ImageFormat::Png, 2);
+        let jpeg = paste(ImageFormat::Jpeg, 3);
+        assert!(first.ends_with("image.png") && second.ends_with("image.png"));
+        assert!(jpeg.ends_with("image.jpg"));
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), [1]);
+        std::fs::remove_file(&first).unwrap();
+        let mut files = crate::attachment::Selection::restore(vec![first, second.clone()], false);
+        let replacement = paste(ImageFormat::Png, 4);
+        assert!(files.try_add(vec![replacement.clone()], None, 0));
+        assert_eq!(files.paths(), [replacement, second]);
+        assert!(files.missing().is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn command_announcements_invalidate_only_the_current_thread() {
         use super::{

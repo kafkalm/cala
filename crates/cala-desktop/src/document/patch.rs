@@ -399,7 +399,7 @@ impl Document {
         let face = gpui::font(MONO);
         let mut style = w.text_style();
         style.font_family = face.family;
-        style.font_weight = FontWeight(365.);
+        style.font_weight = FontWeight::NORMAL;
         let shape = {
             let style = style.clone();
             move |text: SharedString, color: Hsla| {

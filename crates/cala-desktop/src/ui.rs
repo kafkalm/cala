@@ -145,6 +145,19 @@ impl AssetSource for Assets {
                 )))
             };
         }
+        // Lucide's default stroke is 2. Keep each requested weight under a
+        // separate atlas key so other uses of the same glyph stay unchanged.
+        if let Some((base, stroke)) = path.strip_suffix(".svg").and_then(|s| s.rsplit_once('@')) {
+            let Some(data) = gpui_kit_assets::AllAssets.load(&format!("{base}.svg"))? else {
+                return Ok(None);
+            };
+            let svg = std::str::from_utf8(&data)?.replacen(
+                r#"stroke-width="2""#,
+                &format!(r#"stroke-width="{stroke}""#),
+                1,
+            );
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
+        }
         let data = match path {
             // RaceRoster shows 36% of a circle over a faint track.
             "icons/race-running.svg" => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.55" stroke-linecap="round"><circle cx="8" cy="8" r="6.35" opacity=".28"/><path d="M14.35 8 A6.35 6.35 0 0 1 3.952 12.893"/></svg>"#.as_slice(),
@@ -347,6 +360,9 @@ impl Colors {
             ..ring[0]
         });
         ring
+    }
+    pub fn unread_dot(self) -> Hsla {
+        rgb(if self.dark { 0x3988ff } else { 0x4879cb }).into()
     }
     pub fn lane(self, i: usize) -> Hsla {
         [self.attention, self.work, self.done][i]
@@ -574,6 +590,13 @@ pub fn row() -> Div {
 }
 pub fn col() -> Div {
     div().flex().flex_col().min_w_0().min_h_0()
+}
+pub fn unread_dot(c: Colors, diameter: f32) -> Div {
+    div()
+        .flex_none()
+        .size(px(diameter))
+        .rounded_full()
+        .bg(c.unread_dot())
 }
 pub fn spacer() -> Div {
     div().flex_1().min_w_0().min_h_0()
@@ -836,7 +859,7 @@ pub fn files_field(
                 .bordered(false)
                 .focus_bordered(false)
                 .text_size(px(13.))
-                .font_weight(FontWeight(365.)),
+                .font_weight(FontWeight::NORMAL),
         )
 }
 
@@ -1354,6 +1377,25 @@ mod tests {
     use super::{Assets, Colors, syntax_theme};
     use gpui::{AssetSource, SvgRenderer};
     use std::sync::Arc;
+
+    #[test]
+    fn toolbar_icons_keep_the_lucide_paths_and_local_strokes() {
+        for (name, stroke) in [
+            ("panel-left-open", "1.7"),
+            ("panel-left-close", "1.7"),
+            ("panels-top-left", "1.75"),
+            ("x", "1.6"),
+        ] {
+            let load = |id: &str| {
+                let data = Assets.load(&format!("icons/{id}.svg")).unwrap().unwrap();
+                String::from_utf8(data.into_owned()).unwrap()
+            };
+            let styled = load(&format!("{name}@{stroke}"));
+            let attr = format!(r#"stroke-width="{stroke}""#);
+            assert!(styled.contains(&attr));
+            assert_eq!(styled.replace(&attr, r#"stroke-width="2""#), load(name));
+        }
+    }
 
     #[test]
     fn small_color_icons_use_small_rasters() {

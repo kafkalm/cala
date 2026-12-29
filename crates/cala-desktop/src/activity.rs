@@ -308,13 +308,12 @@ impl Cala {
         };
         let (symbol, label_text) = match section {
             ATTENTION => (pending_label(entry.key), tr(entry.key)),
-            UNREAD => ("dot", String::new()),
+            UNREAD => ("", String::new()),
             UNMERGED => ("git-branch", navigation::git_detail(&topic["git"])),
             _ => git_status(&topic["git"]),
         };
         let tone = match section {
             ATTENTION => c.attention,
-            UNREAD => c.info,
             MERGED => c.done,
             _ => c.sub,
         };
@@ -343,17 +342,12 @@ impl Cala {
                 .justify_center()
                 .relative()
                 .flex_none()
-                .child(icon(symbol, 16., tone))
-                .when(task.n("unread_event") > 0, |v| {
-                    v.child(
-                        div()
-                            .absolute()
-                            .size(px(6.))
-                            .top(px(-1.))
-                            .right_0()
-                            .rounded_full()
-                            .bg(c.info),
-                    )
+                .when(section == UNREAD, |v| v.child(unread_dot(c, 7.)))
+                .when(section != UNREAD, |v| {
+                    v.child(icon(symbol, 16., tone))
+                        .when(task.n("unread_event") > 0, |v| {
+                            v.child(unread_dot(c, 7.).absolute().top(px(-3.)).right(px(-4.)))
+                        })
                 }),
         );
         let mut context = row().flex_1().gap(px(10.)).overflow_hidden();
@@ -391,7 +385,7 @@ impl Cala {
                         label(text.to_owned(), 11., c.sub).font_weight(if glyph == "folder" {
                             FontWeight(450.)
                         } else {
-                            FontWeight(365.)
+                            FontWeight::NORMAL
                         }),
                     ),
             )
@@ -414,12 +408,7 @@ impl Cala {
                         .when(cfg!(target_os = "linux") && contains_han(&title), |v| {
                             v.relative().bottom(px(2.))
                         })
-                        .font_weight(if cfg!(target_os = "macos") {
-                            FontWeight::BOLD
-                        } else {
-                            FontWeight::MEDIUM
-                        })
-                        .when(cfg!(target_os = "macos"), |v| v.pl(px(0.5)))
+                        .font_weight(CONTROL_WEIGHT)
                         .child(title),
                 )
                 .child(
@@ -504,6 +493,7 @@ impl Cala {
                                     action("mark-activity", cx, |a, w, cx| {
                                         a.mark_read(None, w, cx)
                                     })
+                                    .aria_label(tr("markAllRead"))
                                     .h(px(32.))
                                     .child(label(
                                         tr(if alerts.reading {

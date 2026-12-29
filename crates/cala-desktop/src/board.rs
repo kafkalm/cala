@@ -66,11 +66,11 @@ impl Cala {
                                 .font_weight(FontWeight::MEDIUM)
                                 .flex_1(),
                         )
-                        .child(icon("chevrons-up-down", 13., c.sub))
+                        .child(icon("chevrons-up-down@1.7", 14., c.sub))
                     }),
             )
             .child(
-                tool("space-settings", "settings-2", c, cx, |a, w, cx| {
+                tool("space-settings", "settings-2@1.7", c, cx, |a, w, cx| {
                     a.go(Page::Settings(5), w, cx)
                 })
                 .tool_label(tr("spaceSettings"))
@@ -98,13 +98,14 @@ impl Cala {
                 })
                 .when(!rail, |v| v.child(spacer()))
                 .child(
-                    tool(
+                    tool_sized(
                         "toggle-nav",
                         if rail {
-                            "panel-left-open"
+                            "panel-left-open@1.7"
                         } else {
-                            "panel-left-close"
+                            "panel-left-close@1.7"
                         },
+                        17.,
                         c,
                         cx,
                         |a, _, _| {
@@ -134,11 +135,12 @@ impl Cala {
                 .flex_none()
                 .justify_around()
                 .gap(px(4.))
-                .child(self.statistics_button(rail, cx))
+                .child(self.statistics_button(cx))
                 .child(
-                    tool(
+                    tool_sized(
                         "resources",
-                        "activity",
+                        "activity@1.75",
+                        17.,
                         if self.monitor.hot() {
                             Colors {
                                 sub: c.attention,
@@ -154,9 +156,10 @@ impl Cala {
                     .size(px(36.)),
                 )
                 .child(
-                    tool(
+                    tool_sized(
                         "settings",
-                        "settings",
+                        "settings@1.75",
+                        17.,
                         if settings {
                             Colors { sub: c.info, ..c }
                         } else {
@@ -205,9 +208,9 @@ impl Cala {
             .when(rail, |v| v.justify_center());
         let symbol_box = row().flex_none().justify_center().w(px(17.));
         line = line.child(match symbol {
-            "layout-grid" => symbol_box.child(icon(symbol, 16., c.text)),
-            "📁" => symbol_box.child(icon("folder", 16., c.sub)),
-            "lightbulb" => symbol_box.child(icon(symbol, 16., c.text)),
+            "layout-grid" => symbol_box.child(icon("layout-grid@1.7", 16., c.text)),
+            "📁" => symbol_box.child(icon("folder@1.7", 16., c.sub)),
+            "lightbulb" => symbol_box.child(icon("lightbulb@1.7", 16., c.text)),
             _ => symbol_box.child(label(symbol.to_owned(), 14., c.text).flex_none()),
         });
         if !rail {
@@ -219,13 +222,19 @@ impl Cala {
                         .when(selected, |v| v.font_weight(FontWeight::SEMIBOLD))
                         .flex_1(),
                 )
-                .child(label(navigation::badge(counts.total), 11., c.muted).when(
-                    !id.is_empty(),
-                    |v| {
+                .child(
+                    label(
+                        navigation::badge(counts.total),
+                        11.,
+                        if selected { c.sub } else { c.muted },
+                    )
+                    .font_features(tabular_numbers())
+                    .when(selected, |v| v.font_weight(FontWeight::MEDIUM))
+                    .when(!id.is_empty(), |v| {
                         v.when(focused, |v| v.invisible())
                             .group_hover(group.clone(), |s| s.invisible())
-                    },
-                ));
+                    }),
+                );
             if !id.is_empty() {
                 line = line.child(
                     row()
@@ -348,7 +357,7 @@ impl Cala {
                         .bg(c.attention.opacity(0.07))
                 })
                 .child(icon(
-                    "bell",
+                    "bell@1.75",
                     19.,
                     if self.panel == Some(Panel::Notifications) {
                         c.attention
@@ -381,9 +390,10 @@ impl Cala {
                     .children(self.bot_recording(cx)),
             )
             .child(
-                tool(
+                tool_sized(
                     "tools",
-                    "panels-top-left",
+                    "panels-top-left@1.75",
+                    19.,
                     if self.page == Page::Tools {
                         Colors { sub: c.info, ..c }
                     } else {
@@ -421,7 +431,7 @@ impl Cala {
             .pl(px(8.))
             .pr(px(6.))
             .gap(px(8.))
-            .child(strong(heading, 22., c.text).pb(px(4.)))
+            .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
             .when(!all, |v| {
                 v.child(
                     tool("radar", "radar", c, cx, |a, w, cx| a.go(Page::Radar, w, cx))
@@ -578,7 +588,7 @@ impl Cala {
                                 .px(px(14.))
                                 .gap(px(8.))
                                 .child(icon(ICONS[i], 19., tone))
-                                .child(strong(tr(LANES[i]), 17., c.text))
+                                .child(strong(tr(LANES[i]), 17., c.text).line_height(px(22.)))
                                 .child(spacer())
                                 .when(i == 2 && unmerged > 0, |v| {
                                     let color = if filtered { c.text } else { c.sub };
@@ -587,6 +597,8 @@ impl Cala {
                                             a.board_layout.toggle_done(&a.board, &a.prefs.project);
                                         })
                                         .tool_label(tr("gitUnmerged"))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .font_features(tabular_numbers())
                                         .switch_label(
                                             format!("{} {unmerged}", tr("gitUnmerged")),
                                             filtered,
