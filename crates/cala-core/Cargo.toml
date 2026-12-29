@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cala-mesh = { path = "../cala-mesh" }
 bpe-openai = "0.3.3"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 grep-regex = "=0.1.14"

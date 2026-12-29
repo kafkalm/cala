@@ -34,7 +34,7 @@ use tokio_tungstenite::{
 };
 use url::Url;
 
-pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) use cala_mesh::routing::HANDSHAKE_TIMEOUT;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Offer {

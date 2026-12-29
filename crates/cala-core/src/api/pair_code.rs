@@ -1,6 +1,7 @@
 //! Cala Pair discovery is independent of the transport chosen by Cala Relay.
 use super::pairing::db_error as internal;
 use super::*;
+use cala_mesh::pairing::{link, valid_code, PairInput};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -190,7 +191,6 @@ pub(super) fn device_name() -> String {
     .take(32)
     .collect()
 }
-const LINK_PREFIX: &str = "cala://pair#";
 
 async fn unregister(app: &App, row: &Value) {
     if row["code"].is_string() {
@@ -242,10 +242,7 @@ async fn create(
     }
     // Only expose a direct invitation when a short code couldn't be issued.
     if row["code"].is_null() {
-        row["link"] = json!(format!(
-            "{LINK_PREFIX}{}",
-            base64::encode(invitation.to_string())
-        ));
+        row["link"] = json!(link(&invitation));
     }
     app.db
         .0
@@ -286,36 +283,13 @@ struct Input {
     mesh: bool,
     expected_host: Option<String>,
 }
-fn valid_code(code: &str) -> bool {
-    code.len() == 8 && code.bytes().all(|c| c.is_ascii_digit())
-}
-
 async fn resolve(app: &App, code: &str) -> Result<Value, ApiError> {
-    if let Some(encoded) = code.trim().strip_prefix(LINK_PREFIX) {
-        return base64::decode(encoded)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .filter(|row| {
-                row["qr_payload"]["host_id"].is_string() && row["qr_payload"]["code"].is_string()
-            })
-            .ok_or_else(|| {
-                ApiError(
-                    StatusCode::BAD_REQUEST,
-                    "Invalid or expired pairing invite".into(),
-                )
-            });
+    match PairInput::parse(code).map_err(|error| ApiError(StatusCode::BAD_REQUEST, error.into()))? {
+        PairInput::Link(row) => Ok(row),
+        PairInput::Lookup(code) => {
+            exchange(app, reqwest::Method::POST, "resolve", json!({"code":code})).await
+        }
     }
-    let code: String = code
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect();
-    if !valid_code(&code) {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "Enter an eight-digit code".into(),
-        ));
-    }
-    exchange(app, reqwest::Method::POST, "resolve", json!({"code":code})).await
 }
 // Resolving a code never consumes it or creates a grant in either direction.
 async fn preview(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {

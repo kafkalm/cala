@@ -13,6 +13,7 @@ pub(in crate::api) async fn direct_snapshot(
     let board = app.board_snapshot(Some(&space), BoardView::Active).await?;
     let mut peer = board["device"].clone();
     peer["path"] = json!("direct");
+    peer["name"] = json!(pair_code::device_name());
     let at = board["snapshot_at"].clone();
     let mut result = merge_snapshot(
         vec![HostRead {
@@ -31,6 +32,8 @@ pub(in crate::api) async fn direct_snapshot(
 pub(in crate::api) struct Refresh {
     #[serde(default)]
     cards: bool,
+    #[serde(default)]
+    local: bool,
     revision: Option<String>,
     progress_key: Option<String>,
     git_focus: Option<String>,
@@ -47,7 +50,7 @@ pub(in crate::api) async fn snapshot(
     }
     if (refresh.revision.is_some() || refresh.progress_key.is_some())
         && app.peers.all().is_empty()
-        && app.peers.via.lock().unwrap().is_empty()
+        && app.peers.mesh.lock().unwrap().routes.is_empty()
     {
         let update = app
             .board_update(
@@ -60,8 +63,9 @@ pub(in crate::api) async fn snapshot(
             return Ok((None, Json(data)));
         }
     }
-    let local = guest
-        .map(|_| app.db.host_id())
+    // A phone with several independent pairings reads each executor once.
+    let local = (guest.is_some() || refresh.local)
+        .then(|| app.db.host_id())
         .transpose()
         .map_err(pairing::db_error)?;
     let owner = local.as_deref();
@@ -69,7 +73,7 @@ pub(in crate::api) async fn snapshot(
     // Scoped reads and relayed devices must re-check their own permissions.
     let direct = owner.is_none()
         && actor.as_ref().is_none_or(|a| a.device.is_empty())
-        && app.peers.via.lock().unwrap().is_empty();
+        && app.peers.mesh.lock().unwrap().routes.is_empty();
     let previous = refresh.revision.as_deref().filter(|_| direct);
     let local_revision = previous
         .and_then(|key| key.strip_prefix("peers."))

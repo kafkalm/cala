@@ -110,8 +110,10 @@ fn result(id: &str, status: Option<u16>, body: Option<Vec<u8>>) -> Response {
 }
 pub(super) async fn get_receipt(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    Path(id): Path<uuid::Uuid>,
 ) -> Result<Response, ApiError> {
+    // Match the canonical key stored on dispatch, including Swift UUIDs.
+    let id = id.to_string();
     let (_, status, body) = read(&app.db.0.lock().unwrap(), &id)
         .map_err(peers::internal)?
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "No operation receipt".into()))?;

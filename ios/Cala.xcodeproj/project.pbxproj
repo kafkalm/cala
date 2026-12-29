@@ -10,6 +10,7 @@
 		0856A8B84708471C26171E62 /* Pairing.png in Resources */ = {isa = PBXBuildFile; fileRef = EC27AC9B6105454ABD23D7E5 /* Pairing.png */; };
 		471A723592E4D4B8098B4660 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5E513E624BCAE7D072DDA4E6 /* Assets.xcassets */; };
 		4A60DE525609B9864A6F3745 /* MobileHostTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */; };
+		4FC4F759E7E1BCBF632DA125 /* CalaMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E1BB23E8435DC18C270A211 /* CalaMesh.swift */; };
 		548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D281CE3B2F97874B96D7227 /* MobileHost.swift */; };
 		5B55A8979DE905DCB4939921 /* pairing.js in Resources */ = {isa = PBXBuildFile; fileRef = 36B7DD631B9D11A93A90F42B /* pairing.js */; };
 		713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B78604237675AD2D1862E367 /* MeshChannel.swift */; };
@@ -47,6 +48,7 @@
 		5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScanner.swift; sourceTree = "<group>"; };
 		6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHostTests.swift; sourceTree = "<group>"; };
 		7A749FD4AC99DA1983638215 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		7E1BB23E8435DC18C270A211 /* CalaMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalaMesh.swift; sourceTree = "<group>"; };
 		895F557A46B597862F81A358 /* pair-urls.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "pair-urls.txt"; sourceTree = "<group>"; };
 		B78604237675AD2D1862E367 /* MeshChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshChannel.swift; sourceTree = "<group>"; };
 		DDE9026B2294472C2BF7A2F9 /* CalaTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CalaTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -118,6 +120,7 @@
 			isa = PBXGroup;
 			children = (
 				7A749FD4AC99DA1983638215 /* App.swift */,
+				7E1BB23E8435DC18C270A211 /* CalaMesh.swift */,
 				E55D93CB180C6C04D6196C44 /* Info.plist */,
 				B78604237675AD2D1862E367 /* MeshChannel.swift */,
 				2D281CE3B2F97874B96D7227 /* MobileHost.swift */,
@@ -170,6 +173,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 6DB11D44B3BF1417AB223FF2 /* Build configuration list for PBXNativeTarget "Cala" */;
 			buildPhases = (
+				A7157A7F6664DAAD5979614D /* Build Cala Mesh */,
 				5960EA04D0FEAE00568B0E4F /* Bundle Cala iOS interface */,
 				AF9718880563FEAEF8D3355E /* Sources */,
 				CAB96F9BEF7AF2BD6B423974 /* Resources */,
@@ -264,6 +268,26 @@
 			shellPath = /bin/sh;
 			shellScript = "cd \"$SRCROOT/../desktop\" && node build.mjs ios";
 		};
+		A7157A7F6664DAAD5979614D /* Build Cala Mesh */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Cala Mesh";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/libcala_mesh.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "bash \"$SRCROOT/Scripts/build-mesh.sh\"";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -288,6 +312,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7988D99DF227FB5BC88C906B /* App.swift in Sources */,
+				4FC4F759E7E1BCBF632DA125 /* CalaMesh.swift in Sources */,
 				713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */,
 				548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */,
 				B905A0E9F284183074248045 /* PairingScanner.swift in Sources */,
@@ -340,9 +365,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) \"$(DERIVED_FILE_DIR)\"";
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = "$(inherited) -lcala_mesh";
 				PRODUCT_BUNDLE_IDENTIFIER = now.cala.mobile;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "../crates/cala-mesh/include/cala_mesh.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -441,9 +469,12 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				LIBRARY_SEARCH_PATHS = "$(inherited) \"$(DERIVED_FILE_DIR)\"";
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = "$(inherited) -lcala_mesh";
 				PRODUCT_BUNDLE_IDENTIFIER = now.cala.mobile;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "../crates/cala-mesh/include/cala_mesh.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

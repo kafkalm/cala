@@ -231,6 +231,7 @@ dependencies = [
  "axum",
  "base64 0.13.1",
  "bpe-openai",
+ "cala-mesh",
  "chrono",
  "clap",
  "core-foundation",
@@ -270,6 +271,18 @@ dependencies = [
  "uuid",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "cala-mesh"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "base64 0.13.1",
+ "serde",
+ "serde_json",
+ "url",
+ "uuid",
 ]
 
 [[package]]

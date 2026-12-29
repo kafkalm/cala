@@ -414,6 +414,26 @@ async fn forward(
             "Unsupported peer route".into(),
         ));
     }
+    // The desktop's host-only proxy also uses shared paths for workspace
+    // operations. Administrative operations remain direct-only.
+    if mesh::allowed(&method, &path, false)
+        && app.peers.mesh.lock().unwrap().routes.contains_key(&id)
+    {
+        let actor = mesh::Actor {
+            subject: own_host(&app)?,
+            ..Default::default()
+        };
+        return mesh::forward(
+            State(app),
+            axum::Extension(actor),
+            Path((id, path)),
+            OriginalUri(uri),
+            method,
+            headers,
+            body,
+        )
+        .await;
+    }
     let key = if method != Method::GET {
         Some(super::receipts::key(&headers)?)
     } else {
