@@ -7,14 +7,14 @@ const feishu={id:'default',name:'Work'};
 const lark={id:'lark',name:'Team'};
 
 test('a seeded Space ID does not create a connection missing from the catalog',()=>{
-  assert.deepEqual(radarConnections([],space,''),{choices:[],connection:undefined,hasProjectGroup:false});
-  assert.deepEqual(radarConnections([lark],space,''),{choices:[lark],connection:lark,hasProjectGroup:false});
+  assert.deepEqual(radarConnections([],space,''),{choices:[],connection:undefined});
+  assert.deepEqual(radarConnections([lark],space,''),{choices:[lark],connection:lark});
 });
 
 test('each configured account appears once and selection respects Space access',()=>{
   const accounts=[lark,feishu];
-  assert.deepEqual(radarConnections(accounts,space,'','lark'),{choices:accounts,connection:feishu,hasProjectGroup:true});
+  assert.deepEqual(radarConnections(accounts,space,''),{choices:accounts,connection:feishu});
   assert.equal(radarConnections(accounts,space,'lark').connection,lark);
-  assert.deepEqual(radarConnections(accounts,{...space,feishu_connections:['lark']},'default','default'),{choices:[lark],connection:lark,hasProjectGroup:false});
+  assert.deepEqual(radarConnections(accounts,{...space,feishu_connections:['lark']},'default'),{choices:[lark],connection:lark});
   assert.equal(radarConnections(accounts,{...space,feishu_connections:[]},'').connection,undefined);
 });

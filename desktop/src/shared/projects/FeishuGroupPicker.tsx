@@ -1,10 +1,10 @@
 import {useEffect, useId, useMemo, useRef, useState, type ReactNode} from 'react';
 import {Button} from '@base-ui/react/button';
 import {useVirtualizer} from '@tanstack/react-virtual';
-import {Check, CircleAlert, LoaderCircle, RefreshCw, Search, Users} from 'lucide-react';
+import {Check, CircleAlert, LoaderCircle, Minus, RefreshCw, Search, Users} from 'lucide-react';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
-import {groupOptions, type FeishuGroup, type GroupPage} from './feishuGroups';
+import {groupOptions, toggleGroups, type FeishuGroup, type GroupPage} from './feishuGroups';
 import {useDebounced} from './radarData';
 
 export function FeishuGroupAvatar({avatar}:{avatar?:string|null}) {
@@ -17,12 +17,12 @@ export function FeishuGroupAvatar({avatar}:{avatar?:string|null}) {
 
 type Props = {
   api:WorkspaceApi; hostId:string; account:string; disabled:boolean;
-  value:string; onChange:(group?:FeishuGroup)=>void; connection?:ReactNode;
-  pinned?:string[]; excluded?:string[]; allProjects?:boolean;
+  value:FeishuGroup[]; onChange:(groups:FeishuGroup[])=>void; connection?:ReactNode;
+  pinned?:string[]; excluded?:string[];
 };
 
 export function FeishuGroupPicker({api,hostId,account,disabled,value,onChange,connection,
-  pinned=[],excluded=[],allProjects}:Props) {
+  pinned=[],excluded=[]}:Props) {
   const [page,setPage]=useState<GroupPage>({groups:[]});
   const [cursor,setCursor]=useState<string>();
   const [revision,setRevision]=useState(0);
@@ -46,18 +46,18 @@ export function FeishuGroupPicker({api,hostId,account,disabled,value,onChange,co
     return ()=>{current=false};
   },[hostId,account,cursor,revision]);
 
-  const rows=useMemo(()=>{
-    const result=groupOptions(page.groups,query,pinned,excluded);
-    if(allProjects&&!query.trim())result.unshift({target:'all',name:uiText('allProjectGroups'),project:false,duplicate:false});
-    return result;
-  },[page.groups,query,pinned,excluded,allProjects]);
+  const {rows,projects}=useMemo(()=>{
+    const rows=groupOptions(page.groups,query,pinned,excluded);
+    return {rows,projects:rows.filter(row=>row.project)};
+  },[page.groups,query,pinned,excluded]);
+  const showAllProjects=!query.trim()&&projects.length>1;
   const active=rows.findIndex(row=>row.target===highlight);
   const virtual=useVirtualizer({count:rows.length,getScrollElement:()=>list.current,
     estimateSize:()=>44,overscan:4,getItemKey:i=>rows[i].target});
   const visible=virtual.getVirtualItems();
   const nearEnd=(visible.at(-1)?.index??-1)>=rows.length-5;
   // A project group may be older than the first page of recent chats.
-  const morePinned=!query.trim()&&rows.filter(row=>row.project).length<pinned.length;
+  const morePinned=!query.trim()&&projects.length<pinned.length;
   useEffect(()=>{
     if(!busy&&!error&&page.cursor&&(nearEnd||morePinned)&&search===query.trim())setCursor(page.cursor);
   },[page.cursor,nearEnd,morePinned,busy,error,search,query]);
@@ -68,11 +68,25 @@ export function FeishuGroupPicker({api,hostId,account,disabled,value,onChange,co
     list.current?.scrollTo(0,0);
   }
   const pending=busy||Boolean(page.cursor&&!error);
-  const selected=rows.some(row=>row.target===value);
+  const selected=new Set(value.map(group=>group.target));
+  function toggle(group:FeishuGroup) {
+    onChange(toggleGroups(value,[group]));
+  }
+  function toggleProjects() {
+    if(morePinned&&page.cursor)return;
+    onChange(toggleGroups(value,projects));
+  }
   useEffect(()=>{
-    if(value&&!selected&&!pending&&!error)onChange();
-  },[value,selected,pending,error,onChange]);
+    if(!value.length||disabled||pending||error)return;
+    // Reconcile against the full directory after refresh, never the search results.
+    const available=new Set(page.groups.map(group=>group.target));
+    const next=value.filter(({target})=>available.has(target)&&!excluded.includes(target));
+    if(next.length!==value.length)onChange(next);
+  },[value,disabled,pending,error,page.groups,excluded,onChange]);
 
+  const checkedProjects=projects.filter(group=>selected.has(group.target)).length;
+  const allProjectsChecked=projects.length>0&&checkedProjects===projects.length;
+  const allProjectsState=allProjectsChecked?'checked':checkedProjects>0?'mixed':'unchecked';
   const reload=<Button type="button" className="group-refresh" disabled={disabled||busy}
     aria-label={uiText('refresh')} title={uiText('refresh')} onClick={refresh}>
     <RefreshCw size={16} className={busy?'spin':''}/>
@@ -86,13 +100,13 @@ export function FeishuGroupPicker({api,hostId,account,disabled,value,onChange,co
         placeholder={uiText('searchGroups')} aria-label={uiText('searchGroups')}
         autoFocus={!connection} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={disabled}
         value={query} onChange={event=>{
-          setQuery(event.target.value);setHighlight('');onChange();list.current?.scrollTo(0,0);
+          setQuery(event.target.value);setHighlight('');list.current?.scrollTo(0,0);
         }} onKeyDown={event=>{
           if(event.nativeEvent.isComposing)return;
           if(event.key==='Enter'){
             event.preventDefault();event.stopPropagation();
             const row=rows[active]??(rows.length===1?rows[0]:undefined);
-            if(row)onChange(row);
+            if(row)toggle(row);
           }else if(event.key==='ArrowDown'||event.key==='ArrowUp'){
             event.preventDefault();
             if(!rows.length)return;
@@ -102,23 +116,39 @@ export function FeishuGroupPicker({api,hostId,account,disabled,value,onChange,co
         }}/>
       {!connection&&reload}
     </div>
-    <div className="group-options" hidden={!rows.length} role="listbox" aria-label={uiText('group')} id={id} ref={list}
-      aria-busy={busy} style={{height:Math.min(rows.length,4)*44}}>
-      <div style={{height:virtual.getTotalSize(),position:'relative'}}>
-        {visible.map(({index,start,key})=>{
-          const row=rows[index], checked=row.target===value;
-          const title=row.name||row.target;
-          return <Button key={key} type="button" role="option" id={id+'-'+index} aria-selected={checked}
-            data-active={index===active} disabled={disabled} tabIndex={-1} title={title}
-            className="group-option" style={{transform:'translateY('+start+'px)'}}
-            onClick={()=>{setHighlight('');onChange(row)}}>
-            <FeishuGroupAvatar avatar={row.avatar}/>
-            <span className="group-title">{title}</span>
-            {row.duplicate&&<small>…{row.target.slice(-6)}</small>}
-            {row.project&&<small>{uiText('project')}</small>}
-            {checked&&<Check size={17}/>}
-          </Button>;
-        })}
+    <div className="group-list" hidden={!rows.length}>
+      {showAllProjects&&<Button type="button" role="checkbox"
+        aria-checked={allProjectsChecked?true:checkedProjects>0?'mixed':false}
+        disabled={disabled||(morePinned&&!!page.cursor)} className="group-all"
+        onClick={toggleProjects}>
+        <span className="group-all-label">{uiText('allProjectGroups')}</span>
+        <span className="group-all-count">{checkedProjects>0&&!allProjectsChecked?`${checkedProjects}/${projects.length}`:projects.length}</span>
+        <span className="group-check" data-state={allProjectsState} aria-hidden="true">
+          {allProjectsChecked?<Check size={12} strokeWidth={2.75}/>:checkedProjects>0?<Minus size={12} strokeWidth={2.75}/>:null}
+        </span>
+      </Button>}
+      <div className="group-options" role="listbox" aria-multiselectable="true" aria-label={uiText('group')} id={id} ref={list}
+        aria-busy={busy} style={{height:Math.min(rows.length,4)*44}}>
+        <div style={{height:virtual.getTotalSize(),position:'relative'}}>
+          {visible.map(({index,start,key})=>{
+            const row=rows[index];
+            const checked=selected.has(row.target);
+            const title=row.name||row.target;
+            return <Button key={key} type="button" role="option" id={id+'-'+index} aria-selected={checked}
+              data-active={index===active} data-divider={index>0} data-first={index===0} data-last={index===rows.length-1}
+              disabled={disabled} tabIndex={-1} title={title}
+              className="group-option" style={{transform:'translateY('+start+'px)'}}
+              onClick={()=>{setHighlight('');toggle(row)}}>
+              <FeishuGroupAvatar avatar={row.avatar}/>
+              <span className="group-title">{title}</span>
+              {row.duplicate&&<small>…{row.target.slice(-6)}</small>}
+              {row.project&&<small>{uiText('project')}</small>}
+              <span className="group-check" data-state={checked?'checked':'unchecked'} aria-hidden="true">
+                {checked&&<Check size={12} strokeWidth={2.75}/>}
+              </span>
+            </Button>;
+          })}
+        </div>
       </div>
     </div>
     {error?<div className="group-state" role="alert" title={error}><CircleAlert size={16}/>{uiText('groupLoadError')}

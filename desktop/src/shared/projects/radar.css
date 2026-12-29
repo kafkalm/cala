@@ -436,9 +436,10 @@
 /* Sources Modal */
 .radar-sources-sheet{width:min(520px,calc(100vw - 32px));max-height:85vh;display:flex;flex-direction:column;padding:0!important;overflow:hidden;border-radius:20px}
 .radar-source-editor{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 64px);overflow:hidden}
-.radar-source-editor .radar-source-heading{display:flex;gap:12px;align-items:center;padding:22px 26px 18px;border-bottom:1px solid var(--seam)}
+.radar-source-editor .radar-source-heading{flex:none;display:flex;gap:12px;align-items:center;padding:22px 26px 18px;border-bottom:1px solid var(--seam)}
 .radar-source-heading h1{flex:1;min-width:0;font-size:var(--type-page);overflow-wrap:anywhere;outline:none;font-weight:600;letter-spacing:normal;line-height:var(--leading-page)}
-.radar-source-editor .radar-source-body{padding:22px 26px;max-height:calc(100dvh - 170px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.radar-source-editor .radar-source-body{flex:1;min-height:0;padding:22px 26px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin}
+.radar-source-editor .radar-source-body:has(.radar-source-form-footer){padding-bottom:0}
 .radar-source-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-bottom:20px;border-bottom:1px solid var(--seam);margin-bottom:20px}
 .radar-source-choice{display:flex;align-items:center;gap:8px;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--seam);border-radius:12px;background:var(--pane);box-shadow:inset 0 1px var(--edge);text-align:left;transition:background .16s}
 .radar-source-choice>span:nth-child(2){flex:1;font-size:var(--type-body)}
@@ -453,7 +454,7 @@
 .radar-mail-connect p{font-size:var(--type-control);line-height:1.75;color:var(--text-secondary)}
 .radar-mail-connect-fields{display:grid;gap:18px}
 .radar-imap-server{display:grid;grid-template-columns:1fr 90px;gap:12px}
-.radar-source-form .radar-source-form-footer{display:flex;justify-content:flex-end;gap:10px;margin:6px -26px -22px;padding:18px 26px;border-top:1px solid var(--seam);background:color-mix(in oklab,var(--pane) 60%,transparent)}
+.radar-source-form .radar-source-form-footer{position:sticky;bottom:0;z-index:2;display:flex;justify-content:flex-end;gap:10px;margin:4px -26px 0;padding:16px 26px;border-top:1px solid var(--seam);background:var(--card)}
 .radar-source-form-footer .settings-primary{width:100%;justify-content:center}
 .radar-source-editor .settings-button:disabled{opacity:.45}
 .radar-source-editor .radar-text-button{display:inline-flex;align-items:center;gap:8px;font-size:var(--type-control);color:var(--text-secondary);padding:4px 0}

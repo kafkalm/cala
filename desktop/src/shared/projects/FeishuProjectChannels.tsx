@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, LoaderCircle, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
-import type { FeishuGroup } from './feishuGroups';
+import { saveGroups, type FeishuGroup } from './feishuGroups';
 import { FeishuGroupAvatar, FeishuGroupPicker } from './FeishuGroupPicker';
 import { uiText } from '../../i18n';
 import { accountApi, type Account } from '../../api/accounts';
@@ -46,7 +46,7 @@ export function FeishuProjectChannels({
   const [routes, setRoutes] = useState<Record<string, FeishuRouteSummary>>({});
   const [localBindings, setLocalBindings] = useState<FeishuChatBinding[]>(bindings);
   const [addingGroupFor, setAddingGroupFor] = useState<string | null>(null);
-  const [selectedGroup, setSelectedGroup] = useState<FeishuGroup>();
+  const [selectedGroups, setSelectedGroups] = useState<FeishuGroup[]>([]);
   const [confirmRemoveFor, setConfirmRemoveFor] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState('');
@@ -190,26 +190,11 @@ export function FeishuProjectChannels({
   }
 
   async function handleBindGroup(acc: Account) {
-    if (!selectedGroup || busyKey || disabled) return;
-    const { target, name, avatar } = selectedGroup;
-    if ((groupsByBot[acc.id] ?? []).some((item) => item.target === target)) {
-      setAddingGroupFor(null);
-      setSelectedGroup(undefined);
-      return;
-    }
+    if (!selectedGroups.length || busyKey || disabled) return;
     setBusyKey('bind:' + acc.id);
     setError('');
-    const prevBindings = localBindings;
-    const current = routeFor(acc);
-    setLocalBindings((prev) => [...prev, { project_id: projectId, account: acc.id, kind: 'chat', target, name, avatar }]);
-    if (!current.project_ids.includes(projectId)) {
-      setRoutes((prev) => ({
-        ...prev,
-        [acc.id]: { ...current, project_ids: [...current.project_ids, projectId] },
-      }));
-    }
-    try {
-      await accountApi('channelDestination', {
+    const { saved, failed, error } = await saveGroups(selectedGroups, (target) =>
+      accountApi('channelDestination', {
         host: hostId,
         project: projectId,
         space: spaceId,
@@ -217,16 +202,20 @@ export function FeishuProjectChannels({
         account: acc.id,
         target,
         action: 'add',
-      });
-      setAddingGroupFor(null);
-      setSelectedGroup(undefined);
+      }),
+    );
+    setBusyKey('');
+    setSelectedGroups(failed);
+    if (failed.length) setError(workspaceError(error));
+    else setAddingGroupFor(null);
+    if (saved.length) {
+      setLocalBindings((prev) => [
+        ...prev,
+        ...saved.map(({ target, name, avatar }) => ({
+          project_id: projectId, account: acc.id, kind: 'chat', target, name, avatar,
+        })),
+      ]);
       onRefresh();
-    } catch (e) {
-      setLocalBindings(prevBindings);
-      setRoutes((prev) => ({ ...prev, [acc.id]: current }));
-      setError(workspaceError(e));
-    } finally {
-      setBusyKey('');
     }
   }
 
@@ -351,13 +340,8 @@ export function FeishuProjectChannels({
                       onClick={() => {
                         setConfirmRemoveFor(null);
                         setError('');
-                        if (addingHere) {
-                          setAddingGroupFor(null);
-                          setSelectedGroup(undefined);
-                        } else {
-                          setAddingGroupFor(acc.id);
-                          setSelectedGroup(undefined);
-                        }
+                        setAddingGroupFor(addingHere ? null : acc.id);
+                        setSelectedGroups([]);
                       }}
                     >
                       <Plus size={13} aria-hidden="true" />
@@ -447,10 +431,10 @@ export function FeishuProjectChannels({
                   <div
                     className="feishu-bind-form"
                     onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
+                      if (e.key === 'Escape' && !busy) {
                         e.stopPropagation();
                         setAddingGroupFor(null);
-                        setSelectedGroup(undefined);
+                        setSelectedGroups([]);
                       }
                     }}
                   >
@@ -460,29 +444,29 @@ export function FeishuProjectChannels({
                       hostId={ownerHostId}
                       account={accountId}
                       excluded={groups.map(group => group.target)}
-                      value={selectedGroup?.target ?? ''}
-                      onChange={setSelectedGroup}
+                      value={selectedGroups}
+                      onChange={setSelectedGroups}
                       disabled={busy}
                     />
-                    <button
-                      type="button"
-                      className="settings-button settings-primary"
-                      disabled={busy || !selectedGroup}
-                      onClick={() => void handleBindGroup(acc)}
-                    >
-                      {busyKey === 'bind:' + acc.id && <LoaderCircle size={13} className="status-spin" />}
-                      {uiText('add')}
-                    </button>
                     <button
                       type="button"
                       className="settings-button settings-cancel"
                       disabled={busy}
                       onClick={() => {
                         setAddingGroupFor(null);
-                        setSelectedGroup(undefined);
+                        setSelectedGroups([]);
                       }}
                     >
                       {uiText('cancelEdit')}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-button settings-primary"
+                      disabled={busy || !selectedGroups.length}
+                      onClick={() => void handleBindGroup(acc)}
+                    >
+                      {busyKey === 'bind:' + acc.id && <LoaderCircle size={13} className="status-spin" />}
+                      {uiText('add')}{selectedGroups.length > 0 && ` (${selectedGroups.length})`}
                     </button>
                   </div>
                 )}

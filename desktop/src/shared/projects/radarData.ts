@@ -2,10 +2,10 @@ import type {Account} from '../../api/accounts';
 import type {Space,WorkspaceApi} from '../../api/workspace';
 import {useCallback,useEffect,useRef,useState} from 'react';
 
-export function radarConnections(accounts:Account[]|undefined,space:Pick<Space,'feishu_connections'|'feishu_account'>,selected:string,projectAccount?:string){
+export function radarConnections(accounts:Account[]|undefined,space:Pick<Space,'feishu_connections'|'feishu_account'>,selected:string){
  const choices=(accounts??[]).filter(a=>!space.feishu_connections||space.feishu_connections.includes(a.id));
  const connection=choices.find(a=>a.id===selected)??choices.find(a=>a.id===space.feishu_account)??choices[0];
- return {choices,connection,hasProjectGroup:choices.some(a=>a.id===projectAccount)};
+ return {choices,connection};
 }
 
 export type Finding={id:string;cursor:number;title:string;status:string;topic_id?:string;topic_title?:string;evidence_count:number;source_count:number;source_kinds:string[];latest_at?:number;start_error?:string};

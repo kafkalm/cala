@@ -66,7 +66,7 @@ export function RadarSourcesDialog({api,hostId,project,radar,refresh,close,space
     <div className="radar-source-choices">{Object.entries(names).map(([k,label])=><Button key={k} disabled={busy} className="radar-source-choice" aria-pressed={k===kind} onClick={()=>setKind(k)}>
       <SourceIcon kind={k}/><span>{label}</span>{k===kind&&<Check size={15}/>}
     </Button>)}</div>
-    <RadarSourceForm radar={radar} onBusy={setBusy} key={kind} {...{api,hostId,project,kind,space}} saved={()=>{refresh();close()}}/>
+    <RadarSourceForm radar={radar} onBusy={setBusy} key={kind} {...{api,hostId,project,kind,space}} refresh={refresh} saved={()=>{refresh();close()}}/>
    </>}
    {page==='detail'&&source&&<div className="radar-source-detail"><div className="radar-source-detail-brand"><SourceIcon kind={source.kind} avatar={source.avatar}/><strong>{names[source.kind]||source.kind}</strong><span className="radar-source-state" data-state={source.error?'error':source.enabled?'enabled':'paused'}>{source.error?uiText('needsAttention'):source.enabled?uiText('sourceEnabled'):uiText('paused')}</span></div><dl><dt>{uiText('target')}</dt><dd>{source.name||source.target}</dd>{source.account&&<><dt>{uiText('account')}</dt><dd>{source.account}</dd></>}</dl>{source.error&&<p className="radar-error" role="alert">{source.error}</p>}
     {source.kind==='push'&&<label className="settings-field">API<input readOnly value={'/v1/projects/'+project+'/radar/sources/'+source.id+'/messages'}/><Button className="settings-button" onClick={async()=>{try{await navigator.clipboard.writeText('/v1/projects/'+project+'/radar/sources/'+source.id+'/messages');setCopied(true)}catch(e){setError(String(e))}}}>{copied?uiText('copied'):uiText('copyPath')}</Button></label>}

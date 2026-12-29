@@ -30,7 +30,8 @@
 @media(max-width:640px){:where(.ios-app){.project-settings-heading{gap:12px;flex-wrap:wrap;margin-bottom:24px}.project-settings-heading h1{font-size:20px}.project-repository-row{gap:10px;padding:16px;flex-wrap:wrap}.project-repository-row>span{flex:1}.project-repository-row>code{order:1;flex-basis:100%;border:0;padding:0}.project-settings-glass>.project-settings-inline{margin-inline:16px}.project-message-fields{padding:16px}.project-settings-page .combined-agent-trigger,.project-message-fields>input{font-size:16px}.project-settings-toggle{min-height:64px}}}
 
 @media (width < 360px){.ios-app .radar-tabs button{padding-inline:7px}}
-.ios-app .feishu-picker :is(.agent-picker-trigger,.group-search,.group-refresh,.group-state button){min-height:44px}
+.ios-app .feishu-picker :is(.agent-picker-trigger,.group-search,.group-refresh,.group-all,.group-state button){min-height:44px}
 .ios-app .feishu-picker .group-search input[type=search]{font-size:16px}
 .ios-app .feishu-bind-form .settings-button{flex:1;min-height:44px}
-.ios-app .radar-source-form .radar-source-form-footer{margin:0;padding:0;border:0}
+.ios-app .radar-source-editor .radar-source-body:has(.radar-source-form-footer){padding-bottom:0}
+.ios-app .radar-source-form .radar-source-form-footer{margin:4px -16px 0;padding:12px 16px;border-top:1px solid var(--seam);background:var(--card)}
