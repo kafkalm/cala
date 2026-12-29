@@ -159,10 +159,12 @@ pub(super) async fn start(
     let (mut forks, source) = prepare(
         app,
         &input.project_id,
-        existing,
-        race.commander.as_deref(),
-        fork.as_ref(),
-        race.base_branch.as_deref(),
+        WorkspaceSource {
+            topic: existing,
+            commander: race.commander.as_deref(),
+            fork: fork.as_ref(),
+            branch: race.base_branch.as_deref(),
+        },
         &id,
         race.contestants.len(),
     )
@@ -663,16 +665,26 @@ fn previous_assignment(
     Ok(None)
 }
 
+pub(super) struct WorkspaceSource<'a> {
+    pub topic: Option<&'a str>,
+    pub commander: Option<&'a str>,
+    pub fork: Option<&'a Fork>,
+    pub branch: Option<&'a str>,
+}
+
 pub(super) async fn prepare(
     app: &Arc<App>,
     project_id: &str,
-    existing: Option<&str>,
-    commander: Option<&str>,
-    fork: Option<&Fork>,
-    branch: Option<&str>,
+    origin: WorkspaceSource<'_>,
     id: &str,
     count: usize,
 ) -> Result<(git::Forks, Option<PathBuf>)> {
+    let WorkspaceSource {
+        topic,
+        commander,
+        fork,
+        branch,
+    } = origin;
     let (project,label,custom,fetch):(String,String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,p.name,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(anyhow::Error::from)?;
     let mut root = custom
         .map(PathBuf::from)
@@ -684,7 +696,7 @@ pub(super) async fn prepare(
         branch.is_none() || (fork.is_none() && commander.is_none()),
         "Cannot override a fork or commander workspace"
     );
-    if let Some(topic) = existing.filter(|_| branch.is_none()) {
+    if let Some(topic) = topic.filter(|_| branch.is_none()) {
         let current = if let Some(point) = fork {
             point.source.worktree.clone()
         } else if let Some(parent) = commander {

@@ -6,7 +6,7 @@ pub(super) use board::{direct_snapshot, raw_snapshot, snapshot};
 use board::{merge_snapshot, workspace_revision};
 
 use super::*;
-use crate::queries::board::BoardView;
+use crate::{agents::ModelApiUsage, queries::board::BoardView};
 use axum::{body::Bytes, http::Method};
 use std::collections::{BTreeMap, HashSet};
 use tokio::task::JoinSet;
@@ -353,27 +353,26 @@ fn token_sum<'a>(readings: impl IntoIterator<Item = &'a Value>) -> Value {
 }
 fn merge_monitor(hosts: &[HostRead]) -> Value {
     let mut result = token_sum(hosts.iter().filter_map(|h| h.data.as_ref()));
-    let mut groups: BTreeMap<String, (u64, u64, u64)> = BTreeMap::new();
+    let mut groups: BTreeMap<String, (ModelApiUsage, u64)> = BTreeMap::new();
     for host in hosts {
         if let Some(data) = &host.data {
             if let Some(native) = data["output_rate_groups"].as_object() {
                 for (basis, g) in native {
-                    let sum = groups.entry(basis.clone()).or_default();
-                    sum.0 += g["output_tokens"].as_u64().unwrap_or(0);
-                    sum.1 += g["duration_ms"].as_u64().unwrap_or(0);
-                    sum.2 += g["measured_turns"].as_u64().unwrap_or(0);
+                    let (usage, turns) = groups.entry(basis.clone()).or_default();
+                    usage.output_tokens += g["output_tokens"].as_u64().unwrap_or(0);
+                    usage.duration_ms += g["duration_ms"].as_u64().unwrap_or(0);
+                    *turns += g["measured_turns"].as_u64().unwrap_or(0);
                 }
             }
         }
     }
-    let chosen = groups.iter().max_by_key(|(_, g)| g.2);
-    result["output_tokens_per_second"] =
-        json!(chosen.and_then(|(_, g)| (g.1 > 0).then(|| g.0 as f64 * 1000.0 / g.1 as f64)));
+    let chosen = groups.values().max_by_key(|(_, turns)| *turns);
+    result["output_tokens_per_second"] = json!(chosen.and_then(|(usage, _)| usage.rate()));
     result["output_rate_groups"] = json!(groups
         .iter()
-        .map(|(basis, g)| (
+        .map(|(basis, (usage, turns))| (
             basis,
-            json!({"output_tokens":g.0,"duration_ms":g.1,"measured_turns":g.2})
+            json!({"output_tokens":usage.output_tokens,"duration_ms":usage.duration_ms,"measured_turns":turns})
         ))
         .collect::<BTreeMap<_, _>>());
     result["devices"] = json!(hosts.iter().map(HostRead::status).collect::<Vec<_>>());
@@ -721,6 +720,21 @@ mod tests {
         let result = merge_monitor(&[a, b, host("c", false, None)]);
         assert_eq!(result["total_tokens"], 8);
         assert_eq!(result["output_tokens_per_second"], 75.0);
+        assert_eq!(
+            result["output_rate_groups"]["model_api"],
+            json!({"output_tokens":300,"duration_ms":4000,"measured_turns":5})
+        );
+        let zero = host(
+            "z",
+            true,
+            Some(json!({"output_rate_groups":{"model_api":{
+                "output_tokens":12,"duration_ms":0,"measured_turns":1
+            }}})),
+        );
+        assert_eq!(
+            merge_monitor(&[zero])["output_tokens_per_second"],
+            Value::Null
+        );
         assert!(merge_monitor(&[host("a", true, None)])["total_tokens"].is_null());
     }
     #[test]

@@ -38,7 +38,10 @@ pub(crate) struct ModelApiUsage {
 
 impl ModelApiUsage {
     pub fn rate(self) -> Option<f64> {
-        (self.duration_ms > 0).then(|| self.output_tokens as f64 * 1000.0 / self.duration_ms as f64)
+        if self.duration_ms == 0 {
+            return None;
+        }
+        Some(self.output_tokens as f64 * 1000.0 / self.duration_ms as f64)
     }
 }
 /// Project stored provider frames into messages for Session history and handoff.

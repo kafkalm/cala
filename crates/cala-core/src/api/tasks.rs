@@ -68,10 +68,12 @@ pub(super) async fn task(
             super::races::prepare(
                 &app,
                 &project,
-                Some(&body.topic_id),
-                None,
-                point.as_ref(),
-                body.base_branch.as_deref(),
+                super::races::WorkspaceSource {
+                    topic: Some(&body.topic_id),
+                    commander: None,
+                    fork: point.as_ref(),
+                    branch: body.base_branch.as_deref(),
+                },
                 &uuid::Uuid::new_v4().to_string(),
                 1,
             )
