@@ -1,5 +1,447 @@
 [
   {
+    "name": "forward-dialog",
+    "group": "转发消息",
+    "caption": "转发到已有会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.42,
+    "changed": 1.1,
+    "edge": 97.85,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "1d9352100e09fa357768fee1458e0f59c2ef510e96bd77b81f0e83027006e595",
+      "native": "fa971f257ffa8f117df4d8d6ee559ca3c5300d86aabd51283d95d7839852e15c"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-edit",
+    "group": "转发消息",
+    "caption": "编辑要转发的原文",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.56,
+    "changed": 1.33,
+    "edge": 96.17,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "b9cb1ea14429712f0472dbdf024eefc7e9ffe7756446b70719880078093e7d34",
+      "native": "7f5bddc82c1f14a15da684e36c505c93aa2b92b6bc5b7aeee76745d91454deed"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-filter",
+    "group": "转发消息",
+    "caption": "限定目标项目",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.54,
+    "changed": 1.23,
+    "edge": 97.61,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "d7e68c386bdbac316c2d5eefd0324fb3b7fd5174d36e242a95e93feba748b2a5",
+      "native": "e1ad3400b1836f892a8d608fdf14fa34c6caecd49735e7b2bb7e254a3bf0c8d9"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-search",
+    "group": "转发消息",
+    "caption": "筛出两条会话并填写附言",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.63,
+    "changed": 1.31,
+    "edge": 97.78,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "41de1191d7b4442604ccd53e9471206a49ee9c37bc8bd613c6562efc1b437afc",
+      "native": "ffbe7540281073fc50267b3835cefdce510882244429c01c50d5a0e28acdc402"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-receipt",
+    "group": "转发消息",
+    "caption": "直发回执与前往入口",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.26,
+    "changed": 2.57,
+    "edge": 95.8,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "3fcead3818d3cd9bbae7e574b99980180d151dbe1bbfa1c28fc81a626256ae26",
+      "native": "438b9771804537d181177d899065440069e4fb89a8990507d2416fd0a5e8967d"
+    },
+    "case": "forward/send",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-sent",
+    "group": "转发消息",
+    "caption": "目标会话中的引用和正文",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.75,
+    "changed": 2.0,
+    "edge": 98.07,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "cefc593061aca7ab0e28ecb49ef0fe13cb4c9e26c11543c870a0891414f6ce11",
+      "native": "45418b09ec41199a94904010786878e4635363fd855b18a69b8ac1ffa9d16dd7"
+    },
+    "case": "forward/send",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-source",
+    "group": "转发消息",
+    "caption": "点击引用返回原会话",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.51,
+    "changed": 1.68,
+    "edge": 95.87,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "18ca60c035f9acb29b9b8bd145285484b28b7f62a014446c22e5abab29153726",
+      "native": "fcac7df9eeecf837c2ea4e63288cb4b630d6e0e64656faa05c06074bff92d228"
+    },
+    "case": "forward/send",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-create",
+    "group": "转发消息",
+    "caption": "携带引用新建话题",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.16,
+    "changed": 0.77,
+    "edge": 95.11,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "7a2d5967a4b3e39dbc1b2e5641a370631a9be9472950c2f52d82cccdb97e5bd5",
+      "native": "0d0e9e02c9faf73c46fc858008a671bddacf27eeff90a6e8480d4f70fed23146"
+    },
+    "case": "forward/create",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-back",
+    "group": "转发消息",
+    "caption": "返回选择器并保留修改",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.5,
+    "changed": 1.15,
+    "edge": 97.93,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "e57f1a8f5b06fa9980348aeb3aef8b8d4212b5753233a38b6b3302d8c1747ee5",
+      "native": "2a0b37d6131bc3aaf01c4ad5e16979d6db24b38dabfb918bb6e16fc9c056487e"
+    },
+    "case": "forward/create",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-many",
+    "group": "转发消息",
+    "caption": "131 个转发目标",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.49,
+    "changed": 1.19,
+    "edge": 98.14,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "1cffb0f306e5c30590ea3c4d12e7f7469ea3c940d7d2f4e2d735e032709498be",
+      "native": "41ecfbc2cbc5bca4a8b637ab0e8a421ea633d838098a81a0378da7fea66c82e1"
+    },
+    "case": "forward-list/many",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-matches",
+    "group": "转发消息",
+    "caption": "从中筛出 10 个目标",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.71,
+    "changed": 1.42,
+    "edge": 96.21,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "2d909e55cd4ff570a011b610a9743e0bec647205f7f7f5517d6ca9cb5ab949aa",
+      "native": "f8beaeeee627d8a9487ba4ecd048d11edd07fa0f0315581b5d0f53ab6ac2780e"
+    },
+    "case": "forward-list/many",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-draft-receipt",
+    "group": "引用草稿",
+    "caption": "放入草稿后的回执",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.6,
+    "changed": 1.81,
+    "edge": 97.11,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "6f5fe4d9d188322e6e8270b443fd6c517a395ee299df17f41da7cad69105adc7",
+      "native": "7fea3ff98640127b9402c339568c688b8ca34d84ac4771a14f2a5196a7b019da"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-draft",
+    "group": "引用草稿",
+    "caption": "保留原有文字并追加引用",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.96,
+    "changed": 2.32,
+    "edge": 97.33,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "fd16d5c27c142286798b3db9ec069b8e010bada08bb80b8286770d79649590b3",
+      "native": "f0128bbe7d1ee6b542e2bf96a86d74d848834713157e0a515fc8d21143a46cf2"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-restored",
+    "group": "引用草稿",
+    "caption": "重新打开后还原引用草稿",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.97,
+    "changed": 2.32,
+    "edge": 97.27,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "2b9ecbcc7e955d45c2d9adcc570ad493588298a0fef634fb032b3a7fe07806ba",
+      "native": "5469de0576825de5bb110730690afc3f13560300208a619e7cb914f5c4672cdd"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "forward-draft-sent",
+    "group": "引用草稿",
+    "caption": "发送已恢复的草稿",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 2.16,
+    "changed": 2.4,
+    "edge": 93.9,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "e432adf97f5ee4eff93bf00b1352e9f49fcbc7b7ed9d7cfe66afb66183547516",
+      "native": "b39a8629e5e3f721dc7368e29f6aa7abb15e62364b3f861fd13b0c2ba7e846b3"
+    },
+    "case": "forward/draft",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "fork-turn-before",
+    "group": "指定回复分叉",
+    "caption": "从早期回复分叉",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.68,
+    "changed": 1.92,
+    "edge": 96.71,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "7e10fcd6cc59ea076a93f44dbac07e335b489eb428404816d8437a8448ad5928",
+      "native": "8a3eeec9868d7a4be16c667dbd0b633cecced327008db1fa64314f2d2a472823"
+    },
+    "case": "fork-turn/case",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
+    "name": "fork-turn-dialog",
+    "group": "指定回复分叉",
+    "caption": "预览分叉来源和截止回复",
+    "box": [
+      0,
+      0,
+      1440,
+      868
+    ],
+    "size": [
+      1440,
+      868
+    ],
+    "mae": 1.14,
+    "changed": 0.59,
+    "edge": 94.17,
+    "pass": true,
+    "sha256_rgb": {
+      "electron": "3e653fa50215b04b73e05b9fed5c4a200f92aeec1a74e4a10547d1684f6963e8",
+      "native": "619b60ab22c8c62d4f4b2d847e2c824a259848b056b76e9b6df18a8fe9315640"
+    },
+    "case": "fork-turn/case",
+    "capture": "5d06f3880e56fd5a01560c17c38905599e580b7f95833912681f7d990e0d9998",
+    "reference": "17b5fe62d16ca488167e7cd81404d8054b285b71"
+  },
+  {
     "name": "heading-counts",
     "group": "话题标题与计数",
     "caption": "全部项目计数",

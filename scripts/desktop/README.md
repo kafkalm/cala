@@ -51,7 +51,7 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 
 ## 追平 main 的增量验收
 
-[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 88 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
+[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 105 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
 
 ```sh
 python3 -B scripts/desktop/recheck-main.py fullscreen-menu history-copy agents-detail
@@ -68,13 +68,24 @@ bash scripts/desktop/dev.sh ui fullscreen/rail fullscreen/tools fullscreen/prefe
 
 ```sh
 ref=$(mktemp -d)
-git archive f45f5c9d | tar -x -C "$ref"
+git archive 17b5fe62 | tar -x -C "$ref"
 export CALA_REFERENCE_DESKTOP="$ref/desktop"
 npm ci --prefix "$CALA_REFERENCE_DESKTOP"
 npm --prefix "$CALA_REFERENCE_DESKTOP" run build:desktop
 npm ci --prefix crates/cala-core/browser
 node scripts/desktop/fullscreen-test.cjs reference
 python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" fullscreen-menu fullscreen-document
+```
+
+分叉和转发使用 `17b5fe62` 的 Electron 参照。只选受影响的用例运行。性能测试需要先构建 Release 版 Core 和 capture。单独输出内存数据，避免覆盖历史场景。
+
+```sh
+bash scripts/desktop/dev.sh ui fork-turn/case forward/send forward/draft
+bash scripts/desktop/dev.sh ui forward/create forward/start forward/excerpt forward/queue forward/upload forward-list/many
+node scripts/desktop/fork-turn-test.cjs reference
+node scripts/desktop/forward-test.cjs reference
+node scripts/desktop/forward-list-test.cjs reference
+CALA_TEST_OUTPUT="$PWD/.cala/qa/forward-memory" node scripts/desktop/forward-list-test.cjs memory
 ```
 
 下表给出其他场景的命令参数。左列传给 `bash scripts/desktop/dev.sh ui`，右列接在 `node scripts/desktop/` 后。每次只跑需要的一行，分开的命令分别执行。截图名和用例对应关系见 [ui.json](../../docs/desktop-gpui/main-sync/ui.json)。
