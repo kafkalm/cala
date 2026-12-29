@@ -426,6 +426,8 @@ impl Cala {
             Some(Panel::Form) => !self.form.kind.picker_only(),
             Some(
                 Panel::FileReview
+                | Panel::SessionDelete
+                | Panel::ProjectHistory
                 | Panel::RaceEntries
                 | Panel::Account
                 | Panel::Lightbox

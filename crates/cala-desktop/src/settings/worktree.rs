@@ -815,6 +815,11 @@ impl Cala {
                 action(format!("archive:{id}"), cx, move |a, w, cx| {
                     a.disk_archive(id.clone(), !undo, w, cx)
                 })
+                .aria_label(format!(
+                    "{} · {}",
+                    tr(if undo { "undoArchive" } else { "archive" }),
+                    v.s("title")
+                ))
                 .h(px(32.))
                 .px(px(10.))
                 .gap(px(6.))

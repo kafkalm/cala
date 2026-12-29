@@ -422,9 +422,8 @@ impl Cala {
         if application::display::paused(cx) {
             return;
         }
-        if !w.is_visible() {
-            return;
-        }
+        // Explicit opens and refreshes can precede the window's visibility
+        // notification. The timer in shell::poll only samples visible windows.
         let m = &mut self.monitor;
         if m.reading {
             m.dirty = true;
@@ -457,7 +456,7 @@ impl Cala {
                 if a.panel == Some(Panel::Resources) || hot != m.hot() {
                     cx.notify()
                 }
-                if std::mem::take(&mut m.dirty) {
+                if std::mem::take(&mut m.dirty) && w.is_visible() {
                     a.sample_usage(w, cx)
                 }
             },

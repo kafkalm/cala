@@ -173,83 +173,161 @@ impl Cala {
         let mut content = col()
             .id("delete-targets")
             .overflow_y_scroll()
-            .max_h(px(290.))
-            .gap(px(8.))
+            .max_h(px(380.))
+            .px(px(24.))
+            .pt(px(12.))
+            .pb(px(24.))
             .child(
-                strong(d.name.clone(), 15., c.text)
+                label(d.name.clone(), 15., c.text)
+                    .line_height(px(22.5))
                     .whitespace_normal()
                     .flex_none(),
             );
-        for child in rows.iter().skip(1) {
+        for (index, child) in rows.iter().skip(1).enumerate() {
             content = content.child(
                 row()
-                    .gap(px(4.))
+                    .items_start()
                     .flex_none()
-                    .child(label("•", 13., c.sub).flex_none())
+                    .when(index == 0, |v| v.mt(px(8.)))
+                    .py(px(3.))
+                    .child(
+                        div()
+                            .w(px(20.))
+                            .h(px(19.5))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(div().size(px(4.)).rounded_full().bg(c.sub)),
+                    )
                     .when(child.yes("fork"), |v| {
-                        v.child(strong(format!("{} ·", tr("forkSession")), 13., c.sub).flex_none())
+                        v.child(
+                            label(format!("{} ·", tr("forkSession")), 13., c.sub)
+                                .font_weight(FontWeight::BOLD)
+                                .line_height(px(19.5))
+                                .mr(px(4.))
+                                .flex_none(),
+                        )
                     })
-                    .child(label(child.s("title").to_owned(), 13., c.sub).whitespace_normal()),
+                    .child(
+                        label(child.s("title").to_owned(), 13., c.sub)
+                            .line_height(px(19.5))
+                            .whitespace_normal()
+                            .min_w_0(),
+                    ),
             )
         }
-        dialog("delete-session", 444., c)
-            .max_h(relative(0.92))
-            .p(px(24.))
-            .gap(px(16.))
-            .child(strong(heading, 22., c.text).flex_none())
-            .child(content)
-            .when(d.loading, |v| v.child(label(tr("loading"), 12., c.sub)))
+        let fields = content
+            .when(d.loading, |v| {
+                v.child(label(tr("loading"), 13., c.sub).mt(px(8.)).flex_none())
+            })
             .when(schedules > 0, |v| {
-                v.child(label(
-                    format!("{} · {schedules}", tr("botSchedules")),
-                    12.,
-                    c.sub,
-                ))
+                v.child(
+                    label(format!("{} · {schedules}", tr("botSchedules")), 13., c.sub)
+                        .mt(px(8.))
+                        .line_height(px(19.5))
+                        .flex_none(),
+                )
             })
             .when_some(d.blocked(), |v, t| {
                 v.child(
-                    label(format!("{} · {}", t.s("title"), t.s("blocked")), 13., c.red)
-                        .whitespace_normal(),
+                    label(
+                        format!("{} · {}", t.s("title"), t.s("blocked")),
+                        12.,
+                        c.attention,
+                    )
+                    .mt(px(12.))
+                    .line_height(px(18.))
+                    .whitespace_normal()
+                    .flex_none(),
                 )
             })
             .when(!d.error.is_empty(), |v| {
-                v.child(label(d.error.clone(), 13., c.red).whitespace_normal())
-            })
+                v.child(
+                    label(d.error.clone(), 12., c.attention)
+                        .mt(px(12.))
+                        .line_height(px(18.))
+                        .whitespace_normal()
+                        .flex_none(),
+                )
+            });
+
+        let footer_action =
+            |id: &'static str,
+             text: String,
+             destructive: bool,
+             disabled: bool,
+             click: fn(&mut Cala, &mut Window, &mut Cx)| {
+                let tint = if destructive { c.red } else { c.sub };
+                action(id, cx, click)
+                    .aria_label(text.clone())
+                    .flex_none()
+                    .justify_center()
+                    .h(px(38.))
+                    .px(px(16.))
+                    .rounded(px(8.))
+                    .when(destructive, |v| {
+                        // CSS mixes 28% danger with a translucent seam using premultiplied alpha.
+                        let alpha = 0.28 + 0.72 * c.seam.a;
+                        let outline = c.seam.blend(c.red.opacity(0.28 / alpha)).alpha(alpha);
+                        v.border_1().border_color(outline)
+                    })
+                    .when(!disabled, |v| {
+                        v.hover(move |s| {
+                            s.bg(if destructive {
+                                c.red.opacity(0.08)
+                            } else {
+                                c.bg
+                            })
+                        })
+                        .active(move |s| s.bg(tint.opacity(0.14)))
+                    })
+                    .when(disabled, |v| {
+                        v.opacity(0.45).tab_stop(false).cursor_default()
+                    })
+                    .child(strong(text, 12., tint).line_height(px(18.)))
+            };
+        dialog("delete-session", 464., c)
+            .max_h(relative(0.92))
+            .bg(c.card.opacity(0.94))
+            .child(
+                row().flex_none().px(px(24.)).pt(px(24.)).child(
+                    strong(heading, 22., c.text)
+                        .line_height(px(26.))
+                        .whitespace_normal(),
+                ),
+            )
+            .child(fields)
             .child(
                 row()
                     .flex_none()
+                    .flex_wrap()
                     .justify_end()
+                    .border_t_1()
+                    .border_color(c.seam)
+                    .px(px(24.))
+                    .py(px(16.))
                     .gap(px(8.))
-                    .child(
-                        button(
-                            "cancel-session-delete",
-                            tr("cancelEdit"),
-                            false,
-                            c,
-                            cx,
-                            Self::back,
-                        )
-                        .when(self.busy, |v| v.opacity(0.5).tab_stop(false)),
-                    )
-                    .child(
-                        button(
-                            "confirm-session-delete",
-                            tr(if self.busy {
-                                "loading"
-                            } else if retry {
-                                "retry"
-                            } else {
-                                "confirmDelete"
-                            }),
-                            !retry,
-                            c.destructive(),
-                            cx,
-                            Self::confirm_session_delete,
-                        )
-                        .when(disabled, |v| {
-                            v.opacity(0.5).tab_stop(false).cursor_default()
+                    .child(footer_action(
+                        "cancel-session-delete",
+                        tr("cancelEdit"),
+                        false,
+                        self.busy,
+                        Self::back,
+                    ))
+                    .child(footer_action(
+                        "confirm-session-delete",
+                        tr(if self.busy {
+                            "loading"
+                        } else if retry {
+                            "retry"
+                        } else {
+                            "confirmDelete"
                         }),
-                    ),
+                        !retry,
+                        disabled,
+                        Self::confirm_session_delete,
+                    )),
             )
     }
 }
