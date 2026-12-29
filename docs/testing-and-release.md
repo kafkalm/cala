@@ -6,7 +6,7 @@
 
 - Core 默认目录 `~/.cala`、端口 `4318`；可用 `CALA_DATA_DIR`、`CALA_LISTEN` 覆盖。
 - GPUI 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
-- GPUI 的草稿与界面偏好保存在 `CALA_DATA_DIR/desktop.json`。用 `bash scripts/desktop/dev.sh ui 组名/用例名` 可自动隔离数据、用户目录和端口。
+- GPUI 的草稿与界面偏好保存在 `CALA_DATA_DIR/desktop.json`，侧聊历史在同目录的 `desktop-side/` 下。新版通过 `desktop.lock` 限制同一目录只能运行一个 GPUI 写入进程。用 `bash scripts/desktop/dev.sh ui 组名/用例名` 可自动隔离数据、用户目录和端口。
 - iOS 目前只有 `now.cala.mobile` 一个 Bundle ID；没有独立 Beta Target。
 - 当前 SQLite schema 为 v15。首次升级会在事务内回填日用量和每个会话的统计进度。旧二进制不能直接接管已升级的数据库。
 - Peer protocol 为 2；它不是逐功能的能力表。新界面访问旧 Core 的新接口可能收到 404，目前不能承诺新旧任意混用。
@@ -76,6 +76,7 @@ iOS 两个安装身份还应隔离钥匙串命名空间；Beta 重新配对，�
 
 ## 升级和回退
 
+- 升级前完全退出旧 GPUI，备份数据目录。新版第一次保存会把内嵌的侧聊按会话写入 `desktop-side/`，全部写成功后才替换 `desktop.json`。旧版无法读取拆分后的侧聊，也不检查新锁。切勿同时用两版写同一目录。若偏好有无法解码的字段，新版先将原始内容另存到 `desktop-recovery-*.json`，再恢复能读取的字段。
 - 在旧版本生成包含 Topic、会话、附件、来源和配对的 fixture；停止服务并备份，启动新版验证迁移与行为，重启后再次核对。
 - 使用真实数据演练时，先停止所有会写入该目录的 Core/连接器，备份完整数据目录；项目工作区另行备份。在线 SQLite 备份应使用 [Backup API](https://sqlite.org/backup.html)，不能只复制正在使用的 `.sqlite` 主文件。
 - 验证启动失败时迁移不留半成品；新版连续启动不会重复迁移。

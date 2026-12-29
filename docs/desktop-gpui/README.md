@@ -1,8 +1,8 @@
 # Cala 桌面端 · GPUI
 
-[对齐 main 的验收报告](main-sync/README.md)　[新旧界面拖动对照](main-sync/index.html)　[上轮报告](transition.html)　[上轮数据](transition-data.json)　[历史总览](index.html)　[性能对比](performance.md)　[UI 还原度](ui.md)　[拖动对照](compare.html)　[复现步骤](../../scripts/desktop/README.md)　[早期调研](../desktop-rendering-research.md)
+[日用前评审与修复](review-8ae6b107.md)　[开发规范](../../crates/cala-desktop/README.md#开发规范)　[对齐 main 的验收报告](main-sync/README.md)　[新旧界面拖动对照](main-sync/index.html)　[上轮报告](transition.html)　[上轮数据](transition-data.json)　[历史总览](index.html)　[性能对比](performance.md)　[UI 还原度](ui.md)　[拖动对照](compare.html)　[复现步骤](../../scripts/desktop/README.md)　[早期调研](../desktop-rendering-research.md)
 
-**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。当前对照是 `main` 的 `f45f5c9d`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
+**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。最新消息功能对照为 `main` 的 `17b5fe62`，较早的拖动对照为 `f45f5c9d`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
 
 ## 运行
 
@@ -17,7 +17,7 @@ npm --prefix desktop start
 
 要对照 Electron，请用 `git worktree add --detach ../cala-main f45f5c9d` 独立检出。任务起点另有标签 `electron-before-gpui`（`68b9ac73`）。后续合并已改动入口、构建和依赖，单独撤销旧的入口切换提交无法保证恢复完整客户端。正式切换时可将迁移集中在一笔合并提交，回退时先核对主线父提交，再撤销该合并。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
 
-本轮 Mac 包和单文件报告在原工作树的 `.cala/delivery/main-f45f5c9d/`，见[本轮验收](main-sync/README.md)。
+[日用前评审](review-8ae6b107.md)对应的 Apple 芯片 Mac 包位于原工作树的 `.cala/delivery/reef-cefc936f/`，版本 0.1.0（435）。本地临时签名，未公证。[此前的对照验收](main-sync/README.md)保留各自的包和报告。
 
 以下是切换前生成的本地交付包，存放在原工作树的 `.cala/delivery/`，不随 Git 分支分发。
 
@@ -28,7 +28,7 @@ npm --prefix desktop start
 | 查看本次验收 | `Cala-GPUI-architecture-68b9ac73.html` | 单文件，离线查看 |
 | 查看所有对照 | `Cala-GPUI-reports.zip` 内的 `index.html` | 先解压整个目录，离线使用 |
 
-启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 切换版本前请保存重要草稿。旧版的本地草稿和打开的标签不会自动迁移。
+启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 旧 Electron 的本地草稿和打开的标签不会自动迁移。从旧 GPUI 升级前完全退出应用，按[升级和回退](../testing-and-release.md#升级和回退)备份数据。新版侧聊单独保存在 `desktop-side/`。
 
 **语音**　GPUI 与 Electron 分开管理模型。测试用 [Whisper.cpp Tiny 量化权重](../../crates/cala-desktop/src/speech.rs) 不随安装包分发。在 Mac 和 Linux 上，重新安装后都通过长度和 SHA-256 检查，文件为 43,537,433 字节。两端用同一段合成中文转写，均把「代码」听成了「代馬」。没有采集麦克风音频，未测试真实对话的识别率。
 
