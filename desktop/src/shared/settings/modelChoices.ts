@@ -70,9 +70,14 @@ export function availableWindow(model?:ModelEntry,effort?:string,tier?:string):W
 }
 
 export function windowChoices(options?:WindowOptions){
-  const max=options?.raw??0;
-  const standard=options?.standard&&options.standard<max?options.standard:undefined;
-  return {standard,presets:[128000,200000,500000].filter(n=>n<max&&n!==standard)};
+  if(!options)return [];
+  const sizes=new Set([128000,200000,500000,1000000]);
+  if(options.standard)sizes.add(options.standard);
+  return [...sizes].filter(n=>n<options.raw).sort((a,b)=>a-b);
+}
+
+export function windowLabel(tokens:number){
+  return tokens>=1000000?tokens/1000000+'M':tokens/1000+'k';
 }
 
 export function customWindow(input:string,options:WindowOptions){

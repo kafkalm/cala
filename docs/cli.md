@@ -117,7 +117,7 @@ cala schedule delete ID
 
 `task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
 
-Codex 会话默认使用 Auto。可在 `task config`、`task create` 或 `topic start` 中传入 `--context-window`，单位为原始 token 数，`1k` 等于 1000。只有已知窗口的模型可手动收小。
+Codex 会话默认使用 Auto。可在 `task config`、`task create` 或 `topic start` 中传入 `--context-window`，单位为原始 token 数，`1k` 等于 1000，`1M` 等于 1000000。只有已知窗口的模型可手动收小。
 
 ```sh
 cala task config ID --context-window 272k

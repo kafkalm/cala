@@ -131,13 +131,14 @@ fn context_window(value: &str) -> Result<Value> {
     if value.eq_ignore_ascii_case("auto") {
         return Ok(Value::Null);
     }
-    let digits = if let Some(k) = value.strip_suffix(['k', 'K']) {
-        let (whole, fraction) = k.split_once('.').unwrap_or((k, ""));
+    let digits = if let Some(number) = value.strip_suffix(['k', 'K', 'm', 'M']) {
+        let places = if value.ends_with(['m', 'M']) { 6 } else { 3 };
+        let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
         ensure!(
-            !whole.is_empty() && fraction.len() <= 3,
-            "Expected a window such as 272k or 128.5k"
+            !whole.is_empty() && fraction.len() <= places,
+            "Expected a window such as 272k or 1M"
         );
-        format!("{whole}{fraction:0<3}")
+        format!("{whole}{fraction:0<places$}")
     } else {
         value.to_owned()
     };
@@ -145,22 +146,31 @@ fn context_window(value: &str) -> Result<Value> {
         .parse::<i64>()
         .ok()
         .filter(|n| *n > 1)
-        .context("Expected a positive token count, 272k or auto")?;
+        .context("Expected a positive token count, 272k, 1M or auto")?;
     Ok(tokens.into())
 }
 
 #[test]
-fn cli_window_accepts_raw_tokens_or_decimal_thousands() {
+fn cli_window_accepts_raw_tokens_or_decimal_units() {
     assert_eq!(context_window("auto").unwrap(), Value::Null);
     for (v, digits) in [
         ("272000", 272000),
         ("272k", 272000),
         ("200.504K", 200504),
         ("200.5k", 200500),
+        ("1M", 1000000),
+        ("1.25m", 1250000),
     ] {
         assert_eq!(context_window(v).unwrap(), digits);
     }
-    for v in ["0", "-1", "1.2345k", "random", "9223372036854776k"] {
+    for v in [
+        "0",
+        "-1",
+        "1.2345k",
+        "1.0000001M",
+        "random",
+        "9223372036854776k",
+    ] {
         assert!(context_window(v).is_err(), "{v}");
     }
 }

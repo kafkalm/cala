@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {projectAgentChoice,topicAgentChoice} from '../src/shared/projects/project.ts';
-import {availableWindow,customWindow,windowChoices,availableSpeeds,modelChoices,matchingOffers,switchModelSource,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
+import {availableWindow,customWindow,windowChoices,windowLabel,availableSpeeds,modelChoices,matchingOffers,switchModelSource,type SourceCatalog} from '../src/shared/settings/modelChoices.ts';
 
 const subscription:SourceCatalog={
   id:'pool',name:'ChatGPT',api:false,models:[
@@ -85,12 +85,17 @@ test('window presets use the model standard and the active account limits',()=>{
     {id:'first',context_options:small,reasoning_efforts:['low']},
     {id:'second',context_options:wide,reasoning_efforts:['high']},
   ]};
-  assert.deepEqual(windowChoices(availableWindow(model,'high')),{standard:272000,presets:[128000,200000,500000]});
-  assert.deepEqual(windowChoices(availableWindow(model,'low')),{standard:128000,presets:[]});
+  assert.deepEqual(windowChoices(availableWindow(model,'high')),[128000,200000,272000,500000]);
+  assert.deepEqual(windowChoices(availableWindow(model,'low')),[128000]);
   assert.equal(availableWindow(model)?.raw,200000);
   assert.equal(availableWindow(model)?.auto_tokens,undefined);
   assert.equal(availableWindow(subscription.models[0]),undefined);
-  assert.equal(windowChoices({...wide,standard:wide.raw}).standard,undefined);
+  assert.deepEqual(windowChoices({...wide,standard:wide.raw}),[128000,200000,500000]);
+  assert.deepEqual(windowChoices({...wide,raw:1050000}).map(windowLabel),['128k','200k','272k','500k','1M']);
+  assert.deepEqual(windowChoices({...wide,raw:1000000,standard:500000}),[128000,200000,500000]);
+  assert.deepEqual(windowChoices({...wide,raw:2000000,standard:1000000}),[128000,200000,500000,1000000]);
+  assert.deepEqual(windowChoices(),[]);
+  assert.equal(windowLabel(258400),'258.4k');
 });
 
 test('a custom window is a positive, strictly smaller raw token count',()=>{

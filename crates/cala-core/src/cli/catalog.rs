@@ -372,7 +372,7 @@ pub fn id(s: &str) -> Result<String, String> {
 }
 
 fn context_window() -> clap::Arg {
-    arg!(--"context-window" <TOKENS> "Codex context window in tokens (e.g. 272k), or auto")
+    arg!(--"context-window" <TOKENS> "Codex context window in tokens (e.g. 272k or 1M), or auto")
 }
 
 fn options(c: Command, name: &str, method: &str) -> Command {
