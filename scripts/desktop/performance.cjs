@@ -10,6 +10,9 @@ const {once}=require('node:events');
 const {setTimeout:wait}=require('node:timers/promises');
 const {createInterface}=require('node:readline');
 const output=[];
+// Optional fifth sample. Order out only the test window, after all interactive
+// measurements. Keep the chat loaded and let both renderers idle for five seconds.
+const hidden=process.env.CALA_TEST_HIDDEN==='1';
 // Group only aggregate category totals. Never keep VM mappings or file names.
 function categories(output){
   const totals={graphics:0,surface:0,malloc:0};
@@ -51,8 +54,10 @@ async function nativeRun(ctx){
     'scroll=75','wait=350','scroll=-75','wait=500','anchor=end','probe=scroll','click=995,86','wait=900','wait=2100','anchor=closed','probe=closed'];
   // Match Electron's 1100 ms open + 650 ms after the pointer leaves.
   // Drive layout during the wait even if the host display link is paused.
-  if(ctx.trial===1)steps.push('click=1152,300','wait=420','wait=680','move=5,3',
-    'wait=325','wait=325','anchor=end',path.join(ctx.out,'native-long.png'));
+  if(ctx.trial===1 || hidden)steps.push('click=1152,300','wait=420','wait=680','move=5,3',
+    'wait=325','wait=325','anchor=end');
+  if(ctx.trial===1)steps.push(path.join(ctx.out,'native-long.png'));
+  if(hidden)steps.push('native=hide','idle=5000','probe=hidden');
   const app=spawn(path.join(ctx.root,'target/release/examples/capture'),[...scrollbarArgs(),...steps.flatMap(s=>s.startsWith('probe=')?['window=state',s]:[s])],{cwd:ctx.dir,env,stdio:['ignore','pipe','inherit'],timeout:65000});
   const done=once(app,'close');
   const probes=[];const times=[];
@@ -68,7 +73,7 @@ async function nativeRun(ctx){
       if(line.startsWith('draw '))times.push(...JSON.parse(line.slice(5)));
     }
     const [code]=await done;
-    if(code!==0||probes.length!==4||times.length!==150)throw Error('Incomplete GPUI measurement');
+    if(code!==0||probes.length!==(hidden?5:4)||times.length!==150)throw Error('Incomplete GPUI measurement');
     probes[2].dispatchDrawUs=times;
   }finally{if(app.exitCode===null&&app.signalCode===null){app.kill();await done}}
 }
@@ -104,7 +109,18 @@ async function electronRun(ctx){
     await one('.session-back').click();
     await page.waitForTimeout(3000);
     await take('closed');
-    if(ctx.trial===1){await one('[data-stage=SHIPPED] .board-task-link').click();await page.waitForTimeout(1100);await shot('long')}
+    if(ctx.trial===1 || hidden){
+      await one('[data-stage=SHIPPED] .board-task-link').click();
+      await one('.session-scroll').waitFor();
+      await page.waitForTimeout(1100);
+      if(ctx.trial===1)await shot('long');
+      else await page.waitForTimeout(650);
+    }
+    if(hidden){
+      await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].hide());
+      await wait(5000);
+      await take('hidden');
+    }
   });
 }
 async function longSession(ctx,turns,prefix='核对退款记录 #',first=1){

@@ -83,11 +83,13 @@ async function lists(c){
 async function respond(c){
  await botSeed(c);
  const action=await pendingQuestion(c);
+ const menu=require('./tools-fixture.cjs').menu.join(' ');
  await run(c,open+'until=bot_entries:12,bot_questions:1,bot_active:2 tap=预发布环境 wait=180 bot-question tap=继续 until=bot_questions:0,bot_active:1 wait=520 bot-answered '+
  'click=1364,92 move=5,3 wait=550 expect=bot_side:true bot-docked click=1291,91 move=5,3 wait=570 bot-docked-pulse click=1128,257 move=5,3 until=config_loaded:true wait=680 '+
  'expect=session:true,session_full:true,session_project:true,bot:true,bot_docked:true,bot_pane:Pulse,bot_error:false bot-opened '+
- 'click=903,88 move=5,3 until=tools:true,bot_docked:false wait=1000 bot-session-tools click=1362,88 move=5,3 until=tools:false,bot_docked:true wait=810 bot-session-back '+
- 'click=940,88 move=5,3 wait=650 expect=session:true,session_full:false,bot:false bot-collapsed');
+ menu+' tap=显示目录 move=5,3 until=tool_menu:false,tools:true,bot_docked:false wait=1000 bot-session-tools '+
+ menu+' tap=收起目录|left move=5,3 until=tool_menu:false,tools:false,bot_docked:true wait=810 bot-session-back '+
+ 'tap=收回会话 move=5,3 wait=650 expect=session:true,session_full:false,bot:false bot-collapsed');
  await answered(c,action);
 }
 async function delivery(c){

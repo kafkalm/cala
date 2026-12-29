@@ -18,13 +18,15 @@ async function deletion(c, tree) {
   assert.deepEqual(preview.sessions.map(s => s.id), ids);
   assert.ok(preview.revision);
   if (tree) assert.ok(preview.sessions[1].fork);
-  const inspect = ['right_button=' + title, 'tap=删除会话', 'until=delete_targets:' + ids.length,
-    'button=确认删除'];
   const name = tree ? 'delete-tree' : 'delete-single';
+  // Git actions vary by checkout. Delete is the final enabled session command.
+  const menu = ['right_button=' + title, 'until=git_menu:true'];
+  const inspect = ['until=git_menu:false,delete_targets:' + ids.length,
+    'button=确认删除'];
   let cancelled = false;
   await native(c, [...scope, ...fullscreen, 'until=session_full:true',
-    'tap=' + title, 'until=task_id:' + parent.id, ...inspect, name, 'tap=取消',
-    'until=delete_targets:0,task_id:' + parent.id, 'probe=cancel', ...inspect, 'tap=确认删除',
+    'tap=' + title, 'until=task_id:' + parent.id, ...menu, name + '-menu', 'tap=删除会话', ...inspect, name, 'tap=取消',
+    'until=delete_targets:0,task_id:' + parent.id, 'probe=cancel', ...menu, 'key=end', 'key=enter', ...inspect, 'tap=确认删除',
     'until=session:false,rail_width:240,busy:false', 'button=新建会话|right', name + '-empty',
     'tap=新建会话|right', 'until=form_kind:Task', 'key=escape', 'until=form:false',
     'tap=返回看板', 'until=rail_width:0,session:false', ...fullscreen,
@@ -83,7 +85,31 @@ async function history(c) {
   assert.deepEqual(linked.items.map(row => [row.task, row.open]), [[id, true]]);
 }
 
+async function reference(c) {
+  const {electron} = require('./electron.cjs');
+  const {parent, fork} = await require('./related-test.cjs').branch(c);
+  const {sessions} = await c.api('tasks/' + parent.id + '?delete_preview=true');
+  assert.deepEqual(sessions.map(s => s.id), [parent.id, fork.id]);
+  assert.ok(sessions[1].fork);
+  await electron(c, async ({page, open, shot}) => {
+    await open();
+    await page.locator('.project-name').filter({hasText: /^Checkout$/}).first().click();
+    const card = page.getByRole('article').filter({has: page.locator('.execution-title', {hasText: title})});
+    await card.getByRole('button', {name: '全屏打开', exact: true}).click();
+    const row = page.locator(`[data-rail-task="${parent.id}"]`);
+    await row.click();
+    await row.click({button: 'right'});
+    await page.getByRole('menuitem', {name: '删除会话', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: '将 2 个会话移入回收站？ · ' + title, exact: true});
+    const children = dialog.getByRole('list', {name: '子会话'});
+    await children.getByRole('listitem').filter({hasText: sessions[1].title}).waitFor();
+    await dialog.getByRole('button', {name: '确认删除', exact: true}).and(page.locator(':enabled')).waitFor();
+    await shot('delete-tree');
+  });
+}
+
 if (require.main === module) (async () => {
+  if (process.argv[2] === 'reference') return withCore(reference);
   const tests = {single: c => deletion(c, false), tree: c => deletion(c, true), history};
   for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)) {
     assert.ok(Object.hasOwn(tests, name), 'Unknown case ' + name);

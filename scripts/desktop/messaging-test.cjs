@@ -185,7 +185,96 @@ async function interrupted(ctx, steer) {
   if (steer) assert.ok(JSON.stringify(events).includes('Steered: ' + message));
   else assert.equal(events.filter(e => e.payload?.prompt === message).length, 1);
 }
-const cases={queue,steer,prediction,recall,streaming,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true)};
+// Hold the upload response until another turn owns the session. Only the
+// desktop loses the resulting 409 and its receipt, never the temporary Core.
+async function attachmentReceipt(ctx) {
+  const title = '核对退款金额';
+  const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const {id} = board.tasks.find(t => t.title === title);
+  const task = 'tasks/' + id;
+  const message = '复核原始附件';
+  const file = path.join(ctx.dir, 'refund.txt');
+  const original = 'original refund details';
+  fs.writeFileSync(file, original);
+  const upload = {name: path.basename(file), id: require('node:crypto').createHash('sha256').update(original).digest('hex')};
+  const writes = [];
+  let uploads = 0, missed = 0, resolved = 0, restarted = false, manual = false;
+  await through(ctx, async (req, status) => {
+    if (req.method === 'POST' && req.url === '/v1/attachments') {
+      assert.equal(++uploads, 1, 'retry must not upload the replacement');
+      assert.ok(status >= 200 && status < 300);
+      await ctx.api(task + '/reply', {prompt: 'hold', expected_idle: true});
+      await ctx.until(async () => (await ctx.api(task + '?metrics=true')).session.active_turn_id);
+    }
+    if (req.method === 'POST') assert.notEqual(req.url, '/v1/' + task + '/steer');
+    if (req.method === 'POST' && req.url === '/v1/' + task + '/reply') {
+      const key = req.headers['idempotency-key'];
+      assert.ok(key);
+      const {item} = snapshot(ctx).unknown[id];
+      assert.equal(item.id, key);
+      assert.equal(item.text, message);
+      assert.deepEqual(item.uploads, [upload]);
+      writes.push(key);
+      if (writes.length === 1) {
+        assert.equal(status, 409);
+        return true;
+      }
+      assert.ok(manual, 'rejection must not trigger an automatic reply');
+      assert.notEqual(key, writes[0]);
+      assert.ok(status >= 200 && status < 300);
+    }
+    if (writes.length && req.url === '/v1/operations/' + writes[0]) {
+      assert.equal(status, 200);
+      if (restarted) resolved++; else missed++;
+      return !restarted;
+    }
+    return false;
+  }, async c => {
+    await native(c, [...startup, 'click=1150,302', 'until=task_id:' + id + ',status:completed', 'wait=500',
+      'drop=1172,784,' + file, 'until=staged:1', 'text=' + message, 'key=enter',
+      'until=send_failed:true,unconfirmed:true,queue:0,staged:1', 'wait=400']);
+    assert.ok(missed > 0);
+    assert.equal(snapshot(ctx).unknown[id].item.id, writes[0]);
+    const receipt = await ctx.api('operations/' + writes[0]);
+    assert.equal(receipt.state, 'finished');
+    assert.equal(receipt.status, 409);
+    assert.match(JSON.stringify(receipt.result), /Task is still active/);
+    fs.writeFileSync(file, 'replacement refund details');
+    const active = await ctx.api(task + '?metrics=true');
+    await ctx.api(task + '/steer', {expected_turn_id: active.session.active_turn_id, prompt: '继续'});
+    await ctx.until(async () => {
+      const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+      const done = board.tasks.find(t => t.id === id);
+      return done?.status === 'completed' && done.attention?.kind !== 'checking';
+    });
+    restarted = true;
+    const reopen = require('./settings-steps.cjs').tap(title + ' · 已完成', '1150,302');
+    await native(c, [...startup, reopen, 'until=task_id:' + id + ',status:completed',
+      'until=unconfirmed:false,send_failed:true,queue:0,staged:1,missing_files:0,draft:' + message.length,
+      'probe=retry', 'wait=350', 'key=enter',
+      'until=attachments:1,staged:0,draft:0,queue:0,send_failed:false,unconfirmed:false'], step => {
+      if (step !== 'retry') return;
+      assert.ok(resolved > 0);
+      assert.equal(writes.length, 1);
+      const saved = snapshot(ctx);
+      assert.equal(saved.unknown[id], undefined);
+      assert.equal(saved.draft_files[id], undefined);
+      assert.deepEqual(saved.draft_uploads[id], [upload]);
+      manual = true;
+    }, null);
+  });
+  assert.equal(uploads, 1);
+  assert.equal(writes.length, 2);
+  const {events} = await ctx.api('events?task_id=' + id + '&tail=true');
+  const prompts = events.map(e => e.payload?.prompt).filter(p => p?.startsWith(message));
+  assert.equal(prompts.length, 1);
+  const stored = prompts[0].split('\nCala attachment: ')[1];
+  assert.equal(prompts[0], message + '\nCala attachment: ' + stored);
+  assert.equal(path.basename(stored), upload.name);
+  assert.equal(path.basename(path.dirname(stored)), upload.id);
+  assert.equal(fs.readFileSync(stored, 'utf8'), original);
+}
+const cases={queue,steer,prediction,recall,streaming,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true),attachmentReceipt};
 if(require.main===module)(async()=>{
   for(const [name,test]of Object.entries(cases)){
     if(process.argv.length>2&&!process.argv.includes(name))continue;

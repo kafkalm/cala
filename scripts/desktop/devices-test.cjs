@@ -80,16 +80,27 @@ async function editors(a){
 }
 async function disk(a){
   const request=async()=>a.api('git/worktrees');
-  const topic=(await a.api('git/worktrees/usage')).topics.find(t=>t.title.includes('退款'));
+  const usage=await a.api('git/worktrees/usage');
+  const topic=usage.topics.find(t=>t.title.includes('退款'));
   assert.ok(topic);
+  const title=topic.title.replaceAll(' ','~');
+  const originalRoot=(await request()).root;
   const file=path.join(a.dir,'new-root');
   fs.mkdirSync(file);
-  const steps=[open,'scroll=-20,1167,548 wait=540 device-bottom click=1317,533 wait=480 expect=fetch:true',
-    'click=1302,602 wait=450 click=1246,496 wait=650 expect=cleanup:1440 click=655,665 wait=440 device-changed-disks',
-    'click=1200,732 wait=330 text=退款 wait=450 disk-search expect=disk_rows:1 click=1309,791 wait=940 disk-archived expect=archived_disk:1 probe=archived click=1305,791 wait=740 expect=archived_disk:0 probe=undo',
-    'click=655,665 wait=600 click=938,454 text=ignore wait=450 key=escape wait=510 expect=settings:3',
-    'text='+file+' wait=480 key=enter wait=900 expect=tree_saved:true probe=root',
-    'click=706,752 wait=690 expect=concurrency:true scroll=-10,859,763 wait=600 device-changed-advanced click=1300,405 key=cmd-a text=0 wait=700 probe=invalid key=cmd-a text=9 wait=880 probe=changed'
+  // Scroll the settings pane outside the nested usage list. Only text inputs
+  // need coordinates, measured from the bottom of the 1440 × 868 window.
+  const bottom='scroll=-20,580,328 wait=540';
+  const steps=[open,`until=trees:${usage.count} ${bottom} device-bottom expect=fetch:false,disk:false`,
+    'tap=创建前~Fetch until=fetch:true expect=fetch:true',
+    'tap=自动清理 wait=350 tap=完成~1~天后 until=cleanup:1440 expect=cleanup:1440',
+    'tap=磁盘占用 until=disk:true wait=440 device-changed-disks',
+    'click=1200,619 wait=330 text=退款 until=disk_rows:1 disk-search expect=disk_rows:1',
+    `tap=归档~·~${title} until=archived_disk:1 disk-archived expect=archived_disk:1 probe=archived`,
+    `tap=撤销归档~·~${title} until=archived_disk:0 expect=archived_disk:0 probe=undo`,
+    `tap=磁盘占用 until=disk:false ${bottom} click=938,349 key=cmd-a text=ignore wait=450 key=escape wait=510 expect=settings:3,tree_saved:false probe=cancel-root`,
+    'key=cmd-a text='+file+' wait=480 key=enter until=tree_saved:true expect=tree_saved:true probe=root',
+    `tap=高级 until=concurrency:true wait=690 expect=concurrency:true ${bottom} device-changed-advanced`,
+    'click=1300,400 key=cmd-a text=0 wait=700 probe=invalid key=cmd-a text=9 wait=880 probe=changed'
   ];
   await native(a,steps.join(' ').split(' '),async stage=>{
     if(stage==='archived'||stage==='undo'){
@@ -98,6 +109,7 @@ async function disk(a){
       if(stage==='undo')assert.ok((await a.api('snapshot')).topics.some(t=>t.id===topic.id));
     }
     if(stage==='invalid'||stage==='changed')assert.equal((await a.api('radar/scanners')).scanners.find(s=>s.channel==='feishu').concurrency,stage==='invalid'?2:9);
+    if(stage==='cancel-root')assert.equal((await request()).root,originalRoot);
     if(stage==='root')assert.equal((await request()).root,file);
   });
   assert.equal((await request()).cleanup_minutes,1440);

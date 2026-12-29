@@ -428,7 +428,8 @@ async function duringUpload(c, mode) {
   const steps=[
     'until=connected:true,scoped:true,done_cards:1',mac?'tap=新建会话':'click=1357,205',
     'until=form_kind:Task','text=并发回归',...(race?[empty,'until=racing:true']:[]),
-    'drop=654,406,'+file,'until=staged:1,submit:true',submit,
+    ...(race ? ['wait=280','race-upload-ready'] : []),
+    'drop=654,'+(race ? 323 : 406)+','+file,'until=staged:1,submit:true',submit,
     ...(retry ? ['until=busy:false,error:true,staged:1,uploaded:false,submit:true',
       attached,'until=racing:true',attachedRace,'until=racing:false,submit:true',submit]:[]),
     'until=busy:true',...(mac?['button=上传附件…','native=ax:focus:竞赛','native=ax:focused:竞赛',

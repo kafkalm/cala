@@ -27,15 +27,21 @@ async function session(c) {
 const openSession = task => startup + 'tap=巡查会话~·~已完成 until=session:true,task_id:' + task.id +
   ',status:completed wait=450 tap=定时任务|top until=schedule_open:true,schedule_scope:' + task.id + ' ';
 
+function scheduleData(bound) {
+  return {
+    name: bound ? '会话巡查' : '独立简报',
+    prompt: bound ? 'fixture-scheduled-turn' : 'fixture-brief',
+    shot: bound ? 'session-' : 'bot-',
+  };
+}
+
 async function editor(c, bound) {
   const task = bound ? await session(c) : null;
   const start = task ? openSession(task) : startup +
     'click=1355,30 until=bot:true,bot_pane:Pulse wait=550 tap=定时任务 until=bot_pane:Schedules ';
-  const name = bound ? '会话巡查' : '独立简报';
-  const prompt = bound ? 'fixture-scheduled-turn' : 'fixture-brief';
+  const {name,prompt,shot} = scheduleData(bound);
   const scope = task ? '?task=' + task.id : '';
   const list = async () => (await c.api(route + scope)).items;
-  const shot = bound ? 'session-' : 'bot-';
   let saved;
   const probes = [];
   const steps = [
@@ -81,25 +87,40 @@ async function queue(c) {
   const task = await session(c);
   const plan = await c.api(route,{task:task.id,name:'三组巡查',prompt:'fixture-scheduled-chat',rule:{every:5}});
   const current = () => c.api(route + '/' + plan.id);
+  // The board reports status. Only task details and metrics identify the scheduled turn.
+  const metrics = async () => (await c.api('tasks/' + task.id + '?metrics=true')).session;
+  let scheduledTurn;
   const steps = [
     openSession(task), 'until=schedule_count:1 tap=三组巡查 tap=立即运行',
-    'until=schedule_open:false,status:running,active_schedule:' + plan.id + ',task_id:' + task.id,
-    'wait=480 click=1150,817', input(c,'request',request), 'key=enter',
+    'until=schedule_open:false,status:running,task_id:' + task.id + ' probe=running',
+    'wait=480 click=1116,774', input(c,'request',request), 'key=enter',
     'until=queue:1,draft:0,status:running session-scheduled-queue probe=queued',
     'until=queue:0,status:completed,active_schedule:null,error:false session-scheduled-done',
   ];
   await native(c, steps.join(' ').trim().split(/\s+/), async stage => {
+    if (stage === 'running') {
+      const session = await c.until(async () => {
+        const s = await metrics();
+        return s.active_turn_id && s;
+      });
+      assert.equal(session.active_schedule,plan.id);
+      scheduledTurn = session.active_turn_id;
+      return;
+    }
     assert.equal(stage,'queued');
     const prefs = JSON.parse(fs.readFileSync(path.join(c.env.CALA_DATA_DIR,'desktop.json')));
     assert.deepEqual(prefs.queue.filter(m=>m.task===task.id).map(m=>m.text),[request]);
     const held = await current();
     assert.equal(held.busy,true);
     assert.deepEqual(held.rule,{every:5});
-    const {session} = await c.api('tasks/' + task.id + '?metrics=true');
+    const session = await metrics();
     assert.equal(session.active_schedule,plan.id);
+    assert.ok(scheduledTurn);
+    assert.equal(session.active_turn_id,scheduledTurn);
     // Release the fixture only after verifying Enter did not steer the scheduled turn.
     await c.api('tasks/' + task.id + '/steer',{prompt:'report progress',expected_turn_id:session.active_turn_id});
   }, {queue_default:false});
+  assert.equal((await metrics()).active_schedule,undefined);
   assert.deepEqual((await current()).rule,{every:10});
   const runs = (await c.api(route + '/' + plan.id + '/runs')).items;
   assert.equal(runs.length,1);
@@ -112,8 +133,75 @@ async function queue(c) {
   assert.equal(turns.filter(e=>e.payload.prompt===request).length,1);
 }
 
+async function reference(ctx, bound) {
+  const {electron} = require('./electron.cjs');
+  const task = bound ? await session(ctx) : null;
+  const {name,prompt,shot:prefix} = scheduleData(bound);
+  await electron(ctx,async ({page,one,open,shot}) => {
+    await open(process.env.THEME || 'light');
+    if (task) {
+      const card = page.locator('[id="topic-' + task.topic_id + '"]');
+      await card.locator('.execution-title').waitFor();
+      const link = card.locator('.execution-task-link[data-board-task="' + task.id + '"]');
+      if (!await link.isVisible()) await card.locator('.execution-title').click();
+      await link.click();
+      await one('.session-toolbar .schedule-clock').click();
+    } else {
+      await one('.bot-trigger').click();
+      await one('.bot-overview-title [data-pane=schedules]').click();
+    }
+    const panel = page.locator(bound ? '.schedule-pop' : '.bot-tools');
+    const header = panel.locator(bound ? '.schedule-pop-head' : '.bot-collection-head');
+    await header.getByRole('button',{name:'新建定时任务',exact:true}).click();
+    const form = panel.locator('.schedule-form-shell');
+    const repeat = form.locator('.schedule-time-row select');
+    const save = form.locator('[type=submit]:enabled');
+    await form.locator('input[maxlength="120"]').fill(name);
+    await repeat.selectOption('every');
+    const minutes = form.locator('input[type=number]');
+    await minutes.fill('0');
+    await form.locator('[type=submit]:disabled').waitFor();
+    await minutes.fill('5');
+    await form.locator('textarea').fill(prompt);
+    await save.waitFor();
+    await shot(prefix+'interval');
+    await save.click();
+
+    await panel.locator('.schedule-row-btn').filter({hasText:name}).click();
+    const detail = panel.locator('.schedule-detail-shell');
+    const edit = detail.locator('.schedule-actions .bot-secondary');
+    await edit.click();
+    await repeat.selectOption('cron');
+    const expression = form.locator('.schedule-time-row input[type=text]');
+    await expression.fill('0 9 * *');
+    await form.getByRole('alert').waitFor();
+    await shot(prefix+'cron-error');
+    await expression.fill(cron);
+    await save.waitFor();
+    await shot(prefix+'cron');
+    await save.click();
+
+    await detail.locator('.schedule-spec-value').filter({hasText:cron}).waitFor();
+    await edit.click();
+    await form.locator('input[maxlength="120"]').fill('未保存');
+    await form.getByRole('button',{name:'取消',exact:true}).click();
+    const remove = detail.locator('.schedule-icon-danger');
+    await remove.click();
+    await detail.getByRole('button',{name:'取消',exact:true}).click();
+    await remove.click();
+    await detail.getByRole('button',{name:'确认删除',exact:true}).click();
+    await panel.locator('.bot-schedule').waitFor({state:'hidden'});
+    await panel.locator('button.bot-primary').filter({hasText:'新建定时任务'}).waitFor();
+    await shot(prefix+'removed');
+  });
+}
+
 const cases = {botInterval:c=>editor(c,false),sessionInterval:c=>editor(c,true),queue,crossSpace,archivedTarget};
 if (require.main===module) (async()=>{
+  if (process.argv[2]==='reference') {
+    for (const bound of [true,false]) await withCore(ctx=>reference(ctx,bound));
+    return;
+  }
   for (const [name,test] of Object.entries(cases)) {
     if (process.argv.length>2 && !process.argv.includes(name)) continue;
     await withCore(test);

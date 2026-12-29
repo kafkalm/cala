@@ -5,7 +5,7 @@ const start='wait=630 wait=2100 ';
 const menu='click=325,782 move=5,3 wait=470 expect=resource_menu:true ';
 const types=menu+'click=286,745 move=5,3 wait=800 expect=resource_types:true,resource_sections:4,resource_menu:false ';
 async function monitor(c){
-  await native(c,(start+'click=130,838 move=4,3 wait=830 expect=resources:true,resource_ready:true,resource_error:false resources '+
+  await native(c,(start+'click=130,838 move=4,3 until=resources:true,resource_ready:true,resource_error:false wait=240 resources '+
     'click=365,430 move=5,3 wait=780 expect=resource_ram:true,resource_asc:false resource-memory '+
     menu+'resource-menu click=286,745 move=5,3 wait=835 expect=resource_types:true,resource_sections:4 resource-types '+
     'tap=Cala~·~进程 move=5,3 wait=650 expect=resource_groups:1,resource_cala:true resource-process '+

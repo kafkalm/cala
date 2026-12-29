@@ -494,19 +494,23 @@ const cases = {
       await page.waitForTimeout(1190);
       await tap(1078, 822);
       await shot('session-config');
-      await page.mouse.move(1323, 437);
-      await page.waitForTimeout(680);
+      const model = page.locator('.agent-model-option').filter({hasText:'fixture-lead'}).first();
+      await model.hover();
+      await page.locator('.agent-effort-menu').first().waitFor();
       await shot('config-effort', true);
-      await page.mouse.move(1048, 620);
-      await page.waitForTimeout(350);
-      await tap(1087, 586);
+      const ask = page.locator('.agent-access button').filter({hasText:'请求审批'}).first();
+      // Leave the hover menu before the permission buttons become interactive.
+      const bounds = await ask.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.locator('.agent-effort-menu').first().waitFor({state:'hidden'});
+      await ask.click();
       await shot('config-ask');
-      await tap(1380, 707);
+      await page.locator('.agent-fallback .topic-switch').click();
       await shot('config-auto');
-      await tap(1265, 347);
+      await page.locator('.agent-picker-trigger').filter({hasText:'ChatGPT'}).first().click();
       await shot('config-accounts');
       await esc();
-      await page.locator('.agent-model-option').filter({hasText:'fixture-lead'}).first().hover();
+      await model.hover();
       await page.locator('.agent-effort-menu').getByText('高',{exact:true}).first().click();
       await shot('config-applied');
       await esc();
@@ -1889,43 +1893,68 @@ const cases = {
     },
   },
   radar: {
-    run: async ({ page, one, shot, click, tap, settings }) => {
-      await settings(7);
-      await page.locator('.settings-project-item').filter({ hasText: 'Checkout' }).first().click();
-      await page.waitForTimeout(890);
-      await tap(592, 222);
-      await page.waitForTimeout(540);
-      await tap(1341, 285);
-      await page.waitForTimeout(510);
+    run: async ({ page, shot, click, esc }) => {
+      const button = (root, name) => root.getByRole('button', { name, exact: true });
+      const radar = page.locator('.radar-page');
+      const editor = page.locator('.radar-source-editor');
+      const source = radar.locator('.radar-source-row').filter({ hasText: '客户反馈' });
+      const identity = source.locator('.radar-source-identity');
+
+      await click('.sidebar-user-settings');
+      await button(page.locator('.settings-navigation'), '项目').click();
+      await page.locator('.settings-project-item').filter({ hasText: 'Checkout' }).click();
+      await page.getByRole('tab', { name: '雷达', exact: true }).click();
+      await button(radar, '添加来源').click();
+      await button(editor, '飞书 / Lark 群').waitFor();
       await shot('radar-add');
-      for (const [i, k] of [
-        [1, 'feishu'],
-        [3, 'imap'],
-        [5, 'push'],
+      for (const [name, key] of [
+        ['飞书 / Lark 群', 'feishu'],
+        ['邮箱 · IMAP', 'imap'],
+        ['推送', 'push'],
       ]) {
-        await page.locator('.radar-source-choice').nth(i).click();
+        await button(editor, name).click();
+        await editor.getByRole('button', { name, exact: true, pressed: true }).waitFor();
         await page.waitForTimeout(530);
-        await shot('radar-' + k);
+        await shot('radar-' + key);
       }
-      await page.locator('.radar-source-form input[name=target]').fill('客户反馈');
+      await editor.getByRole('textbox', { name: '来源名称', exact: true }).fill('客户反馈');
       await shot('radar-typed');
-      await click('.radar-source-form button[type=submit]');
-      await page.waitForTimeout(900);
+      await button(editor, '添加来源').click();
+      await editor.waitFor({ state: 'hidden' });
+      await identity.waitFor();
       await shot('radar-one');
-      await tap(540, 336);
-      await page.waitForTimeout(820);
+      await radar.getByRole('tab', { name: '反馈', exact: true }).click();
+      await radar.getByRole('heading', { name: '雷达', exact: true }).waitFor();
+      await radar.locator('.radar-running[data-running=true]').waitFor();
       await shot('radar-board');
-      for(const x of [1372,1372,1256,1256]){
-        await tap(x,x===1372?165:114);
-        await page.waitForTimeout(710);
+
+      // 68b9ac73 shows the policy inline and uses a separate pause/resume button.
+      const popover = await button(radar, '雷达 运行中').isVisible();
+      if (popover) await button(radar, '雷达 运行中').click();
+      const toggle = async (name, checked) => {
+        const control = state => page.getByRole('switch', { name, checked: state, exact: true });
+        await control(!checked).click();
+        await control(checked).and(page.locator('[aria-busy=false]')).waitFor();
+      };
+      const policy = popover ? '自动处理' : '自动启动 Topic';
+      await toggle(policy, true);
+      await toggle(policy, false);
+      if (popover) {
+        await toggle('雷达运行', false);
+        await toggle('雷达运行', true);
+        await esc();
+      } else {
+        await button(radar, '暂停雷达').click();
+        await button(radar, '恢复雷达').click();
       }
-      await tap(373,162);
-      const source=page.locator('.radar-source-row').filter({hasText:'客户反馈'});
-      await source.locator('.radar-source-identity').waitFor();
+      await radar.locator('.radar-running[data-running=true]').waitFor();
+      await radar.getByRole('tab', { name: /^来源\s*1$/ }).click();
+      await identity.waitFor();
       await shot('radar-sources-one');
-      await source.locator('.radar-icon-button').first().click();
-      await page.waitForTimeout(760);
-      await source.locator('.radar-source-identity').click();
+      await button(source, '暂停 客户反馈').click();
+      await button(source, '启用 客户反馈').waitFor();
+      await identity.click();
+      await editor.getByRole('heading', { name: '客户反馈', exact: true }).waitFor();
       await shot('radar-source-off');
     },
   },

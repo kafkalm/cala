@@ -40,7 +40,26 @@ async function cutoff(c){
 }
 async function split(c){
   const {parent,tasks}=await children(c);
-  await native(c,"wait=570 wait=1820 click=58,355 move=5,3 wait=390 children-board click=753,271 move=5,3 wait=720 children expect=child_events:1,turns:2 click=1400,87 move=5,3 wait=840 children-wide click=645,450 move=3,2 wait=910 children-pane expect=split_session:true,split_main:false,other_turns:2,turns:1,split_ratio:56 click=475,535 move=3,2 wait=730 children-other expect=status:queued,other_turns:2 click=441,497 move=4,3 wait=620 expect=turns:1 click=1377,765 text=右侧草稿 wait=390 click=795,765 text=主会话草稿 wait=540 children-typed expect=split_main:true,draft:5,other_draft:4 click=467,537 move=5,3 wait=760 expect=status:queued,other_draft:5 click=462,496 move=3,2 wait=650 children-back expect=draft:4,turns:1 key=enter click=400,762 wait=1750 wait=410 children-sent expect=split_main:true,draft:5,other_draft:0,other_turns:2,other_status:completed drag=916,472,752,471 wait=690 children-resized expect=split_ratio:42 click=1403,146 move=5,3 wait=610 children-closed expect=split_session:false,turns:2,draft:5,error:false".split(' '));
+  const first='tap=协作~·~检查重试次数';
+  const next='tap=协作~·~核对订单状态';
+  const close='tap=关闭|bottom move=5,3 until=split_session:false,turns:2,draft:5,error:false';
+  await native(c,[
+    'wait=570 wait=1820 click=58,355 move=5,3 wait=390 children-board',
+    'click=753,271 move=5,3 until=child_events:1,turns:2 wait=720 children',
+    'tap=展开会话 move=5,3 until=rail_width:240,tools:true,files:true wait=740 children-wide',
+    first,'move=3,2 until=split_session:true,split_main:false,other_turns:2,turns:1,split_ratio:56 wait=610 children-pane',
+    next,'move=3,2 until=status:queued,other_turns:2 wait=430 children-other',
+    first,'move=4,3 until=turns:1 wait=320 click=1377,765 text=右侧草稿 wait=390',
+    'click=795,765 text=主会话草稿 wait=540 children-typed expect=split_main:true,draft:5,other_draft:4',
+    next,'move=5,3 until=status:queued,other_draft:5',
+    first,'move=3,2 until=draft:4,turns:1 wait=380 children-back',
+    'key=enter click=740,762 until=split_main:true,draft:5,other_draft:0,other_turns:2,other_status:completed wait=520 children-sent',
+    'drag=1022,472,891,471 wait=690 children-resized expect=split_ratio:42',
+    close,'until=tools:true,files:true wait=360 children-closed',
+    first,'until=split_session:true,split_main:false',close,'until=tools:true,files:true',
+    'key=cmd-shift-b until=tools:false,explorer_preferred:false',
+    first,'until=split_session:true,split_main:false',close,'wait=440 expect=tools:false,explorer_preferred:false',
+  ].join(' ').split(' '));
   const events=async t=>JSON.stringify((await c.api("events?task_id="+t.id+"&after=0")).events);
   const main=await events(parent),child=await events(tasks[0]);
   assert.ok(!main.includes("右侧草稿")&&!main.includes("主会话草稿"));

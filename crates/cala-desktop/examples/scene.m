@@ -296,6 +296,10 @@ int cala_scenario(const char *request,void *parent){
         }
         return 0;
     }
+    if([action isEqualToString:@"hide"]){
+        [view.window orderOut:nil];
+        return !view.window.visible;
+    }
     if([action isEqualToString:@"activate"]){
         [NSApp activateIgnoringOtherApps:YES];
         [view.window makeKeyAndOrderFront:nil];

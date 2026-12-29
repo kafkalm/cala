@@ -60,7 +60,7 @@ async function sources(ctx) {
     'project-radar', tap('添加来源', '1324,341'), 'until=sources_open:true wait=340 radar-add',
     tap('飞书 / Lark 群', '786,289'), 'wait=710 radar-feishu',
     tap('邮箱 · IMAP', '803,373'), 'wait=810 radar-imap',
-    tap('推送', '799,381'), 'wait=520 radar-push text=客户反馈 wait=420 radar-typed',
+    tap('推送', '799,381'), 'wait=520 radar-push click=720,568 text=客户反馈 wait=420 radar-typed',
     tap('添加来源|bottom', '713,662'), 'until=sources:1,sources_open:false move=5,3 wait=350 radar-one',
     feedback, 'until=radar:true,sources:1,sources_view:false wait=350 radar-board probe=source',
     tap('雷达 运行中', '1350,104'), 'until=radar_controls:true',
