@@ -284,11 +284,11 @@
       "id": "history-actions/tree",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:26:43.482Z",
-      "seconds": 10.39,
-      "capture": "16760be7270702724a9962ecc319fb0015517dfe4c6ca498ff7add65807fb559",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "aea93a9ed9e98bb162684b823c35818822561d50693589b6601cf5713a1a94f9"
+      "started": "2026-12-29T12:39:51.724Z",
+      "seconds": 10.32,
+      "capture": "240fc1910d160909756948b9ed95dd9c12ddf0fa778d3973ffbb354ed83c0490",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "38292be55ffb14a253f8c9a8c0760844979df2c95c34a80752a811e4f5f3408d"
     },
     {
       "id": "history/latest",
@@ -544,11 +544,11 @@
       "id": "schedules/sessionInterval",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:31:06.468Z",
-      "seconds": 17.78,
-      "capture": "7ffa3a03beb3c79b72ee83319c0c3dd4af98b9f2c90c3ff283ccf921f5db7232",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "f3f7f82dc52a2f990eb9a5737e52e599f6d148a3e0c28622ddc1d6d9c623820b"
+      "started": "2026-12-29T12:39:34.059Z",
+      "seconds": 17.66,
+      "capture": "240fc1910d160909756948b9ed95dd9c12ddf0fa778d3973ffbb354ed83c0490",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "36f3e76f79d578b6c5af8ae2ce2c9c68a26ebbde24db3f2a47e69c91dace1e5f"
     },
     {
       "id": "statistics/scope",
@@ -661,14 +661,44 @@
       "driver": "7dcc24852f88a0abf2412ba063c6f2590314ff05352e756cae3695792f96001e"
     },
     {
+      "id": "topic/counts",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T12:39:22.431Z",
+      "seconds": 11.63,
+      "capture": "240fc1910d160909756948b9ed95dd9c12ddf0fa778d3973ffbb354ed83c0490",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "c9155c54c5bd0bdb65522a615e7a13d68ab206fb60e27a7cbfe786f569151ab4"
+    },
+    {
       "id": "topic/disclosure",
       "ok": true,
       "profile": "debug",
-      "started": "2026-12-29T11:18:04.308Z",
-      "seconds": 9.59,
-      "capture": "5f36e7dab0094dc086549aaffebdcaae57fde9ee683de558685dd8057d23ad12",
-      "core": "f668ab2226d8a2538bf7ffc41914b5a3a5b01db58f3b3ee633c61b589dab5c43",
-      "driver": "427818f5798661bc309acc1b51af8937c5c150c9a527ded6c27b40b93dc138c8"
+      "started": "2026-12-29T12:38:13.761Z",
+      "seconds": 8.24,
+      "capture": "26a4eb3c423567ab26cc7cc0696b985213af61d6761dd9f763489db325e54c92",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "c9155c54c5bd0bdb65522a615e7a13d68ab206fb60e27a7cbfe786f569151ab4"
+    },
+    {
+      "id": "topic/heading",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T12:37:40.832Z",
+      "seconds": 22.72,
+      "capture": "26a4eb3c423567ab26cc7cc0696b985213af61d6761dd9f763489db325e54c92",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "c9155c54c5bd0bdb65522a615e7a13d68ab206fb60e27a7cbfe786f569151ab4"
+    },
+    {
+      "id": "topic/menu",
+      "ok": true,
+      "profile": "debug",
+      "started": "2026-12-29T12:35:31.055Z",
+      "seconds": 19.15,
+      "capture": "51c1be8c3e70005d0c0cb740578936026362031557dc968a2615ccd4458b1213",
+      "core": "3197416eca49692aebd3218be913c1d1b7803802d74c27d8bec7b8eaf000df8c",
+      "driver": "8bda0ec22a6b2f4e48a16deb60937ff3dcc80cf61c3ef09d7e5167725e125d2d"
     }
   ],
   "rust_passed": [
@@ -855,13 +885,13 @@
     "workspace::sync::tests::snapshots_prefer_revision_and_never_reuse_it_on_forced_refresh"
   ],
   "bootstrap": {
-    "coreReadyMs": 1644,
+    "coreReadyMs": 1642,
     "cli": true,
     "coreReused": true,
     "stopped": true,
     "sha256": {
-      "cala-desktop": "e835c1a14f3631db57eaab6faf62116aed662dca8ba1b779f337dc98a1855a5f",
-      "cala-core": "4d561827f3e74134aba58717cc2355f588f9add34143e838d958c258e0e167bd"
+      "cala-desktop": "4481225acb1c52f60c2240d76cd011d3644e9d3355e3a028fae24f8a606c86cb",
+      "cala-core": "0179b89aa27c1c6c1ee58f42ad20666b006de3d44cf5806a4afc954f4aab8dcc"
     }
   }
 }

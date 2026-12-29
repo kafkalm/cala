@@ -51,7 +51,7 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 
 ## 追平 main 的增量验收
 
-[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 55 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
+[本轮结果和限制](../../docs/desktop-gpui/main-sync/README.md)单独记录在 `main-sync`。只要核对归档的 68 组画面，运行下面一行即可。传入场景名只校验选中的图，默认校验所有图像的 RGB 哈希并重新算分。
 
 ```sh
 python3 -B scripts/desktop/recheck-main.py fullscreen-menu history-copy agents-detail
@@ -68,7 +68,7 @@ bash scripts/desktop/dev.sh ui fullscreen/rail fullscreen/tools fullscreen/prefe
 
 ```sh
 ref=$(mktemp -d)
-git archive 34bba033 | tar -x -C "$ref"
+git archive a9fae052 | tar -x -C "$ref"
 export CALA_REFERENCE_DESKTOP="$ref/desktop"
 npm ci --prefix "$CALA_REFERENCE_DESKTOP"
 npm --prefix "$CALA_REFERENCE_DESKTOP" run build:desktop
@@ -81,6 +81,9 @@ python3 -B scripts/desktop/recheck-main.py --raw "$CALA_TEST_OUTPUT" fullscreen-
 
 | GPUI 用例 | 参照脚本及参数 |
 | --- | --- |
+| `topic/heading` | `references.cjs --run heading` |
+| `topic/menu` | `references.cjs --run card` |
+| `topic/counts` | `topic-test.cjs counts`，仅采参照时在 `node` 前加 `REFERENCE_ONLY=1` |
 | `history-actions/tree` | `history-actions-test.cjs reference` |
 | `history-actions/history` | `history-actions-test.cjs historyReference` |
 | `archive/retention` | `references.cjs --run sessionTrash` |

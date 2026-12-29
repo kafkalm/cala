@@ -49,11 +49,12 @@ flowchart TB
 | 需求 | 从这里开始 | 修改边界 |
 | --- | --- | --- |
 | 窗口与导航 | [application](src/application.rs) · [shell](src/shell.rs) | 启动和订阅在 [bootstrap](src/shell/bootstrap.rs)，绘制在 [render](src/shell/render.rs)，轮询调度在 [poll](src/shell/poll.rs) |
+| 话题卡片 | [cards](src/cards.rs) · [heading](src/cards/heading.rs) | 仅标题文字延迟 280 ms 折叠。双击恢复首击前状态并全屏打开。箭头和键盘立即切换。标题与会话行共用窄栏阈值 |
 | 看板滚动和更新 | [board/layout](src/board/layout.rs) · [workspace/sync](src/workspace/sync.rs) | 一列拥有自己的卡片和列表。卡片重排后按话题 ID 恢复锚点，停在顶部时显示新内容 |
 | 主会话与对比 | [session](src/session.rs) · [parallel](src/parallel.rs) · [race](src/race.rs) | 输入、附件和阅读位置属于会话。切栏先保存，预加载只读，回调用会话 ID 找回原对象 |
 | 全屏与文件树 | [rail](src/directory/rail.rs) · [tools](src/tools.rs) · [explorer](src/explorer.rs) | 用工作区宽度决定是否默认展开。会话布局用扣除左栏后的 `stage_width`。标题栏打开工具菜单，快捷键与菜单首项共用 `toggle_tools` |
 | 删除与恢复 | [deletion](src/git/deletion.rs) · [retention](src/settings/worktree/retention.rs) | Core 提供删除范围和版本。确认前可取消，成功后才清理本地队列与标签 |
-| 定时任务 | [scope](src/schedules.rs) · [editor](src/bot/schedules.rs) · [delivery](src/delivery/receipts.rs) | Topic、会话和 Bot 共用规则编辑器。跨空间先等目标快照。当前轮属于计划时，追加消息排队 |
+| 定时任务 | [scope](src/schedules.rs) · [editor](src/bot/schedules.rs) · [delivery](src/delivery/receipts.rs) | Topic、会话和 Bot 共用规则编辑器。Esc 先取消输入法组词，再逐层退出。跨空间先等目标快照。当前轮属于计划时，追加消息排队 |
 | 历史与代码 | [transcript](src/transcript.rs) · [conversation](src/conversation.rs) · [syntax](src/syntax.rs) | 先合并事件和补页，再绘制可见内容。代码块与编辑器共用语法库 |
 | 输入控件 | [ui/form](src/ui/form.rs) · [forms](src/forms.rs) | 字段、回车、输入法、焦点和按钮放在共享层，页面决定业务校验和请求 |
 | 模型与权限 | [picker](src/forms/picker.rs) · [speed](src/forms/picker/speed.rs) · [window](src/forms/picker/window.rs) | `commit_agent_choice` 分派保存目标。`Kind::picker_only` 决定 Esc 关闭弹层还是退回表单 |
