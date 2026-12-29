@@ -403,7 +403,14 @@ async function checkLongPrompt(page,win,project){
    assert.equal(await isOpen(),!open,'a previous selection must not block the arrow');
    await arrow.click();
    assert.equal(await isOpen(),open);
+   if(surface===win){
+    await title.dblclick();
+    await win.locator('.topic-rail-back').click();
+    await win.locator('.topic-rail-back').waitFor({state:'hidden'});
+    assert.equal(await isOpen(),open,'fullscreen should preserve topic expansion');
+   }
    await title.click();
+   await boardCard.locator(open?'details:not([open])':'details[open]').first().waitFor({state:'attached'});
    assert.equal(await isOpen(),!open,'clicking selected text should toggle the card');
   }
  }

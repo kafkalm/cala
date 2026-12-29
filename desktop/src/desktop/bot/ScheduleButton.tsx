@@ -107,11 +107,10 @@ function SchedulePanel({ task, topic, close, label }: Scope & { close: () => voi
     <div
       className="schedule-panel-wrap"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.nativeEvent.isComposing && stack.length > 0) {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          if (!stack.length) return;
           e.preventDefault();
-          e.stopPropagation();
           back();
-          return;
         }
         e.stopPropagation();
       }}
