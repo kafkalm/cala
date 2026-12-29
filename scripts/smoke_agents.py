@@ -841,8 +841,19 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             if marker.exists(): break
             time.sleep(.02)
         assert marker.exists(), 'fixture did not reach EOF'
-        request('/v1/tasks/'+racing+'/reply', {'prompt':'accepted during retire'})
-        marker.unlink()
+        # The reply waits for the old process to flush its history. Release EOF
+        # once Core has received the reply, before waiting for its response.
+        key = str(uuid.uuid4())
+        with ThreadPoolExecutor(1) as pool:
+            reply = pool.submit(request, '/v1/tasks/'+racing+'/reply',
+                                {'prompt':'accepted during retire'}, key=key)
+            for _ in range(100):
+                state = request('/v1/operations/'+key, status=(200,404)).get('state')
+                if state is not None: break
+                time.sleep(.01)
+            marker.unlink()
+            reply.result()
+            assert state == 'pending', state
         assert wait(racing)['session']['native_session_id'] == native
         with sqlite3.connect(data/'cala.sqlite') as c:
             for kind in ('session.ready','turn.started','completed'):
