@@ -21,7 +21,7 @@ import type { SettingsProps } from '../settings/SettingsContent';
 import { Folder } from 'lucide-react';
 import { sessionMotion } from '../../ui/sessionMotion';
 import type { SessionProps } from '../session/SessionFrame';
-import type { SessionTask } from '../session/transcript';
+import type { ForkSource, SessionTask } from '../session/transcript';
 import { titleFromPrompt } from '../topics/topicTitle';
 import { TopicCreateDialog, type CreatedTopic } from '../topics/TopicCreateDialog';
 import type { Topic as BoardCard } from '../topics/topic';
@@ -93,7 +93,7 @@ export function useWorkspace(
   const [createProject, setCreateProject] = useState<string>();
   // Cards remount when completion moves a Topic to a different lane.
   const cardExpansion = useMemo(() => new RecentMap<boolean>(200), []);
-  const [forkSource, setForkSource] = useState<SessionTask>();
+  const [forkSource, setForkSource] = useState<ForkSource>();
   const [sourceTopic, setSourceTopic] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState<'' | 'task' | 'topic'>('');
@@ -856,8 +856,8 @@ export function useWorkspace(
               focusSession(false, undefined, nav.sessionExpanded, undefined, focus.chatOnly);
               setActiveTask(id);
             },
-            onAdd: () => {
-              setForkSource(undefined);
+            onAdd: (source) => {
+              setForkSource(source);
               setExecutionHost(workspaceRef(selected.id).hostId);
               setTopic(selected.id);
               edit('task');

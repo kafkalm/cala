@@ -8,7 +8,8 @@ import { replyAction, replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
 import { NativeAgentInspector } from './NativeAgents';
-import { workspaceRef } from '../../api/workspaceSnapshot';
+import { workspaceKey, workspaceRef } from '../../api/workspaceSnapshot';
+import { answerPreview } from './messageBlocks';
 import type { SearchHit } from '../navigation/useGoTo';
 import { renderedMatches } from '../../ui/textMatches';
 import { LatestButton, TurnNavigator } from './TurnNavigator';
@@ -1326,6 +1327,10 @@ export function useSession(
               working={!hasLater && working}
               fileExists={fileExists}
               entries={transcriptRows}
+              forkTurn={related?.onAdd && verified && !snapshotOnly && !inactive ? (event, text) => {
+                const preview = answerPreview(text).replace(/\s+/g, ' ').trim().slice(0, 120);
+                related.onAdd?.({ ...task, id: workspaceKey(hostId, task.id), turn: { event, preview } });
+              } : undefined}
               renderChildren={related && ((ids) => <ChildSessions ids={ids} tasks={related.tasks} selected={child?.id}
                 openTask={id=>{
                   if(!sideBySide||!expanded||side!=='closed'||(page.current?.clientWidth??0)<720)return related.openTask(id);

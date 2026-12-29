@@ -4,6 +4,7 @@
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| 按轮次 Fork | [桌面与 iOS 回复操作区](proposals/session-fork/turn.png) | 点击已完成回复下方的 Fork，打开新建会话表单。「分叉自」显示该回复的开头。对话继承到选中回复，文件复制创建时的工作区。 |
 | Topic Full-Screen 模式 | [方案与定稿](proposals/topic-fullscreen/README.md) · [桌面浅色](proposals/topic-fullscreen/desktop-light.jpg) · [桌面深色](proposals/topic-fullscreen/desktop-dark.jpg) · [入口与 iOS](proposals/topic-fullscreen/states-and-ios.jpg) | 进出全屏时保留项目栏的当前状态。中心区左侧展开默认 `240px`（可拖拽 `188–300px`、一键收起）的 Topic 会话侧栏，采用窄栏两行排布并完整呈现子会话树、竞赛组与 `>6` 条自动内联检索筛选；宽屏（`.workspace-body ≥ 1000px`）默认在右侧以「仅目录」模式展开文件树与改动文件（`240–320px`，无空白中栏）使中间会话对称居中，点开文件/终端后展开三栏审阅态，`.workspace-body < 1140px` 开标签或 Bot 时自动临时收起 Topic 栏；会话顶栏用统一工具下拉菜单收放目录与新建终端/浏览器/侧边聊天。看板卡片右上角及菜单提供「全屏打开」入口；iOS 点击会话顶栏 Topic 标题呼出原生底部会话切换面板。 |
 | Unread Topic 卡片 | [桌面浅色](proposals/unread-card/desktop-light.png) · [桌面深色](proposals/unread-card/desktop-dark.png) · [iOS 浅色](proposals/unread-card/ios-light.png) · [iOS 深色](proposals/unread-card/ios-dark.png) | 去掉标题与任务名前置小蓝点及「未读」文字标签，未读与已读标题严格左对齐。已完成列未读卡（及折叠态未读卡）采用轻冷蓝底、四边对称蓝光描边与标题后置 `8px` 光晕蓝珠，已读卡微沉退后；单任务未读块浅蓝底+细蓝描边，多任务未读行加 `2.5px` 左蓝边、加粗标题与后置蓝点。标记已读平滑过渡且零高度/位置抖动。 |
 | 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |

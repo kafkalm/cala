@@ -591,6 +591,7 @@ async fn review(app: &Arc<App>, id: &str, parent: &str) -> Result<()> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assignment {
+    fork_at: Option<i64>,
     fork_from: Option<String>,
     request_id: String,
     instructions: String,
@@ -657,7 +658,7 @@ async fn start_assignment(
         acceptance: None,
         base_branch: None,
         fork_from: args.fork_from,
-        fork_at: None,
+        fork_at: args.fork_at,
         caller,
         kind: if parent.is_some() {
             "worker"
@@ -720,6 +721,7 @@ fn previous_assignment(
             ensure!(
                 task.prompt == instructions(&args.instructions, entry.prompt.as_deref())
                     && task.fork_from == args.fork_from
+                    && args.fork_at.is_none_or(|id| task.fork_at == Some(id))
                     && matches(&entry.choice, &crate::task::config::Config::current(&task))?
                     && match (&entry.worker, &task.worker_config) {
                         (None, None) => true,

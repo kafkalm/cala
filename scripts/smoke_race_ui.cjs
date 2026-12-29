@@ -513,6 +513,62 @@ async function attention() {
   console.log('PASS one global decision, direct comparison and removal after adoption on both clients');
 }
 
+async function forkTurn() {
+  const {topic,task}=await api('topics/start',{project_id:'inspiration',title:'检索优化',prompt:'fixture-long-handoff',agent:'codex'});
+  const path='tasks/'+task.id;
+  async function completed(){
+    for(let i=0;i<150;i++){
+      const row=await api(path);
+      if(row.status==='completed')return row.completed_event;
+      await pause(100);
+    }
+    throw Error('Source turn timed out');
+  }
+  const first=await completed();
+  await api(path+'/reply',{prompt:'只在后续讨论中出现'});
+  assert.notEqual(await completed(),first);
+  await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
+  await phone.getByText('Fixture completed',{exact:true}).first().tap();
+  await desktop.locator('[id="topic-'+topic.id+'"] .execution-task-link').first().click();
+  for(const p of [desktop,phone]){
+    const mobile=p===phone;
+    const act=locator=>mobile?locator.tap():locator.click();
+    const form=p.locator('.topic-create-dialog');
+    const fork=p.locator('.chat-assistant .message-actions').getByRole('button',{name:'Fork',exact:true});
+    await fork.nth(1).waitFor();
+    assert.equal(await fork.count(),2);
+    assert.equal(await p.locator('.chat-user button[aria-label=Fork]').count(),0);
+    await fork.first().scrollIntoViewIfNeeded();
+    if(!mobile)await fork.first().hover();
+    await shot(p,mobile?'turn-ios':'turn-desktop');
+    await act(fork.first());
+    await form.locator('.fork-source button').getByText('Research complete').waitFor();
+    const input=form.locator('textarea').first();
+    const prompt=mobile?'检查查询结果':'对比索引方案';
+    await input.fill(prompt);
+    await act(form.locator('.sheet-dismiss'));
+    await act(fork.last());
+    await form.locator('.fork-source button').getByText('Fixture completed').waitFor();
+    assert.equal(await input.inputValue(),'');
+    await act(form.locator('.sheet-dismiss'));
+    await act(fork.first());
+    await form.locator('.fork-source button').getByText('Research complete').waitFor();
+    if(mobile)assert.equal(await input.inputValue(),prompt);
+    else await input.fill(prompt);
+    await pause(350);
+    await shot(p,mobile?'turn-form-ios':'turn-form-desktop');
+    await act(form.locator('button[type=submit]'));
+    const history=p.locator('.session-scroll .fork-history').first();
+    await act(history.locator('summary'));
+    await history.getByText('Research complete',{exact:true}).waitFor();
+    assert.doesNotMatch(await history.innerText(),/只在后续讨论中出现/);
+    const child=(await api('snapshot')).tasks.find(row=>row.topic_id===topic.id&&row.prompt===prompt);
+    assert.equal(child.fork_from,task.id);
+    assert.equal(child.fork_at,first);
+    console.log('PASS turn fork, bounded history and separate drafts',mobile?'iOS':'desktop');
+  }
+}
+
 async function forkSessions() {
   const running=await api('topics/start',{project_id:'inspiration',title:'工作中的会话',prompt:'hold',agent:'codex'});
   const active=p=>p.locator('[id="topic-'+running.topic.id+'"] .execution-task[data-state=working]');
@@ -664,6 +720,7 @@ async function check() {
   console.log('Screenshots',dir);
   await connect();
   if (process.argv.includes('--selection')) return soloSelection();
+  if (process.argv.includes('--turn-fork')) return forkTurn();
   if (process.argv.includes('--fork')) return forkSessions();
   if (process.argv.includes('--progress')) return mixedProgress();
   if (process.argv.includes('--attention')) return attention();

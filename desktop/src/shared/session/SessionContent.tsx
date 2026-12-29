@@ -25,10 +25,10 @@ import {Popover} from '@base-ui/react/popover';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {CalendarClock,Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {CalendarClock,Check,ChevronDown,Copy,Globe,ExternalLink,FileText,GitFork,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={forkTurn?:(event:number,text:string)=>void;fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 function LinkActions({link,open,close,keep,leave}:{
   link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
@@ -456,7 +456,7 @@ function useReplyText(text:string,live:boolean){
 }
 
 function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEntry;children:React.ReactNode;live:boolean}){
-  const {text,sentAt}=entry;
+  const {text,sentAt,completionEvent}=entry;
   const user=entry.kind==='user';
   const [animate]=useState(!user&&live);
   const body=useReplyText(text,animate);
@@ -498,6 +498,10 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
     {!entry.pendingReply&&body===text&&(time||text)&&<div className="message-actions" data-state={state}>
       {text&&!longPress&&<button type="button" title={label} aria-label={label} aria-busy={state==='pending'} onClick={copy}>
         <Icon size={user?14:17} className={state==='pending'?'status-spin':undefined}/>
+      </button>}
+      {completionEvent!=null&&props.forkTurn&&<button type="button" title={uiText('forkSession')} aria-label={uiText('forkSession')}
+        onClick={()=>props.forkTurn?.(completionEvent,text)}>
+        <GitFork size={17}/>
       </button>}
       {state==='copyFailed'?<span role="alert">{uiText('copyFailed')}</span>:
         longPress&&state!=='copy'?<span role="status">{state==='pending'?<LoaderCircle size={13} className="status-spin"/>:label}</span>:time}

@@ -556,6 +556,9 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "race get" => param("summary", Some("true")),
         "task read" => {
+            if args.get_flag("turns") {
+                param("turns", Some("true"));
+            }
             let after = number("after").or_else(|| number("CURSOR"));
             param(
                 "before",
@@ -603,9 +606,6 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     agents.push(choice);
                 }
                 ensure!(agents.len() >= 2, "Use --agent at least twice");
-                if let Some(id) = get("fork-from") {
-                    job["fork_from"] = id.into();
-                }
                 if let Some(values) = args.get_many::<String>("branch") {
                     ensure!(values.len() == agents.len(), "Use one --branch per agent");
                     for (entry, part) in agents.iter_mut().zip(values) {
@@ -786,6 +786,18 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     }
     if name == "memory forget" && required("revision").parse::<u64>().is_err() {
         bail!("Expected a numeric revision")
+    }
+    if matches!(name, "task create" | "race start") {
+        if let Some(id) = get("fork-from") {
+            let fields = body
+                .as_mut()
+                .and_then(Value::as_object_mut)
+                .context("Expected an object")?;
+            fields.insert("fork_from".into(), id.into());
+            if let Some(event) = args.get_one::<i64>("fork-at") {
+                fields.insert("fork_at".into(), (*event).into());
+            }
+        }
     }
     if matches!(name, "task create" | "topic start") {
         if let Some(value) = get("context-window") {

@@ -26,7 +26,7 @@ import {selection,entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import type {Appearance} from '../../useAppearance';
 import {AgentPicker,AgentIcon,agentNames,useAgentAccess,type AgentSelection} from './AgentPicker';
-import type {SessionTask} from '../session/transcript';
+import type {ForkSource,SessionTask} from '../session/transcript';
 export type TopicProject=ProjectSummary & {card_extensions?:string[];card_extension_zones?:import('./cardExtensionModel').ZoneMap;deviceName?:string};
 export type CreatedTopic={race?:string;topic:{id:string;project_id:string;title:string};task:SessionTask};
 const createShortcut=primary+'+Enter';
@@ -40,16 +40,18 @@ function restoreFiles(key:string):DraftAttachment[]{
   }
   return [...uploaded,...names.map(name=>({name}))];
 }
-export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}: {DiscussionView:React.ComponentType<DiscussionProps>;voiceSettings:()=>void;openExisting?:(host:string,topic:string,task:string,project:string)=>void;branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:SessionTask;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
+export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}: {DiscussionView:React.ComponentType<DiscussionProps>;voiceSettings:()=>void;openExisting?:(host:string,topic:string,task:string,project:string)=>void;branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:ForkSource;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
   if (!initialHost) initialHost=defaultHost();
   const autoPrompt=useRef(false);
   const [history,showHistory]=useState(false);
   const [parent,setParent]=useState(destination?.fork);
-  const candidates=destination?.sessions.filter(s=>s.status==='completed'&&s.race_state!=='inactive')??[];
+  const pinned=destination?.fork?.turn?destination.fork:undefined;
+  const candidates:ForkSource[]=destination?.sessions.filter(s=>s.status==='completed'&&s.race_state!=='inactive'&&s.id!==pinned?.id)??[];
+  if(pinned)candidates.unshift(pinned);
   if(parent&&!candidates.some(t=>t.id===parent.id))candidates.unshift(parent);
   const promptTask=source?.promptTask??destination?.promptTask;
-  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id+(destination.fork?'.'+destination.fork.id:''):'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
+  const draftKey=scopedKey(destination?'sessionDraft.'+initialHost+'.'+destination.id+(destination.fork?'.'+destination.fork.id+(pinned?.turn?'.'+pinned.turn.event:''):''):'topicDraft.'+initialHost+'.'+(source?.id||initialProject));
   const discussionKey=draftKey+'.discussion';
   const [saved]=useState<{
     discussion:Discussion;prompt:string;kind:RaceKind;entries:RaceEntry[];
@@ -201,7 +203,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     if(request_id!==drafting.current)return;
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
-    const fork=parent?{fork_from:workspaceRef(parent.id).id,fork_at:parent.completed_event}:undefined;
+    const fork=parent?{fork_from:workspaceRef(parent.id).id,fork_at:parent.turn?.event??parent.completed_event}:undefined;
     const base_branch=canChooseBranch&&branch||undefined;
     const topicId=source?.id??destination?.id;
     const branches=parent?entries.map(e=>e.prompt??''):[];
@@ -291,7 +293,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
         </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[...(defaultHost()?[]:[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>}]),...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       {!!candidates.length&&<div className="topic-destination fork-source">
         <ChoicePicker label={uiText('forkFrom')} disabled={busy} value={parent?.id??''}
-          items={[{value:'',label:uiText('blankSession'),triggerLabel:''},...candidates.map(t=>({value:t.id,label:t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}
+          items={[{value:'',label:uiText('blankSession'),triggerLabel:''},...candidates.map(t=>({value:t.id,label:t.turn?.preview||t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}
           onChange={id=>{
             const next=candidates.find(t=>t.id===id);
             setParent(next);

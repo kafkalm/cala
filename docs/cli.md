@@ -167,6 +167,7 @@ cala race get RACE
 cala race choose RACE WORKER
 ```
 
+- 用 `cala task read TASK --turns` 查看已完成的回复。行首数字是事件 ID。例如 `cala task create TOPIC TITLE --fork-from TASK --fork-at 42` 继承到第 42 号事件（含该回复），再用 `cala task run CHILD` 启动。竞赛同样支持 `--fork-at`，JSON 对应 `fork_at`。文件复制创建时的工作区，选旧回复不会回滚文件。
 - `--fork-from` 使用同一 Topic 的父任务 ID。终端调用另传 `--topic TOPIC`。省略 `--branch` 时各路执行同一要求，提供时按 Agent 顺序每路一项。当前会话可以在运行中 Fork 自己，尚未写入会话的结论应放在共用要求里。通过 `cala race get RACE`、`cala task read CHILD --last` 和 `cala task changes CHILD` 对比回复和代码，采用操作留给用户。
 - `cala task read PARENT --before EVENT --limit 20` 只返回截止事件之前的原文。分叉时以历史提示中给出的命令为准，翻页时保留 `--before`。
 - `task create` 创建普通任务。Commander 用 `task dispatch` 按执行配置派工，`task rework` 继续同一个 Worker 和 Session。竞赛用多个 `--agent AGENT[:MODEL]`，候选各有独立工作区。指挥只能为自己的自动评选竞赛选结果。保留原方案用 `race choose RACE original`。

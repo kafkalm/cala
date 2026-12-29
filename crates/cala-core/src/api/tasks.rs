@@ -803,6 +803,8 @@ pub(super) async fn switch_agent(
 }
 #[derive(Deserialize, Default)]
 pub(crate) struct HistoryPage {
+    #[serde(default)]
+    pub turns: bool,
     pub q: Option<String>,
     pub after: Option<i64>,
     pub before: Option<i64>,
@@ -823,6 +825,7 @@ pub(super) async fn history(
                 page.after.unwrap_or(0),
                 page.limit.unwrap_or(30),
                 page.before,
+                page.turns,
             )?
         };
         Ok(Json(result).into_response())

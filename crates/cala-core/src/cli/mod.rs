@@ -499,6 +499,26 @@ mod tests {
     }
 
     #[test]
+    fn fork_at_uses_the_same_completion_for_tasks_and_races() {
+        let ctx = json!({"role":"task","task_id":"source","topic_id":"topic"});
+        let read = parse(&["task", "read", "--turns"], ctx.clone()).unwrap();
+        assert_eq!(read.path, "/v1/tasks/source/session/history?turns=true");
+        for mut args in [
+            vec!["task", "create", "topic", "Continue"],
+            vec![
+                "race", "start", "--agent", "claude", "--agent", "pi", "Compare",
+            ],
+        ] {
+            args.extend(["--fork-at", "42"]);
+            assert!(parse(&args, ctx.clone()).is_err());
+            args.extend(["--fork-from", "source"]);
+            let body = parse(&args, ctx.clone()).unwrap().body.unwrap();
+            assert_eq!(body["fork_from"], "source");
+            assert_eq!(body["fork_at"], 42);
+        }
+    }
+
+    #[test]
     fn every_shortcut_builds_the_declared_request() {
         let app = catalog::cli();
         let ctx = json!({"role":"commander","task_id":"id","flow_id":"id","project_id":"id","topic_id":"id"});
