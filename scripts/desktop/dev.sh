@@ -8,7 +8,7 @@ usage() {
 bash scripts/desktop/dev.sh run              Build and open Cala GPUI
 bash scripts/desktop/dev.sh build            Build the app and its local Core
 bash scripts/desktop/dev.sh check            Typecheck GPUI and the capture driver
-bash scripts/desktop/dev.sh test FILTER ...  Run matching Rust tests only
+bash scripts/desktop/dev.sh test [FILTER ...] Run all Rust tests or only matching ones
 bash scripts/desktop/dev.sh ui CASE ...      Run named GPUI cases against an isolated Core
 bash scripts/desktop/dev.sh diff CASE ...    Compare stored Mac shots with the pinned Electron images
 bash scripts/desktop/dev.sh list             List individual UI cases
@@ -59,7 +59,6 @@ case "$command_name" in
   list) node scripts/desktop/check.cjs --native --list "$@" ;;
   check) gpui_cargo check --bin cala-desktop --example capture ;;
   test)
-    if (( ! $# )); then usage >&2; exit 2; fi
     gpui_cargo test --lib -- "$@"
     ;;
   ui)

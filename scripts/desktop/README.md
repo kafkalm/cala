@@ -18,6 +18,7 @@ bash scripts/desktop/dev.sh run
 
 ```sh
 bash scripts/desktop/dev.sh list
+bash scripts/desktop/dev.sh test
 bash scripts/desktop/dev.sh test attachment:: forms::creation::
 bash scripts/desktop/dev.sh ui drafts/topic creation/pending side
 bash scripts/desktop/dev.sh ui creation/fork
@@ -45,7 +46,7 @@ cargo build --release --locked -p cala-core --bin cala-core
 bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crates/cala-desktop/Cargo.toml --target-dir target --bin cala-desktop
 ```
 
-- macOS 需要 Xcode、Swift 和 Clang。运行 `sh scripts/desktop/package-mac.sh`，再用 `node scripts/desktop/smoke.cjs` 连续启动三次。包内的 Apple Speech 助手使用仓库已有的 Swift 程序。
+- macOS 需要 Xcode、Swift 和 Clang。运行 `sh scripts/desktop/package-mac.sh`，再用 `node scripts/desktop/smoke.cjs` 连续启动三次。版本取自桌面端的 Cargo 清单，构建号默认使用 Git 提交计数。浅克隆或源码包构建时用 `CALA_BUILD_NUMBER` 指定递增的构建号。包内的 Apple Speech 助手使用仓库已有的 Swift 程序。
 - Linux 需要系统 C/C++ 工具链、Clang、CMake、pkg-config、ALSA、OpenSSL、fontconfig、X11/XCB、xkbcommon、Wayland 和 Vulkan 开发包。嵌入预览需要 WebKitGTK 4.1、GTK 3、Poppler GLib、JSON-GLib 和 XComposite。运行 `sh scripts/desktop/package-linux.sh` 会检查动态库。测试机安装了 Noto CJK、Noto Color Emoji 和 DejaVu 字体。
 - 用 `node scripts/desktop/bootstrap.cjs` 验证发布包在空数据目录自行启动 Core、调用 CLI、重开复用和清理。Mac 与 Linux 均可用 `CALA_TEST_DESKTOP_BIN` 指向解压后的桌面可执行文件，后者优先于 `CALA_X11_TEST_BIN`。额外设置 `CALA_CHROMIUM_BIN` 指向本机 Chrome 或 Chromium，可验证 Core 驱动本地页面填表、点击和截图。
 

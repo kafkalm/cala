@@ -24,12 +24,14 @@ cat >"$app/Contents/Info.plist" <<'XML'
 <key>CFBundleIconFile</key><string>cala</string>
 <key>CFBundleIdentifier</key><string>com.cala.gpui.desktop</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>NSMicrophoneUsageDescription</key><string>使用麦克风将语音转成文字，音频在本机处理。</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 XML
+version=$(awk -F'"' '/^version = / { print $2; exit }' crates/cala-desktop/Cargo.toml)
+build=${CALA_BUILD_NUMBER:-$(git rev-list --count HEAD)}
+plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$app/Contents/Info.plist"
+plutil -insert CFBundleVersion -string "$build" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"

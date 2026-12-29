@@ -6,6 +6,8 @@ on:
       - '.cargo/**'
       - 'rust-toolchain.toml'
       - 'crates/cala-desktop/**'
+      - 'crates/cala-core/src/api/**'
+      - 'crates/cala-core/src/queries/**'
       - 'scripts/desktop/**'
       - '!scripts/desktop/**/*.md'
       - 'scripts/readme/workspace.cjs'
@@ -52,7 +54,7 @@ jobs:
       - name: Check the daily runner and side chat request limits
         run: |
           bash -n scripts/desktop/dev.sh
-          for file in scripts/desktop/{creation,drafts,race,remote,side,preferences,agents,connectors,fullscreen,history-actions,rail,topic}-test.cjs; do
+          for file in scripts/desktop/*-test.cjs; do
             node --check "$file"
           done
           node --test scripts/desktop/check.test.cjs desktop/tests/paired-host.test.cjs
@@ -76,9 +78,4 @@ jobs:
         if: runner.os == 'Linux'
         run: ldd target/debug/cala-desktop | grep -F 'libwebkit2gtk-4.1'
       - name: Test desktop state and interaction rules
-        run: |
-          bash scripts/desktop/dev.sh test \
-            application::display:: api::receipts:: api::remote:: attachment:: forms:: race:: settings::system_tools:: \
-            delivery:: requests:: session:: side:: workspace::queries:: workspace::sync:: \
-            board::layout:: board::motion:: cards::preview:: directory:: \
-            terminal::tests::keyboard_sequences terminal::tests::directory_applies_only_when_starting_a_terminal
+        run: bash scripts/desktop/dev.sh test
