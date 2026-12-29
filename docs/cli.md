@@ -41,7 +41,7 @@ flowchart LR
 | 查看和恢复已删会话 | `cala task list TOPIC --deleted` → `cala task restore ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
-| 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
+| 让 Claude 在子会话里复核 | `cala task create --child '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
 | 单路 Fork | `cala task create '{"topic_id":"TOPIC","fork_from":"TASK","agent":"claude","title":"验证方案","prompt":"验证调研结论"}'`，再用 `cala task run CHILD --wait` |
 | 从调研会话分两路对比 | `cala race start --fork-from TASK --agent claude --agent pi --branch '前缀索引' --branch '全文索引' --wait '对比查询耗时'` |
 | 在当前 Topic 开竞赛 | `cala race start --agent codex --agent claude --wait '分别出一版方案'` |
@@ -120,6 +120,14 @@ cala schedule delete ID
 选注册表或本地命令其中一种即可。命令最后的参数串可省略，按引号拆分，不执行 Shell 展开。注册会启动程序并检查 ACP 握手，不发送任务。需要登录时在执行机上完成。注册成功后，用返回的 ID 创建任务，或在桌面和 iOS 新会话里直接选择。移除会保留任务历史和已有的本地程序。
 
 ## 会话协作
+
+用户明确指定协作方式时，按指定方式执行。只说「并行」时，看是否需要单独的会话、由谁交付。
+
+| 用户的要求 | 方式 | 结果 |
+| --- | --- | --- |
+| 「用 sub-agent 查一下登录调用链」 | 当前 Agent 的原生 sub-agent | 当前会话汇总，不创建 Cala 任务 |
+| 「让 Claude 交叉评审登录改动，你来汇总」 | Cala 子会话（sub-session），`task create --child` | 当前会话汇总，用户也能点进子会话追问 |
+| 「另开会话写登录文档，这里继续修登录」 | 同级会话，`task create` | 新会话直接交付文档 |
 
 `task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
 
