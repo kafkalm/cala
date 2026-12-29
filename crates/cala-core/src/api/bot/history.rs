@@ -286,7 +286,9 @@ mod tests {
         db.execute_batch(include_str!("unread.sql"))?;
         let first = unread(&db)?;
         assert_eq!(first.len(), 1);
-        db.execute_batch("UPDATE tasks SET status='running'; UPDATE tasks SET status='completed';")?;
+        db.execute_batch(
+            "UPDATE tasks SET status='running'; UPDATE tasks SET status='completed';",
+        )?;
         assert_eq!(unread(&db)?.len(), 2);
         mark_read(&db, &first)?;
         assert_eq!(unread(&db)?.len(), 1);
