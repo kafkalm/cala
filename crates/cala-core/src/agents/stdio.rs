@@ -31,6 +31,7 @@ pub(crate) const SESSION_ENV: &[&str] = &[
 enum Reply {
     Control(oneshot::Sender<Value>),
     AcpPrompt,
+    Replay,
 }
 type Waiters = Arc<Mutex<HashMap<u64, Reply>>>;
 
@@ -181,7 +182,7 @@ impl Rpc {
                             }
                             // This reply ends the turn. Keep it between the last
                             // chunk and any subsequent notifications or EOF.
-                            Some(Reply::AcpPrompt) => {}
+                            Some(Reply::AcpPrompt | Reply::Replay) => {}
                             None => continue,
                         }
                     }
@@ -251,6 +252,18 @@ impl Rpc {
             .context("Agent disconnected")?
     }
 
+    // Automatic retirement owns the child until wait actually reaps it.
+    // Dropping a timed-out Child would kill the whole dedicated group.
+    pub(super) async fn drain_exit(&mut self) -> Result<()> {
+        drop(self.child.stdin.take());
+        loop {
+            tokio::select! {
+                status = self.child.wait() => {status?;return Ok(())},
+                Some(_) = self.events.incoming.recv() => {}
+            }
+        }
+    }
+
     pub(super) async fn close_idle(&mut self) {
         // EOF lets the client flush its native history before a queued resume.
         let _ = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await;
@@ -311,6 +324,7 @@ impl Rpc {
         let id = self.next_id;
         self.next_id += 1;
         let saved = match (self.protocol, method) {
+            _ if matches!(reply, Reply::Replay) => None,
             (Protocol::Codex, "thread/resume") => Some("threadId"),
             (Protocol::Acp, "session/load") => Some("sessionId"),
             _ => None,
@@ -337,11 +351,51 @@ impl Rpc {
         }
         Ok(())
     }
+    // Only for a dedicated history reader. Consume replay notifications before the
+    // matching response, in wire order, without changing normal resume behavior.
+    pub(crate) async fn replay(
+        &mut self,
+        thread: &str,
+        cwd: &str,
+        mut receive: impl FnMut(&Value),
+    ) -> Result<()> {
+        let id = self.next_id;
+        self.submit(
+            "session/load",
+            json!({"sessionId":thread,"cwd":cwd,"mcpServers":[]}),
+            Reply::Replay,
+        )
+        .await?;
+        loop {
+            let event = self.next_event().await?;
+            if event.get("method").is_none() && event["id"] == id {
+                Self::result(event)?;
+                return Ok(());
+            }
+            if event["method"] == "session/update" && event["params"]["sessionId"] == thread {
+                receive(&event["params"]["update"]);
+            }
+        }
+    }
     pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
-        let rx = self.begin(method, params).await?;
-        let response = tokio::time::timeout(Duration::from_secs(30), self.events.during(rx))
+        self.request_with_timeout(method, params, Duration::from_secs(30))
             .await
-            .context("Agent RPC timed out; delivery is uncertain")?
+    }
+    pub(super) async fn request_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let rx = self.begin(method, params).await?;
+        let response = tokio::time::timeout(timeout, self.events.during(rx))
+            .await
+            .with_context(|| {
+                format!(
+                    "Agent RPC {method} timed out after {}s, delivery is uncertain",
+                    timeout.as_secs()
+                )
+            })?
             .context("Agent connection lost")?;
         Self::result(response)
     }

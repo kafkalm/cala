@@ -97,9 +97,14 @@ async fn update(app: Arc<App>, kind: Kind, settings: Option<Settings>) -> ApiRes
         Kind::Relay => set_relay(&app, settings).await?,
     };
     if changed {
-        pair_code::invalidate(&app).await?;
+        routes_changed(&app).await?;
     }
     list(State(app)).await
+}
+
+async fn routes_changed(app: &App) -> Result<(), ApiError> {
+    app.refresh_keep_awake().map_err(pairing::db_error)?;
+    pair_code::invalidate(app).await
 }
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -312,7 +317,7 @@ pub(super) async fn connect_cloud(
         let _ = binding.release().await;
         return Err(error);
     }
-    pair_code::invalidate(&app).await?;
+    routes_changed(&app).await?;
     cloud_status(State(app)).await
 }
 
@@ -328,7 +333,7 @@ pub(super) async fn disconnect_cloud(State(app): State<Arc<App>>) -> ApiResult {
             })?;
             remote::write(&app.data, &[("CALA_CLOUD_HOST", None)]).map_err(cannot_save)?;
             app.remote.set_relay(None);
-            pair_code::invalidate(&app).await?;
+            routes_changed(&app).await?;
         }
     }
     cloud_status(State(app)).await

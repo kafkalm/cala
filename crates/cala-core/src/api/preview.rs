@@ -14,11 +14,13 @@ pub(super) async fn open_file(
 pub(super) struct PreviewQuery {
     path: String,
     event: Option<i64>,
+    #[serde(default)]
+    existing_only: bool,
 }
 
 pub(super) async fn file(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    super::collaboration::TaskPath(task): super::collaboration::TaskPath,
     Query(input): Query<PreviewQuery>,
 ) -> Result<Response, ApiError> {
     let path = std::path::Path::new(&input.path);
@@ -38,24 +40,29 @@ pub(super) async fn file(
             mime,
         )
     } else if !path.is_absolute() {
-        app.preview_file(&task, &input.path).await.map_err(|err| {
-            if err
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-            {
-                ApiError(StatusCode::NOT_FOUND, "File not found".into())
-            } else {
-                err.into()
-            }
-        })?
+        app.read_session_file(&task, &input.path, input.existing_only)
+            .await
+            .map_err(|err| {
+                if err.to_string() == "checkout_absent" {
+                    return ApiError(StatusCode::NOT_FOUND, "checkout_absent".into());
+                }
+                if err
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    ApiError(StatusCode::NOT_FOUND, "File not found".into())
+                } else {
+                    err.into()
+                }
+            })?
     } else if let Some(mime) = crate::attachments::mime(path) {
         let event = input
             .event
             .ok_or_else(|| anyhow::anyhow!("Expected an image in an agent reply"))?;
-        let text = agent_reply(&app, &task, event)?;
+        let text = report(app, move |db| agent_reply(db, &task, event)).await?;
         (reply_image(&text, &input.path, mime).await?, mime)
     } else if let Some(event) = input.event {
-        let text = agent_reply(&app, &task, event)?;
+        let text = report(app, move |db| agent_reply(db, &task, event)).await?;
         reply_artifact(&text, &input.path).await?
     } else {
         let session = app.db.tasks().get_task(&task)?.session;
@@ -86,10 +93,10 @@ pub(super) async fn file(
         .into_response())
 }
 
-fn agent_reply(app: &App, task: &str, event: i64) -> Result<String> {
-    let (kind, payload): (String, String) = app.db.read_session(|db, _| {
+fn agent_reply(db: &crate::sqlite::Db, task: &str, event: i64) -> Result<String> {
+    let (kind, payload): (String, String) = db.read_session(|db, _| {
         Ok(db.query_row(
-            "SELECT kind,payload FROM events WHERE task_id=? AND id=?
+            "SELECT kind,payload FROM expanded_events WHERE task_id=? AND id=?
              AND (kind IN ('agent.frame','completed') OR
                   (kind='session.external' AND payload->>'$.role'='assistant'))",
             rusqlite::params![task, event],

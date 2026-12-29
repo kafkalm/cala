@@ -101,6 +101,21 @@ impl Settings {
                     flag,
                     "--dangerously-skip-permissions" | "--login" | "--mode" | "--permission-mode"
                 ),
+                AgentKind::Copilot => {
+                    matches!(flag, "--allow-all" | "--allow-all-tools" | "--yolo")
+                }
+                AgentKind::Cline => flag == "--auto-approve",
+                AgentKind::WorkBuddy => matches!(
+                    flag,
+                    "--permission-mode" | "--dangerously-skip-permissions" | "-y"
+                ),
+                AgentKind::Grok => {
+                    matches!(flag, "--always-approve" | "--yolo" | "--permission-mode")
+                }
+                AgentKind::TraeCli | AgentKind::Qoder => {
+                    matches!(flag, "--yolo" | "-y" | "--permission-mode")
+                }
+                AgentKind::Qwen => matches!(flag, "--approval-mode" | "--yolo" | "-y"),
                 AgentKind::Dsh => flag == "--profile",
                 _ => false,
             };
@@ -196,6 +211,9 @@ mod tests {
         ] {
             assert!(args(AgentKind::Codex, input).is_err());
         }
+        assert!(args(AgentKind::TraeCli, "--yolo").is_err());
+        assert!(args(AgentKind::Cline, "--auto-approve=true").is_err());
+        assert!(args(AgentKind::WorkBuddy, "--permission-mode auto").is_err());
         assert!(args(AgentKind::Agy, "--dangerously-skip-permissions").is_err());
         assert!(args(AgentKind::Claude, "--permission-mode=bypassPermissions").is_err());
     }

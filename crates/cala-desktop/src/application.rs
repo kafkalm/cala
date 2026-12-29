@@ -2,6 +2,8 @@
 //! its Core client, terminal sessions and image resources are released.
 use super::*;
 use gpui_component::input;
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod display;
 #[cfg(target_os = "linux")]
 mod portal;
 
@@ -92,6 +94,11 @@ mod native {
         cx.spawn(async move |cx| {
             while let Ok(key) = rx.recv().await {
                 cx.update(|cx| {
+                    #[cfg(target_os = "macos")]
+                    if key.starts_with("display:") {
+                        super::display::change(&key, cx);
+                        return;
+                    }
                     #[cfg(target_os = "macos")]
                     if key == "terminate" {
                         quit(cx);

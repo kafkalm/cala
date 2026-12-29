@@ -181,6 +181,16 @@ async function exercise() {
   scroll.remove()
   if (seen.at(-1).id !== 815 || seen.some((row, i) => row.id !== 201 + i)) throw Error('forward window gap')
 
+  const jump = cache.sessionHistory('timeline', api, rows => {seen = rows}, () => true,
+    () => {}, 300, value => {newer = value})
+  await jump.hydrate()
+  await jump.refresh()
+  await jump.latest()
+  if (newer || seen.length !== 100 || seen[0].id !== 716 || seen.at(-1).id !== 815)
+    throw Error('jump did not replace the anchor with the latest page')
+  await jump.earlier()
+  if (seen.length !== 200 || seen[0].id !== 616) throw Error('gap above latest page')
+
   // A current Core bounds reconnect work to the tail. The next scroll
   // must load the adjacent page, even when a disconnected old page exists.
   const reopens = []

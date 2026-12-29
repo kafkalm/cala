@@ -34,8 +34,10 @@ test('sidebar project activity helpers aggregate counts and format large numbers
   assert.equal(formatBadgeCount(100), '99+');
   assert.equal(railIndicatorTone({ total: 2, working: 0, attention: 0 }), null);
   assert.equal(railIndicatorTone({ total: 2, working: 0, attention: 0, unread: 1 }), 'unread');
-  assert.equal(railIndicatorTone({ total: 2, working: 2, attention: 0, unread: 1 }), 'working');
-  assert.equal(railIndicatorTone({ total: 2, working: 2, attention: 0, merge: 1, unread: 1 }), 'attention');
+  assert.equal(railIndicatorTone({ total: 2, working: 2, attention: 0, unread: 1 }), 'unread');
+  assert.equal(railIndicatorTone({ merge: 1 }), null);
+  assert.equal(railIndicatorTone({ working: 2, merge: 1 }), 'working');
+  assert.equal(railIndicatorTone({ working: 2, merge: 1, unread: 1 }), 'unread');
   assert.equal(railIndicatorTone({ total: 2, working: 2, attention: 1, unread: 1 }), 'attention');
 
   const counts = new Map([
@@ -90,12 +92,30 @@ test('projectPeekItems orders by priority, applies live progress, and reports ov
     items.map((item) => [item.kind, item.title]),
     [
       ['attention', 'Needs approval'],
+      ['unread', 'Unread done'],
       ['working', 'Working one'],
       ['working', 'Working two'],
-      ['merge', 'Pending merge'],
     ],
   );
   assert.equal(items[0].detail, 'Run deploy');
-  assert.equal(items[1].mono, true);
-  assert.match(items[1].detail ?? '', /cargo test/);
+  assert.equal(items[2].mono, true);
+  assert.match(items[2].detail ?? '', /cargo test/);
+});
+
+test('the project preview keeps an unread result visible until read, then shows the unmerged Topic', () => {
+  const snapshot = {
+    projects: [{ id: 'p', name: 'Project' }],
+    topics: [{ id: 't', project_id: 'p', title: 'Topic', status: 'done', git: { state: 'pending', target: 'main' } }],
+    tasks: [{ id: 's', topic_id: 't', title: 'Session', status: 'completed', unread_event: 5 }],
+  };
+  const peek = () => projectPeekItems('p', indexBoard(snapshot)).items;
+  assert.deepEqual(peek().map(item => item.kind), ['unread']);
+  assert.match(peek()[0].detail, /main/);
+  delete snapshot.tasks[0].unread_event;
+  assert.deepEqual(peek().map(item => item.kind), ['merge']);
+  const verified = peek()[0].detail;
+  snapshot.topics[0].git.stale = true;
+  assert.ok(peek()[0].detail.startsWith(verified + ' · '));
+  snapshot.topics[0].git.state = 'unknown';
+  assert.deepEqual(peek(), []);
 });

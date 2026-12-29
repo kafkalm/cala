@@ -11,6 +11,7 @@ exports.openIOS = async function openIOS(page, origin) {
     if (window !== window.top) return; // WKUserScript is main-frame only.
     const key = 'ios.test.pair';
     const paired = () => JSON.parse(sessionStorage.getItem(key) || 'null');
+    let direct;
     window.calaMobile = {
       paired: !!paired(),
       scope: paired()?.device_id || '',
@@ -30,6 +31,10 @@ exports.openIOS = async function openIOS(page, origin) {
           return { scope: grant.device_id };
         }
         if (op !== 'request') throw Error('Unsupported iOS host call ' + op);
+        // This fixture has one direct Core. MobileHost strips its own prefix
+        // and forwards requests for the other computers unchanged.
+        const prefix = '/v1/workspace/v2/hosts/' + direct + '/';
+        if (path.startsWith(prefix)) path = '/v1/' + path.slice(prefix.length);
         const response = await fetch(path, {
           method,
           cache: 'no-store',
@@ -42,7 +47,15 @@ exports.openIOS = async function openIOS(page, origin) {
           body: JSON.stringify(body),
         });
         if (response.status === 401) sessionStorage.removeItem(key);
-        const blob = await response.blob();
+        let blob = await response.blob();
+        if (response.ok && path === '/v1/workspace/v2') {
+          const { host_id, name, personal, targets } = JSON.parse(await blob.text());
+          direct = host_id;
+          const local = { host_id, name, paired: true, available: true };
+          blob = new Blob([JSON.stringify({
+            phone: true, host_id: '', personal, default_host: direct, targets: [local, ...targets],
+          })], { type: 'application/json' });
+        }
         const reader = new FileReader();
         const data = await new Promise((resolve, reject) => {
           reader.onload = () => resolve(reader.result.split(',')[1]);

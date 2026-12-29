@@ -133,76 +133,85 @@ fn space_for(db: &Connection, f: &Filter) -> Result<Option<String>> {
     }
 }
 
-fn find(db: &Connection, f: &Filter, recall: bool) -> Result<Value> {
+fn find(db: &Connection, f: &Filter) -> Result<Value> {
     let space = space_for(db, f)?;
     let limit = f.limit.unwrap_or(40).clamp(1, 100);
-    // Search shows all matching revisions in this context. Prompt recall resolves
-    // each key before applying the size limit, so a global default cannot leak through.
-    let mut stmt=db.prepare("WITH visible AS (
-        SELECT *, CASE scope WHEN 'project' THEN 2 WHEN 'space' THEN 1 ELSE 0 END AS priority
-        FROM bot_memory WHERE (scope='global' AND owner='' AND (NOT ?4 OR NOT EXISTS(SELECT 1 FROM mesh_memory m WHERE m.key=bot_memory.key AND m.conflict))) OR (scope='space' AND owner=?1) OR (scope='project' AND owner=?2)
-    ), ranked AS (
-        SELECT *,row_number() OVER (PARTITION BY key ORDER BY priority DESC) AS n FROM visible
-    )
-    SELECT revision,scope,owner,key,kind,value,coalesce((SELECT parent FROM bot_flows WHERE id=ranked.flow),flow),updated_at FROM ranked
-    WHERE revision<?3 AND CASE WHEN ?4 THEN n=1 ELSE ?5='' OR instr(lower(key||' '||value),lower(?5))>0 END
-    ORDER BY CASE WHEN ?4 THEN instr(lower(?5),lower(key))>0 END DESC,
-        CASE WHEN ?4 THEN priority END DESC,revision DESC LIMIT ?6")?;
-    let mut items=stmt.query_map(params![space,f.project,f.before.unwrap_or(i64::MAX),recall,f.q.as_deref().unwrap_or("").trim(),limit+1],|r|{
-        let mut item=json!({"revision":r.get::<_,i64>(0)?,"scope":r.get::<_,String>(1)?,"owner":r.get::<_,String>(2)?,
-            "key":r.get::<_,String>(3)?,"kind":r.get::<_,String>(4)?,"value":r.get::<_,String>(5)?});
-        if !recall {
-            item["flow"]=r.get::<_,Option<String>>(6)?.into();
-            item["updated_at"]=r.get::<_,i64>(7)?.into();
-        }
-        Ok(item)
+    let mut stmt = db.prepare(
+        "SELECT revision,scope,owner,key,kind,value,
+        coalesce((SELECT parent FROM bot_flows WHERE id=bot_memory.flow),flow),updated_at
+        FROM bot_memory WHERE ((scope='global' AND owner='') OR (scope='space' AND owner=?1)
+        OR (scope='project' AND owner=?2)) AND revision<?3
+        AND (?4='' OR instr(lower(key||' '||value),lower(?4))>0)
+        ORDER BY revision DESC LIMIT ?5",
+    )?;
+    let mut items=stmt.query_map(params![space,f.project,f.before.unwrap_or(i64::MAX),f.q.as_deref().unwrap_or("").trim(),limit+1],|r|{
+        Ok(json!({"revision":r.get::<_,i64>(0)?,"scope":r.get::<_,String>(1)?,"owner":r.get::<_,String>(2)?,
+            "key":r.get::<_,String>(3)?,"kind":r.get::<_,String>(4)?,"value":r.get::<_,String>(5)?,
+            "flow":r.get::<_,Option<String>>(6)?,"updated_at":r.get::<_,i64>(7)?}))
     })?.collect::<rusqlite::Result<Vec<_>>>()?;
-    if !recall {
-        for item in &mut items {
-            if item["scope"] == "global" {
-                let key = item["key"].as_str().unwrap();
-                if mesh_memory::conflict(db, key)? {
-                    item["choices"] = mesh_memory::choices(db, key)?;
-                }
-            }
-        }
-    }
     let next = if items.len() > limit {
         items.pop();
         Some(items[limit - 1]["revision"].clone())
     } else {
         None
     };
+    for item in &mut items {
+        if item["scope"] == "global" {
+            let key = item["key"].as_str().unwrap();
+            if mesh_memory::conflict(db, key)? {
+                item["choices"] = mesh_memory::choices(db, key)?;
+            }
+        }
+    }
     Ok(json!({"items":items,"next":next}))
 }
 
 pub(super) async fn list(State(app): State<Arc<App>>, Query(f): Query<Filter>) -> ApiResult {
-    Ok(Json(find(&app.db.0.lock().unwrap(), &f, false)?))
+    Ok(Json(find(&app.db.0.lock().unwrap(), &f)?))
 }
 
-pub(super) fn recall(db: &Connection, settings: &Value, text: &str) -> Result<Value> {
-    let space = settings["space"].as_str().map(str::to_string);
-    let project = settings["project"].as_str().map(str::to_string);
+#[derive(serde::Serialize)]
+struct Fact {
+    revision: i64,
+    scope: String,
+    owner: String,
+    key: String,
+    kind: String,
+    value: String,
+}
+
+pub(super) struct Recall {
+    facts: Vec<Fact>,
+    recent: Vec<Value>,
+}
+
+pub(super) fn load(db: &Connection, settings: &Value) -> Result<Recall> {
     let mut f = Filter {
-        space,
-        project,
-        q: Some(text.into()),
-        limit: Some(16),
+        space: settings["space"].as_str().map(str::to_string),
+        project: settings["project"].as_str().map(str::to_string),
         ..Default::default()
     };
-    // A remote or removed Project must not pull in a different local Project's context.
+    // Resolve the scope chain before scoring. A remote project is not a local project of the same name.
     if settings["host"].as_str().is_some_and(|s| !s.is_empty()) || space_for(db, &f).is_err() {
         f.project = None;
     }
-    let matches = find(db, &f, true)?;
-    let mut left = 4096usize;
-    let mut memory = Vec::new();
-    for item in matches["items"].as_array().unwrap() {
-        if let Some(rest) = left.checked_sub(item.to_string().len()) {
-            left = rest;
-            memory.push(item);
-        }
-    }
+    let space = space_for(db, &f)?;
+    let mut stmt=db.prepare("SELECT revision,scope,owner,key,kind,value FROM bot_memory
+        WHERE (scope='global' AND owner='' AND NOT EXISTS(SELECT 1 FROM mesh_memory m WHERE m.key=bot_memory.key AND m.conflict))
+           OR (scope='space' AND owner=?1) OR (scope='project' AND owner=?2)
+        ORDER BY CASE scope WHEN 'project' THEN 2 WHEN 'space' THEN 1 ELSE 0 END DESC,revision DESC")?;
+    let facts = stmt
+        .query_map(params![space, f.project], |r| {
+            Ok(Fact {
+                revision: r.get(0)?,
+                scope: r.get(1)?,
+                owner: r.get(2)?,
+                key: r.get(3)?,
+                kind: r.get(4)?,
+                value: r.get(5)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut recent = Vec::new();
     if let Some(project) = f.project {
         let mut stmt = db.prepare(
@@ -218,9 +227,7 @@ pub(super) fn recall(db: &Connection, settings: &Value, text: &str) -> Result<Va
             };
             let data = parse(2)?;
             let answer = parse(3)?;
-            let form = data
-                .pointer("/createSurface/dataModel/question/interaction")
-                .unwrap_or(&data["interaction"]);
+            let form = &data["interaction"];
             let summary = if form.is_null() {
                 r.get::<_, String>(1)?
             } else {
@@ -247,12 +254,211 @@ pub(super) fn recall(db: &Connection, settings: &Value, text: &str) -> Result<Va
             }
         }
     }
-    Ok(json!({"memory":memory,"recent_project_decisions":recent}))
+    Ok(Recall { facts, recent })
+}
+
+// Borrow tokens from the folded string. Adjacent Han characters form one term,
+// and punctuation, whitespace and script changes break the pair.
+fn words(text: &str, mut emit: impl FnMut(&str)) {
+    let mut start = None;
+    let mut previous = None;
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        let han =
+            matches!(c as u32,0x3400..=0x4dbf|0x4e00..=0x9fff|0xf900..=0xfaff|0x20000..=0x323af);
+        if !han && c.is_alphanumeric() {
+            start.get_or_insert(i);
+        } else if let Some(from) = start.take() {
+            if i - from > 1 || text.as_bytes()[from].is_ascii_digit() {
+                emit(&text[from..i]);
+            }
+        }
+        if han {
+            if let Some(from) = previous {
+                emit(&text[from..i + c.len_utf8()]);
+            }
+            previous = Some(i);
+        } else {
+            previous = None;
+        }
+    }
+}
+
+impl Recall {
+    pub(super) fn rank(self, text: &str) -> Value {
+        use std::collections::{HashMap, HashSet};
+        let query = text.to_lowercase();
+        let mut terms = HashMap::new();
+        words(&query, |term| {
+            if !matches!(
+                term,
+                "the"
+                    | "and"
+                    | "to"
+                    | "of"
+                    | "or"
+                    | "in"
+                    | "at"
+                    | "an"
+                    | "for"
+                    | "with"
+                    | "on"
+                    | "is"
+                    | "do"
+                    | "are"
+                    | "what"
+                    | "which"
+                    | "should"
+                    | "how"
+                    | "we"
+                    | "this"
+                    | "my"
+                    | "please"
+                    | "use"
+                    | "这次"
+                    | "什么"
+                    | "怎么"
+                    | "哪个"
+                    | "我们"
+                    | "需要"
+                    | "可以"
+                    | "请问"
+                    | "如何"
+                    | "使用"
+            ) {
+                let index = terms.len();
+                terms.entry(term.to_owned()).or_insert(index);
+            }
+        });
+        let mut counts = vec![0usize; terms.len()];
+        let mut seen = HashSet::new();
+        let mut rows = Vec::new();
+        for fact in self.facts {
+            if !seen.insert(fact.key.clone()) {
+                continue;
+            }
+            let exact = query.contains(&fact.key.to_lowercase());
+            let mut hits = Vec::new();
+            words(&fact.value.to_lowercase(), |word| {
+                if let Some(&id) = terms.get(word) {
+                    hits.push(id)
+                }
+            });
+            hits.sort_unstable();
+            hits.dedup();
+            for &id in &hits {
+                counts[id] += 1
+            }
+            rows.push((fact, exact, hits));
+        }
+        // Stable ties retain scope and recency. A repeated/common word alone
+        // should never displace a newer preference.
+        let n = rows.len();
+        rows.sort_by_cached_key(|(_, exact, hits)| {
+            let score = hits
+                .iter()
+                .map(|&id| counts[id])
+                .filter(|&df| df * 2 <= n)
+                .map(|df| 1000 * n / df)
+                .sum::<usize>();
+            std::cmp::Reverse((*exact, score))
+        });
+        let mut left = 4096usize;
+        let mut memory = Vec::new();
+        for (fact, _, _) in rows.into_iter().take(16) {
+            let item = json!(fact);
+            if let Some(rest) = left.checked_sub(item.to_string().len()) {
+                left = rest;
+                memory.push(item);
+            }
+        }
+        json!({"memory":memory,"recent_project_decisions":self.recent})
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn body_matches_before_truncation_and_never_resurrects_overrides() -> Result<()> {
+        let mut db = sample()?;
+        for (key, value) in [
+            ("ios.device", "模拟器验收选 iPhone 16 Pro"),
+            ("payment", "Use sandbox credentials for purchases"),
+            ("theme", "hidden preference"),
+        ] {
+            let mut entry = pref("global", "", value);
+            entry.key = key.into();
+            store(&mut db, &entry, None)?;
+        }
+        store(&mut db, &pref("project", "inspiration", "dark"), None)?;
+        for i in 0..20 {
+            let mut entry = pref("global", "", "Please use the latest setting");
+            entry.key = format!("latest.{i}");
+            store(&mut db, &entry, None)?;
+        }
+        let recall = || load(&db, &json!({"project":"inspiration"}));
+        for (query, key) in [
+            ("这次验收选哪个模拟器？", "ios.device"),
+            ("SANDBOX sandbox credentials", "payment"),
+            ("测试 iPhone 16", "ios.device"),
+            ("ios.device sandbox credentials", "ios.device"),
+            ("please use the", "theme"),
+            ("hidden preference", "theme"),
+        ] {
+            let data = recall()?.rank(query);
+            assert_eq!(data["memory"][0]["key"], key, "{query}");
+            assert_eq!(data["memory"].as_array().unwrap().len(), 16);
+            assert!(!data.to_string().contains("hidden preference"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn older_bilingual_preference_survives_a_large_workspace() -> Result<()> {
+        use std::time::Instant;
+        let dir = tempfile::tempdir()?;
+        let db = crate::sqlite::Db::open(&dir.path().join("memory.sqlite"), dir.path())?;
+        let settings = json!({"project":"inspiration"});
+        let mut inserted = 0;
+        for count in [1, 20, 10_000] {
+            {
+                let mut writer = db.0.lock().unwrap();
+                let tx = writer.transaction()?;
+                let mut q = tx.prepare(
+                    "INSERT INTO bot_memory(scope,owner,key,kind,value)
+                    VALUES('project','inspiration',?,'preference',?)",
+                )?;
+                for i in inserted..count {
+                    let value = if i == 0 {
+                        "Build report_42 使用矢量缩略图".to_owned()
+                    } else {
+                        format!("导出报表 {i} keep the original aspect ratio")
+                    };
+                    q.execute(params![format!("hint.{i}"), value])?;
+                }
+                drop(q);
+                tx.commit()?;
+                inserted = count;
+            }
+            let start = Instant::now();
+            let recall = db.read_report(|conn| {
+                let result = load(conn, &settings)?;
+                // Reading on the report connection leaves the writer available.
+                assert!(db.0.try_lock().is_ok());
+                Ok(result)
+            })?;
+            let read = start.elapsed();
+            let data = recall.rank("Which build uses 矢量缩略图？");
+            eprintln!("Memory {count} read {read:?} total {:?}", start.elapsed());
+            assert_eq!(data["memory"][0]["key"], "hint.0");
+            assert!(data["memory"].as_array().unwrap().len() <= 16);
+        }
+        Ok(())
+    }
+
     fn sample() -> Result<Connection> {
         let dir = tempfile::tempdir()?;
         let db = crate::sqlite::Db::open(std::path::Path::new(":memory:"), dir.path())?
@@ -296,7 +502,7 @@ mod tests {
             (json!({"space":"another","project":"inspiration"}), "system"),
             (json!({}), "system"),
         ] {
-            let data = recall(&db, &config, "theme")?;
+            let data = load(&db, &config)?.rank("theme");
             assert_eq!(data["memory"].as_array().unwrap().len(), 1);
             assert_eq!(data["memory"][0]["value"], value);
         }
@@ -312,7 +518,7 @@ mod tests {
             entry.key = format!("记忆-{i:03}");
             store(&mut db, &entry, None)?;
         }
-        let recalled = recall(&db, &json!({}), "请查记忆-003")?;
+        let recalled = load(&db, &json!({}))?.rank("请查记忆-003");
         assert_eq!(recalled["memory"][0]["key"], "记忆-003");
         assert!(recalled["memory"].to_string().len() <= 4200);
         let mut f = Filter {
@@ -320,10 +526,10 @@ mod tests {
             limit: Some(5),
             ..Default::default()
         };
-        let first = find(&db, &f, false)?;
+        let first = find(&db, &f)?;
         f.before = first["next"].as_i64();
         assert!(f.before.is_some());
-        let second = find(&db, &f, false)?;
+        let second = find(&db, &f)?;
         assert_eq!(first["items"][4]["key"], "记忆-005");
         assert_eq!(second["items"][0]["key"], "记忆-004");
         assert!(second["next"].is_null());

@@ -114,7 +114,7 @@ impl AgentKind {
         let a = self.adapter();
         json!({"manual_compact":a.compact,"provider_kinds":if a.api_sources.is_empty(){json!(["subscription"])}else{json!(["subscription","api"])},
         "steer":a.protocol==Protocol::Codex,"interrupt":true,"approvals":a.modes.contains(&"ask_for_approval"),"user_questions":a.protocol!=Protocol::Acp,
-        "resume":if a.protocol==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":a.protocol==Protocol::Codex,"permission_modes":a.modes,"model_catalog":true})
+        "resume":if a.protocol==Protocol::Acp{"negotiated"}else{"supported"},"os_sandbox":a.protocol==Protocol::Codex,"race_acceptance":a.protocol==Protocol::Codex,"permission_modes":a.modes,"model_catalog":true})
     }
     pub(crate) fn context_only(self, app: &std::sync::Arc<crate::App>) -> Option<Tools> {
         self.uses_mcp_instructions()
@@ -151,6 +151,7 @@ pub(crate) struct SessionOptions<'a> {
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
     pub service_tier: Option<&'a str>,
+    pub context_window: Option<model_providers::codex::Window>,
     pub tools: Option<Tools>,
     pub instructions: Instructions,
     pub env: Vec<(String, String)>,
@@ -163,6 +164,7 @@ pub struct Agent {
     project: Option<TaskProject>,
     rpc: Rpc,
     launch: Option<idle::Launch>,
+    acp_allow_once: bool,
     initialized: bool,
     binding: Option<tempfile::TempDir>,
     bridge: Option<crate::agent_mcp::Bridge>,
@@ -200,6 +202,7 @@ impl Agent {
             model,
             reasoning_effort,
             service_tier,
+            context_window,
             tools,
             mut instructions,
             mut env,
@@ -274,12 +277,15 @@ impl Agent {
                     .unwrap_or_default(),
                 data: Value::Null,
             };
-            shell_config = key.split(&instructions.data)?;
+            shell_config = key.split(&instructions.data);
             if let Some(config) = &codex_model {
                 key.data = config.clone();
             }
             env = key.env.clone();
             if let Some(mut cached) = pool.take(&key, &thread, api_model.as_ref()).await? {
+                if kind == AgentKind::Codex && cached.binding.is_none() {
+                    key.codex_path(&mut shell_config)?;
+                }
                 #[cfg(unix)]
                 if let Some(dir) = &cached.binding {
                     idle::bind(dir, &shell_config)?;
@@ -307,16 +313,39 @@ impl Agent {
                 return Ok(cached);
             }
             #[cfg(unix)]
-            if kind != AgentKind::Codex {
+            if kind != AgentKind::Codex || pool.resident {
                 let dir = tempfile::tempdir()?;
-                env.push(("CALA_CLI_DIR".into(), idle::bind(&dir, &shell_config)?));
+                let link = idle::bind(&dir, &shell_config)?;
+                if kind == AgentKind::Codex {
+                    // Project and window may change while the thread stays open.
+                    // The CLI reads the current scope through the per-turn link.
+                    shell_config = json!({"CALA_CLI_DIR":link, "CALA_ROLE":"bot", "CALA_FLOW_ID":shell_config["CALA_FLOW_ID"]});
+                } else {
+                    env.push(("CALA_CLI_DIR".into(), link));
+                }
                 binding = Some(dir);
+            }
+            if kind == AgentKind::Codex {
+                key.codex_path(&mut shell_config)?;
             }
             launch = Some(key);
         }
         let profile = match codex_model {
-            Some(config) => model_providers::codex::configure(&binary, &config, &mut args).await?,
-            None => instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?,
+            Some(config) => {
+                model_providers::codex::configure(&binary, &config, &mut args, context_window)
+                    .await?
+            }
+            None => {
+                if let Some(window) = context_window {
+                    anyhow::ensure!(
+                        kind == AgentKind::Codex && service.is_none(),
+                        "Cannot apply this context window. Retry or select Auto."
+                    );
+                    // Keep the subscription's own catalog, model routing and instructions.
+                    args.extend(["-c".into(), format!("model_context_window={}", window.raw)]);
+                }
+                instructions.configure(kind, &mut args, &mut env, api_model.as_ref())?
+            }
         };
         if kind.uses_mcp_instructions() && !instructions.guide.is_empty() {
             if let Some(server) = &bridge {
@@ -330,6 +359,8 @@ impl Agent {
             project,
             rpc,
             launch,
+            acp_allow_once: permission_mode == "full_access"
+                && matches!(kind, AgentKind::Kiro | AgentKind::ZCode | AgentKind::Hermes),
             initialized: false,
             shell_config,
             binding,
@@ -406,6 +437,14 @@ impl Agent {
                 self.rerouted_model = None;
                 return Ok(result);
             }
+            if self.launch.is_some()
+                && matches!(method, "initialize" | "thread/start" | "thread/resume")
+            {
+                return self
+                    .rpc
+                    .request_with_timeout(method, params, std::time::Duration::from_secs(60))
+                    .await;
+            }
             return self.rpc.request(method, params).await;
         }
         let acp = self.kind.protocol() == Protocol::Acp;
@@ -435,14 +474,14 @@ impl Agent {
                     if self.kind==AgentKind::Agy && !self.instructions.guide.is_empty() {
                         payload["_meta"]=json!({"antigravity":{"systemPrompt":{"append":self.instructions.guide}}});
                     }
+                    if self.kind==AgentKind::Grok {
+                        payload["_meta"]=json!({"autoMode":params["approvalsReviewer"]=="auto_review","yoloMode":params["approvalPolicy"]=="never"});
+                    }
                     if resume {payload["sessionId"]=params["threadId"].clone();}
                     let mut result=self.rpc.request(method,payload).await?;
                     let session_file=result["_meta"]["pi"]["sessionFile"].take();
                     self.thread=if resume {params["threadId"].as_str().context("Missing saved session")?.into()}else{result["sessionId"].as_str().context("Missing ACP session ID")?.into()};
-                    if self.kind==AgentKind::Agy && params["approvalPolicy"]!="never" {
-                        let mode=if params["approvalsReviewer"]=="auto_review" {"auto"} else {"default"};
-                        self.set_agy_mode(&mut result, mode).await?;
-                    }
+                    self.set_acp_permission(&mut result, params["approvalPolicy"]=="never", params["approvalsReviewer"]=="auto_review").await?;
                     let mut legacy_model=result["models"]["currentModelId"].as_str().map(str::to_owned);
                     if let Some(model)=self.api_model.as_ref().map(|api|api.selector.as_str()).or_else(||params["model"].as_str()) {
                         let option=result["configOptions"].as_array().and_then(|options|options.iter().find(|o|o["category"]=="model")).and_then(|o|o["id"].as_str());
@@ -598,6 +637,14 @@ impl Agent {
                 return Ok(self.completed(status, error));
             }
             if let Some(event) = self.acp_event(frame) {
+                if self.acp_allow_once && event["method"] == "acp/requestApproval" {
+                    if let Some(result) = acp::allow_once(&event["params"]) {
+                        self.rpc
+                            .send(json!({"id":event["id"],"result":result}))
+                            .await?;
+                        continue;
+                    }
+                }
                 return Ok(event);
             }
         }
@@ -637,7 +684,10 @@ mod tests {
             .unwrap();
         // Simulate the mode returned when resuming an Auto session in Ask mode.
         let mut result = json!({"configOptions":[{"id":"mode","currentValue":"auto"}]});
-        agent.set_agy_mode(&mut result, "default").await.unwrap();
+        agent
+            .set_acp_permission(&mut result, false, false)
+            .await
+            .unwrap();
         agent.terminate().await.unwrap();
     }
 

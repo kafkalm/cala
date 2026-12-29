@@ -128,13 +128,12 @@ export function SourcePreview({artifact,active,edit=false,onChange,find,review}:
     const editor=view.current;
     if(!editor)return;
     editor.dispatch({effects:access.reconfigure(permissions(edit))});
-    if(active&&edit)editor.focus();
-  },[edit,active]);
+  },[edit,name]);
   useLayoutEffect(()=>{
     const editor=view.current;
     if (!editor || !active) return;
     const number=artifact.location?.line;
-    if (edit || !number || number<1 || number>editor.state.doc.lines) {
+    if (!number || number<1 || number>editor.state.doc.lines) {
       editor.dispatch({effects:hitStyle.reconfigure([])});
       return;
     }
@@ -147,7 +146,7 @@ export function SourcePreview({artifact,active,edit=false,onChange,find,review}:
       hitStyle.reconfigure(EditorView.decorations.of(Decoration.set(lines))),
       EditorView.scrollIntoView(pos,{y:'center'}),
     ]});
-  },[artifact.location,active,edit]);
+  },[artifact.location,active]);
   useLayoutEffect(()=>{
     const editor=view.current;
     if(!editor||!active)return;

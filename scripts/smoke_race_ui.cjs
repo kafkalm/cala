@@ -11,6 +11,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-race-ui-'));
 const token = randomUUID();
 const pi = path.join(dir, 'pi');
 fs.symlinkSync(path.join(root, 'scripts/fixtures/other_agent.py'), pi);
+const agy = path.join(dir, 'agy');
+fs.symlinkSync(path.join(root, 'scripts/fixtures/other_agent.py'), agy);
 const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
   cwd: root,
   env: {
@@ -19,6 +21,7 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_TOKEN: token,
     CALA_PI_BIN: pi,
+    CALA_AGY_BIN: agy,
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
     CALA_CLAUDE_BIN: path.join(root, 'scripts/fixtures/other_agent.py'),
   },
@@ -104,6 +107,31 @@ async function openAndBack(page, trigger) {
   await page.locator('.session-page .session-back').first().click();
   await page.locator('.session-page').waitFor({state:'hidden'});
   if (page === desktop) await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle());
+}
+
+async function soloSelection() {
+  async function submit(page, prompt) {
+    const form=page.locator('.topic-create-dialog');
+    await form.locator('textarea').first().fill(prompt);
+    await form.locator('.solo-agent .combined-agent-trigger').click();
+    const picker=page.locator('.combined-agent-panel');
+    await picker.locator('.agent-provider-tabs [aria-label=Antigravity]').click();
+    await picker.locator('[data-permission=approve_for_me]').click();
+    await page.keyboard.press('Escape');
+    await picker.waitFor({state:'hidden'});
+    await form.locator('button[type=submit]').click();
+    await page.locator('.session-page').waitFor();
+    const task=(await api('snapshot')).tasks.find(t=>t.title===prompt);
+    assert.equal(task.session.agent,'agy');
+    assert.equal(task.session.permission_mode,'approve_for_me');
+    await page.locator('.session-page').getByText('Completed fixture',{exact:true}).first().waitFor();
+  }
+  await desktop.locator('.board-new-topic').click();
+  await submit(desktop,'新建普通话题');
+  await phone.locator('.mobile-stages button[data-stage=SHIPPED]').tap();
+  await phone.locator('.execution-add').first().tap();
+  await submit(phone,'追加普通会话');
+  console.log('PASS solo Topic and session use selected Antigravity and permissions');
 }
 
 async function mixedSessions() {
@@ -635,6 +663,7 @@ async function forkSessions() {
 async function check() {
   console.log('Screenshots',dir);
   await connect();
+  if (process.argv.includes('--selection')) return soloSelection();
   if (process.argv.includes('--fork')) return forkSessions();
   if (process.argv.includes('--progress')) return mixedProgress();
   if (process.argv.includes('--attention')) return attention();

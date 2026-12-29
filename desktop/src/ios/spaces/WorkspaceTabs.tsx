@@ -1,5 +1,6 @@
 import { uiText } from '../../i18n';
 import { ActivityResults, type Activity as WorkspaceActivity } from '../../shared/monitor/ActivityResults';
+import { UnmergedIcon } from '../../shared/monitor/MergeQueue';
 import React from 'react';
 import {
   Activity,
@@ -112,6 +113,7 @@ export function MobileProjects({
   hidden: boolean;
   loading: boolean;
 }) {
+  const showComputer = projects.some((project) => project.hostId);
   return (
     <main
       data-reading-inset
@@ -134,10 +136,10 @@ export function MobileProjects({
                 </span>
                 <strong title={project.name}>
                   {project.name}
-                  {!!(project.attention || project.merge || project.unread) &&
-                    <span className="activity-dot" data-attention={!!(project.attention || project.merge)} role="img"
-                      aria-label={uiText(project.attention || project.merge ? 'boardNeedsYou' : 'unread')}/>}
-                  {project.hostId && project.deviceName && <small>{project.deviceName}</small>}
+                  {!!(project.attention || project.unread) &&
+                    <span className="activity-dot" data-attention={!!project.attention} role="img"
+                      aria-label={uiText(project.attention ? 'boardNeedsYou' : 'unread')}/>}
+                  {showComputer && project.deviceName && <small>{project.deviceName}</small>}
                 </strong>
                 <span className="mobile-project-stats">
                   <span data-tone={project.attention ? 'attention' : undefined}>
@@ -150,6 +152,13 @@ export function MobileProjects({
                     <span className="sr-only">{appearance.t('boardWorking')} </span>
                     {project.working}
                   </span>
+                  {!!project.merge && (
+                    <span>
+                      <UnmergedIcon size={14} />
+                      <span className="sr-only">{uiText('gitUnmerged')} </span>
+                      {project.merge}
+                    </span>
+                  )}
                 </span>
                 <ChevronRight size={17} aria-hidden="true" />
               </button>

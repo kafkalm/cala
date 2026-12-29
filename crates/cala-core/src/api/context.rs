@@ -6,12 +6,16 @@ use std::{
     io::{BufRead, BufReader},
 };
 
-pub(super) async fn breakdown(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn breakdown(
+    State(app): State<Arc<App>>,
+    super::collaboration::TaskPath(id): super::collaboration::TaskPath,
+) -> ApiResult {
     let session = app.db.tasks().get_task(&id)?.session;
     let Some(thread) = session.native_session_id else {
         return Ok(Json(Value::Null));
     };
-    let metrics = app.db.task_metrics(&id)?;
+    let task = id.clone();
+    let metrics = report(app.clone(), move |db| db.task_metrics(&task)).await?;
     let Some(used) = metrics["session"]["context_usage"]["used_tokens"]
         .as_u64()
         .filter(|n| *n > 0)

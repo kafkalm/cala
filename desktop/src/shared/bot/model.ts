@@ -3,11 +3,14 @@ import { scopedKey } from '../../api/offline';
 import { workspaceApi } from '../../api/workspace';
 import type { AgentSelection } from '../topics/AgentPicker';
 import type { PendingTask } from '../spaces/boardModel';
-import type { BotTarget, Entry } from './Surface';
+import type { BotTarget, Entry } from './BotMessage';
 import type { BotClient } from './useBotClient';
 
 export type BotMode = 'full' | 'side';
+export type ScheduleTarget = {id: string; title: string; topic: string; project:string; label:string};
 export type BotProps = {
+  scheduleChanged?: () => void;
+  scheduleTargets?: () => ScheduleTarget[];
   onUnread: (count: number) => void;
   chatFontSize: string;
   client: BotClient;
@@ -20,6 +23,7 @@ export type BotProps = {
     device?: PendingTask['device'];
   };
   host?: string;
+  botHost?: string;
   voiceSettings: () => void;
   reveal: (target: BotTarget) => boolean;
 };
@@ -31,7 +35,7 @@ export type State = 'running' | 'waiting' | 'stopping' | 'stopped' | 'error' | '
 export type Job = {
   owner?: string;
   ownerName?: string;
-  tasks?: { id: string; host?: string; name?: string; title: string }[];
+  tasks?: { id: string; topic?: string; host?: string; name?: string; title: string }[];
   id: string;
   parent?: string;
   title: string;
@@ -47,6 +51,9 @@ export type Job = {
   schedule?: string;
   request?: PendingTask;
   anchor: string;
+  task?: string;
+  topic?: string;
+  space?: string;
   delivered: boolean;
   progress?: { step: string; completed?: number; total?: number; past: string[]; next: string[] };
 };
@@ -67,12 +74,21 @@ export type Delivery = {
   preview?: string;
 };
 export type Schedule = {
+  task?:string;
+  taskName?:string;
+  topic?:string;
+  archived?:boolean;
+  taskStatus?: string;
+  blocked?: boolean;
+  blockedReason?: 'approval' | 'input' | 'session' | 'attention' | 'firstTurn' | 'maintenance';
+  deferred?: boolean;
   id: string;
   name: string;
   prompt: string;
   project?: string;
   space?: string;
   projectName?: string;
+  rule?: { every: number } | { cron: string } | { at: string } | null;
   days: number[];
   time: string;
   zone: string;
@@ -100,7 +116,7 @@ export type Navigation = {
   refresh: () => void;
   error: (err: unknown) => void;
 };
-export type Page<T> = { items: T[]; next?: number | string };
+export type Page<T> = { archivedCount?:number; items: T[]; next?: number | string };
 export type ChatPage = Page<Entry> & {
   unread?: string[];
   sources?:string[];
@@ -119,7 +135,7 @@ export type Controls = {
 };
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const agentKey = (host = '') => scopedKey(host ? 'bot.agent.' + host : 'bot.agent');
-export const draftKey = () => scopedKey('bot.draft');
+export const draftKey = (host?: string) => scopedKey(host ? 'bot.draft.' + host : 'bot.draft');
 export const readAgent = (host?: string): AgentSelection =>
   JSON.parse(localStorage.getItem(agentKey(host)) || 'null') || { agent: 'codex' };
 

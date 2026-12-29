@@ -5,6 +5,7 @@ import {
   activityGroups,
   cardProgress,
   mergeQueue,
+  retainUnavailable,
   gitSessions,
   latestSession,
   boardView,
@@ -168,7 +169,11 @@ test('a superseded failure is ignored and an actual failure can be retried', asy
   assert.deepEqual(published, [2, 4]);
 });
 test('background polling pauses, resumes immediately and stops on unmount', async (t) => {
-  const doc = Object.assign(new EventTarget(), { hidden: true });
+  let locked = true;
+  const doc = Object.assign(new EventTarget(), {
+    hidden: true,
+    documentElement: { hasAttribute: (name: string) => name === 'data-display-paused' && locked },
+  });
   const win = new EventTarget();
   Object.assign(globalThis, { document: doc, window: win });
   let calls = 0;
@@ -183,6 +188,10 @@ test('background polling pauses, resumes immediately and stops on unmount', asyn
   win.dispatchEvent(new Event('online'));
   assert.equal(calls, 0);
   doc.hidden = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  win.dispatchEvent(new Event('online'));
+  assert.equal(calls, 0);
+  locked = false;
   doc.dispatchEvent(new Event('visibilitychange'));
   await Promise.resolve();
   assert.equal(calls, 1);
@@ -268,7 +277,16 @@ test('merge queue counts shared checkouts once, across projects, after execution
   }));
   const tasks = topics.map(({ id }) => ({ id, topic_id: id, timing: { finished_at: Number(id) } }));
   tasks.unshift({ id: 'newest', topic_id: '0', timing: { finished_at: 42 } });
-  const queue = mergeQueue(indexBoard({ projects: fixture().projects, topics, tasks } as Snapshot));
+  const index = indexBoard({ projects: fixture().projects, topics, tasks } as Snapshot);
+  const queue = mergeQueue(index);
+  assert.deepEqual(index.cards.filter(card => card.unmerged).map(card => card.id), ['0', '1', '2']);
+  assert.equal(index.counts.get('a')?.merge, 1);
+  assert.equal(index.counts.get('b')?.merge, 2);
+  const activity = activityGroups(index, []);
+  assert.equal(activity.count, 0);
+  assert.equal(activity.empty, false);
+  assert.deepEqual(activity.merges, queue.pending);
+  assert.deepEqual(activity.uncertain, queue.uncertain);
   assert.deepEqual(
     queue.pending.map((item) => [item.taskId, item.project]),
     [
@@ -281,10 +299,7 @@ test('merge queue counts shared checkouts once, across projects, after execution
     queue.merged.map((item) => item.topicId),
     ['3'],
   );
-  assert.deepEqual(
-    queue.uncertain.map((item) => item.topicId),
-    ['4'],
-  );
+  assert.deepEqual(queue.uncertain.map(item => item.topicId), ['4']);
   assert.equal(queue.checking, true);
 });
 
@@ -446,7 +461,7 @@ test('activity groups completed results per task and skips archived or internal 
   assert.equal(index.counts.get('a')?.unread, 2);
 });
 
-test('Activity keeps a completion in only its highest priority group across merge and read', () => {
+test('Activity counts unread sessions independently of Git and keeps read Topics discoverable', () => {
   const snapshot = {
     projects: [{ id: 'a', name: 'Alpha' }],
     topics: [{ id: 'one', project_id: 'a', title: 'Topic', status: 'done', git: { state: 'pending' } }],
@@ -460,14 +475,22 @@ test('Activity keeps a completion in only its highest priority group across merg
   assert.equal(pending.count, 2);
   assert.equal(pending.needsYou.length, 0);
   assert.equal(pending.merges[0].taskId, 'new');
-  assert.equal(pending.merges[0].title, 'Changes');
-  assert.equal(pending.merges[0].topic, 'Topic');
+  assert.equal(pending.merges[0].title, 'Topic');
   assert.ok(pending.hasUnread('new'));
-  assert.deepEqual(pending.unread.map(item => item.taskId), ['older']);
+  assert.deepEqual(pending.unread.map(item => item.taskId), ['older', 'new']);
+  delete snapshot.tasks[0].unread_event;
+  delete snapshot.tasks[1].unread_event;
+  const cleared = groups();
+  assert.equal(cleared.count, 0);
+  assert.equal(cleared.empty, false);
+  assert.deepEqual(cleared.merges, pending.merges);
+  snapshot.tasks[0].unread_event = 10;
+  snapshot.tasks[1].unread_event = 20;
   snapshot.topics[0].git = { state: 'merged' };
   const merged = groups();
   assert.equal(merged.count, 2);
-  assert.equal(merged.merged.length, 0);
+  assert.equal(merged.merged.length, 1);
+  assert.equal(merged.merges.length, 0);
   assert.equal(merged.unread.length, 2);
   delete snapshot.tasks[1].unread_event;
   const read = groups();
@@ -476,4 +499,32 @@ test('Activity keeps a completion in only its highest priority group across merg
   assert.deepEqual(read.unread.map(item => item.taskId), ['older']);
   snapshot.topics[0].status = 'archived';
   assert.ok(groups().empty);
+});
+
+test('an unavailable host retains its session and requests while other hosts update', () => {
+  const previous = {
+    projects: [{id:'a', hostId:''}, {id:'b', hostId:'remote'}],
+    topics: [{id:'r', project_id:'b', device:{name:'Mini'}}],
+    tasks: [{id:'open', topic_id:'r'}],
+    requests: [{id:'confirm', task_id:'open'}],
+  } as Snapshot;
+  const live = {
+    projects: [{id:'new', hostId:''}], topics: [], tasks: [],
+    unavailable: [{host_id:'remote', name:'Mini', state:'unavailable'}],
+  } as Snapshot;
+  const result = retainUnavailable(live, previous);
+  assert.deepEqual(result.projects.map(p => p.id), ['new', 'b']);
+  assert.equal(result.topics[0].device?.stale, true);
+  assert.equal(result.tasks[0].id, 'open');
+  assert.equal(result.requests?.[0].id, 'confirm');
+  assert.deepEqual(retainUnavailable(live, result), result);
+  // The Core's offline copy takes priority. Successful deletion and unpairing win.
+  const cached = {...live, projects:previous.projects};
+  assert.equal(retainUnavailable(cached, result), cached);
+  for (const unavailable of [[], undefined]) {
+    const restored = {...live, unavailable};
+    assert.equal(retainUnavailable(restored, result), restored);
+  }
+  const homeOffline = {...live, projects:[], unavailable:[{host_id:'',name:'Home',state:'unavailable'}]};
+  assert.deepEqual(retainUnavailable(homeOffline, previous).projects.map(p => p.id), ['a']);
 });

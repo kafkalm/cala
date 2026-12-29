@@ -6,7 +6,7 @@ import {uiText,type MessageKey} from '../../i18n';
 import type {SessionTask} from './transcript';
 
 const statusLabels:Record<string,MessageKey>={
-  queued:'spaceQueued',running:'running',completed:'boardDone',failed:'taskFailed',interrupted:'interrupted',
+  unknown:'unknown',queued:'spaceQueued',running:'running',completed:'boardDone',failed:'taskFailed',interrupted:'interrupted',
   waiting_for_approval:'pendingApproval',needs_input:'pendingInput',cancelled:'cancelled',
 };
 export function SessionDelegations({tasks,current,openTask}:{
@@ -26,21 +26,13 @@ export function SessionDelegations({tasks,current,openTask}:{
   </details>;
 }
 
-export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void};
+export type RelatedSessions={tasks:SessionTask[];openTask:(id:string)=>void;onAdd?:()=>void};
 
 export function ChildSessions({ids,tasks,openTask,selected}:RelatedSessions&{ids:string[];selected?:string}){
-  const [expanded,setExpanded]=useState<boolean>();
   const rows=tasks.filter(t=>ids.includes(workspaceRef(t.id).id));
-  const completed=rows.filter(t=>t.status==='completed').length;
-  const single=ids.length===1;
-  const open=single||(expanded??completed!==ids.length);
-  return <div className="child-sessions">
-    {!single&&<button type="button" aria-expanded={open} onClick={()=>setExpanded(!open)}>
-      <strong>{uiText('collaborate')}</strong><span>{completed}/{ids.length}</span>
-      <ChevronDown size={15}/>
-    </button>}
-    {open&&!rows.length&&<div role="status">{uiText('collaborate')}…</div>}
-    {open&&<div>{rows.map(task=>{
+  return <ChildGroup count={ids.length} completed={rows.filter(t=>t.status==='completed').length}>
+    {!rows.length&&<div role="status">{uiText('collaborate')}…</div>}
+    {rows.map(task=>{
       const agent=task.session.agent;
       return <button type="button" key={task.id} aria-current={selected===task.id||undefined} onClick={()=>openTask(task.id)}>
         <AgentIcon agent={agent} size={16}/><strong>{agentNames[agent]||agent}</strong>
@@ -48,6 +40,18 @@ export function ChildSessions({ids,tasks,openTask,selected}:RelatedSessions&{ids
         <small data-status={task.status}>{statusLabels[task.status]?uiText(statusLabels[task.status]):task.status}</small>
         <ChevronRight size={14}/>
       </button>
-    })}</div>}
-  </div>
+    })}
+  </ChildGroup>;
+}
+
+function ChildGroup({count,completed,children}:{count:number;completed:number;children:React.ReactNode}){
+  const [expanded,setExpanded]=useState<boolean>();
+  const open=count===1||(expanded??completed!==count);
+  return <div className="child-sessions">
+    {count>1&&<button type="button" aria-expanded={open} onClick={()=>setExpanded(!open)}>
+      <strong>{uiText('collaborate')}</strong><span>{completed}/{count}</span>
+      <ChevronDown size={15}/>
+    </button>}
+    {open&&<div>{children}</div>}
+  </div>;
 }

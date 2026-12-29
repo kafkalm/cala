@@ -50,8 +50,7 @@ build_core() {
   if desktop_assets_changed; then
     npm --prefix desktop run build:desktop
   fi
-  # Use the same macOS rustc wrapper for Core so rust-objcopy finds libLLVM.
-  bash scripts/desktop/gpui-cargo.sh build --locked -p cala-core --bin cala-core \
+  cargo build --locked -p cala-core --bin cala-core \
     --target-dir target --profile "$cargo_profile"
 }
 
@@ -78,7 +77,10 @@ case "$command_name" in
     build_core
     gpui_cargo build --bin cala-desktop
     if [[ "$command_name" == run ]]; then
-      exec "target/$PROFILE/cala-desktop" "$@"
+      if [[ -n ${CALA_DATA_DIR:-} && $CALA_DATA_DIR != "$HOME/.cala" ]]; then
+        set -- "--dev-data-dir=$CALA_DATA_DIR" "$@"
+      fi
+      exec "$PWD/target/$PROFILE/cala-desktop" "$@"
     fi
     ;;
   *) usage >&2; exit 2 ;;

@@ -1,15 +1,34 @@
 use super::agent_choice::SessionChoice;
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::sqlite::Db;
+
+// Keep only the last stream's identity, never its output. A new session
+// (including one restored after a crash) starts with a complete frame.
+#[derive(Default)]
+pub(crate) struct DeltaStream {
+    base: i64,
+    ids: [String; 3],
+}
+
 pub(crate) struct Repository<'a>(
     pub(super) &'a std::sync::Mutex<rusqlite::Connection>,
     pub(super) &'a tokio::sync::Notify,
     &'a crate::queries::board::Board,
 );
+// Captured before any asynchronous checkout or provider I/O.
+pub(crate) struct Continuation {
+    pub prompt: String,
+    pub operation: Option<String>,
+    pub start: i64,
+    pub thread: String,
+    pub config: super::config::Config,
+    pub account: String,
+}
+
 impl Db {
     pub(crate) fn tasks(&self) -> Repository<'_> {
         Repository(&self.0, &self.1, &self.2)
@@ -35,6 +54,7 @@ impl Repository<'_> {
             model: None,
             reasoning_effort: None,
             service_tier: None,
+            context_window: None,
             worktree: None,
         };
         self.create(&spec, None, None, None)
@@ -59,6 +79,15 @@ impl Repository<'_> {
     ) -> Result<super::Task> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
+        anyhow::ensure!(
+            tx.query_row(
+                "SELECT archived_at IS NULL FROM topics WHERE id=?",
+                [spec.topic],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Topic archived. Restore with cala topic restore {}",
+            spec.topic
+        );
         let id = spec.insert_session(&tx, team)?;
         if let Some((point, base)) = fork {
             point.save(&tx, &id, base)?;
@@ -67,11 +96,13 @@ impl Repository<'_> {
             .map(|(f, _)| f.source.id.as_str())
             .or(caller.filter(|_| team.is_none()))
         {
-            tx.execute(
+            // The parent can disappear during model discovery or checkout preparation.
+            let linked = tx.execute(
                 "INSERT INTO events(task_id,kind,payload)
-                 SELECT id,'session.child',json_object('task_id',?) FROM tasks WHERE id=? AND topic_id=?",
+                 SELECT id,'session.child',json_object('task_id',?) FROM visible_tasks WHERE id=? AND topic_id=?",
                 params![id, parent, spec.topic],
             )?;
+            anyhow::ensure!(linked == 1, "Parent session no longer exists in this Topic");
         }
         let task = Self::task_on(&tx, &id)?;
         if let Some(key) = key {
@@ -108,7 +139,7 @@ impl Repository<'_> {
         mut project_prompt: impl FnMut(&mut Value),
     ) -> Result<(Vec<Value>, Vec<Option<String>>)> {
         let mut stmt = c.prepare_cached(&format!(
-            "{},s.usage_state,t.unread_event {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+            "{},s.usage_state,t.unread_event,(SELECT count(*) FROM bot_schedules WHERE task=t.id) schedule_count {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
             Self::TASK_FIELDS, Self::TASK_JOINS
         ))?;
         let mut rows = stmt.query([topics])?;
@@ -120,6 +151,10 @@ impl Repository<'_> {
             let mut task = serde_json::to_value(Self::task_row(row)?)?;
             if let Some(event) = row.get::<_, Option<i64>>("unread_event")? {
                 task["unread_event"] = json!(event);
+            }
+            let count: i64 = row.get("schedule_count")?;
+            if count > 0 {
+                task["schedule_count"] = count.into();
             }
             project_prompt(&mut task);
             tasks.push(task);
@@ -137,8 +172,8 @@ impl Repository<'_> {
           (SELECT json_object('kind','issue','id','issue:'||id) FROM events
            WHERE task_id=t.id AND kind=t.status ORDER BY id DESC LIMIT 1) END),
         (SELECT task_id FROM events WHERE kind='session.child' AND json_extract(payload,'$.task_id')=+t.id),f.parent,f.cutoff,
-        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier";
-    const TASK_JOINS: &'static str = "FROM tasks t JOIN sessions s ON s.task_id=t.id
+        CASE WHEN t.status='completed' THEN (SELECT id FROM events WHERE task_id=t.id AND kind='completed' ORDER BY id DESC LIMIT 1) END, e.service_tier,root.service_tier,e.context_window,root.context_window";
+    const TASK_JOINS: &'static str = "FROM visible_tasks t JOIN sessions s ON s.task_id=t.id
         JOIN task_accounts a ON a.task_id=t.id LEFT JOIN task_execution e ON e.task_id=t.id
         LEFT JOIN orchestration_roots root ON root.task_id=t.id LEFT JOIN session_forks f ON f.task=t.id";
     fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<super::Task> {
@@ -169,6 +204,7 @@ impl Repository<'_> {
                     permission_mode: r.get(24)?,
                     reasoning_effort: r.get(25)?,
                     service_tier: r.get(33)?,
+                    context_window: r.get(35)?,
                 })
             } else {
                 None
@@ -189,6 +225,7 @@ impl Repository<'_> {
                 model: r.get(10)?,
                 reasoning_effort: r.get(20)?,
                 service_tier: r.get(32)?,
+                context_window: r.get(34)?,
                 id: r.get(6)?,
                 agent: r.get(9)?,
                 native_session_id: r.get(7)?,
@@ -198,23 +235,97 @@ impl Repository<'_> {
     }
     pub fn event(&self, id: &str, kind: &str, payload: impl serde::Serialize) -> Result<()> {
         let payload = serde_json::to_string(&payload)?;
+        self.insert_event(id, kind, &payload, None)?;
+        Ok(())
+    }
+
+    pub(crate) fn frame(&self, task: &str, frame: &Value, stream: &mut DeltaStream) -> Result<()> {
+        let params = &frame["params"];
+        if !matches!(
+            frame["method"].as_str(),
+            Some("item/agentMessage/delta" | "item/commandExecution/outputDelta")
+        ) || !params["delta"].is_string()
+            || !params.as_object().is_some_and(|p| p.len() == 4)
+        {
+            return self.event(task, "agent.frame", frame);
+        }
+        let names = ["itemId", "threadId", "turnId"];
+        let [Some(item), Some(thread), Some(turn)] = names.map(|k| params[k].as_str()) else {
+            return self.event(task, "agent.frame", frame);
+        };
+        let ids = [item, thread, turn];
+        if stream.base != 0 && stream.ids == ids {
+            let mut compact = frame.clone();
+            let fields = compact["params"].as_object_mut().unwrap();
+            for k in names {
+                fields.remove(k);
+            }
+            self.insert_event(task, "agent.frame", &compact.to_string(), Some(stream.base))?;
+        } else {
+            let base = self.insert_event(task, "agent.frame", &frame.to_string(), None)?;
+            stream.base = base;
+            stream.ids = ids.map(str::to_owned);
+        }
+        Ok(())
+    }
+
+    fn insert_event(&self, id: &str, kind: &str, payload: &str, base: Option<i64>) -> Result<i64> {
         let conn = self.0.lock().unwrap();
         let inserted = conn
-            .prepare_cached("INSERT INTO events(task_id,kind,payload) VALUES (?1,?2,?3)")?
-            .execute(params![id, kind, payload])?;
+            .prepare_cached(
+                "INSERT INTO events(task_id,kind,payload,frame_base) VALUES (?1,?2,?3,?4)",
+            )?
+            .execute(params![id, kind, payload, base])?;
         if kind == "agent.frame" && inserted == 1 {
             self.2.frame_written();
         } else if kind == "file.opened" {
             self.2
-                .file_requested(id, conn.last_insert_rowid(), &payload)?;
+                .file_requested(id, conn.last_insert_rowid(), payload)?;
         }
-        Ok(())
+        Ok(conn.last_insert_rowid())
     }
     pub fn turn_start(&self, id: &str) -> Result<i64> {
-        Ok(self.0.lock().unwrap().query_row(
-            "SELECT id FROM metric_events WHERE task_id=? AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
-            [id], |r| r.get(0))?)
+        Self::turn_start_on(&self.0.lock().unwrap(), id)?.context("No session turn")
     }
+    fn turn_start_on(c: &Connection, id: &str) -> Result<Option<i64>> {
+        Ok(c.query_row(
+            "SELECT id FROM metric_events WHERE task_id=? AND kind IN ('started','session.agent_switched') ORDER BY id DESC LIMIT 1",
+            [id], |r| r.get(0)).optional()?)
+    }
+    pub(crate) fn reply_target(&self, id: &str) -> Result<(super::Task, Option<i64>)> {
+        let c = self.0.lock().unwrap();
+        Ok((Self::task_on(&c, id)?, Self::turn_start_on(&c, id)?))
+    }
+    pub(crate) fn accept_reply(&self, id: &str, request: &Continuation) -> Result<Value> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        let current = Self::task_on(&tx, id)?;
+        anyhow::ensure!(
+            Self::turn_start_on(&tx, id)? == Some(request.start)
+                && current.session.native_session_id.as_ref() == Some(&request.thread)
+                && current.session.next_config.is_none()
+                && current.session.next_account.is_none()
+                && super::config::Config::current(&current) == request.config
+                && current.session.account == request.account,
+            "Session changed while preparing reply"
+        );
+        Self::claim_on(&tx, id, Some(&request.prompt), false)?;
+        let start = tx.last_insert_rowid();
+        let mut result = json!(Self::task_on(&tx, id)?);
+        result["start"] = start.into();
+        if let Some(key) = &request.operation {
+            anyhow::ensure!(
+                tx.execute(
+                    "UPDATE peer_operations SET status=200,result=? WHERE id=? AND status IS NULL",
+                    params![serde_json::to_vec(&result)?, key]
+                )? == 1,
+                "Reply already settled"
+            );
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+
     pub fn claim(
         &self,
         id: &str,
@@ -242,12 +353,10 @@ impl Repository<'_> {
         tx.commit()?;
         Ok(work)
     }
-    pub(crate) fn claim_on(
-        tx: &rusqlite::Transaction<'_>,
-        id: &str,
-        reply: Option<&str>,
-        dispatch: bool,
-    ) -> Result<super::handoff::Work> {
+    pub(crate) fn ensure_runnable(tx: &Connection, id: &str) -> Result<()> {
+        if let Some(topic) = tx.query_row("SELECT o.id FROM topics o JOIN visible_tasks t ON o.id=t.topic_id WHERE t.id=? AND o.archived_at IS NOT NULL",[id],|r|r.get::<_,String>(0)).optional()? {
+            anyhow::bail!("Topic archived. Restore with cala topic restore {topic}");
+        }
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM inactive_racers WHERE id=?)",
@@ -256,8 +365,17 @@ impl Repository<'_> {
             )?,
             "This race entry is read-only"
         );
+        Ok(())
+    }
+    pub(crate) fn claim_on(
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        reply: Option<&str>,
+        dispatch: bool,
+    ) -> Result<super::handoff::Work> {
+        Self::ensure_runnable(tx, id)?;
         super::compact::ensure_idle(tx, id)?;
-        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        let (workdir,prompt,status,provider): (String,String,String,Option<String>) = tx.query_row("SELECT p.workdir,COALESCE((SELECT prompt FROM session_switches WHERE task_id=t.id AND state IN ('prepared','injected') LIMIT 1),t.prompt),t.status,s.provider_id FROM visible_tasks t JOIN topics o ON o.id=t.topic_id JOIN projects p ON p.id=o.project_id JOIN sessions s ON s.task_id=t.id WHERE t.id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         anyhow::ensure!(
             !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_switches WHERE task_id=? AND state='pending')",
@@ -281,16 +399,19 @@ impl Repository<'_> {
             "UPDATE tasks SET status='running',reply_review=NULL,unread_event=NULL WHERE id=?1",
             [id],
         )?;
+        let message = reply.unwrap_or(&prompt);
+        let mut started = json!({"prompt":message,"resumed":provider.is_some()});
+        if let Some(input) = &first_reply {
+            // Keep the displayed reply separate from the full input needed on restart.
+            started["input"] = json!(input);
+        }
         tx.execute(
             "INSERT INTO events(task_id,kind,payload) VALUES (?1,'started',?2)",
-            params![
-                id,
-                json!({"prompt":reply.unwrap_or(&prompt),"resumed":provider.is_some()}).to_string()
-            ],
+            params![id, started.to_string()],
         )?;
         Ok((
             workdir,
-            first_reply.unwrap_or_else(|| reply.unwrap_or(&prompt).to_owned()),
+            first_reply.unwrap_or_else(|| message.to_owned()),
             access,
             provider,
         ))
@@ -319,7 +440,7 @@ impl Repository<'_> {
         };
         let dispatch = Self::finish_on(&tx, id, status, &payload, frame.as_deref())?;
         tx.commit()?;
-        if dispatch {
+        if dispatch || status == "completed" {
             self.1.notify_one();
         }
         Ok(review)
@@ -456,6 +577,7 @@ pub(crate) struct NewTask<'a> {
     pub model: Option<&'a str>,
     pub reasoning_effort: Option<&'a str>,
     pub service_tier: Option<&'a str>,
+    pub context_window: Option<u64>,
     pub worktree: Option<&'a std::path::Path>,
 }
 impl NewTask<'_> {
@@ -509,16 +631,14 @@ impl NewTask<'_> {
         let task = self.insert(tx)?;
         let (connection, model, effort, tier) = worker.resolved(tx)?;
         tx.execute(
-            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort,service_tier) VALUES(?,?,?,?,?,?,?)",
-            params![task, worker.agent, model, worker.permission_mode, connection, effort, tier],
+            "INSERT INTO orchestration_roots(task_id,provider,model,permission_mode,connection_id,reasoning_effort,service_tier,context_window) VALUES(?,?,?,?,?,?,?,?)",
+            params![task, worker.agent, model, worker.permission_mode, connection, effort, tier,worker.context_window],
         )?;
         Ok(task)
     }
 
-    pub fn resolved(
-        &self,
-        tx: &rusqlite::Transaction<'_>,
-    ) -> Result<crate::model_providers::ResolvedChoice> {
+    pub fn resolved(&self, tx: &Connection) -> Result<crate::model_providers::ResolvedChoice> {
+        super::config::validate_window(self.agent, self.context_window)?;
         let (default_connection, default_model, default_effort, default_tier) =
             crate::model_providers::default_choice(tx, self.topic, self.agent)?;
         let connection = self.provider_id.unwrap_or(&default_connection);
@@ -557,8 +677,8 @@ impl NewTask<'_> {
             params![Uuid::new_v4().to_string(), id, self.agent,crate::model_providers::stored_connection(&connection, self.agent)],
         )?;
         tx.execute(
-            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort,service_tier) VALUES (?1,?2,?3,?4,?5)",
-            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort,tier],
+            "INSERT INTO task_execution(task_id,model,worktree,reasoning_effort,service_tier,context_window) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![id, model, self.worktree.map(|p| p.to_string_lossy()),effort,tier,self.context_window],
         )?;
         if let Some(account) = crate::model_providers::account(&connection) {
             if self.provider_id.is_some() {

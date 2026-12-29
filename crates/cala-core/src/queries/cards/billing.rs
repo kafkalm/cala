@@ -1,5 +1,5 @@
 //! Attribute each turn to its execution-time account, including after a handoff.
-use super::usage::Tokens;
+use super::usage::{Samples, Tokens};
 use crate::pricing::{dollars, Meter, Prices};
 use crate::sqlite::Db;
 use anyhow::Result;
@@ -25,8 +25,10 @@ pub(super) struct Turn {
     pub(super) raw_acp_input: Option<u64>,
     pub(super) estimated_watermark: Option<f64>,
     receipts: HashMap<String, f64>,
+    samples: Samples,
 }
 
+#[derive(Default)]
 pub(super) struct Quote {
     pub(super) usd: Option<f64>,
     pub(super) reported: bool,
@@ -99,10 +101,10 @@ impl Turn {
                     self.watermark = Some(sample);
                 }
             }
-            "claude/event" => {
-                let msg = &p["event"]["message"];
+            "usage/sample" => {
+                self.samples.observe(p);
                 if let (Some(message), Some(cost)) =
-                    (msg["id"].as_str(), dollars(&msg["usage"]["cost"]))
+                    (p["message"].as_str(), dollars(&p["usage"]["cost"]))
                 {
                     self.receipts.insert(message.into(), cost);
                 }
@@ -141,6 +143,12 @@ impl Turn {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(super) fn finish_samples(&mut self) {
+        if self.usage.is_none() {
+            self.usage = self.samples.total();
         }
     }
 
@@ -239,7 +247,8 @@ pub(crate) fn empty_provider_usage() -> Value {
 impl Db {
     pub(crate) fn provider_usage(&self) -> Result<HashMap<String, Value>> {
         self.read_report(|c| {
-            let mut statement = c.prepare_cached(
+            let tx = c.unchecked_transaction()?;
+            let mut statement = tx.prepare_cached(
                 "SELECT account,sum(input),sum(output),sum(cached),sum(total),
             sum(turns),sum(cost_usd),max(reported),max(estimated)
             FROM token_usage_history WHERE account<>'' GROUP BY account",
@@ -257,9 +266,28 @@ impl Db {
                     reported: r.get(7)?,
                     estimated: r.get(8)?,
                 };
-                Ok((r.get(0)?, summary.view()))
+                Ok((r.get::<_, String>(0)?, summary))
             })?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
+            let mut accounts = rows.collect::<rusqlite::Result<HashMap<_, _>>>()?;
+            let zone: String = tx.query_row(
+                "SELECT usage_zone FROM pairing_host WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )?;
+            for live in super::history::live(&tx, None, None, &zone, true)? {
+                let Some(account) = live.selection.account.filter(|v| !v.is_empty()) else {
+                    continue;
+                };
+                let summary = accounts.entry(account).or_default();
+                summary.turns += 1;
+                summary.tokens.add(live.tokens);
+                if let Some(usd) = live.cost.usd {
+                    *summary.cost.get_or_insert(0.) += usd;
+                    summary.reported |= live.cost.reported;
+                    summary.estimated |= !live.cost.reported;
+                }
+            }
+            Ok(accounts.into_iter().map(|(k, v)| (k, v.view())).collect())
         })
     }
 }

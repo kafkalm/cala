@@ -115,9 +115,48 @@ pub(super) async fn save_project(
 }
 pub(super) async fn save_task(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    super::collaboration::TaskPath(id): super::collaboration::TaskPath,
     Json(policy): Json<Policy>,
 ) -> ApiResult {
+    let task = app.db.tasks().get_task(&id)?;
+    if task.race_state.as_deref() == Some("inactive") {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This race entry is read-only".into(),
+        ));
+    }
+    if let Some(account) = &policy.account {
+        let previous = crate::task::config::Config::selected(&task)?;
+        let provider = previous.provider_id.as_deref().unwrap_or_default();
+        let source = crate::subscriptions::pool(provider)
+            .or_else(|| crate::subscriptions::pinned(provider).map(|(s, _)| s))
+            .filter(|s| s.native.name() == previous.agent)
+            .ok_or_else(|| {
+                ApiError(
+                    StatusCode::CONFLICT,
+                    "Select a subscription provider first".into(),
+                )
+            })?;
+        if crate::subscriptions::pool(provider).is_some()
+            || !source.legacy_task_accounts
+            || task.session.next_config.is_some()
+        {
+            if policy.auto_switch {
+                return Err(ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Pin one account or enable automatic switching without an account".into(),
+                ));
+            }
+            let mut selected = previous.clone();
+            selected.provider_id = Some(source.account_connection(account));
+            return super::tasks::save_config(&app, &id, selected, Some(&previous)).await;
+        }
+        super::tasks::verify_account(
+            &app,
+            Some(&source.account_connection(account)),
+            &previous.agent,
+        )?;
+    }
     let mut conn = app.db.0.lock().unwrap();
     let tx = conn.transaction().map_err(anyhow::Error::from)?;
     if tx

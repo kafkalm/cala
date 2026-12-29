@@ -1,13 +1,18 @@
 import {Conversation} from '../shared/conversation.js';
+import {resourceName} from './message-input.js';
 import {randomUUID} from 'node:crypto';
 const bindings='/v1/connectors/feishu/bindings';
 export class Chat extends Conversation {
   constructor(cala,feishu,state,installation='feishu'){super(cala,state,installation);this.feishu=feishu}
+  async remoteChannels(){
+    return this.role?[]:super.remoteChannels();
+  }
+  projectChannels(){return super.remoteChannels()}
   async upload(host,resources){
     const result=[];
     for(const resource of resources){
       const data=await this.feishu.resource(resource);
-      const name=resource.name||('image.'+(data[0]===0xff?'jpg':data.toString('ascii',0,4)==='RIFF'?'webp':data.toString('ascii',0,3)==='GIF'?'gif':'png'));
+      const name=resourceName(resource,data);
       result.push(await this.routes.write(host,'attachments',{name,data:data.toString('base64')},[resource.message,resource.key]));
     }
     return result;
@@ -34,12 +39,4 @@ export class Chat extends Conversation {
   unbind(project){return this.cala(bindings+'/'+encodeURIComponent(project)+'/chat',undefined,'DELETE')}
   async bindings(){return (await this.cala(bindings)).bindings}
   async bind(project,target){await this.cala(bindings,{kind:'chat',project_id:project,target})}
-  get supportsBase(){return true}
-  async attachBase(address,space_id){
-      const url=new URL(address);
-      const token=url.pathname.match(/^\/base\/([a-zA-Z0-9]+)\/?$/)?.[1];
-      const lark=this.feishu.brand==='lark';
-      if(!token||!url.hostname.endsWith(lark?'.larksuite.com':'.feishu.cn'))throw Error('请使用'+(lark?' Lark ':'飞书')+'的独立 Base 链接');
-      await this.cala(bindings,{kind:'base',space_id,target:token});
-  }
 }

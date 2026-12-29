@@ -2,7 +2,41 @@
 use super::{Action, Control, Sessions};
 use serde_json::Value;
 use std::collections::HashSet;
-use tokio::sync::mpsc;
+use std::time::Duration;
+use tokio::{sync::mpsc, time::Instant};
+
+#[derive(Default)]
+pub(super) struct Deadline {
+    due: Option<Instant>,
+    retry: u64,
+}
+impl Deadline {
+    pub fn update(&mut self, idle: bool, timeout: Duration) -> Option<Instant> {
+        if !idle {
+            *self = Self::default();
+            return None;
+        }
+        if self.due.is_none() {
+            self.due = Instant::now().checked_add(timeout);
+        }
+        self.due
+    }
+    pub fn expedite(&mut self) {
+        if self.retry == 0 && self.due.is_some() {
+            self.due = Some(Instant::now());
+        }
+    }
+    pub fn defer(&mut self) {
+        self.retry = (self.retry * 2).clamp(30, 300);
+        self.due = Some(Instant::now() + Duration::from_secs(self.retry));
+    }
+    pub fn retrying(&self) -> bool {
+        self.retry > 0
+    }
+    pub fn expired(&self) -> bool {
+        self.due.is_some_and(|due| due <= Instant::now())
+    }
+}
 
 // All producers enqueue while holding the registry lock. Commands accepted
 // during process teardown either wake this runtime, or find no entry and
@@ -11,17 +45,19 @@ pub(super) fn retire(
     sessions: &Sessions,
     task: &str,
     rx: &mut mpsc::Receiver<Control>,
-) -> Option<Action> {
+    clear: impl Fn() -> anyhow::Result<Value>,
+) -> Option<Control> {
     let mut sessions = sessions.lock().unwrap();
     while let Ok(control) = rx.try_recv() {
         match control.action {
-            action @ (Action::Start(_) | Action::Compact(_) | Action::Switch(_)) => {
-                return Some(action);
+            Action::Start(_) | Action::Compact(_) | Action::Switch(_) | Action::Continue(_) => {
+                return Some(control);
             }
             action => {
                 if let Some(reply) = control.reply {
                     let _ = reply.send(match action {
-                        Action::Predict(_) => Ok(Value::Null),
+                        Action::Predict(_) | Action::ContextUsage => Ok(Value::Null),
+                        Action::Clear => clear(),
                         _ => Err(anyhow::anyhow!("No active turn")),
                     });
                 }
@@ -59,6 +95,12 @@ impl Background {
                         Some("task_notification") => self.set(id, false),
                         _ => {}
                     }
+                }
+            }
+            Some("acp/requestApproval") => {
+                // ACP may report the pending tool before it asks for permission.
+                if let Some(id) = p["toolCall"]["toolCallId"].as_str() {
+                    self.set(id, false);
                 }
             }
             Some("acp/event") => {
@@ -105,6 +147,25 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn reading_does_not_extend_the_deadline_or_skip_backoff() {
+        let mut d = Deadline::default();
+        let ttl = Duration::from_secs(600);
+        let first = d.update(true, ttl).unwrap();
+        for _ in 0..100 {
+            assert_eq!(d.update(true, ttl), Some(first));
+        }
+        d.expedite();
+        assert!(d.expired());
+        for seconds in [30, 60, 120, 240, 300, 300] {
+            d.defer();
+            d.expedite();
+            assert_eq!(d.retry, seconds);
+            assert!(!d.expired());
+        }
+        assert!(d.update(false, ttl).is_none());
+        assert!(d.update(true, ttl).unwrap() > first);
+    }
+    #[test]
     fn retire_detaches_idle_sessions_even_when_polled() {
         let sessions = Sessions::default();
         for id in 0..10_000 {
@@ -117,7 +178,7 @@ mod tests {
             .unwrap();
             let task = id.to_string();
             sessions.lock().unwrap().insert(task.clone(), tx);
-            assert!(retire(&sessions, &task, &mut rx).is_none());
+            assert!(retire(&sessions, &task, &mut rx, || unreachable!()).is_none());
             assert_eq!(response.try_recv().unwrap().unwrap(), Value::Null);
             assert!(rx.is_closed());
         }
@@ -137,10 +198,34 @@ mod tests {
         }
         sessions.lock().unwrap().insert("task".into(), tx);
         assert!(
-            matches!(retire(&sessions, "task", &mut rx), Some(Action::Start(p)) if p=="queued")
+            matches!(retire(&sessions, "task", &mut rx,||unreachable!()).map(|c|c.action), Some(Action::Start(p)) if p=="queued")
         );
         assert!(sessions.lock().unwrap().contains_key("task"));
         assert!(matches!(rx.try_recv().unwrap().action, Action::Interrupt));
+    }
+
+    #[test]
+    fn clear_in_the_closing_queue_is_acknowledged_before_the_next_start() {
+        for _ in 0..100 {
+            let sessions = Sessions::default();
+            let (tx, mut rx) = mpsc::channel(2);
+            let (reply, mut ack) = tokio::sync::oneshot::channel();
+            tx.try_send(Control {
+                action: Action::Clear,
+                reply: Some(reply),
+            })
+            .unwrap();
+            tx.try_send(Control {
+                action: Action::Start("next".into()),
+                reply: None,
+            })
+            .unwrap();
+            sessions.lock().unwrap().insert("task".into(), tx);
+            let next = retire(&sessions, "task", &mut rx, || Ok(json!("cleared"))).unwrap();
+            assert_eq!(ack.try_recv().unwrap().unwrap(), json!("cleared"));
+            assert!(matches!(next.action, Action::Start(_)));
+            assert!(retire(&sessions, "task", &mut rx, || unreachable!()).is_none());
+        }
     }
 
     #[test]
@@ -167,6 +252,12 @@ mod tests {
         assert!(!tasks.active());
 
         let acp = |status: &str| json!({"method":"acp/event","params":{"event":{"params":{"update":{"toolCallId":"t","status":status}}}}});
+        tasks.observe("a", &acp("pending"));
+        tasks.observe(
+            "a",
+            &json!({"method":"acp/requestApproval","params":{"toolCall":{"toolCallId":"t"}}}),
+        );
+        assert!(!tasks.active());
         tasks.observe("a", &acp("in_progress"));
         assert!(tasks.active());
         tasks.observe("a", &acp("completed"));

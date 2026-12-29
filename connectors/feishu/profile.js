@@ -1,5 +1,13 @@
 import {readFile,rename,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {read} from './setup-state.js';
+
+async function saveProfile(file,value){
+  try{
+    await writeFile(file+'.tmp',JSON.stringify(value),{mode:0o600});
+    await rename(file+'.tmp',file);
+  }catch{/* Keep serving the in-memory cache if the disk is unavailable. */}
+}
 
 // The grant and the live connection run in the same worker. All clients of
 // this host share its request, and a restart keeps the remaining cooldown.
@@ -29,10 +37,7 @@ export function botProfile(data,appId,feishu){
       if(typeof bot?.avatar_url==='string')current.avatar_url=bot.avatar_url;
     }catch{/* Keep the previous profile and throttle failed attempts too. */}
     current.refresh_after=now+profileInterval;
-    try{
-      await writeFile(file+'.tmp',JSON.stringify(current),{mode:0o600});
-      await rename(file+'.tmp',file);
-    }catch{/* Keep serving the in-memory identity if the disk is unavailable. */}
+    await saveProfile(file,current);
   }
   const profile={
     appId,
@@ -47,4 +52,49 @@ export function botProfile(data,appId,feishu){
   };
   profiles.set(file,profile);
   return profile;
+}
+
+const chatInterval=10*60*1000;
+export function chatProfiles(data,feishu){
+  const file=join(data,'feishu-chats.json');
+  let cache,pending;
+  try{cache=read(file)}catch{/* Rebuild an unreadable cache from bindings. */}
+  if(!cache||typeof cache!=='object'||Array.isArray(cache))cache={};
+  const attempts=new Map();
+  let writing=Promise.resolve();
+  function save(){
+    writing=writing.then(()=>saveProfile(file,cache));
+    return writing;
+  }
+  function record(id,name,avatar){
+    if(!name?.trim())return false;
+    cache[id]={name:name.trim(),avatar:avatar||cache[id]?.avatar,updated_at:Date.now()};
+    return true;
+  }
+  function remember(id,name,avatar){
+    if(record(id,name,avatar))return save();
+  }
+  async function update(ids){
+    // Keep a slow or inaccessible group out of the main polling loop.
+    for(let i=0;i<ids.length;i+=4){
+      let changed=false;
+      await Promise.all(ids.slice(i,i+4).map(async id=>{
+        attempts.set(id,Date.now());
+        try{
+          const info=await feishu('/im/v1/chats/'+encodeURIComponent(id));
+          if(record(id,info?.name,info?.avatar))changed=true;
+        }catch{/* Keep the previous name and retry after the cooldown. */}
+      }));
+      if(changed)await save();
+    }
+  }
+  return {remember,refresh({bindings,remote_projects=[]}){
+    if(pending)return pending;
+    const ids=new Set(bindings.filter(b=>b.kind==='chat').map(b=>b.target));
+    for(const p of remote_projects)for(const id of p.groups)ids.add(id);
+    const cutoff=Date.now()-chatInterval;
+    const due=[...ids].filter(id=>!(attempts.get(id)>cutoff)&&!(cache[id]?.name&&cache[id].updated_at>cutoff));
+    if(due.length)pending=update(due).finally(()=>{pending=undefined});
+    return pending;
+  }};
 }

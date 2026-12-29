@@ -10,7 +10,7 @@ flowchart LR
   CLI -->|同一套 HTTP 路由| S[执行机 Core]
   A -->|MCP| P[文件和浏览器预览]
   A <-->|Frontend Tools| U[客户端导航、设置和授权]
-  A <-->|A2UI| Q[问题与决策]
+  A <-->|原生提问| Q[问题与决策]
 ```
 
 ## 从哪里开始
@@ -22,6 +22,23 @@ flowchart LR
 | 逐层查看用法 | `cala --help` → `cala task --help` → `cala task dispatch --help` |
 | 回看会话 | `cala task read --limit 20`，下一页用 `--after CURSOR` |
 | 查找和比较会话 | `cala task search 关键词` → `cala task read ID --last` → `cala task changes ID` |
+| 查看或切换模型、推理强度、速度和上下文窗口 | `cala task config ID`，按需加 `--provider ID`、`--model MODEL`、`--effort high`、`--service-tier ID`、`--context-window 272k` |
+| 查看与切换账号 | `cala provider accounts chatgpt` → `cala task account ID ACCOUNT`，自动切换用 `--auto-switch true` |
+| 设定 Agent 默认值 | `cala agent set-defaults codex PROVIDER --model MODEL --effort high`，可用 `agent defaults` 查看或 `agent reset-defaults` 清除 |
+| 在终端创建子会话 | `cala task create TOPIC TITLE --parent TASK`，在会话内可用 `--child` 挂到当前会话下 |
+| 标记已读或已处理 | `cala task mark-read ID`、`cala task handled ID`。用 `handled ID --undo` 恢复提醒 |
+| 查看上下文和进程 | `cala task context ID`、`cala task processes ID`，停止进程用 `cala task stop-process ID PID TARGET` |
+| 查找并读取文件 | `cala task files ID --content TEXT` → `cala task file ID PATH`。原始内容可重定向，JSON 返回 `text` 或 `base64` |
+| 修改 Topic 与查看变更 | `cala topic rename TOPIC TITLE`、`cala topic changes TOPIC --path FILE` |
+| 管理关联来源 | `cala topic add-source TOPIC URL [LABEL]` → `cala topic sources TOPIC` → `cala topic remove-source TOPIC MANUAL_ID` |
+| [管理定时任务](#定时任务) | `cala schedule list`、`cala schedule create --help` |
+| 管理本机 Agent | `cala agent installations`、`versions AGENT`、`update AGENT`、`install-log AGENT`、`executable AGENT PATH`、`launch AGENT JSON` |
+| 查看或调整回收站保留时间 | `cala task retention`，修改加 `--days 7`（1–3650 天，适用于本机回收站已有会话） |
+| 永久删除回收站中的会话 | `cala task purge ID --yes`，清空用 `cala task purge --all --yes` |
+| 将单个会话移入回收站 | `cala task delete ID` |
+| 预览含多级子会话和 Fork 的范围与阻塞原因 | `cala task delete ID --dry-run` |
+| 确认整组移入回收站 | `cala task delete ID --cascade`，可加 `--expected REVISION` 锁定预览范围 |
+| 查看和恢复已删会话 | `cala task list TOPIC --deleted` → `cala task restore ID` |
 | 追问并取回本轮结果 | `cala task send ID --if-idle --wait '补充测试结果'` |
 | 从会话交给 Bot 代办 | `cala bot ask --wait '请启动登录页草稿，并告诉我任务 ID'` |
 | 在当前会话发起协作 | `cala task create '{"topic_id":"TOPIC","agent":"claude","title":"检查兼容性","prompt":"检查登录兼容性，只反馈问题"}'`，再用 `cala task run ID --wait` |
@@ -36,9 +53,10 @@ flowchart LR
 | 查项目记忆 | `cala memory list --project PROJECT` |
 | 查询 Bot 可用操作 | `cala bot capabilities` → `cala bot capabilities settings` |
 | 查看并行进度 | `cala bot jobs` |
+| 在飞书或 Lark 的 Bot 任务中回看原聊天 | `cala bot context`，用 `--cursor NEXT` 继续往前翻，用 `--scope ambient` 查看话题开始前的同群消息，用 `--attachment ID` 读取列出的附件 |
 | 等上个委托创建项目 | `cala --json bot wait FLOW --until project` |
 | 交付物与版本 | `cala bot files`、`cala bot files --series ID`、`cala bot file ID` |
-| 定时任务和运行记录 | `cala bot schedules`、`cala bot runs ID` |
+| 定时任务和运行记录 | `cala schedule list`、`cala schedule runs ID` |
 | 查看命令与 API 的对应关系 | `cala help api` |
 | 调用其他 Core 接口 | `cala api METHOD /v1/… [JSON\|-]` |
 
@@ -46,7 +64,7 @@ flowchart LR
 
 在管家委托里，Agent 用 `cala bot progress TITLE STEP` 报告进度。只有知道真实总数时才传 `--completed N --total N`。同一句话里的独立工作用 `cala bot delegate TITLE PROMPT` 启动，补充要求用 `cala bot forward FLOW` 转交一次，明确要求停止时用 `cala bot stop FLOW`。依赖另一项的结果时，`wait` 支持 `project`、`topic`、`task`、`file`、`done`，按 `ready` 和 `objects` 取已创建对象的 ID。仅当 `pending` 为真时继续等待。
 
-用 `cala bot deliver NAME --text -` 从标准输入交付文本，或用 `--task TASK --path PATH` 保存工作目录下的文件。修订需传 `--previous FILE_ID`。`cala bot schedule --help` 给出创建和暂停示例。窗口导航、外观和授权由发起设备提供的 Frontend Tools 执行。
+用 `cala bot deliver NAME --text -` 从标准输入交付文本，或用 `--task TASK --path PATH` 保存工作目录下的文件。修订需传 `--previous FILE_ID`。窗口导航、外观和授权由发起设备提供的 Frontend Tools 执行。
 
 ```sh
 cala --json project create Tide --space personal
@@ -57,6 +75,36 @@ JSON
 
 独立终端默认连 `http://127.0.0.1:4318`，从 `CALA_DATA_DIR` 或 `~/.cala` 读取本机凭据。可用 `CALA_URL` 和 `CALA_TOKEN` 选择其他 Core。独立终端需显式传 Task ID 或 `--commander ID`。终端使用 `--host ID` 访问已配对执行机时，命令不会沿用本地会话目标。凭据管理和跨主机代理仍由主机控制。
 
+## 定时任务
+
+普通会话里新建的定时任务默认跟随本会话，到点在原对话中继续一轮。终端和 Cala Bot 默认独立运行。Topic 只汇总各会话的定时任务。旧版 `cala bot schedule` 仍创建独立任务。
+
+```sh
+cala schedule create 日报 --time 09:30 --days weekdays --prompt '汇总今天的待办'
+cala schedule create 巡查 --every 5 --prompt '检查三组任务的进度'
+cala schedule create 周中巡查 --cron '*/15 9-17 * * MON-FRI' --prompt '检查发布进度'
+cala schedule create 月末 --cron '0 18 L * *' --prompt '汇总本月进展'
+cala schedule create 提醒 --at 2030-05-02T10:30 --prompt '提醒我复核结果'
+cala schedule list
+cala schedule list --topic TOPIC_ID
+cala schedule list --session SESSION_ID
+cala schedule list --all
+cala schedule get ID
+cala schedule update ID --time 10:00
+cala schedule pause ID
+cala schedule run ID --wait
+cala schedule runs ID
+cala schedule resume ID
+cala schedule delete ID
+```
+
+- 创建和修改都可选一种时间规则。`--every N` 从保存或恢复起每隔 N 分钟运行，修改名称或指令不重置间隔。用 `--cron '*/5 * * * *'` 可对齐到每小时的第 0、5、10 … 分钟。五段依次是分钟、小时、日、月、星期，周日可用 0 或 7。工作日每天两次可写 `0 9,18 * * MON-FRI`。
+- `--at` 指定一次性任务，启动后关闭开关，保留历史。设备重新上线时，过期任务至多触发一次。
+- `--time` 默认每天按执行设备的时区运行。可指定 `--zone Asia/Shanghai`，用 `--days weekdays` 选工作日、`--days weekends` 选周末，或用 `--days 1,3,5` 指定星期（周一为 1）。用 `--prompt -` 从标准输入读取指令。
+- 会话内 `list` 默认只列本会话。创建或修改时用 `--session ID` 指定会话，或用 `--independent` 改为独立执行。显式指定 `--project ID` 或 `--global` 也会改为独立执行。
+- 会话须完成首轮。到点时如果会话占用、等待审批或输入，任务显示原因和「待补跑」。恢复空闲后合并补跑一次。定时执行期间通过会话输入框发送的新消息排到下一轮，原轮次无权修改定时任务。Topic 归档或会话进回收站后停跑，两者均恢复时保留原开关，从下次计划时间继续。永久删除会话会清理绑定任务，独立任务不受影响。
+- 创建时可加 `--paused`。手动运行一次不会解除暂停。删除后仍可按原 ID 查询运行记录，已交付的文件也会保留。
+
 ## 注册 ACP Agent
 
 在终端运行 `cala agent list`。来源分为内置预设 `builtin`、注册表 `registry` 和本地命令 `local`。最后看会话协议，Hermes Agent 等 19 个预设使用 ACP，Codex 用 app-server，Claude Code 用 stream-json。
@@ -64,7 +112,7 @@ JSON
 | 操作 | 命令 |
 | --- | --- |
 | 浏览执行机可安装的条目 | `cala agent registry` |
-| 安装上一步列出的版本 | `cala agent install ID VERSION` |
+| 安装注册表中的最新版或指定版本 | `cala agent install ID`、`cala agent install ID VERSION` |
 | 注册已有的可执行文件 | `cala agent register "My Agent" /path/to/my-agent "acp"` |
 | 检查模型 | `cala agent models acp-local-my-agent` |
 | 移除注册 | `cala agent remove acp-local-my-agent` |
@@ -73,9 +121,28 @@ JSON
 
 ## 会话协作
 
+`task config` 在会话内默认指向当前会话，也接受 Task ID 或 Cala Session ID。`selected` 是下一轮的选择，`effective` 是 Agent 上报的实际配置。用 `cala agent models AGENT --provider ID` 查看可选模型及推理强度。只改强度会沿用已选模型，切换模型时会重置推理强度和速度档位。`--effort auto`、`--service-tier auto` 和 `--model auto` 分别恢复默认值。改动从下一轮生效，不打断当前回答。切换供应商时会重置模型和强度，可在同一条命令中指定新值。
+
+Codex 会话默认使用 Auto。可在 `task config`、`task create` 或 `topic start` 中传入 `--context-window`，单位为原始 token 数，`1k` 等于 1000，`1M` 等于 1000000。只有已知窗口的模型可手动收小。
+
+```sh
+cala task config ID --context-window 272k
+cala task config ID --context-window auto
+```
+
+例如模型有效比例为 95% 时，选择 272k 可用 258.4k。如果 API 已将输入限制为 922k，Auto 保留这 922k。切换到更小的模型会按实际能力收小，切回后恢复已选值。切换供应商时默认恢复 Auto，可在同一条命令指定新窗口。
+
+已有会话下一轮生效。已用量超出新窗口时先让 Codex 压缩原线程，再发送新消息。失败时可调大窗口或恢复 Auto 后重试。原会话记录保留，已经生成的摘要不会自动展开。
+
+`task delete ID` 会立即隐藏会话。默认 30 天内可以恢复，期限按删除时间算，父子会话都被删除时先恢复父会话。恢复不会自动运行会话，也不会替换后来新建的入口会话。到期后 Core 在后台分批清除会话和消息事件。归档不会触发删除。Topic、工作目录和原生客户端历史会保留。Topic 和带 `--key` 的创建回执可能仍包含初始提示词。删除最后一个会话后仍可在原 Topic 新建会话。必须明确指定 Task ID 或 Cala Session ID。默认只删除没有下级的会话。级联只沿子会话和 Fork 关系向下查找，同级接续会话不受影响。任一成员仍在运行、等待输入或审批、压缩、切换 Agent，或属于受保护的竞赛、指挥或执行会话，整组都保留。
+
+在会话或本机 Cala Bot 中，Agent 可执行 `cala provider add custom "Gravity Claude" --protocol messages --base-url https://gateway.example`。用户核对地址，在密码框里输入密钥。Core 保存密钥，Agent 只收到连接信息。终端里仍由 CLI 提示输入。
+
+同一网关切换协议时，先用 `cala provider list` 找到原连接，再用 `cala provider add custom "Gravity Claude" --protocol messages --reuse-key-from ID` 新建独立连接。Core 在本机复制密钥，保留原连接和默认设置。此后两个连接的密钥各自更新。用 `cala agent models claude --provider NEW_ID` 核对网关提供的模型。新建连接不会让网关自动支持这个协议。
+
 普通会话里，`topic list` 默认查当前项目，`task list` 默认查当前 Topic。搜索会匹配标题、提问和最终答复，可用 `--project ID` 或 `--topic ID` 缩小范围。查看历史、取结果、追问时可以用 Task ID 或 Cala Session ID。原生客户端的会话 ID 另见 `project sessions`。
 
-`task read ID --last` 返回最新一轮的状态和答复。新一轮还在运行时不会带出上一轮答复。`task wait ID --start EVENT` 可以继续等指定轮次。需要输入、审批或执行结束时返回。`task send` 默认可补充正在执行的指令，加 `--if-idle` 可以避免打断当前轮。
+`task read ID --last` 返回最新一轮的状态和答复。新一轮还在运行时不会带出上一轮答复。`task wait ID --start EVENT` 可以继续等指定轮次。需要输入、审批或执行结束时返回。任务失败或中断时退出码为 1，标准输出仍保留结果。`task compact ID --wait` 和 `task send ID /compact --wait` 等待本次压缩完成。用 `task interrupt ID` 取消压缩后，等待命令返回 1。已归档的 Topic 先用 `topic restore TOPIC` 恢复再启动新一轮。`task send` 默认可补充正在执行的指令，加 `--if-idle` 可以避免打断当前轮。
 
 `bot ask` 会附上来源会话和 Topic。`bot wait FLOW --until done` 等 Bot 回复，Bot 启动的任务另用 `task wait ID` 等结果。
 
@@ -95,9 +162,10 @@ cala race choose RACE WORKER
 - `--fork-from` 使用同一 Topic 的父任务 ID。终端调用另传 `--topic TOPIC`。省略 `--branch` 时各路执行同一要求，提供时按 Agent 顺序每路一项。当前会话可以在运行中 Fork 自己，尚未写入会话的结论应放在共用要求里。通过 `cala race get RACE`、`cala task read CHILD --last` 和 `cala task changes CHILD` 对比回复和代码，采用操作留给用户。
 - `cala task read PARENT --before EVENT --limit 20` 只返回截止事件之前的原文。分叉时以历史提示中给出的命令为准，翻页时保留 `--before`。
 - `task create` 创建普通任务。Commander 用 `task dispatch` 按执行配置派工，`task rework` 继续同一个 Worker 和 Session。竞赛用多个 `--agent AGENT[:MODEL]`，候选各有独立工作区。指挥只能为自己的自动评选竞赛选结果。保留原方案用 `race choose RACE original`。
+- 也可以用 JSON 指定每位选手。例如 `--agent '{"agent":"codex","provider_id":"native-codex","model":"MODEL","reasoning_effort":"high","worker":{"agent":"claude"}}'`。团队竞赛需传 `--topic TOPIC` 或使用当前 Topic，每组选手都要指定 `worker`，外层 Agent 负责指挥。所有未结束选手都在等用户操作时，`--wait` 返回当前进度。
 - 默认提交后返回回执。加 `--wait` 等到结束，`--timeout 30` 限制本次等待。超时、关终端都不会取消已提交的任务。按报错中的命令查询原回执，或用 `task result REQUEST --wait`、`race get RACE --wait` 继续等待。审批和私密问题留在原会话。
 - `--request ID` 标识一次派工、返工或竞赛。同一指挥重试时复用原编号和内容，下一次独立委派用新编号。未提供时 CLI 取 `--key` 的值或生成 UUID。
-- `--key UUID` 是一个 HTTP 写操作的幂等键。Bot 的每步写入应附带稳定的键和 `--reason '操作依据'`。结果不明时查 `cala operation get UUID`。HTTP 428 表示等待用户确认，只有批准后才能重发原请求。受理和执行完成分开判断。
+- `--key UUID` 是一个 HTTP 写操作的幂等键。本机 Cloud 连接管理和 `peer ssh` 不支持此选项。Bot 的每步写入应附带稳定的键和 `--reason '操作依据'`。结果不明时查 `cala operation get UUID`。HTTP 428 表示等待用户确认，只有批准后才能重发原请求。受理和执行完成分开判断。
 
 ## 自动注入
 
@@ -120,9 +188,9 @@ cala race choose RACE WORKER
 
 [普通会话](../crates/cala-core/src/runtime/session.rs)各自独占一个 Agent 进程。同一 Topic 下的两个 Session 也各用一个进程。切换页面或打开其他会话时保留原进程，续聊直接复用。切换 Agent、账号、运行配置或重启 Core 时，按客户端能力恢复原生会话或交接历史。
 
-普通会话在 macOS、Linux 默认[空闲 10 分钟后释放进程](../crates/cala-core/src/runtime/idle.rs)。Core 保留原生会话记录，释放空队列和后台任务。下一条消息或手动压缩会按原生会话 ID 恢复。等待审批、仍有已知后台任务或检测到额外子进程时保留进程。客户端不支持恢复、无法检查进程或运行在 Windows 上时保持常驻。可通过 `CALA_SESSION_IDLE_SECS` 调整秒数，设为 `0` 关闭普通会话的自动回收。执行超时由 `CALA_RUN_TIMEOUT_SECS` 单独控制。
+普通会话在 macOS、Linux 默认[空闲 10 分钟后释放进程](../crates/cala-core/src/runtime/idle.rs)。Core 保留原生会话记录，释放空队列和后台任务。下一条消息或手动压缩会按原生会话 ID 恢复。读取历史不唤醒进程。等待审批、仍有后台任务或检测到无法确认可释放的子进程时保留进程。客户端不支持恢复、无法检查进程或运行在 Windows 上时保持常驻。可通过 `CALA_SESSION_IDLE_SECS` 调整秒数，设为 `0` 关闭普通会话的自动回收。运行中的任务、Cala Bot 和侧聊没有整轮时限。旧配置 `CALA_RUN_TIMEOUT_SECS` 不再生效。
 
-只有 [Cala Bot](../crates/cala-core/src/agents/idle.rs) 使用进程池。主会话与后台委托分池。每个运行中的委托独占进程。成功结束后，每个池按客户端类型最多保留一个空闲进程，120 秒后释放。主会话的原生线程 ID 持久保留。取消、失败、执行超时后直接丢弃进程。复用前核对启动配置、工作目录、权限、账号环境和工具列表。
+只有 [Cala Bot](../crates/cala-core/src/agents/idle.rs) 使用进程池。主会话与后台委托分池。每个运行中的委托独占进程。成功结束后，每个池按客户端类型最多保留一个空闲进程，120 秒后释放。主会话的原生线程 ID 持久保留。取消或失败后直接丢弃进程。复用前核对启动配置、工作目录、权限、账号环境和工具列表。
 
 | Bot 客户端 | 复用方式 |
 | --- | --- |
@@ -134,7 +202,7 @@ macOS、Linux 使用[会话专属命名管道](../crates/cala-core/src/session_p
 
 ## 迁移与验证
 
-原生客户端验证后，历史读取、派工、返工、发起竞赛和选择结果统一走 CLI，已移除重复的 MCP 工具及 Bot 命令转发工具。Task 的文件和浏览器预览保留 MCP。Bot 的[前端工具](design/proposals/cala-bot/implementation/README.md#frontend-tools)由宿主注入，直接回传执行结果。需要人决定时使用 A2UI 表单。
+原生客户端验证后，历史读取、派工、返工、发起竞赛和选择结果统一走 CLI，已移除重复的 MCP 工具及 Bot 命令转发工具。Task 的文件和浏览器预览保留 MCP。Bot 的[前端工具](design/proposals/cala-bot/implementation/README.md#frontend-tools)由宿主注入，直接回传执行结果。需要人决定时使用原生提问，或运行 `cala bot question '{"questions":[{"text":"哪个项目？","picker":"project"}]}'`。引用其他已有对象时使用 `cala bot link '{"taskId":"ID"}'`。
 
 | 验证层 | 范围 |
 | --- | --- |

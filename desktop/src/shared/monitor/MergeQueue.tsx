@@ -4,6 +4,8 @@ import type { mergeQueue, TopicGit } from '../spaces/boardModel';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import { DeviceIcon } from '../settings/DeviceIcon';
 
+export const UnmergedIcon = GitBranch;
+
 type Queue = ReturnType<typeof mergeQueue>;
 type Row = Queue['pending'][number];
 export function gitPresentation(git?:TopicGit) {
@@ -11,14 +13,15 @@ export function gitPresentation(git?:TopicGit) {
   const branch = git.local ? t('localBranch', {branch: git.target ?? ''}) : git.target ?? '';
   const [Icon, text, tone] = (
     {
-      dirty: [PenLine, t('gitDirty'), 'pending'],
-      pending: [GitBranch, t('gitAwaitingMerge', {branch}), 'pending'],
-      unpushed: [ArrowUpFromLine, t('gitUnpushed', {branch}), 'pending'],
+      dirty: [PenLine, t('gitDirty')],
+      pending: [UnmergedIcon, t('gitUnmergedInto', {branch})],
+      unpushed: [ArrowUpFromLine, t('gitUnpushed', {branch})],
       merged: [GitMerge, t('gitMergedInto', {branch}), 'positive'],
       unknown: [CircleHelp, t('gitUnknown')],
     } as const
   )[git.state];
-  return {Icon,text,tone,branch};
+  const suffix = git.stale ? ` · ${t('cached')}` : '';
+  return {Icon, text: text + suffix, tone};
 }
 export function GitStatus({ git, details = false }: { git?: TopicGit; details?: boolean }) {
   const presentation=gitPresentation(git);

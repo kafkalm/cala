@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=str(data), CALA_TOKEN=TOKEN,
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
-               CALA_RUN_TIMEOUT_SECS='2')
+               CALA_RUN_TIMEOUT_SECS='2')  # Legacy settings must not kill live turns.
     process = None
     log = tempfile.TemporaryFile()
 
@@ -195,6 +195,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert ask_side('recall',[['explain','Side: explain']])=={'text':'Side: explain'}
         assert 'error' in ask_side('fail',[])
         request(side,{'prompt':'hold','history':[]})
+        time.sleep(2.4)
+        assert request(side)=={'running':True}
         request(side,method='DELETE')
         request(side,status=404)
         assert active(t)==turn_id
@@ -305,6 +307,18 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert [a['id'] for a in req['interaction']['actions']]==['accept','acceptForSession','decline']
         answer(permissions,req['id'],{'kind':'approval','action_id':'acceptForSession'})
         wait(permissions)
+        computer=start_task('computer-use')
+        wait(computer,'waiting_for_approval')
+        req=pending(computer)[0]
+        form=req['interaction']
+        assert form['kind']=='approval' and form['detail']['reason']=='Allow Computer Use to use "Electron"?'
+        assert [a['id'] for a in form['actions']]==['accept','acceptForSession','allow_always','decline','cancel']
+        assert any(r['id']==req['id'] for r in request('/v1/snapshot')['requests'])
+        answer(computer,req['id'],{'kind':'approval','action_id':'acceptForSession'})
+        wait(computer)
+        assert not pending(computer)
+        answer(computer,req['id'],{'kind':'approval','action_id':'allow_always'},status=409)
+        print('PASS: Codex Computer Use approval, session scope and stale response rejection')
         resolved=start_task('resolved')
         active(resolved)
         time.sleep(.1)
@@ -335,7 +349,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert request('/v1/tasks/'+child)['status']=='running'
         request('/v1/tasks/'+child+'/interrupt',{})
         wait(child,'interrupted')
-        for prompt in ['crash','malformed','slow','failed']:
+        for prompt in ['crash','malformed','failed']:
             failing=start_task(prompt)
             wait(failing,'failed')
         unknown=start_task('unsupported')
@@ -353,6 +367,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         running=start_task('hold')
         active(running)
         saved=request('/v1/tasks/'+running)['session']
+        steered=start_task('fixture-recovery')
+        active(steered)
+        updates=['frontend allowed','backend still blocked']
+        for update in updates:
+            request('/v1/tasks/'+steered+'/reply',{'prompt':update})
         question=start_task('question')
         wait(question,'needs_input')
         question_id=pending(question)[0]['id']
@@ -370,6 +389,21 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert pending(interrupted)[0]['id']==stale
         resumed=wait(running)['session']
         assert (resumed['id'],resumed['native_session_id'])==(saved['id'],saved['native_session_id'])
+        wait(steered)
+        history=request('/v1/events?task_id='+steered)['events']
+        assert [e['kind'] for e in history if e['kind'] in ('started','message.steered')]==[
+            'started','message.steered','message.steered']
+        echoes=[e['payload']['params']['item']['content'][0]['text'] for e in history
+                if e['payload'].get('method')=='item/started'
+                and e['payload']['params']['item']['type']=='userMessage']
+        assert echoes==updates[:1]
+        result=next(e['payload']['summary'] for e in history if e['kind']=='completed')
+        assert json.loads(result)==['fixture-recovery',*updates]
+        request('/v1/tasks/'+steered+'/reply',{'prompt':'fresh turn'})
+        wait(steered)
+        history=request('/v1/events?task_id='+steered)['events']
+        assert [e['payload']['summary'] for e in history if e['kind']=='completed']==[result,'Fixture completed']
+        print('PASS: recovery preserves echoed and unconsumed steers as ordered context')
         assert request('/v1/tasks/'+question)['status']=='needs_input'
         answer(multi,multi_ids[0],{'kind':'approval','action_id':'decline'})
         assert [r['id'] for r in pending(multi)]==multi_ids[1:]
@@ -412,7 +446,6 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         profile.write_text('{}')
         assert [row['id'] for row in request(catalog)['feishu']]==['default']
         binding = '/v1/connectors/feishu/bindings'
-        request(binding, {'kind':'base','space_id':sid,'target':'testBase'})
         request(binding, {'kind':'chat','project_id':project['id'],'target':'oc_space'})
         profile.unlink()
         account = request('/v1/connectors/feishu/accounts', {'name':'Studio Bot'})
@@ -425,7 +458,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert not request(binding+'?account=default')['bindings']
         assert not request(binding+'?account='+account['id'])['bindings']
         request('/v1/spaces/'+sid, {'feishu_account':'default'}, method='PATCH')
-        assert len(request(binding+'?account=default')['bindings'])==2
+        chat, = request(binding+'?account=default')['bindings']
+        assert (chat['kind'],chat['project_id'],chat['target'])==('chat',project['id'],'oc_space')
         request('/v1/spaces/'+sid,{'default_agent':'claude'},method='PATCH',status=400)
         request('/v1/projects/'+project['id'],{'default_agent':'claude'},method='PATCH')
         created = task(topic=topic['id'])
@@ -444,8 +478,8 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert [k['id'] for k in scoped['tasks']]==[created['id']]
         assert all(k['id']!=created['id'] for k in request('/v1/spaces/personal/snapshot')['tasks'])
         assert request('/v1/tasks/'+t)['session']==identity
-        print('PASS: named Spaces, scoped boards, account reuse, Space Base, Project chat, restart')
-        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, timeout, restart, session continuity and pending request recovery')
+        print('PASS: named Spaces, scoped boards, account reuse, Project chat, restart')
+        print('PASS: auth, hierarchy, resident session, steering, stale turn rejection, approvals accept/decline/cancel, multi-request routing, user questions, replay, per-task start exclusion, shared-workdir parallelism, interrupt, provider errors, long silent turns, restart, session continuity and pending request recovery')
     finally:
         if process and process.poll() is None:
             process.terminate()

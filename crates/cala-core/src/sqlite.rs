@@ -1,3 +1,4 @@
+pub(crate) mod frames;
 #[cfg(test)]
 mod tests;
 
@@ -24,10 +25,9 @@ pub(crate) fn read_connection(path: &Path) -> Result<Option<Connection>> {
     if path == Path::new(":memory:") {
         return Ok(None);
     }
-    Ok(Some(Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?))
+    let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    frames::reader(&c)?;
+    Ok(Some(c))
 }
 
 impl Db {
@@ -59,6 +59,10 @@ impl Db {
 
     pub fn open(path: &Path, inspiration: &Path) -> Result<Self> {
         let mut conn = Connection::open(path)?;
+        // New databases can reclaim space incrementally without rebuilding existing ones on startup.
+        if conn.query_row("PRAGMA page_count", [], |row| row.get::<_, i64>(0))? == 0 {
+            conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
+        }
         conn.execute_batch("PRAGMA foreign_keys=ON")?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -77,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 18, "Unsupported Cala database schema");
+        ensure!(version <= 24, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -108,6 +112,19 @@ impl Db {
                 CREATE TABLE worktree_settings(singleton INTEGER PRIMARY KEY CHECK(singleton=1), root TEXT, fetch_before_create INTEGER NOT NULL);
                 INSERT INTO worktree_settings VALUES(1,NULL,0);
                 PRAGMA user_version=9;")?;
+        }
+        if !tx.column_exists(None, "pairing_host", "keep_awake")? {
+            tx.execute_batch(
+                "ALTER TABLE pairing_host ADD COLUMN keep_awake INTEGER NOT NULL DEFAULT 1;",
+            )?;
+        }
+        // Old receipts have neither a request path nor a reliable timestamp.
+        if !tx.column_exists(None, "peer_operations", "message_finished_at")? {
+            tx.execute_batch(
+                "ALTER TABLE peer_operations ADD COLUMN message_finished_at INTEGER;
+                 CREATE INDEX message_receipt_age ON peer_operations(message_finished_at)
+                 WHERE message_finished_at IS NOT NULL;",
+            )?;
         }
         if !tx.column_exists(None, "worktree_settings", "cleanup_minutes")? {
             tx.execute_batch("ALTER TABLE worktree_settings ADD COLUMN cleanup_minutes INTEGER;")?;
@@ -186,6 +203,30 @@ impl Db {
         if version < 16 && !tx.column_exists(None, "tasks", "reply_review")? {
             tx.execute_batch("ALTER TABLE tasks ADD COLUMN reply_review TEXT")?;
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_trash (
+                task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                deleted_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                was_entry INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS session_retention(
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), trash_days INTEGER NOT NULL DEFAULT 30);
+            INSERT OR IGNORE INTO session_retention(singleton) VALUES(1);
+            CREATE VIEW IF NOT EXISTS recoverable_sessions AS
+                SELECT d.*,d.deleted_at+trash_days*86400 AS purge_at
+                FROM session_trash d CROSS JOIN session_retention
+                WHERE d.deleted_at>unixepoch()-trash_days*86400;
+            CREATE TABLE IF NOT EXISTS unreferenced_attachments(
+                hash TEXT PRIMARY KEY, since INTEGER NOT NULL DEFAULT(unixepoch()));
+            CREATE TABLE IF NOT EXISTS retired_snapshots(
+                tree TEXT PRIMARY KEY, repo TEXT NOT NULL, retired_at INTEGER NOT NULL DEFAULT(unixepoch()));
+            CREATE TABLE IF NOT EXISTS session_maintenance(
+                task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+                deduped INTEGER NOT NULL DEFAULT 0, trimmed INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX IF NOT EXISTS trash_by_age ON session_trash(deleted_at);
+            CREATE VIEW IF NOT EXISTS visible_tasks AS
+                SELECT rowid AS rowid,* FROM tasks WHERE id NOT IN (SELECT task_id FROM session_trash);",
+        )?;
         tx.execute_batch(include_str!("api/races.sql"))?;
         if version < 11 {
             tx.execute_batch(include_str!("api/bot/history.sql"))?;
@@ -212,11 +253,13 @@ impl Db {
             UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
               WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')
               AND flow IN (SELECT id FROM bot_flows WHERE state!='waiting');
+            UPDATE bot_flows SET token=NULL WHERE state='waiting';
             UPDATE bot_flows SET state='interrupted' WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending);
             UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
         crate::pricing::init(&tx, path)?;
         tx.execute_batch(
             "CREATE UNIQUE INDEX IF NOT EXISTS session_child ON events(json_extract(payload,'$.task_id')) WHERE kind='session.child';
+             CREATE INDEX IF NOT EXISTS session_children_by_parent ON events(task_id) WHERE kind='session.child';
              CREATE INDEX IF NOT EXISTS search_messages ON events(id)
                WHERE kind IN ('completed','started','message.steered','session.agent_switched');
              CREATE INDEX IF NOT EXISTS active_topics ON topics(project_id) WHERE archived_at IS NULL;
@@ -224,6 +267,7 @@ impl Db {
              CREATE INDEX IF NOT EXISTS pending_requests ON requests(task_id) WHERE status IN ('pending','answering');
              CREATE INDEX IF NOT EXISTS races_by_topic ON races(topic);"
         )?;
+        crate::queries::cards::history::install_samples(&tx)?;
         if version < 15 {
             crate::queries::cards::history::migrate(&tx)?;
         }
@@ -239,6 +283,14 @@ impl Db {
         if version < 18 {
             tx.execute_batch(include_str!("api/bot/unread.sql"))?;
         }
+        if version < 19 {
+            if !tx.column_exists(None, "events", "frame_base")? {
+                tx.execute_batch(include_str!("sqlite/frames.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=19;")?;
+        }
+        // Avoid scanning all events for each foreign-key check during a purge.
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS frame_dependents ON events(frame_base) WHERE frame_base IS NOT NULL")?;
         for (table, column) in [
             ("projects", "default_reasoning_effort"),
             ("projects", "default_service_tier"),
@@ -252,7 +304,59 @@ impl Db {
                 tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} TEXT"))?;
             }
         }
+        for table in ["task_execution", "orchestration_roots"] {
+            if !tx.column_exists(None, table, "context_window")? {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE {table} ADD COLUMN context_window INTEGER"
+                ))?;
+            }
+        }
+        for (table, column) in [
+            ("radar_evidence", "attempts"),
+            ("radar_evidence", "retry_size"),
+            ("radar_evidence", "pending_followup"),
+            ("project_radars", "analysis_retry_at"),
+        ] {
+            if !tx.column_exists(None, table, column)? {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+                ))?;
+            }
+        }
+        if version < 20 {
+            tx.execute_batch(include_str!("radar/followup.sql"))?;
+        }
+        if version < 21 {
+            if !tx.column_exists(None, "feishu_bindings", "account")? {
+                tx.execute_batch(include_str!("sqlite/feishu.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=21;")?;
+        }
+        if version < 22 {
+            if !tx.column_exists(None, "bot_schedules", "task")? {
+                tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN task TEXT REFERENCES tasks(id) ON DELETE CASCADE;")?;
+            }
+            tx.execute_batch(
+                "CREATE INDEX IF NOT EXISTS schedules_by_task ON bot_schedules(task);
+                CREATE TABLE IF NOT EXISTS schedule_turns (
+                    start INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+                    schedule TEXT NOT NULL, at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS turns_by_schedule ON schedule_turns(schedule,start);
+                PRAGMA user_version=22;",
+            )?;
+        }
+        if version < 23 {
+            tx.execute_batch(include_str!("sqlite/bot_messages.sql"))?;
+        }
+        if version < 24 {
+            if !tx.column_exists(None, "bot_schedules", "rule")? {
+                tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN rule TEXT;")?;
+            }
+            tx.execute_batch("PRAGMA user_version=24;")?;
+        }
         tx.commit()?;
+        frames::reader(&conn)?;
         conn.execute_batch("PRAGMA journal_mode=WAL")?;
         Ok(Self(
             Mutex::new(conn),

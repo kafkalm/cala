@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
@@ -427,7 +428,7 @@ function InstallRow({agent:a,components,api,hostId,install,refresh}:{agent:Insta
  {log!==null&&<div className="am-log"><header>{a.name||names[a.id]||a.id}<button type="button" className="settings-button" onClick={logs}>{uiText('refresh')}</button><button type="button" className="settings-button" onClick={()=>setLog(null)}>{uiText('collapsePanel')}</button></header><pre tabIndex={0}>{log||'…'}</pre></div>}
  </div>;
 }
-type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;error?:string;plan?:string;email?:string};login?:string|null};
+type Account={id:string;preferred?:boolean;connection_id?:string;is_default:boolean;name:string;native:{ready:boolean;stale?:boolean;error?:string;plan?:string;email?:string};login?:string|null};
 function AccountEditor({api,hostId,provider,accounts,id,close,saved}:{
  api:WorkspaceApi;hostId:string;provider:ModelProvider;accounts:Account[];id:string;close:()=>void;saved:()=>void;
 }){
@@ -475,7 +476,7 @@ function AccountEditor({api,hostId,provider,accounts,id,close,saved}:{
    if(checking)return;
    clearTimeout(timer);checking=true;
    try{
-    const r=await api<{native:Account['native'];failed:boolean}>('subscriptionLoginStatus',{hostId,source,id:login!.id});
+    const r=await readStatus(()=>api<{native:Account['native'];failed:boolean}>('subscriptionLoginStatus',{hostId,source,id:login!.id}),()=>active);
     if(!active)return;
     if(r.native.ready){setIdentity(r.native);return}
     if(r.failed)throw Error(uiText('loginFailed'));
@@ -526,13 +527,14 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
   let active=true,timer:ReturnType<typeof setTimeout>;
   async function read(){
    try{
-    const {accounts:rows}=await api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source,refresh:!!(revision||detection||pendingIds.current.size)});
+    const {accounts:rows}=await readStatus(()=>api<{accounts:Account[]}>('subscriptionAccounts',{hostId,source,refresh:!!(revision||detection||pendingIds.current.size)}),()=>active);
     if(!active)return;
     if(rows.some(a=>a.native.ready&&pendingIds.current.has(a.id))){reloadUsage();onChange()}
     if(terminal&&!rows.some(a=>a.id===terminal.id&&!a.native.ready))setTerminal(undefined);
     pendingIds.current=new Set(rows.filter(a=>!a.native.ready&&a.login==='pending').map(a=>a.id));
     setAccounts(rows);onAccounts?.(agent,rows);
     if(pendingIds.current.size)timer=setTimeout(read,2000);
+    else if(rows.some(a=>a.native.error||a.native.stale))timer=setTimeout(read,30000);
    }catch(e){if(active)setError(workspaceError(e))}
   }
   void read();
@@ -608,7 +610,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     <AgentIcon agent={agent} size={22}/><strong>{title}{!provider.terminal_login&&uiText('plan')}</strong>
     {expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
    </button>
-   {onAccounts&&!!accounts.length&&!expanded&&<small className="am-muted">{!signedIn&&!multiple?uiText('cardLogin'):uiText(accounts.length===1?'modelOneAccount':'modelAccountCount',{count:accounts.length})}</small>}
+   {onAccounts&&!!accounts.length&&!expanded&&<small className="am-muted">{!signedIn&&!multiple&&!accounts[0].native.error?uiText('cardLogin'):uiText(accounts.length===1?'modelOneAccount':'modelAccountCount',{count:accounts.length})}</small>}
    {multiple&&!onAccounts&&<label className="am-switch">{uiText('autoSwitch')}
     <Switch.Root className="topic-switch" checked={auto} disabled={pendingChange==='account'}
       aria-busy={pendingChange==='policy'} readOnly={pendingChange==='policy'}
@@ -642,6 +644,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
     {multiple&&<div className="am-order"><button type="button" disabled={locked||index===0} aria-label={uiText('moveUp',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,-1,button))}}><ChevronUp size={16}/></button><button type="button" disabled={locked||index===accounts.length-1} aria-label={uiText('moveDown',{value:a.name})} onClick={event=>{const button=event.currentTarget;void perform(()=>move(index,1,button))}}><ChevronDown size={16}/></button></div>}
      <div className="am-identity"><div className="am-account-name"><strong>{label}</strong>
       {a.native.ready&&<PlanBadge plan={a.native.plan||quota?.plan}/>}
+      {a.native.stale&&<small className="am-muted">{uiText('cached')}</small>}
       {a.preferred&&<small className="am-badge">{uiText('preferred')}</small>}
       </div>{email&&<span className="am-email" title={email}>{email}</span>}
      </div>
@@ -652,7 +655,7 @@ export function SubscriptionAccounts({api,hostId,onChange,markDirty,provider,ena
       </div>:<div className="am-login">
        {!a.native.ready&&(pending||a.login==='failed')&&<span className="am-muted" role="status">{pending&&<LoaderCircle size={14} className="spin"/>}{pending?uiText('awaitingApproval'):uiText('loginFailed')}</span>}
        {terminal?.id===a.id&&<span className="am-muted" role="status">{terminal.hint}</span>}
-       {(!a.native.ready||provider.terminal_login)&&<button type="button" className="settings-button" disabled={locked} onClick={()=>login(a,pending)}>{pending?uiText('cancelSignIn'):a.native.ready?uiText('reconnect'):uiText('signIn')}</button>}
+       {(pending||(!a.native.error&&(!a.native.ready||provider.terminal_login)))&&<button type="button" className="settings-button" disabled={locked} onClick={()=>login(a,pending)}>{pending?uiText('cancelSignIn'):a.native.ready?uiText('reconnect'):uiText('signIn')}</button>}
        {!a.is_default&&<button type="button" className="am-icon" aria-label={uiText('editAlias')+' · '+label} disabled={locked} id={group+'edit-'+a.id} onClick={()=>startEdit(a)}><Pencil size={14}/></button>}
        {!a.is_default&&<button type="button" className="am-icon am-remove" aria-label={uiText('deleteAccount')+' · '+label} disabled={locked} id={group+'remove-'+a.id} onClick={()=>{setError('');setRemoving(a.id)}}><Trash2 size={17}/></button>}
       </div>}

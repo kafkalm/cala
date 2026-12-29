@@ -7,7 +7,9 @@ use grep_searcher::{sinks::UTF8, BinaryDetection, SearcherBuilder};
 use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use std::{
-    path::Path as FsPath,
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    path::{Component, Path as FsPath, PathBuf},
     sync::{LazyLock, Mutex},
     time::Duration,
 };
@@ -24,10 +26,13 @@ pub(super) enum Mode {
 pub(super) struct Input {
     #[serde(default)]
     path: String,
+    hide_ignored: Option<bool>,
     mode: Option<Mode>,
     q: Option<String>,
     cursor: Option<String>,
     cancel: Option<bool>,
+    #[serde(default)]
+    existing_only: bool,
 }
 
 #[derive(Serialize)]
@@ -76,12 +81,15 @@ pub(super) async fn existing(
     TaskPath(task): TaskPath,
     Json(paths): Json<Vec<String>>,
 ) -> ApiResult {
-    let (root, project, guard) = app.task_directory(&task).await?;
+    let Some((root, project, guard)) = app.session_directory(&task, true).await? else {
+        return Ok(Json(json!([])));
+    };
     let files = tokio::task::spawn_blocking(move || {
         let _guard = guard;
+        let mut directories = DirectoryNames::new();
         paths
             .into_iter()
-            .filter(|path| workspace_file(&root, &project, FsPath::new(path)))
+            .filter(|path| workspace_file(&root, &project, FsPath::new(path), &mut directories))
             .collect::<Vec<_>>()
     })
     .await
@@ -117,7 +125,10 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
     }
     let (root, project, guard) = match &scope {
         Scope::Task(task) => {
-            let (root, project, guard) = app.task_directory(task).await?;
+            let (root, project, guard) = app
+                .session_directory(task, input.existing_only)
+                .await?
+                .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "checkout_absent".into()))?;
             (root, Some((task, project)), guard)
         }
         Scope::Project(id) => (app.project_directory(id).await?, None, None),
@@ -127,6 +138,10 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
             .q
             .filter(|q| !q.is_empty())
             .context("Missing search text")?;
+        let scope_dir = tokio::fs::canonicalize(root.join(&input.path))
+            .await
+            .map_err(anyhow::Error::from)?;
+        ensure_scope_dir(&root, &scope_dir)?;
         let matcher = RegexMatcherBuilder::new()
             .fixed_strings(true)
             .case_insensitive(true)
@@ -138,7 +153,7 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
         let (tx, receiver) = mpsc::channel(LIMIT + 1);
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
-            search(&root, mode, &query, matcher, tx);
+            search(&root, &scope_dir, mode, &query, matcher, tx);
         });
         let cursor = uuid::Uuid::new_v4().to_string();
         static REAPER: std::sync::Once = std::sync::Once::new();
@@ -183,7 +198,7 @@ async fn browse(app: &App, scope: Scope, input: Input) -> ApiResult {
     };
     let entries = tokio::task::spawn_blocking(move || {
         let _guard = guard;
-        list(&root, &input.path)
+        list(&root, &input.path, input.hide_ignored.unwrap_or(false))
     })
     .await
     .map_err(anyhow::Error::from)??;
@@ -217,16 +232,38 @@ async fn batch(cursor: String, mut pending: Pending) -> Value {
     json!({"entries":entries,"cursor":cursor})
 }
 
-fn list(root: &FsPath, path: &str) -> anyhow::Result<Vec<Entry>> {
+fn ensure_scope_dir(root: &FsPath, dir: &FsPath) -> anyhow::Result<()> {
+    ensure!(
+        dir.starts_with(root)
+            && !dir
+                .strip_prefix(root)?
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(".git")),
+        "Directory outside Task workspace"
+    );
+    Ok(())
+}
+
+fn list(root: &FsPath, path: &str, hide_ignored: bool) -> anyhow::Result<Vec<Entry>> {
     let dir = root.join(path).canonicalize()?;
-    ensure!(dir.starts_with(root), "Directory outside Task workspace");
+    ensure_scope_dir(root, &dir)?;
     let mut entries = Vec::new();
-    for item in std::fs::read_dir(dir)? {
+    for item in WalkBuilder::new(&dir)
+        .standard_filters(hide_ignored)
+        .hidden(false)
+        .ignore(false)
+        .require_git(false)
+        .max_depth(Some(1))
+        .build()
+        .skip(1)
+    {
         let item = item?;
-        let kind = item.file_type()?;
+        let Some(kind) = item.file_type() else {
+            continue;
+        };
         let browsable = kind.is_dir()
             || kind.is_file()
-            || (kind.is_symlink() && linked_file(root, &item.path()));
+            || (kind.is_symlink() && linked_file(root, item.path()));
         if !browsable || item.file_name() == ".git" {
             continue;
         }
@@ -244,12 +281,40 @@ fn list(root: &FsPath, path: &str) -> anyhow::Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn workspace_file(root: &FsPath, project: &FsPath, path: &FsPath) -> bool {
+type DirectoryNames = HashMap<PathBuf, HashSet<OsString>>;
+
+fn workspace_file(
+    root: &FsPath,
+    project: &FsPath,
+    path: &FsPath,
+    directories: &mut DirectoryNames,
+) -> bool {
     let relative = path
         .strip_prefix(root)
         .or_else(|_| path.strip_prefix(project))
         .unwrap_or(path);
-    relative.is_relative() && linked_file(root, &root.join(relative))
+    if !relative.is_relative() || !linked_file(root, &root.join(relative)) {
+        return false;
+    }
+    // Case-insensitive volumes accept misspellings. Check the actual entries
+    // once per directory per batch, preserving symlink names.
+    let mut dir = root.to_path_buf();
+    for part in relative.components() {
+        if let Component::Normal(name) = part {
+            let names = directories.entry(dir.clone()).or_insert_with(|| {
+                std::fs::read_dir(&dir)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|entry| entry.ok().map(|e| e.file_name()))
+                    .collect()
+            });
+            if !names.contains(name) {
+                return false;
+            }
+        }
+        dir.push(part);
+    }
+    true
 }
 
 fn linked_file(root: &FsPath, path: &FsPath) -> bool {
@@ -257,14 +322,21 @@ fn linked_file(root: &FsPath, path: &FsPath) -> bool {
         .is_ok_and(|p| p.starts_with(root) && p.is_file())
 }
 
-fn search(root: &FsPath, mode: Mode, query: &str, matcher: RegexMatcher, tx: mpsc::Sender<Entry>) {
+fn search(
+    root: &FsPath,
+    scope_dir: &FsPath,
+    mode: Mode,
+    query: &str,
+    matcher: RegexMatcher,
+    tx: mpsc::Sender<Entry>,
+) {
     let parts: Vec<_> = query
         .split('/')
         .filter(|s| !s.is_empty())
         .map(str::to_lowercase)
         .collect();
     let count = std::sync::atomic::AtomicUsize::new(0);
-    WalkBuilder::new(root)
+    WalkBuilder::new(scope_dir)
         .hidden(false)
         .require_git(false)
         .filter_entry(|e| e.file_name() != ".git")
@@ -369,21 +441,54 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("notes.md"), "").unwrap();
         std::fs::write(base.join("outside.md"), "").unwrap();
+        std::fs::create_dir(root.join("Docs")).unwrap();
+        std::fs::write(root.join("Docs/AGENTS.md"), "").unwrap();
+        let mut directories = DirectoryNames::new();
         for path in [
+            "Docs/AGENTS.md".into(),
             "notes.md".into(),
             root.join("notes.md"),
             project.join("notes.md"),
         ] {
-            assert!(workspace_file(&root, &project, &path));
+            assert!(workspace_file(&root, &project, &path, &mut directories));
         }
         for path in [
+            "Docs/agents.md".into(),
+            root.join("docs/AGENTS.md"),
+            project.join("Docs/Agents.md"),
             "missing.md".into(),
             root.clone(),
             base.join("outside.md"),
             "../outside.md".into(),
         ] {
-            assert!(!workspace_file(&root, &project, &path));
+            assert!(!workspace_file(&root, &project, &path, &mut directories));
         }
+    }
+
+    #[test]
+    fn explorer_filters_ignored_files_and_keeps_scoped_results_relative() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let dir = root.join("docs");
+        std::fs::create_dir(&dir)?;
+        std::fs::write(root.join(".gitignore"), "skip.md")?;
+        for file in ["notes.md", "docs/notes.md", "docs/skip.md"] {
+            std::fs::write(root.join(file), "check")?;
+        }
+        assert_eq!(list(&root, "docs", false)?.len(), 2);
+        assert_eq!(list(&root, "docs", true)?.len(), 1);
+        let (tx, mut rx) = mpsc::channel(8);
+        search(
+            &root,
+            &dir,
+            Mode::Content,
+            "check",
+            RegexMatcher::new("check")?,
+            tx,
+        );
+        assert_eq!(rx.blocking_recv().unwrap().path, "docs/notes.md");
+        assert!(rx.blocking_recv().is_none());
+        Ok(())
     }
 
     #[test]
@@ -392,7 +497,7 @@ mod tests {
         std::fs::write(dir.path().join("many.txt"), "match\n".repeat(400)).unwrap();
         let (tx, mut rx) = mpsc::channel(LIMIT + 1);
         let matcher = RegexMatcher::new("match").unwrap();
-        search(dir.path(), Mode::Content, "match", matcher, tx);
+        search(dir.path(), dir.path(), Mode::Content, "match", matcher, tx);
         assert!(rx.is_closed());
         assert_eq!(rx.len(), LIMIT + 1);
         assert_eq!(rx.try_recv().unwrap().hit.unwrap().line, 1);
@@ -413,7 +518,7 @@ mod tests {
             .build(query)
             .unwrap();
         let (tx, mut rx) = mpsc::channel(8);
-        search(root, Mode::Content, query, matcher, tx);
+        search(root, root, Mode::Content, query, matcher, tx);
         let entry = rx.blocking_recv().unwrap();
         assert_eq!(entry.path, "source.rs");
         let hit = entry.hit.unwrap();

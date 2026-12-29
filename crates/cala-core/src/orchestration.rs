@@ -65,6 +65,9 @@ pub(crate) async fn run(app: Arc<App>) {
             .ok()
             .flatten();
         let mut retry = false;
+        if let Err(error) = crate::api::races::acceptance::schedule(&app) {
+            eprintln!("Race checks: {error}");
+        }
         match app.db.pending_dispatches() {
             Ok(pending) => {
                 for (task, prompt) in pending {

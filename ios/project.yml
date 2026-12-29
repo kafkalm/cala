@@ -18,10 +18,17 @@ targets:
         MARKETING_VERSION: '0.1.0'
         CURRENT_PROJECT_VERSION: '1'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: ../crates/cala-mesh/include/cala_mesh.h
+        LIBRARY_SEARCH_PATHS: '$(inherited) "$(DERIVED_FILE_DIR)"'
+        OTHER_LDFLAGS: '$(inherited) -lcala_mesh'
     preBuildScripts:
+      - name: Build Cala Mesh
+        script: 'bash "$SRCROOT/Scripts/build-mesh.sh"'
+        outputFiles: ['$(DERIVED_FILE_DIR)/libcala_mesh.a']
+        basedOnDependencyAnalysis: false
       - name: Bundle Cala iOS interface
         script: 'cd "$SRCROOT/../desktop" && node build.mjs ios'
-        outputFiles: ['$(SRCROOT)/Resources/index.html']
+        outputFiles: ['$(SRCROOT)/Resources/index.html', '$(SRCROOT)/Resources/pairing.js']
         basedOnDependencyAnalysis: false
   CalaTests:
     type: bundle.unit-test

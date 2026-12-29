@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
 # Local copies of locked crates. Never modify Cargo's shared registry.
 set -euo pipefail
-# As Cargo's workspace wrapper on macOS, restore the toolchain search path
-# after the system shell (SIP clears DYLD_* on /usr/bin/env). rust-objcopy
-# needs libLLVM from the top-level lib directory while stripping symbols.
-if [[ ${RUSTC_WORKSPACE_WRAPPER:-} == "$0" ]]; then
-  export DYLD_FALLBACK_LIBRARY_PATH="$CALA_RUST_LIB"
-  exec "$@"
-fi
 cd "$(dirname "$0")/../.."
 manifest=crates/cala-desktop/Cargo.toml
 lock=crates/cala-desktop/Cargo.lock
@@ -52,11 +45,6 @@ if [[ $(uname -s) == Linux ]]; then
     exit
   fi
   paths="$paths,\"$source_dir\""
-fi
-# Keep Cargo's per-worktree cache key for the workspace packages only.
-if [[ $(uname -s) == Darwin && -z ${RUSTC_WORKSPACE_WRAPPER+x} ]]; then
-  export CALA_RUST_LIB="$(rustc --print sysroot)/lib"
-  export RUSTC_WORKSPACE_WRAPPER="$PWD/scripts/desktop/gpui-cargo.sh"
 fi
 # External Cargo subcommands (notably clippy) invoke Cargo again. A
 # top-level --config would be consumed by the first process.

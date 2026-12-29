@@ -2,8 +2,9 @@ import {absolute} from './fileLinks';
 import { matches } from '../shortcuts';
 import type {WorkspaceApi} from '../../api/workspace';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
-import {ArrowDown,ArrowUp,Code,Eye,GitCompare,LoaderCircle,Pencil} from 'lucide-react';
+import {ArrowDown,ArrowUp,Code,Eye,GitCompare,LoaderCircle} from 'lucide-react';
 import {AutoSave,type SaveStatus} from '../../ui/autoSave';
+import {TooltipButton} from '../../ui/TooltipButton';
 import {useFileFind} from './FileFind';
 import {structuredPatch} from 'diff';
 import {uiText} from '../../i18n';
@@ -14,7 +15,7 @@ import {FileAnnotations} from './FileAnnotations';
 import {SourcePreview} from './SourcePreview';
 import type {SessionArtifact} from './transcript';
 
-type Mode='preview'|'source'|'edit'|'diff';
+type Mode='preview'|'source'|'diff';
 // Keep in-flight edits and conflicts across session switches.
 const drafts=new Map<string,AutoSave<string>>();
 export function forgetDraft(key:string){drafts.delete(key)}
@@ -49,16 +50,16 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
   }),[draftKey,version,text]);
   const {value:body,status,error}=useSyncExternalStore(buffer.subscribe,buffer.snapshot);
   const [success,setSuccess]=useState(false);
-  const [mode,setMode]=useState<Mode>(()=>hasDraft(draftKey)&&writable?'edit':markdown&&!location?'preview':'source');
+  const [mode,setMode]=useState<Mode>(()=>markdown&&!location?'preview':'source');
   const [diffError,setDiffError]=useState('');
   const [head,setHead]=useState<string>();
   const [loading,setLoading]=useState(false);
   const [revision,setRevision]=useState(0);
   const diff=useRef<HTMLDivElement>(null);
   const current=useMemo(()=>({...artifact,text:body}),[artifact,body]);
-  const source=mode==='edit'||mode==='source';
+  const source=mode==='source';
   const [visited,setVisited]=useState(source);
-  useLayoutEffect(()=>{if(location)setMode(m=>m==='edit'?m:'source')},[location]);
+  useLayoutEffect(()=>{if(location)setMode('source')},[location]);
   useLayoutEffect(()=>{if(source)setVisited(true)},[source]);
   useLayoutEffect(()=>{
     if(status==='saved'){setSuccess(true);saved(current)}
@@ -71,11 +72,11 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
     return ()=>clearTimeout(timer);
   },[success]);
   useEffect(()=>{
-    if(!active||!writable||mode!=='edit')return;
+    if(!active||!writable||!source)return;
     const flush=()=>{void buffer.flush()};
     window.addEventListener('blur',flush);
     return ()=>{window.removeEventListener('blur',flush);flush()};
-  },[active,writable,mode,buffer]);
+  },[active,writable,source,buffer]);
   useEffect(()=>{
     if(!active||!writable)return;
     const shortcut=(e:KeyboardEvent)=>{
@@ -119,9 +120,9 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
       for(const section of list)section.dataset.current=String(section===next);
     }
   }
-  function toggle(id:Mode,label:string,Icon:typeof Eye){
-    return <button type="button" aria-label={label} title={label} aria-pressed={mode===id}
-      onClick={()=>{setMode(id);if(id==='diff'){setLoading(true);setRevision(v=>v+1)}}}><Icon size={15}/></button>;
+  function toggle(id:Mode,label:string,Icon:typeof Eye,hint=label){
+    return <TooltipButton side="top" label={hint} delay={200} aria-label={label} aria-pressed={mode===id}
+      onClick={()=>{setMode(id);if(id==='diff'){setLoading(true);setRevision(v=>v+1)}}}><Icon size={15}/></TooltipButton>;
   }
   const previewFile=mode==='preview'?current:artifact;
   const preview=useMemo(()=>markdown?<ArtifactView artifact={previewFile} {...contentProps}/>:null,
@@ -132,16 +133,15 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
     {actions}
     {mode==='diff'&&hunks.length>0&&<div className="file-diff-controls">
       {hunks.length>1&&<>
-        <button title={uiText('previousChange')} aria-label={uiText('previousChange')} onClick={()=>move(-1)}><ArrowUp size={15}/></button>
-        <button title={uiText('nextChange')} aria-label={uiText('nextChange')} onClick={()=>move(1)}><ArrowDown size={15}/></button>
+        <TooltipButton side="top" delay={200} label={uiText('previousChange')} onClick={()=>move(-1)}><ArrowUp size={15}/></TooltipButton>
+        <TooltipButton side="top" delay={200} label={uiText('nextChange')} onClick={()=>move(1)}><ArrowDown size={15}/></TooltipButton>
       </>}
       <span className="diff-add-count">+{plus}</span><span className="diff-remove-count">−{minus}</span>
     </div>}
     <div className="file-modes">
       {markdown&&toggle('preview',uiText('preview'),Eye)}
       {toggle('source',uiText('sourceCode'),Code)}
-      {writable&&toggle('edit',uiText('edit'),Pencil)}
-      {workspaceFile&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare)}
+      {workspaceFile&&git!==false&&toggle('diff',uiText('uncommittedChanges'),GitCompare,uiText('fileDiffHint'))}
     </div>
     {find.trigger}
     {status==='error'&&<span role="alert" className="file-action-error">
@@ -155,7 +155,7 @@ export function TextDocument({address,version,git,artifact,active,onAnnotate,api
     {review=><>
     {markdown&&<div className="tool-document-scroll" tabIndex={0} hidden={mode!=='preview'}>{preview}</div>}
     {(source||visited)&&<div className="file-code" hidden={!source}>
-      <SourcePreview review={review} key={version} artifact={current} active={active&&source} edit={mode==='edit'&&writable} onChange={value=>buffer.change(value)} find={find.source}/>
+      <SourcePreview review={review} key={version} artifact={current} active={active&&source} edit={writable} onChange={value=>buffer.change(value)} find={find.source}/>
     </div>}
     {mode==='diff'&&<div ref={diff} className="file-diff" tabIndex={0}>
       {loading?<LoaderCircle className="status-spin" size={18}/>:diffError?<p role="alert">{diffError}</p>:!patch?<p>{uiText('diffTooLarge')}</p>:

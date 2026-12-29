@@ -1,3 +1,4 @@
+import { readStatus } from '../../api/readStatus';
 import React,{useCallback,useEffect,useState} from 'react';
 import {ChevronDown,LoaderCircle,Plus,RefreshCw} from 'lucide-react';
 import {Collapsible} from '@base-ui/react/collapsible';
@@ -9,9 +10,10 @@ import {AccountLabel,ConnectionIcon} from './ConnectionIcon';
 import {ConnectDialog} from './ConnectDialog';
 import {ConnectorInstall,type Service,type Provider,providerName,useConnectorInstallations} from './ConnectorInstall';
 import {useDevicePicker} from './DevicePicker';
+import {FeishuConnections,type FeishuConnection} from './FeishuConnections';
 import type {WorkspaceApi} from '../../api/workspace';
 
-type Connection={brand?:'feishu'|'lark';id:string;name:string;avatar_url?:string;profile_pending?:boolean;status?:{running?:boolean;ready?:boolean;enabled?:boolean};phase?:string;enabled?:boolean};
+type Connection=FeishuConnection & {status?:{running?:boolean;ready?:boolean;enabled?:boolean}};
 type Catalog=Record<Service,Connection[]>;
 type Props={readOnly?:boolean;api:WorkspaceApi};
 const feishuBrands=['feishu','lark'] as const;
@@ -71,7 +73,7 @@ function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;pic
     setLoading(true);setError('');
     async function read(attempt=0){
       try{
-        const result=await api<Catalog>('connectionCatalog',{profiles:true});
+        const result=await readStatus(()=>api<Catalog>('connectionCatalog',{profiles:true}),()=>active);
         if(!active)return;
         setCatalog(result);
         if(attempt<5&&result.feishu.some(row=>row.profile_pending))
@@ -148,14 +150,20 @@ function DeviceConnections({api,hostId,picker,readOnly}:Props&{hostId:string;pic
         </ConnectorInstall>
         {readOnly&&catalog&&!rows.length&&extensions?.[service].ready&&
           <div className="settings-row"><span className="settings-status">{uiText('notConnectedLabel')}</span></div>}
-        {rows.length>0&&<Collapsible.Panel className="connector-accounts">
-          {feishu?feishuBrands.map(brand=>{
-            const accounts=rows.filter(row=>(row.brand??'feishu')===brand);
-            return accounts.length>0&&<section key={brand} className="connector-group">
-              <h3>{providerName(brand)}</h3>
-              {accounts.map(renderAccount)}
-            </section>;
-          }):rows.map(renderAccount)}
+        {(rows.length>0||(feishu&&usable&&!!catalog&&extensions?.feishu.ready))&&<Collapsible.Panel className="connector-accounts">
+          {feishu?<FeishuConnections
+            api={api}
+            rows={rows}
+            readOnly={readOnly}
+            usable={!!usable}
+            disabled={disabled}
+            busy={busy}
+            rowError={rowError}
+            onToggle={row=>void perform('feishu',row.id,'stopFeishu')}
+            onConnect={row=>setDialog({initial:row.brand??'feishu',account:row.id})}
+            onAdd={initial=>setDialog({initial})}
+            onChanged={refresh}
+          />:rows.map(renderAccount)}
         </Collapsible.Panel>}
       </Collapsible.Root>;
     })}

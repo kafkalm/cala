@@ -15,18 +15,89 @@ mod usage;
 pub use cleanup::run_cleanup;
 pub(crate) use clone::clone_project;
 pub(crate) use integration::branch_base;
-pub(crate) use usage::usage;
+pub(crate) use usage::DiskCache;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.
 #[derive(Default)]
 pub struct Worktrees {
     integration: integration::Cache,
-    cleanup_requested: tokio::sync::Notify,
+    cleanup_requested: Arc<tokio::sync::Notify>,
+    agents: Mutex<HashMap<PathBuf, Vec<Weak<AgentUse>>>>,
+    pub(crate) last_cleanup: Mutex<Vec<serde_json::Value>>,
     pending_cleanup: tokio::sync::watch::Sender<usize>,
     gates: Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>,
     terminals: Mutex<HashMap<PathBuf, Weak<()>>>,
 }
+// The directory stays pinned until its actual owner drops it. Cleanup can
+// request retirement but never takes ownership of the process.
+struct AgentUse {
+    check: tokio::sync::Notify,
+    requested: std::sync::atomic::AtomicBool,
+    cleanup: Arc<tokio::sync::Notify>,
+}
+impl Drop for AgentUse {
+    fn drop(&mut self) {
+        if *self.requested.get_mut() {
+            self.cleanup.notify_one();
+        }
+    }
+}
+
+// Normalize the parent even when a retired checkout is absent. Do not
+// follow a replacement symlink at the root of the checkout itself.
+fn tree_key(tree: &Path) -> PathBuf {
+    match (
+        tree.parent().and_then(|p| p.canonicalize().ok()),
+        tree.file_name(),
+    ) {
+        (Some(parent), Some(name)) => parent.join(name),
+        _ => tree.to_owned(),
+    }
+}
+
 impl Worktrees {
+    fn pin_agent(&self, tree: &Path) -> Arc<AgentUse> {
+        let pin = Arc::new(AgentUse {
+            check: Default::default(),
+            requested: Default::default(),
+            cleanup: self.cleanup_requested.clone(),
+        });
+        let key = tree_key(tree);
+        let mut agents = self.agents.lock().unwrap();
+        agents.retain(|_, pins| {
+            pins.retain(|p| p.strong_count() > 0);
+            !pins.is_empty()
+        });
+        agents.entry(key).or_default().push(Arc::downgrade(&pin));
+        pin
+    }
+    fn occupants(&self, tree: &Path) -> Vec<Arc<AgentUse>> {
+        let key = tree_key(tree);
+        self.agents
+            .lock()
+            .unwrap()
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter_map(Weak::upgrade)
+            .collect()
+    }
+
+    pub(crate) async fn existing_dir(
+        &self,
+        project: &str,
+        tree: &Path,
+    ) -> Result<Option<(PathBuf, tokio::sync::OwnedMutexGuard<u64>)>> {
+        // Parallel inline images and the explorer share a checkout. A busy
+        // reader does not imply the files are missing. Recheck after a sweep.
+        let guard = self.gate(tree).lock_owned().await;
+        if !tree.try_exists()? {
+            return Ok(None);
+        }
+        let cwd = checkout_dir(Path::new(project), tree).await?;
+        Ok(Some((cwd.into(), guard)))
+    }
+
     pub(crate) fn request_cleanup(&self) {
         self.pending_cleanup.send_modify(|n| *n += 1);
         self.cleanup_requested.notify_one();
@@ -38,21 +109,23 @@ impl Worktrees {
 
     // Called under the checkout gate. A terminal must not block Agent turns or file reads.
     pub fn pin_terminal(&self, tree: &Path) -> Arc<()> {
+        let key = tree_key(tree);
         let mut pins = self.terminals.lock().unwrap();
         pins.retain(|_, pin| pin.strong_count() > 0);
-        let pin = pins.entry(tree.to_owned()).or_default();
+        let pin = pins.entry(key).or_default();
         let handle = pin.upgrade().unwrap_or_default();
         *pin = Arc::downgrade(&handle);
         handle
     }
     pub(crate) fn gate(&self, tree: &Path) -> Arc<AsyncMutex<u64>> {
+        let key = tree_key(tree);
         let mut gates = self.gates.lock().unwrap();
-        if let Some(gate) = gates.get(tree).and_then(Weak::upgrade) {
+        if let Some(gate) = gates.get(&key).and_then(Weak::upgrade) {
             return gate;
         }
         gates.retain(|_, gate| gate.strong_count() > 0);
         let gate = Arc::new(AsyncMutex::new(0));
-        gates.insert(tree.into(), Arc::downgrade(&gate));
+        gates.insert(key, Arc::downgrade(&gate));
         gate
     }
     pub async fn init_managed_project(&self, project: &Path) -> Result<()> {
@@ -132,6 +205,7 @@ impl Worktrees {
         let (cwd, _) = prepare(Path::new(project), tree, false, None).await?;
         Ok((cwd.into(), guard))
     }
+    #[cfg(test)]
     pub async fn prepare(
         &self,
         project: &str,
@@ -139,16 +213,43 @@ impl Worktrees {
         fetch: bool,
         base: Option<&str>,
     ) -> Result<(String, Checkout)> {
-        self.ensure_project(Path::new(project)).await?;
+        self.prepare_agent(project, tree, fetch, base, false).await
+    }
+
+    pub async fn prepare_agent(
+        &self,
+        project: &str,
+        tree: &Path,
+        fetch: bool,
+        base: Option<&str>,
+        resume: bool,
+    ) -> Result<(String, Checkout)> {
+        if !resume {
+            self.ensure_project(Path::new(project)).await?;
+        }
         let gate = self.gate(tree);
         let generation = gate.lock().await;
+        if resume && !tree.try_exists()? {
+            git(
+                Path::new(project),
+                &[
+                    "rev-parse",
+                    "--verify",
+                    &format!("refs/heads/{}", branch(tree)?),
+                ],
+            )
+            .await
+            .context("Retained worktree branch is missing")?;
+        }
         let (cwd, initial_head) = prepare(Path::new(project), tree, fetch, base).await?;
+        let pin = self.pin_agent(tree);
         let opened = *generation;
         drop(generation);
         Ok((
             cwd,
             Checkout {
                 initial_head,
+                pin,
                 gate,
                 opened,
                 project: project.into(),
@@ -158,6 +259,7 @@ impl Worktrees {
     }
 }
 pub struct Checkout {
+    pin: Arc<AgentUse>,
     pub initial_head: Option<String>,
     gate: Arc<AsyncMutex<u64>>,
     opened: u64,
@@ -165,6 +267,10 @@ pub struct Checkout {
     tree: PathBuf,
 }
 impl Checkout {
+    pub async fn retirement_requested(&self) {
+        self.pin.check.notified().await
+    }
+
     pub async fn retired(&self) -> Result<bool> {
         let generation = self.gate.lock().await;
         if *generation != self.opened {

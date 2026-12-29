@@ -6,6 +6,7 @@ import { uiText } from '../../i18n';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
 import { ExtensionViews } from '../../shared/projects/CardExtensionSettings';
 import { ExtensionCatalog } from './ExtensionCatalog';
+import { PairingWave } from './pairing/PairingWave';
 import { DeviceTools } from './DeviceTools';
 
 const extensionViews = { Layout: ExtensionCatalog };
@@ -53,7 +54,13 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} voiceModels={VoiceModels} shortcuts={<ShortcutSettings />} deviceTools={DeviceTools} />
+        <SettingsContent
+          {...props}
+          voiceModels={VoiceModels}
+          shortcuts={<ShortcutSettings />}
+          deviceTools={DeviceTools}
+          pairingMark={PairingWave}
+        />
       </ExtensionViews>
     </section>
   );

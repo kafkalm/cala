@@ -1,4 +1,6 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {ArrowDown,LoaderCircle,RotateCw} from 'lucide-react';
+import {TooltipButton} from '../../ui/TooltipButton';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {uiText} from '../../i18n';
 import {answerPreview} from './messageBlocks';
@@ -100,3 +102,47 @@ export const TurnNavigator = React.memo(function TurnNavigator({entries,scroller
     </Tooltip.Root>}
   </nav>;
 });
+
+
+export function LatestButton({entries,scroller,working,hasLater,jump}:Pick<Props,'entries'|'scroller'>&{
+  working:boolean;hasLater:boolean;jump:()=>Promise<void>;
+}){
+  const [away,setAway]=useState(false);
+  const [state,setState]=useState<'idle'|'loading'|'retry'>('idle');
+  const lastSeen=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    const node=scroller.current;
+    if(!node)return;
+    const update=()=>{
+      if(node.clientHeight)setAway(node.scrollHeight-node.scrollTop-node.clientHeight>48);
+    };
+    const observer=new ResizeObserver(update);
+    observer.observe(node);
+    observer.observe(node.firstElementChild!);
+    node.addEventListener('scroll',update);
+    return ()=>{observer.disconnect();node.removeEventListener('scroll',update)};
+  },[scroller]);
+  // Count messages, not tool events, streamed chunks or older pages.
+  const messages=useMemo(()=>entries.filter(row=>row.kind==='assistant'||row.kind==='user'),[entries]);
+  useLayoutEffect(()=>{
+    if(!away||hasLater)lastSeen.current=messages.at(-1)?.id;
+  },[away,hasLater,messages]);
+  const index=away&&!hasLater?messages.findLastIndex(row=>row.id===lastSeen.current):-1;
+  const count=index<0?0:messages.length-index-1;
+  const shown=away||hasLater;
+  const label=state==='retry'?uiText('retry'):state==='loading'?uiText('loading'):
+    uiText('botLatest')+(count?' · '+uiText('botUnread',{count}):'');
+  return <TooltipButton className="session-latest" side="top" delay={250} label={label}
+    data-shown={shown} inert={!shown} aria-busy={state==='loading'}
+    onMouseDown={event=>event.preventDefault()}
+    onClick={async()=>{
+      if(state==='loading')return;
+      if(hasLater)setState('loading');
+      try{await jump();setState('idle')}catch{setState('retry')}
+    }}>
+    {working&&<span className="latest-pulse"/>}
+    {state==='loading'?<LoaderCircle size={16} className="spin"/>:
+      state==='retry'?<RotateCw size={16}/>:<ArrowDown size={17}/>}
+    {count>0&&<span>{count}</span>}
+  </TooltipButton>;
+}

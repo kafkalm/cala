@@ -73,7 +73,8 @@ impl Fork {
     pub fn save(&self, c: &Connection, task: &str, base: &str) -> Result<()> {
         let parent = &self.source.id;
         let changed: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND id>?
+            "SELECT EXISTS(SELECT 1 FROM session_trash WHERE task_id=?1)
+             OR EXISTS(SELECT 1 FROM events WHERE task_id=?1 AND id>?2
              AND kind IN ('started','session.agent_switched','session.cleared','completed','message.steered'))",
             params![parent, self.cutoff],
             |r| r.get(0),
@@ -101,6 +102,18 @@ impl Fork {
 }
 
 impl Repository<'_> {
+    pub fn external_fork(&self, id: &str, account: &str) -> Result<Option<(String, String)>> {
+        let row:Option<(String,String,String)>=self.0.lock().unwrap().query_row(
+           "SELECT payload->>'$.thread',payload->>'$.turn',payload->>'$.account' FROM events
+            WHERE task_id=?1 AND kind='session.fork_source' AND NOT EXISTS(
+             SELECT 1 FROM events WHERE task_id=?1 AND kind IN ('session.ready','session.cleared','session.agent_switched'))",
+            [id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+        let Some((thread, turn, owner)) = row else {
+            return Ok(None);
+        };
+        ensure!(owner == account, "The source account changed");
+        Ok(Some((thread, turn)))
+    }
     pub fn codex_fork(&self, id: &str, account: &str) -> Result<Option<(String, String)>> {
         Ok(self
             .0

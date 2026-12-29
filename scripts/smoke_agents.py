@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
     peer=str(ROOT/'scripts/fixtures/other_agent.py')
     agy = Path(tmp)/"agy"
     agy.symlink_to(peer)
-    from fixtures.acp_clients import CLIENTS
+    from fixtures.acp_clients import CLIENTS, AUTO, DELEGATED
     for agent in ('pi','dsh',*CLIENTS):
         binary=Path(tmp)/agent
         binary.symlink_to(peer)
@@ -336,6 +336,10 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         # the printed recovery command from a terminal without session context.
         check = ['task','result','approval','--commander',managed['id']]
         terminal = dict(env,CALA_URL=base)
+        # A parent Cala session's pipe takes precedence over the test Core URL.
+        for key in ('CALA_CLI_DIR','CALA_ROLE','CALA_SESSION_ID','CALA_TASK_ID',
+                    'CALA_TOPIC_ID','CALA_PROJECT_ID','CALA_SPACE_ID','CALA_FLOW_ID'):
+            terminal.pop(key,None)
         timed_out = subprocess.run([ROOT/'target/debug/cala','--json',*check,'--wait','--timeout','1'],
                                    env=terminal,capture_output=True,text=True,timeout=5)
         assert timed_out.returncode == 1 and not timed_out.stdout, timed_out
@@ -452,7 +456,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         def acp_cli(*args):
             result = subprocess.check_output(
                 [ROOT/'target/debug/cala', '--json', 'agent', *args],
-                env=dict(env,CALA_URL=base), text=True)
+                env=terminal, text=True)
             return json.loads(result)
         registered = acp_cli('register','Custom Test',env['CALA_MIMO_BIN'],'acp')['id']
         assert registered=='acp-local-custom-test'
@@ -517,6 +521,17 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 assert session['output_rate']['output_tokens']==21 and session['output_rate']['basis']=='observed_active_turn', agent
                 assert session['output_tokens_per_second']>0
             assert session['context_usage']=={'used_tokens':230,'limit_tokens':8192,'remaining_percent':0 if agent=='codex' else 97}, agent
+            path='/v1/tasks/'+context_task
+            commands=request(path+'/skills').get('commands',[])
+            if agent=='agy':
+                assert commands[-1]=={'name':'plan','description':'Plan first','hint':'<task>'}
+                request(path+'/reply',{'prompt':'/plan check cache'})
+                wait(context_task)
+                assert request(path+'/skills')['commands']==[]
+            elif agent=='claude':
+                assert [c['name'] for c in commands]==['review','plugin:check']
+            else:
+                assert not commands
 
         request('/v1/tasks',{'topic_id':topic_id,'title':'bad','prompt':'bad','agent':'unknown'},status=400)
         # Replace a live Codex at approval, then switch back after a Core restart.
@@ -566,10 +581,14 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         print('PASS: Claude and Pi recover the original 360 KB tool output from a shortened Codex handoff')
         for agent in request('/v1/agents')['agents']:
             modes=agent['capabilities']['permission_modes']
-            if agent['id']=='agy':assert modes==['ask_for_approval','approve_for_me','full_access']
+            check_mode=agent['id'] in CLIENTS or agent['id']=='agy'
+            if check_mode:
+                expected=['ask_for_approval','full_access']
+                if agent['id'] in AUTO or agent['id']=='agy':expected.insert(1,'approve_for_me')
+                assert modes==expected,(agent['id'],modes)
             assert agent['defaults']['permission_mode']==('approve_for_me' if 'approve_for_me' in modes else modes[0])
             for mode in ('ask_for_approval','approve_for_me','full_access'):
-                payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if agent['id']=='agy' else 'hello',agent=agent['id'],permission_mode=mode)
+                payload=dict(topic_id=topic_id,title='permission fixture',prompt='fixture-mode-'+mode if check_mode else 'hello',agent=agent['id'],permission_mode=mode)
                 if mode not in modes:
                     request('/v1/tasks',payload,status=400)
                     continue
@@ -577,7 +596,16 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                 request('/v1/tasks/'+task['id']+'/run',{})
                 assert wait(task['id'])['session']['effective_config']['permission_mode']==mode
                 if agent['id'] in CLIENTS:
-                    request('/v1/tasks/'+task['id']+'/reply',{'prompt':'continue'})
+                    path='/v1/tasks/'+task['id']
+                    if agent['id'] in DELEGATED:
+                        request(path+'/reply',{'prompt':'approve'})
+                        if mode=='ask_for_approval':
+                            wait(task['id'],'waiting_for_approval')
+                            answer(task['id'],pending(task['id'])[0]['id'],{'kind':'approval','action_id':'option:allow'})
+                    else:
+                        next_mode='ask_for_approval' if mode=='full_access' else 'full_access'
+                        request(path+'/session/config',dict(agent=agent['id'],permission_mode=next_mode),method='PUT')
+                        request(path+'/reply',{'prompt':'fixture-mode-'+next_mode})
                     wait(task['id'])
         print('PASS: ACP client arguments, permission modes, MCP instructions and second turns')
         launch='/v1/agents/agy/launch'
@@ -651,10 +679,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             holding=create(provider,'hold')
             turn=active(holding)
             request('/v1/tasks/'+holding+'/steer',{'prompt':'new','expected_turn_id':turn},status=409)
+            time.sleep(2.4)  # Still interruptible past the legacy run limit.
             assert request('/v1/tasks/'+holding)['status']=='running'
             request('/v1/tasks/'+holding+'/interrupt',{})
             wait(holding,'interrupted')
-            for failure in ['failed','crash','slow']:
+            for failure in ['failed','crash']:
                 failing=create(provider,failure)
                 wait(failing,'failed')
             approval=create(provider,'approve')
@@ -783,11 +812,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             return request('/v1/tasks/'+worker+'/session/restore',{})
         assert not restore(approval) and not restore(protected) and not restore(tid)
         assert pending(approval)[0]['id']==approval_id
-        assert restore(idle) and not restore(idle)
+        assert not restore(idle) and not processes(idle)
         assert wait(idle)['session']['active_turn_id'] is None
         with sqlite3.connect(data/'cala.sqlite') as c:
             assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='started'",(idle,)).fetchone()==(1,)
-            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.external'",(idle,)).fetchone()==(4,)
+            assert c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.external'",(idle,)).fetchone()==(0,)
         answer(approval,approval_id,{'kind':'approval','action_id':'accept'})
         wait(approval)
         for worker in (tid,protected,idle):
@@ -800,6 +829,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             for worker in (tid,protected,approval,idle):
                 count,=c.execute("SELECT count(*) FROM events WHERE task_id=? AND kind='session.ready'", (worker,)).fetchone()
                 assert count==(2 if worker==idle else 1), (worker,count)
+        with sqlite3.connect(data/'cala.sqlite') as c:
+            order = c.execute("SELECT kind FROM events WHERE task_id=? AND kind IN ('started','session.external') ORDER BY id",(idle,)).fetchall()
+            assert order==[('started',)]+[('session.external',)]*4+[('started',)],order
         racing = create('codex','fixture-retire')
         native = wait(racing)['session']['native_session_id']
         for _ in range(250):
@@ -855,6 +887,7 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             assert request(reply,{'prompt':'/clear','expected_idle':True})['status']=='cleared'
             cleared=wait(tid)['session']
             assert cleared['id']==session['id'] and not cleared['native_session_id'] and not cleared['context_usage'],agent
+            assert not request('/v1/tasks/'+tid+'/skills').get('commands')
             request(reply,{'prompt':'hello','expected_idle':True})
             assert wait(tid)['session']['native_session_id'],agent
             with sqlite3.connect(data/'cala.sqlite') as c:
@@ -888,6 +921,27 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         assert op['id']==key and op['status']=='succeeded'
         assert request(path,{},key=key)==accepted and request(path)['operation']==op
         assert wait(tid)['session']['context_usage'] is None
+        for agent in ('codex','claude','agy'):
+            held=create(agent,'hold compact')
+            original=wait(held)['session']['native_session_id']
+            op=submit(held)
+            cancel='/v1/tasks/'+held+'/interrupt?compact_id='
+            request(cancel+str(uuid.uuid4()),{},status=409)
+            assert request(compact_path(held))['operation']==op
+            assert request(cancel+op['id'],{})['status']=='stopping'
+            assert compact_done(held)==dict(op,status='cancelled')
+            assert wait(held)['session']['native_session_id']==original
+            request('/v1/tasks/'+held+'/reply',{'prompt':'hold'})
+            active(held)
+            request(cancel+op['id'],{},status=409)
+            assert request('/v1/tasks/'+held)['status']=='running'
+            request('/v1/tasks/'+held+'/interrupt',{})
+            wait(held,'interrupted')
+        late=create('codex','reject compact stop')
+        wait(late)
+        op=submit(late)
+        request('/v1/tasks/'+late+'/interrupt?compact_id='+op['id'],{},status=(200,409))
+        assert compact_done(late)==dict(op,status='succeeded')
         failed=create('codex','fail compact')
         wait(failed)
         submit(failed)

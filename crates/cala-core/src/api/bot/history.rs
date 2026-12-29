@@ -40,12 +40,13 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
     } else {
         ("<", "DESC")
     };
-    let sql=format!("SELECT b.seq,b.id,b.at,b.flow,b.kind,b.text,b.project,b.topic,b.task,b.data,b.answer,b.pending,b.decision,
+    let sql=format!("SELECT b.seq,b.id,b.at,b.flow,b.kind,b.text,b.project,b.topic,CASE WHEN b.task NOT IN (SELECT task_id FROM session_trash) THEN b.task END,b.data,b.answer,b.pending,b.decision,
         f.state,p.name,o.title,w.unread,w.topic IS NOT NULL,sp.space_id
         FROM bot_items b LEFT JOIN bot_flows f ON b.flow=f.id
         LEFT JOIN projects p ON p.id=b.project LEFT JOIN topics o ON o.id=b.topic
         LEFT JOIN bot_watches w ON w.topic=b.topic LEFT JOIN space_projects sp ON sp.project_id=b.project
-        WHERE b.seq{direction}?1 {scope} AND (?5 IS NULL OR b.project=?5)
+        WHERE b.seq{direction}?1 {scope}
+        AND (b.id NOT GLOB 'session-*' OR b.task NOT IN (SELECT task_id FROM session_trash)) AND (?5 IS NULL OR b.project=?5)
         AND (?3='' OR instr(lower(b.text||' '||coalesce(p.name,'')||' '||coalesce(o.title,'')||' '||coalesce(b.data,'')||' '||coalesce(b.answer,'')),lower(?3))>0)
         {tab} ORDER BY b.seq {order} LIMIT ?4");
     let mut stmt = db.prepare(&sql)?;
@@ -328,6 +329,13 @@ mod tests {
         assert_eq!(result["items"].as_array().unwrap().len(), 1);
         assert_eq!(result["items"][0]["data"]["id"], "normal");
         assert!(!page(&db, filter("all"))?.to_string().contains("private"));
+        db.execute(
+            "INSERT INTO session_trash(task_id,was_entry) VALUES('a',0)",
+            [],
+        )?;
+        assert_eq!(page(&db, filter("decisions"))?["items"], json!([]));
+        db.execute("DELETE FROM session_trash WHERE task_id='a'", [])?;
+        assert_eq!(page(&db, filter("decisions"))?["items"], result["items"]);
         Ok(())
     }
 

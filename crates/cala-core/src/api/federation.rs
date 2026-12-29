@@ -16,6 +16,7 @@ enum Read {
     Snapshot {
         space: Option<String>,
         local_revision: Option<String>,
+        git_focus: Option<String>,
         view: BoardView,
     },
     Catalog,
@@ -36,7 +37,21 @@ enum Read {
 impl Read {
     fn route(&self) -> String {
         let (path, params) = match self {
-            Self::Snapshot { .. } => return "/v1/snapshot?active=true".into(),
+            Self::Snapshot {
+                git_focus, space, ..
+            } => {
+                let mut path = String::from("/v1/snapshot?active=true");
+                if let Some(project) = git_focus {
+                    path.push_str("&git_focus=");
+                    path.push_str(&encode(project));
+                    // Peer snapshots span every Space, but focus does not.
+                    if let Some(space) = space {
+                        path.push_str("&git_space=");
+                        path.push_str(&encode(space));
+                    }
+                }
+                return path;
+            }
             Self::Catalog => return "/v1/connection-catalog".into(),
             Self::Monitor {
                 space,
@@ -88,6 +103,7 @@ impl Read {
                 space,
                 local_revision,
                 view,
+                ..
             } => {
                 if let (Some(id), Some(key)) = (&space, local_revision) {
                     if app.board_update(id, Some(&key), None).await?.is_some() {
@@ -211,8 +227,8 @@ async fn collect(
     // Personal clients must carry their own identity even on a direct hop.
     // Only the owner can use the peer-wide offline snapshot.
     let scoped = actor.as_ref().is_some_and(|a| !a.device.is_empty());
-    let mut via = if actor.is_some() {
-        app.peers.via.lock().unwrap().clone()
+    let mut mesh = if actor.is_some() {
+        app.peers.mesh.lock().unwrap().clone()
     } else {
         Default::default()
     };
@@ -222,18 +238,24 @@ async fn collect(
         if owner.is_some_and(|owner| owner != id) || seen.contains(id) {
             continue;
         }
+        if mesh.routes.contains_key(id) {
+            continue;
+        }
         if scoped {
             let mut info = info;
             info.as_object_mut().unwrap().remove("device_id");
-            via.insert(info["host_id"].as_str().unwrap().to_owned(), info);
+            mesh.targets.push(info);
             continue;
         }
         seen.insert(id.to_owned());
         let app = app.clone();
         let read = read.clone();
         pending.spawn(async move {
-            if let Read::Snapshot { local_revision, .. } = read {
-                let cached = app.peers.snapshot(&peer, local_revision.is_some()).await;
+            if let Read::Snapshot { local_revision, .. } = &read {
+                let cached = app
+                    .peers
+                    .snapshot(&peer, local_revision.is_some(), read.route())
+                    .await;
                 return Some(HostRead::snapshot(cached, || peer.info()));
             }
             let result = tokio::time::timeout(
@@ -253,51 +275,71 @@ async fn collect(
         });
     }
     if let Some(axum::Extension(actor)) = actor {
-        for (target, info) in via {
-            if owner.is_some_and(|id| id != target) || seen.contains(&target) {
+        use cala_mesh::routing::{plan, should_retry, Outcome};
+        for info in mesh.targets {
+            let target = info["host_id"].as_str().unwrap().to_owned();
+            if owner.is_some_and(|id| id != target) || !seen.insert(target.clone()) {
                 continue;
             }
-            let relay = info["via"].as_str();
-            let Some(peer) = app.peers.get(relay.unwrap_or(&target)) else {
-                continue;
-            };
+            let hops = mesh
+                .routes
+                .remove(&target)
+                .unwrap_or_else(|| vec![target.clone()]);
             let board = matches!(read, Read::Snapshot { .. });
-            let path = if relay.is_some() {
-                format!(
-                    "/v1/workspace/v2/hosts/{target}/{}",
-                    read.route().trim_start_matches("/v1/")
-                )
-            } else if board {
-                "/v1/mesh/board?active=true".into()
-            } else {
-                read.route()
-            };
+            let routes = plan(
+                &target,
+                read.route().trim_start_matches("/v1/"),
+                &hops,
+                actor.delegated,
+            );
             let app = app.clone();
             let subject = actor.subject.clone();
             pending.spawn(async move {
-                let data = match tokio::time::timeout(
-                    std::time::Duration::from_millis(750),
-                    app.peers.forward_as(
-                        &peer,
-                        Method::GET,
-                        &path,
-                        Bytes::new(),
-                        None,
-                        Some(&subject),
-                    ),
-                )
-                .await
-                {
-                    Ok(Ok((
-                        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED,
-                        _,
-                        _,
-                    ))) => return None,
-                    Ok(Ok((StatusCode::OK, body, _))) => serde_json::from_slice::<Value>(&body)
-                        .ok()
-                        .filter(|v| !board || v["device"]["host_id"] == target),
-                    _ => None,
-                };
+                let mut data = None;
+                for route in routes {
+                    let Some(peer) = app.peers.get(&route.host) else {
+                        continue;
+                    };
+                    let path = if board && route.host == target {
+                        route.path.replacen("/v1/snapshot", "/v1/mesh/board", 1)
+                    } else {
+                        route.path
+                    };
+                    match tokio::time::timeout(
+                        std::time::Duration::from_millis(750),
+                        app.peers.forward_as(
+                            &peer,
+                            Method::GET,
+                            &path,
+                            Bytes::new(),
+                            None,
+                            Some(&subject),
+                        ),
+                    )
+                    .await
+                    {
+                        Ok(Ok((
+                            StatusCode::FORBIDDEN
+                            | StatusCode::NOT_FOUND
+                            | StatusCode::UNAUTHORIZED,
+                            _,
+                            _,
+                        )))
+                        | Ok(Err(crate::peers::Failure::Unauthorized)) => return None,
+                        Ok(Ok((StatusCode::OK, body, _))) => {
+                            data = serde_json::from_slice::<Value>(&body)
+                                .ok()
+                                .filter(|v| !board || v["device"]["host_id"] == target);
+                            break;
+                        }
+                        Ok(Ok((status, _, _)))
+                            if !should_retry("GET", Outcome::Http(status.as_u16())) =>
+                        {
+                            break
+                        }
+                        _ => continue,
+                    }
+                }
                 Some(HostRead {
                     peer: info,
                     stale: data.is_none(),

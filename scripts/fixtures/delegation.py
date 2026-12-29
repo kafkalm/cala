@@ -180,19 +180,51 @@ def exercise(server, approval=False, preview_url=None, race=False, desktop=None)
         assert other['task_id'] != first['task_id'] and other['result']['summary'] == 'Verified marker'
 
 
-def radar_decision(text, context, model, provider):
+def radar_decision(prompt, context, model, provider):
+    from pathlib import Path
+    import time
     assert model == 'radar-'+provider, (model, provider)
-    assert 'report' not in context
-    if trace := os.getenv('CALA_TEST_RADAR_TRACE'):
+    assert 'report' not in context and 'reports' not in context
+    reports = json.loads(prompt)
+    assert reports
+    assert [r['id'] for r in reports] == list(range(1, len(reports)+1))
+    assert all(set(r)=={'id','text'} and len(r['text'])<=12000 for r in reports)
+    texts = [r['text'] for r in reports]
+    trace = os.getenv('CALA_TEST_RADAR_TRACE')
+    if trace:
         with open(trace, 'a') as calls:
-            print(json.dumps({'report':text,'count':len(context['existing'])}), file=calls)
-    title = 'Export as PDF' if 'PDF' in text else 'Login fails'
-    if '闪退' in text:
-        title = '保存草稿后闪退'
-    match = next((f for f in context['existing'] if f['title'] == title), None)
-    if text == 'Thanks!':
-        return '{"action":"ignore"}'
-    if match:
-        return json.dumps({'action':'match','finding_id':match['id']})
-    return json.dumps({'action':'new','kind':'request' if 'PDF' in text else 'issue',
-                       'title':'Cannot log in again' if text=='Historical login regression' else text if '闪退' in text else title})
+            print(json.dumps({'reports':texts,'count':len(context['existing']),'pid':os.getpid()}), file=calls)
+    if 'broken output' in texts and len(texts) > 1:
+        return '[truncated'
+    if 'disconnect' in texts and len(texts) > 1:
+        raise SystemExit(1)
+    if texts[0].startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
+        time.sleep(1.8)  # Cross a queue tick.
+    groups = {}
+    for report in reports:
+        text = report['text']
+        if text == 'hold analysis':
+            while not Path(trace + '.release').exists():
+                time.sleep(.05)
+            text = 'Thanks!'
+        if text == 'incomplete' and not Path(trace + '.retry').exists():
+            continue
+        title = 'Export as PDF' if 'PDF' in text else 'Login fails'
+        if '闪退' in text:
+            title = '保存草稿后闪退'
+        if text.startswith(('Distinct issue ', 'Freeze ', 'Unresponsive ')):
+            title = text
+        equivalent = title.replace('Unresponsive ', 'Freeze ')
+        if equivalent in texts:
+            title = equivalent
+        match = next((f for f in context['existing'] if f['title'] == equivalent), None)
+        if text.startswith('Thanks!'):
+            decision = {'action':'ignore'}
+        elif match:
+            decision = {'action':'match','finding_id':match['id']}
+        else:
+            decision = {'action':'new','kind':'request' if 'PDF' in text else 'issue',
+                        'title':'Cannot log in again' if text=='Historical login regression' else text if '闪退' in text else title}
+        group = groups.setdefault(json.dumps(decision), dict(decision, ids=[]))
+        group['ids'].append(report['id'])
+    return json.dumps(list(reversed(groups.values())))

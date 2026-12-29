@@ -3,14 +3,12 @@
 .project-rail .theme-switch .cove-moon {translate:-4px 0}
 .settings-nav-group{font-size:10px;color:var(--text-secondary);padding:20px 12px 4px;letter-spacing:.06em}
 .project-settings-tabs{gap:12px}
-.project-settings-tabs button,.radar-switch button,.radar-policy-help,.radar-source-identity{padding-inline:8px;border-radius:6px}
+.project-settings-tabs button{padding-inline:8px;border-radius:6px}
 /* Keep the whole tab clickable and leave space above the active underline. */
 .project-settings-tabs [role=tab]:focus-visible{outline:none}
 .project-settings-tabs [role=tab]:focus-visible::after{
   content:"";position:absolute;inset:6px 0;border:2px solid var(--wordmark);border-radius:inherit;pointer-events:none
 }
-.radar-switch{gap:12px}
-.project-settings-page .radar-navigation button:focus-visible{outline-offset:-2px}
 .am-version .agent-group-trigger,.am-version .install-actions button{padding-inline:8px;border-radius:6px}
 .am-version .agent-group-trigger{margin-inline-start:-8px}
 .am-version>.install-actions{flex-shrink:0}
@@ -309,3 +307,28 @@
   .speech-option>:nth-child(2) {grid-column:1;grid-row:2}
   .speech-option>:nth-child(3),.speech-option>:nth-child(4) {grid-row:1/3}
 }
+
+.remote-allow .pairing-mark {
+  --wave-size: min(100cqi, clamp(144px, 100dvh - 444px, 308px));
+  min-height: calc(var(--wave-size) + 28px);
+  margin: -12px auto 16px;
+  pointer-events: none;
+}
+.pairing-wave { display: block; width: var(--wave-size); height: auto; margin-inline: auto }
+[data-theme=dark] .pairing-wave { filter: contrast(.87) brightness(1.38) }
+.pairing-scan-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--type-body);
+  line-height: 20px;
+  color: var(--text-secondary);
+  text-wrap: balance;
+  text-align: center;
+}
+.pairing-scan-hint span { display: inline-flex; align-items: center; gap: 6px }
+.pairing-scan-hint svg { flex: none; color: var(--text-muted) }
+.pairing-scan-hint span:first-child svg { color: var(--action-fill) }

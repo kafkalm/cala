@@ -279,6 +279,29 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const advanced=p.locator('.device-advanced summary');
  await advanced.focus();
  await advanced.press('Space');
+ if(process.platform==='darwin'){
+   const info=button(labels.aboutKeepAwake);
+   const popup=p.getByRole('dialog',{name:labels.aboutKeepAwake});
+   const awake=p.getByRole('switch',{name:labels.keepAwake});
+   const saved=async()=>(await api('/v1/devices')).keep_awake.enabled;
+   await info.press('Enter');
+   await popup.waitFor();
+   assert.ok(await awake.isChecked());
+   await p.keyboard.press('Escape');
+   await popup.waitFor({state:'hidden'});
+   assert.ok(await info.evaluate(el=>el.matches(':focus')));
+   await interrupt(p,electron,false,'/v1/device/keep-awake','','PUT');
+   await awake.press('Space');
+   const error=p.locator('.keep-awake [role=alert]');
+   await error.waitFor();
+   assert.ok(await awake.isChecked() && await saved());
+   await error.getByRole('button',{name:labels.retry}).click();
+   await p.locator('.keep-awake [aria-checked=false][aria-busy=false]').waitFor();
+   assert.equal(await saved(),false);
+   await awake.click();
+   await p.locator('.keep-awake [aria-checked=true][aria-busy=false]').waitFor();
+   assert.ok(await saved());
+ }else assert.equal(await p.locator('.keep-awake').count(),0);
  const scanner=p.locator('form').filter({has:p.locator('input[name=concurrency]')}).first();
  const value=(await scanner.locator('input').inputValue())==='2'?'3':'2';
  await scanner.locator('input').fill(value);
@@ -296,6 +319,8 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await p.locator('.remote-form .settings-primary').click();
  await p.locator('.remote-connect [role=alert]').waitFor();
  await button('关闭').click();
+ const gateway=await api('/v1/providers',{kind:'api',source:'custom',protocol:'openai-responses',
+   name:'Offline gateway',base_url:'http://127.0.0.1:43921/no-catalog',api_key:'fixture-only'});
  await nav.getByRole('button',{name:'Agent',exact:true}).click();
  const agentPanel=p.locator('.agent-models-page .am-installed');
  await agentPanel.locator('.am-row').first().waitFor();
@@ -317,7 +342,7 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  await codex.locator('.combined-agent-trigger').click();
  const menu=p.locator('.combined-agent-panel');
  await menu.locator('.agent-model-search input').fill('fixture-lead');
- await menu.locator('.agent-model-option').filter({hasText:'fixture-lead'}).press('ArrowRight');
+ await menu.locator('.agent-model-option[aria-haspopup=menu]').filter({hasText:'fixture-lead'}).press('ArrowRight');
  await p.getByRole('menuitemradio',{name:'高',exact:true}).click();
  await p.keyboard.press('Escape');
  await codex.locator('.combined-agent-trigger:enabled').waitFor();
@@ -325,7 +350,24 @@ async function settingsJourney(p,mobile,project,api,electron,dir){
  const modelDefault=await api('/v1/agents/codex/defaults');
  assert.equal(modelDefault.selection.model,'fixture-lead');
  assert.equal(modelDefault.selection.reasoning_effort,'high');
+ await codex.locator('.am-route-trigger').click();
+ await p.locator('.am-routing').getByRole('button',{name:/Offline gateway/}).click();
+ await codex.locator('.am-route-trigger:enabled').filter({hasText:gateway.name}).waitFor();
+ const selected=(await api('/v1/agents/codex/defaults')).selection;
+ assert.equal(selected.provider_id,gateway.id);
+ assert.equal(selected.model,null);
+ assert.equal(selected.reasoning_effort,null);
+ await p.keyboard.press('Escape');
+ await codex.locator('.combined-agent-trigger').click();
+ await menu.locator('.agent-model-search input').fill('fixture-lead');
+ await menu.locator('.agent-model-search input').press('Enter');
+ await codex.locator('.combined-agent-trigger:enabled').filter({hasText:'fixture-lead'}).waitFor();
+ const manual=(await api('/v1/agents/codex/defaults')).selection;
+ assert.equal(manual.provider_id,gateway.id);
+ assert.equal(manual.model,'fixture-lead');
+ await p.keyboard.press('Escape');
  await api('/v1/agents/codex/defaults',priorDefault??undefined,priorDefault?'PUT':'DELETE');
+ await api('/v1/providers/'+gateway.id,undefined,'DELETE');
  const plan=p.locator('.am-subscription').filter({has:p.getByRole('button',{name:/ChatGPT|Codex|OpenAI/i})}).first();
 
  if(await plan.locator('.am-source-title').getAttribute('aria-expanded')==='false')await plan.locator('.am-source-title').click();
@@ -1106,12 +1148,13 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    const selectAttachment=p.waitForEvent('filechooser');
    await session.locator('.session-attach').click();
    await (await selectAttachment).setFiles(files[0]);
-   await composer.fill('Queued draft');
+   await composer.fill('');
    await session.getByRole('button',{name:labels.queue,exact:true}).dblclick({delay:65});
    await stop.waitFor();
+   await session.locator('.session-queue').getByText(files[0].name,{exact:true}).waitFor();
    assert.equal(await session.locator('.session-request').count(),2,'A double click on Queue must not stop the turn');
    await session.getByRole('button',{name:'撤回排队消息'}).click();
-   assert.equal(await composer.inputValue(),'Queued draft');
+   assert.equal(await composer.inputValue(),'');
    await session.locator('.session-attachment').getByText(files[0].name,{exact:true}).waitFor();
    await composer.fill('Deliver queue once');
    await session.getByRole('button',{name:labels.queue,exact:true}).click();
@@ -1342,6 +1385,11 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    if(mobile)await suggestion.tap();else await topicInput.press('Enter');
    assert.equal(await topicInput.inputValue(),'Read @cala-brief.md ');
    await topicInput.fill('');
+   await create.locator('input[type=file]').setInputFiles(files[0]);
+   assert.ok(await topicInput.evaluate(input=>input.checkValidity()));
+   assert.ok(await create.locator('button[type=submit]').isEnabled());
+   await create.locator('.creation-attachment button').click();
+   assert.ok(await create.locator('button[type=submit]').isDisabled());
    if(mobile){
      const mode=create.locator('.mobile-disclosure > summary');
      assert.equal(await create.locator('.execution-options').isVisible(),false);
@@ -1418,6 +1466,13 @@ module.exports=async function journeys({win,phone,space,project,api,dir,electron
    assert.equal(paste,false);
    await p.waitForFunction(()=>document.querySelector('.session-attachment img')?.naturalWidth>0);
    assert.equal(await composer.inputValue(),'Check attachments');
+   await composer.fill('');
+   if(mobile)await send.tap();else await composer.press('Enter');
+   await session.locator('.chat-user[data-pictures-only]').waitFor({state:'attached'});
+   await p.waitForFunction(()=>document.querySelector('.chat-pictures img')?.naturalWidth>0);
+   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).nth(1).waitFor();
+   await composer.fill('Check attachments');
+   await session.locator('.session-compose input[type=file]').setInputFiles(files[0]);
    await session.locator('.session-attachment button').press('Enter');
    await session.locator('.session-attach:focus').waitFor();
    await session.locator('.session-compose input[type=file]').setInputFiles(files);

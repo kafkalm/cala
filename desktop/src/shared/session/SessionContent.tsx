@@ -1,4 +1,6 @@
+import {NativeAgents,type SubagentViewOptions} from './NativeAgents';
 import {speedLabel} from '../topics/ModelSpeed';
+import {windowLabel} from '../settings/modelChoices';
 import {WorkingTime} from '../WorkingTime';
 import {flushSync} from 'react-dom';
 import {workspaceError} from '../../api/workspace';
@@ -12,7 +14,8 @@ import {copyCode,RichCodeBlock} from './RichCodeBlock';
 import {copyText} from './SessionFiles';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {fileLink,isPicture,linkChatPaths,renderFileLinks} from './fileLinks';
-import {messageBlocks} from './messageBlocks';
+import {copyAnswer,messageBlocks,type AutomationTitles} from './messageBlocks';
+import {revealReply,type ReplyReveal} from './replyReveal';
 import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
 import {Collapsible} from '@base-ui/react/collapsible';
@@ -20,12 +23,12 @@ import {ContextMenu} from '@base-ui/react/context-menu';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
-import {Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
+import {CalendarClock,Check,ChevronDown,Copy,Globe,ExternalLink,FileText,LoaderCircle,Maximize2,Terminal,X} from 'lucide-react';
 import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from './transcript';
 export type FileContent={mime:string;text?:string;src?:string};
-export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
+export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;subagents?:SubagentViewOptions;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-function MarkdownProse({text,...props}:ContentProps&{text:string}){
+function MarkdownProse({text,reveal,...props}:ContentProps&{text:string;reveal?:boolean}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
     const renderer=new Renderer();
@@ -36,9 +39,23 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     renderFileLinks(renderer,props.imageEvent!=null);
     return {__html:DOMPurify.sanitize(marked.parse(text,{async:false,renderer}) as string,{ADD_ATTR:['target']})};
   },[text,props.documentPath,props.imageEvent,currentLocale()]);
+  const motion=useRef<ReplyReveal>(undefined);
+  useLayoutEffect(()=>{
+    if(reveal)motion.current=revealReply(container.current!,motion.current);
+  },[html.__html,reveal]);
   useEffect(()=>{
-    if(container.current && props.fileExists && props.imageEvent!==null)
-      return linkChatPaths(container.current,props.fileExists);
+    const root=container.current,exists=props.fileExists;
+    if(!root||!exists||props.imageEvent===null)return;
+    const settled=motion.current?.settled;
+    if(!settled)return linkChatPaths(root,exists);
+    let active=true,cleanup:(()=>void)|undefined;
+    settled.then(()=>{
+      if(!active)return;
+      // A single file path may have arrived in several animated batches.
+      root.normalize();
+      cleanup=linkChatPaths(root,exists);
+    });
+    return()=>{active=false;cleanup?.()};
   },[html,props.fileExists,props.imageEvent]);
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
   const timer=useRef<number>(undefined);
@@ -65,6 +82,10 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
       }).catch(()=>{
         if(!active)return;
         button.removeAttribute('aria-busy');
+        if (path) {
+          button.disabled=false;
+          button.dataset.path=path;
+        }
         button.textContent=uiText('imageUnavailable');
       });
     }
@@ -85,7 +106,7 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     close();
     const target=e.target as HTMLElement,copy=target.closest<HTMLButtonElement>('.message-code-bar button[data-copy-code]');
     if(copy){void copyCode(copy,copy.closest('.message-code')?.querySelector('code')?.textContent||'');return}
-    const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',imageEvent:props.imageEvent??undefined,name:img?.dataset.file?.split('/').at(-1)||img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file});return}
+    const image=target.closest<HTMLElement>('[data-image]');if(image){const img=image.querySelector('img');props.open({kind:'image',imageEvent:props.imageEvent??undefined,name:img?.dataset.file?.split('/').at(-1)||img?.alt||uiText('image'),src:img?.getAttribute('src')||undefined,path:img?.dataset.file||image.dataset.path});return}
     const link=target.closest<HTMLAnchorElement>('a[href]');
     if(!link)return;
     const href=link.getAttribute('href')!;
@@ -101,12 +122,13 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     </Tooltip.Portal>
   </Tooltip.Root>}</>;
 }
-export function Markdown({text,assistant,...props}:ContentProps&{text:string;assistant?:boolean}){
- const blocks=useMemo(()=>messageBlocks(text,assistant),[text,assistant]);
+export function Markdown({text,assistant,reveal,automationTitles,...props}:ContentProps&{text:string;assistant?:boolean;reveal?:boolean;automationTitles?:AutomationTitles}){
+ const blocks=useMemo(()=>messageBlocks(text,assistant,automationTitles),[text,assistant,automationTitles,currentLocale()]);
  return <div className="markdown-content">{blocks.map((block,i)=>{
+   if(block.type==='automation')return <div key={i} className="session-receipt automation-receipt"><CalendarClock size={16}/><span>{block.title}</span></div>;
    if(block.type==='visual')return <Visualization key={i+('path' in block?block.path:'')} block={block} loadFile={props.loadFile}/>;
    if(block.type==='code')return <RichCodeBlock key={i} source={block.text} language={block.language} {...props}/>;
-   return <MarkdownProse key={i} text={block.text} {...props}/>;
+   return <MarkdownProse key={i} text={block.text} reveal={reveal} {...props}/>;
  })}</div>
 }
 function FileRow({path,patches,full}:{path:string;patches:string[];full:boolean}){
@@ -260,6 +282,7 @@ function ConfigurationChange({change}:{change:NonNullable<ChatEntry['change']>})
     value.model&&value.model!=='default'?value.model:uiText('defaultModel'),
     value.reasoning_effort?effortLabel(value.reasoning_effort):uiText('automaticEffort'),
     from.service_tier!==to.service_tier&&speedLabel(value.service_tier),
+    (from.context_window??null)!==(to.context_window??null)&&(value.context_window?windowLabel(value.context_window):'Auto'),
     permission&&(value.permission_mode?permissionLabel(value.permission_mode):uiText('default')),
   ].filter(Boolean).join(' · ');
   const before=label(from),after=label(to);
@@ -342,7 +365,7 @@ function TurnExecution({execution,children,earlierBefore,loadEarlier,...props}:C
       {startedAt&&finishedAt&&<div className="turn-times">{uiText('start')} {clock(startedAt)}<span>→</span>{uiText('boardDone')} {clock(finishedAt)}</div>}
       {steps.map(step=>{
         if(step.kind==='activity'||step.kind==='diff')return <ActivityStep key={step.id} entry={step}/>;
-        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
+        if(step.kind==='assistant')return <div key={step.id} className="turn-progress"><Markdown assistant automationTitles={step.automationTitles} imageEvent={step.imageEvent} text={step.text} {...props}/></div>;
         if(step.kind==='receipt')return <SessionReceipt key={step.id} entry={step}/>;
         const title=step.kind==='plan'?step.steps?.map(item=>item.step).join(' · '):
           step.title||step.text;
@@ -412,13 +435,14 @@ function ChatMessage({entry,children,live, ...props}:ContentProps&{entry:ChatEnt
   async function copy(){
     if(state==='pending')return;
     setState('pending');
-    try{await copyText(text);setState('copied')}catch{setState('copyFailed')}
+    try{await copyText(user?text:copyAnswer(text,entry.automationTitles));setState('copied')}catch{setState('copyFailed')}
   }
   const message=<article tabIndex={user&&!holdToCopy?-1:undefined}
     data-pictures-only={!text&&entry.attachments?.every(file=>isPicture(file.name))||undefined}
     className={'chat-message chat-'+entry.kind} data-long-press={longPress||undefined}>
     {children}
-    <Markdown assistant={!user} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
+    {entry.scheduleName&&<div className="schedule-source"><CalendarClock size={14}/>{entry.scheduleName}</div>}
+    <Markdown assistant={!user} automationTitles={entry.automationTitles} reveal={animate} imageEvent={body===text?entry.imageEvent:null} text={body} {...props}/>
     {entry.attachments?.some(file=>!isPicture(file.name))&&<div className="chat-attachments">{entry.attachments.filter(file=>!isPicture(file.name)).map(({path,name},index)=>
       <span key={index} title={path}><FileText size={14}/>{name}</span>
     )}</div>}
@@ -481,7 +505,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='subagents'?<NativeAgents entryId={entry.id} rows={entry.subagents!} settled={entry.subagentsSettled} working={working} options={props.subagents} renderMarkdown={(text)=><Markdown assistant text={text} {...props}/>}/>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}

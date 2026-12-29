@@ -22,7 +22,7 @@ fn run(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
     );
     Ok(output.stdout)
 }
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(in crate::api) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(run(dir, args, None)?)?.trim_end().into())
 }
 

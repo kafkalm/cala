@@ -22,12 +22,8 @@ test('an interrupted Session close starts from the current position and cannot c
   }
   let activeTask, reduced = false
   const layer = {
-    dataset: {},
     querySelector: () => activeTask && panel,
-    startViewTransition(update) {
-      assert.equal(this.dataset.sessionMotion, 'resize')
-      return { ready: Promise.resolve(), finished: Promise.resolve().then(update), skipTransition() {} }
-    },
+    startViewTransition() { assert.fail('desktop sessions slide without snapshots') },
   }
   const module = { exports: {} }
   runInNewContext(source, {
@@ -49,13 +45,6 @@ test('an interrupted Session close starts from the current position and cannot c
   await Promise.resolve()
   assert.equal(activeTask, 'B')
   assert.equal(animations.length, 2)
-
-  let expanded = false
-  sessionMotion(() => { expanded = true }, 'resize')
-  assert.equal(layer.dataset.sessionMotion, 'resize')
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(expanded, true)
-  assert.equal(layer.dataset.sessionMotion, undefined)
 
   reduced = true
   close()

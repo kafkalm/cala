@@ -25,6 +25,14 @@ impl Cala {
         if !self.sync.connected {
             return;
         }
+        // Deliver already queued messages even when display updates are paused.
+        if tick.is_multiple_of(2) {
+            self.drain_queue(w, cx)
+        }
+        #[cfg(target_os = "macos")]
+        if application::display::paused(cx) {
+            return;
+        }
         self.poll_board_if_due(tick, w, cx);
         self.poll_session(w, cx);
         if tick.is_multiple_of(2) && w.is_window_active() {
@@ -41,9 +49,6 @@ impl Cala {
         }
         if self.page == Page::Settings(2) {
             self.poll_connector(tick, w, cx)
-        }
-        if tick.is_multiple_of(2) {
-            self.drain_queue(w, cx)
         }
         self.poll_tools(w, cx);
         if tick.is_multiple_of(15) && w.is_visible() {

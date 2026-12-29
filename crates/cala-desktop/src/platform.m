@@ -71,6 +71,21 @@ static OSStatus botShortcut(EventHandlerCallRef next,EventRef event,void *ctx) {
 }
 bool cala_app_keys(const char *data,void (*callback)(const char *),bool global) {
     sendToCala=callback;
+    static dispatch_once_t displayObservers;
+    dispatch_once(&displayObservers, ^{
+        NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+        NSNotificationCenter *session = NSDistributedNotificationCenter.defaultCenter;
+        [workspace addObserverForName:NSWorkspaceScreensDidSleepNotification object:nil queue:nil
+                          usingBlock:^(NSNotification * __unused note) { sendToCala("display:sleep"); }];
+        [workspace addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:nil
+                          usingBlock:^(NSNotification * __unused note) { sendToCala("display:wake"); }];
+        [session addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil
+                        usingBlock:^(NSNotification * __unused note) { sendToCala("display:lock"); }];
+        [session addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil
+                        usingBlock:^(NSNotification * __unused note) { sendToCala("display:unlock"); }];
+        NSDictionary *state = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+        if ([state[@"CGSSessionScreenIsLocked"] boolValue]) sendToCala("display:lock");
+    });
     NSString *previous=bindings.firstObject;
     bindings=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:strlen(data)] options:0 error:nil];
     NSString *next=bindings.firstObject;

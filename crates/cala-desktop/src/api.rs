@@ -76,9 +76,16 @@ impl Core {
             #[cfg(target_os = "macos")]
             if let Some(path) = env::var_os("PATH") {
                 let mut dirs = env::split_paths(&path).collect::<Vec<_>>();
-                for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-                    if !dirs.iter().any(|p| p == std::path::Path::new(dir)) {
-                        dirs.push(dir.into());
+                let mut tools = vec![
+                    PathBuf::from("/opt/homebrew/bin"),
+                    PathBuf::from("/usr/local/bin"),
+                ];
+                if let Some(home) = env::home_dir() {
+                    tools.extend([home.join(".local/bin"), home.join(".cargo/bin")]);
+                }
+                for dir in tools {
+                    if !dirs.contains(&dir) {
+                        dirs.push(dir);
                     }
                 }
                 command.env("PATH", env::join_paths(dirs)?);

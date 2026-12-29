@@ -7,6 +7,7 @@ mod recovery;
 pub(crate) mod repository;
 mod request;
 mod session;
+mod trash;
 use anyhow::{bail, Result};
 
 pub(crate) fn session_title(topic: &str, task: &str) -> String {

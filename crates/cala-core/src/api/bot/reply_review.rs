@@ -1,7 +1,6 @@
 //! One independent, non-conversational classification per user-facing Task turn.
 use super::*;
-use crate::agents::{Agent, Instructions, SessionOptions};
-use axum::extract::Path;
+use crate::api::collaboration::TaskPath;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
@@ -57,7 +56,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, Json(body): Json<Value>) -
 
 pub(super) async fn dismiss(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    TaskPath(task): TaskPath,
     Json(body): Json<Value>,
 ) -> ApiResult {
     if let Some(event) = body["completed_event"].as_i64() {
@@ -65,7 +64,15 @@ pub(super) async fn dismiss(
         jobs::changed(&app);
         return Ok(Json(json!({"dismissed": false})));
     }
-    let review = body["review"].as_str().context("Missing review ID")?;
+    let attention = if body["current"] == true {
+        app.db.tasks().get_task(&task)?.attention
+    } else {
+        None
+    };
+    let review = body["review"]
+        .as_str()
+        .or_else(|| attention.as_ref()?.get("id")?.as_str())
+        .context("No current reminder to update")?;
     let dismissed = body["dismissed"].as_bool().context("Missing decision")?;
     set_dismissed(&app.db.0.lock().unwrap(), &task, review, dismissed)?;
     jobs::changed(&app);
@@ -203,32 +210,7 @@ impl Review {
     }
 
     async fn classify(&self, app: &Arc<App>, input: &Value) -> Result<Option<Value>> {
-        let agent::Inference {
-            kind,
-            model,
-            env,
-            service,
-        } = agent::inference(app, &self.settings).await?;
-        let model = model.as_deref();
-        let dir = tempfile::tempdir()?;
-        let mut agent = Agent::spawn(
-            kind,
-            kind.permission_modes()[0],
-            dir.path().to_str().context("Invalid review directory")?,
-            SessionOptions {
-                tools: kind.context_only(app),
-                model,
-                reasoning_effort: self.settings["reasoning_effort"].as_str(),
-                service_tier: self.settings["service_tier"].as_str(),
-                instructions: Instructions::new(GUIDE, Value::Null),
-                env,
-                service: service.as_ref().map(|service| (app, service)),
-                ..Default::default()
-            },
-        )
-        .await?;
-        let result = agent.ask(model, &input.to_string()).await?;
-        agent.record_api_success(app, service.as_ref(), model);
+        let result = agent::classify(app, &self.settings, GUIDE, input).await?;
         decision(&result, input["final"].as_str().unwrap_or(""))
     }
 
@@ -246,11 +228,7 @@ impl Review {
             let Some(input) = context else {
                 return Ok(None);
             };
-            tokio::time::timeout(
-                Duration::from_secs(app.timeout.min(45)),
-                self.classify(app, &input),
-            )
-            .await?
+            tokio::time::timeout(Duration::from_secs(45), self.classify(app, &input)).await?
         }
         .await
         .unwrap_or_else(|e: anyhow::Error| {
@@ -263,7 +241,10 @@ impl Review {
         let result = self.evaluate(&app, "checking").await;
         let updated = self.finish(&app.db.0.lock().unwrap(), result);
         match updated {
-            Ok(true) => jobs::changed(&app),
+            Ok(true) => {
+                jobs::changed(&app);
+                app.compress_if_archived(&self.task);
+            }
             Ok(false) => (),
             Err(e) => eprintln!("Saving reply review: {e}"),
         }
@@ -310,8 +291,15 @@ pub(crate) fn merged(app: &Arc<App>, task: &str, id: &str, legacy: bool) -> Resu
             .await
             .is_some_and(|v| v["until_merge"] == true)
         {
-            let result = resolve_merge(&app.db.0.lock().unwrap(), &review.task, &review.id);
-            if matches!(result, Ok(true)) {
+            // Classification may have taken seconds. Let the board verify
+            // the current checkout again before clearing this reminder.
+            let result = app.db.0.lock().unwrap().execute(
+                "UPDATE tasks SET reply_review=json_set(reply_review,'$.until_merge',json('true'))
+                 WHERE id=? AND reply_review->>'$.id'=? AND reply_review->>'$.kind'='reply'
+                 AND reply_review->>'$.dismissed' IS NOT 1",
+                params![review.task, review.id],
+            );
+            if matches!(result, Ok(1)) {
                 jobs::changed(&app);
             }
         }

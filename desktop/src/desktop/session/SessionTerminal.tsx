@@ -15,7 +15,7 @@ import {loadTerminalImages} from './terminalImages';
 import {WebglAddon} from '@xterm/addon-webgl';
 
 
-type Props={openFile?:(file:TerminalFile,fail:(message:string)=>void)=>void;api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
+type Props={directory?:string;openFile?:(file:TerminalFile,fail:(message:string)=>void)=>void;api:WorkspaceApi;taskId?:string;active:boolean;scheme:TerminalTheme;dark:boolean;};
 type Info={id:string;device:string;shell:string;cwd:string};
 type Phase='connecting'|'ready'|'offline'|'ended';
 export function SessionTerminal({number = 1, ...props}: Props & {number?: number}) {
@@ -132,7 +132,7 @@ export function SessionTerminal({number = 1, ...props}: Props & {number?: number
   </div>;
 }
 
-function TerminalPane({openFile,api,taskId,active,scheme,dark,zoom,children}:Props & {zoom: boolean; children: React.ReactNode}){
+function TerminalPane({directory,openFile,api,taskId,active,scheme,dark,zoom,children}:Props & {zoom: boolean; children: React.ReactNode}){
 
   const colors=terminalColors(scheme,dark);
   const host=useRef<HTMLDivElement>(null),terminal=useRef<Terminal|null>(null);
@@ -210,7 +210,7 @@ function TerminalPane({openFile,api,taskId,active,scheme,dark,zoom,children}:Pro
         const ws=new WebSocket(url);
         socket=ws;
         ws.binaryType='arraybuffer';
-        ws.onopen=()=>ws.send(JSON.stringify({...size(),resume:session,after:received}));
+        ws.onopen=()=>ws.send(JSON.stringify({...size(),directory,resume:session,after:received}));
         ws.onmessage=({data})=>{
           if(disposed||socket!==ws)return;
           if(typeof data!=='string'){
@@ -248,7 +248,7 @@ function TerminalPane({openFile,api,taskId,active,scheme,dark,zoom,children}:Pro
       term.dispose();
       terminal.current=null;
     };
-  },[api,taskId]);
+  },[api,taskId,directory]);
   useEffect(()=>{if(terminal.current)terminal.current.options.theme=colors},[colors]);
   useEffect(()=>{
     if(!active||phase!=='ready')return;

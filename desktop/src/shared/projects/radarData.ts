@@ -2,15 +2,15 @@ import type {Account} from '../../api/accounts';
 import type {Space,WorkspaceApi} from '../../api/workspace';
 import {useCallback,useEffect,useRef,useState} from 'react';
 
-export function radarConnections(accounts:Account[]|undefined,space:Pick<Space,'feishu_connections'|'feishu_account'>,selected:string,projectAccount?:string){
+export function radarConnections(accounts:Account[]|undefined,space:Pick<Space,'feishu_connections'|'feishu_account'>,selected:string){
  const choices=(accounts??[]).filter(a=>!space.feishu_connections||space.feishu_connections.includes(a.id));
  const connection=choices.find(a=>a.id===selected)??choices.find(a=>a.id===space.feishu_account)??choices[0];
- return {choices,connection,hasProjectGroup:choices.some(a=>a.id===projectAccount)};
+ return {choices,connection};
 }
 
 export type Finding={id:string;cursor:number;title:string;status:string;topic_id?:string;topic_title?:string;evidence_count:number;source_count:number;source_kinds:string[];latest_at?:number;start_error?:string};
 export type Evidence={cursor:number;text:string;url?:string;source_kind:string;target:string;external_id:string;received_at?:number};
-export type Radar={project_group_account?:string;running:boolean;auto_start:boolean;sources:{id:string;kind:string;target:string;account:string;enabled:boolean;error?:string}[];analysis_errors:{source_id:string;error:string}[]};
+export type Radar={analysis_pending:number;analysis_id?:string;analysis_elapsed_ms?:number;project_group_account?:string;project_groups?:{target:string;account:string}[];running:boolean;auto_start:boolean;sources:{id:string;kind:string;target:string;name?:string;avatar?:string;account:string;enabled:boolean;error?:string}[];analysis_errors:{source_id:string;error:string}[]};
 export function useDebounced(value:string){const [settled,setSettled]=useState(value);useEffect(()=>{const timer=setTimeout(()=>setSettled(value.trim()),300);return()=>clearTimeout(timer)},[value]);return settled}
 // One in-flight page per query. Switching query discards late IPC responses.
 export function useRadarPages<T extends {cursor:number}>(api:WorkspaceApi,op:string,args:object,field:'findings'|'evidence',revision=0){

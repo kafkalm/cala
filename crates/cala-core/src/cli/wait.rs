@@ -12,7 +12,13 @@ fn finished(result: &Value) -> Result<bool> {
             || entries.iter().all(|e| {
                 matches!(
                     e["status"].as_str(),
-                    Some("completed" | "failed" | "interrupted")
+                    Some(
+                        "completed"
+                            | "failed"
+                            | "interrupted"
+                            | "needs_input"
+                            | "waiting_for_approval"
+                    )
                 )
             }));
     }
@@ -76,6 +82,49 @@ pub async fn result(
     result.with_context(|| format!("Unable to wait. Check with {command}"))
 }
 
+pub async fn compact(
+    client: &CoreClient,
+    path: &str,
+    receipt: &Value,
+    seconds: Option<u64>,
+) -> Result<Value> {
+    let path = path
+        .strip_suffix("/reply")
+        .map(|task| format!("{task}/session/compact"))
+        .unwrap_or_else(|| path.to_owned());
+    let id = receipt.get("operation").unwrap_or(receipt)["id"]
+        .as_str()
+        .context("Missing compaction receipt")?;
+    let poll = async {
+        loop {
+            let state: Value = client
+                .request(Method::GET, &path, None, None)
+                .await?
+                .json()
+                .await?;
+            let mut op = state["operation"].clone();
+            if op["id"] != id {
+                bail!("Compaction {id} was superseded")
+            }
+            if op["status"] != "running" {
+                if let Some(task) = receipt.get("task_id") {
+                    op["task_id"] = task.clone();
+                }
+                return Ok(op);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    };
+    match seconds {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), poll)
+            .await
+            .with_context(|| {
+                format!("Timed out after {s}s. Check compaction {id} with cala task compact-status")
+            })?,
+        None => poll.await,
+    }
+}
+
 // Follow the operation that was accepted, even when another turn starts before the next poll.
 pub async fn task(
     client: &CoreClient,
@@ -123,6 +172,48 @@ pub async fn task(
     poll.await
 }
 
+// A scheduled run has its own history. Do not grant access to unrelated Bot jobs.
+pub async fn schedule(
+    client: &CoreClient,
+    host: Option<&str>,
+    id: &str,
+    data: Value,
+    seconds: Option<u64>,
+) -> Result<Value> {
+    let flow = data["flow"].as_str().context("Missing scheduled run")?;
+    let runs = host_path(host, &format!("/v1/bot/schedules/{id}/runs?flow={flow}"))?;
+    let poll = async {
+        loop {
+            let page: Value = client
+                .request(Method::GET, &runs, None, None)
+                .await?
+                .json()
+                .await?;
+            let mut row = page["items"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|r| r["id"] == flow))
+                .context("Scheduled run not found")?
+                .clone();
+            if !matches!(row["state"].as_str(), Some("running" | "stopping")) {
+                row["flow"] = flow.into();
+                return Ok(row);
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    match seconds {
+        Some(s) => tokio::time::timeout(Duration::from_secs(s), poll)
+            .await
+            .with_context(|| {
+                let target = host.map(|h| format!(" --host {h}")).unwrap_or_default();
+                format!(
+                    "Timed out after {s}s. Check run {flow} with cala{target} schedule runs {id}"
+                )
+            })?,
+        None => poll.await,
+    }
+}
+
 pub async fn bot(client: &CoreClient, data: Value, seconds: Option<u64>) -> Result<Value> {
     let flow = data["flow"].as_str().context("Missing Bot job")?;
     let path = format!("/v1/bot/jobs/{flow}/wait");
@@ -155,6 +246,8 @@ mod tests {
     fn wait_includes_user_input_but_an_existing_decision_is_final() {
         assert!(!finished(&json!({"status":"running"})).unwrap());
         let mut race = json!({"entries":[{"status":"needs_input"},{"status":"completed"}]});
+        assert!(finished(&race).unwrap());
+        race["entries"][1]["status"] = json!("running");
         assert!(!finished(&race).unwrap());
         race["decision"] = json!("original");
         assert!(finished(&race).unwrap());

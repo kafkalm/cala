@@ -9,17 +9,18 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
 pub type Sessions = Mutex<HashMap<String, mpsc::Sender<Control>>>;
 pub enum Action {
-    Restore,
+    Continue(Box<crate::task::repository::Continuation>),
     Clear,
     Predict(String),
     ContextUsage,
     Compact(String),
+    CancelCompact(String),
     Start(String),
     Switch(crate::task::handoff::Switch),
     Steer {
@@ -93,8 +94,8 @@ struct Session {
     thread: String,
     turn: Option<String>,
     pending: HashMap<String, Pending>,
-    started: Option<Instant>,
     summary: String,
+    deltas: crate::task::repository::DeltaStream,
     rate_meter: Option<crate::agents::output_rate::Meter>,
     output_watermark: Option<u64>,
     thread_config: Value,
@@ -112,6 +113,7 @@ pub async fn run(
     mut recovery: Value,
 ) {
     let mut active = None;
+    let mut queued = None;
     let result: Result<()> = tokio::select! {
         result = async {
             let mut work = work;
@@ -119,7 +121,7 @@ pub async fn run(
             let mut exhausted=HashMap::new();
             loop {
                 let next = serve(app.clone(), task.clone(), work, &mut rx,
-                    (initial.take(), recovery.take()), &mut exhausted, &mut active).await?;
+                    (initial.take(), recovery.take(), &mut queued), &mut exhausted, &mut active).await?;
                 active = None;
                 match next {
                     Some(mut next) => {
@@ -128,15 +130,25 @@ pub async fn run(
                     }
                     None => {
                         exhausted.clear();
-                        let Some(action) = super::idle::retire(&app.sessions, &task, &mut rx) else {
-                            return Ok(());
+                        let control = loop {
+                            let Some(control) = super::idle::retire(&app.sessions, &task, &mut rx, ||app.db.tasks().clear_context(&task)) else {
+                                return Ok(());
+                            };
+                            if let Action::Continue(request) = &control.action {
+                                if control.reply.as_ref().is_none_or(|r|r.is_closed()) { continue }
+                                if app.db.tasks().get_task(&task)?.session.native_session_id.as_ref()!=Some(&request.thread){
+                                    if let Some(reply)=control.reply {let _=reply.send(Err(anyhow!("Session changed while preparing reply")));}
+                                    continue
+                                }
+                            }
+                            break control;
                         };
-                        if let Action::Switch(change) = action {
+                        if let Action::Switch(change) = control.action {
                             work = app.db.tasks().apply_switch(&task, &change)?;
                             initial = Some(Action::Start(std::mem::take(&mut work.1)));
                         } else {
                             work = crate::task::repository::Repository::resume_on(&app.db.0.lock().unwrap(), &task)?;
-                            initial = Some(action);
+                            queued = Some(control);
                         }
                     }
                 }
@@ -154,6 +166,14 @@ pub async fn run(
     // Match launch's lock order; no new claim can race this runtime's final state write.
     let mut sessions = app.sessions.lock().unwrap();
     sessions.remove(&task);
+    for control in queued
+        .into_iter()
+        .chain(std::iter::from_fn(|| rx.try_recv().ok()))
+    {
+        if let Some(reply) = control.reply {
+            let _ = reply.send(Err(anyhow!("{error:#}")));
+        }
+    }
     if let Err(e) = crate::task::compact::fail_pending(
         &app.db.0.lock().unwrap(),
         &task,
@@ -181,26 +201,39 @@ async fn serve(
     task: String,
     (cwd, _, sandbox, provider): (String, String, String, Option<String>),
     rx: &mut mpsc::Receiver<Control>,
-    (initial, mut data): (Option<Action>, Value),
+    (initial, mut data, queued): (Option<Action>, Value, &mut Option<Control>),
     exhausted: &mut HashMap<String, Option<i64>>,
     active: &mut Option<Session>,
 ) -> Result<Option<crate::task::handoff::Work>> {
+    let mut activity = app.awake.work();
     let task_data = app.db.tasks().get_task(&task)?;
     let kind = AgentKind::parse(&task_data.session.agent)?;
     if let Some(id) = task_data.session.provider_id.as_deref() {
         crate::model_providers::validate(&app.db.0.lock().unwrap(), id, kind.name())?;
+    }
+    // A new Task can reuse a previously cleaned Topic tree, even after
+    // clearing its own native thread. Only first use may create a new branch.
+    let mut reuse = provider.is_some();
+    if let Some(tree) = task_data.worktree.as_ref().filter(|_| !reuse) {
+        let precreated = tree.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            name.starts_with("race-") || name.starts_with("session-")
+        });
+        reuse = precreated
+            || app.db.0.lock().unwrap().query_row(
+                "SELECT EXISTS(SELECT 1 FROM task_execution x JOIN tasks t ON t.id=x.task_id
+             WHERE t.topic_id=? AND x.worktree=? AND EXISTS(SELECT 1 FROM events
+             WHERE task_id=t.id AND kind='session.ready'))",
+                rusqlite::params![task_data.topic_id, tree.to_str()],
+                |row| row.get(0),
+            )?;
     }
     let project_dir = cwd.clone();
     let (cwd, checkout) = match &task_data.worktree {
         Some(tree) if !crate::worktree::git_available().await? => {
             // A resumed session must never silently switch away from its checkout.
             anyhow::ensure!(
-                provider.is_none()
-                    && !tree.try_exists()?
-                    && !tree.file_name().is_some_and(|name| {
-                        let name = name.to_string_lossy();
-                        name.starts_with("race-") || name.starts_with("session-")
-                    }),
+                !reuse && !tree.try_exists()?,
                 "Install Git to continue this existing worktree session"
             );
             app.db.0.lock().unwrap().execute(
@@ -217,7 +250,7 @@ async fn serve(
             )?;
             let (cwd, checkout) = app
                 .worktrees
-                .prepare(&cwd, tree, fetch, base.as_deref())
+                .prepare_agent(&cwd, tree, fetch, base.as_deref(), reuse)
                 .await?;
             if let Some(oid) = &checkout.initial_head {
                 app.db.save_git_base(&task_data.topic_id, oid)?;
@@ -277,7 +310,64 @@ async fn serve(
     } else {
         task_data.session.account.clone()
     };
-    let commander = task_data.orchestrate;
+    // Resolve against this account, not the union used to populate the picker.
+    // A resumed Codex thread may still contain more text than the new model
+    // accepts. Compact with its previous profile before opening the smaller one.
+    let requested_window = task_data.session.context_window;
+    let changing = kind == AgentKind::Codex
+        && provider.is_some()
+        && task_data.status == "running"
+        && task_data.session.effective_config.is_none();
+    let used = if changing {
+        app.db.task_metrics(&task)?["session"]["context_usage"]["used_tokens"].as_u64()
+    } else {
+        None
+    };
+    let resolve_window = |model, requested| {
+        crate::model_providers::codex::session_window(
+            &app,
+            connection.unwrap_or("native-codex"),
+            &native_account,
+            model,
+            requested,
+        )
+    };
+    let target = if requested_window.is_some() {
+        Some(resolve_window(model, requested_window).await?)
+    } else if used.is_some() {
+        resolve_window(model, None).await.ok()
+    } else {
+        None
+    };
+    let before = if used
+        .zip(target)
+        .is_some_and(|(used, window)| used >= window.usable())
+    {
+        let body: String = app.db.0.lock().unwrap().query_row(
+            "SELECT payload FROM events WHERE task_id=? AND kind='session.ready' ORDER BY id DESC LIMIT 1",
+            [&task], |r|r.get(0))?;
+        let ready: Value = serde_json::from_str(&body)?;
+        anyhow::ensure!(
+            ready["thread_id"].as_str() == provider.as_deref(),
+            "Cannot identify the previous context window"
+        );
+        Some(ready)
+    } else {
+        None
+    };
+    let model = before
+        .as_ref()
+        .and_then(|v| v["configuration"]["model"].as_str())
+        .or(model);
+    let context_window = if let Some(ready) = &before {
+        if let Some(n) = ready["configuration"]["context_window"].as_u64() {
+            Some(resolve_window(model, Some(n)).await?)
+        } else {
+            None
+        }
+    } else {
+        target.filter(|_| requested_window.is_some())
+    };
     let mut env = crate::subscriptions::session_env(
         &app,
         kind,
@@ -285,13 +375,21 @@ async fn serve(
         &native_account,
     );
     let _cli = crate::agent_cli::task(&app, &mut env, &task_data)?;
-    let fork = if provider.is_none() && kind == AgentKind::Codex && task_data.fork_from.is_some() {
-        app.db.tasks().codex_fork(&task, &native_account)?
+    let fork = if provider.is_none() && kind == AgentKind::Codex {
+        if task_data.fork_from.is_some() {
+            app.db.tasks().codex_fork(&task, &native_account)?
+        } else {
+            app.db.tasks().external_fork(&task, &native_account)?
+        }
     } else {
         None
     };
+    let handoff = || {
+        let (app, task) = (app.clone(), task.clone());
+        tokio::task::spawn_blocking(move || app.db.handoff(&task))
+    };
     let mut history = if fork.is_none() {
-        app.db.tasks().handoff(&task)?
+        handoff().await??
     } else {
         None
     };
@@ -300,7 +398,15 @@ async fn serve(
             data["history"] = records.into();
         }
     }
-    let guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
+    let mut guide = crate::agent_cli::instructions(&env).context("Missing Cala session skill")?;
+    if task_data.race_state.as_deref() == Some("candidate") {
+        if let Some(items) =
+            crate::api::races::acceptance::for_task(&app.db.0.lock().unwrap(), &task)?
+        {
+            data["acceptance"] = items;
+            guide.push_str("\nMeet the agreed criteria in Cala acceptance context. Include specific verification evidence for each in your final answer.");
+        }
+    }
     let project = if matches!(kind, AgentKind::Codex | AgentKind::Claude) {
         let (name, topic): (String, String) = app.db.0.lock().unwrap().query_row(
             "SELECT p.name, t.title FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",
@@ -330,6 +436,7 @@ async fn serve(
             model,
             reasoning_effort: task_data.session.reasoning_effort.as_deref(),
             service_tier: task_data.session.service_tier.as_deref(),
+            context_window,
             tools: Some(crate::agents::Tools::Mcp(
                 crate::agent_mcp::Bridge::preview(&app, task.clone()),
             )),
@@ -341,7 +448,7 @@ async fn serve(
     )
     .await?;
     let pid = rpc.pid();
-    let _process = app
+    let process = app
         .processes
         .register(&task, crate::processes::Kind::Agent, pid);
     let mut opened = crate::task::config::Config::current(&task_data);
@@ -349,36 +456,35 @@ async fn serve(
         .open_from(&sandbox, provider.as_deref(), model, fork.as_ref())
         .await
     {
-        Err(error) if fork.is_some() && error.is::<crate::agents::stdio::RpcRejected>() => {
-            history = app.db.tasks().handoff(&task)?;
+        Err(error)
+            if fork.is_some()
+                && task_data.fork_from.is_some()
+                && error.is::<crate::agents::stdio::RpcRejected>() =>
+        {
+            history = handoff().await??;
             rpc.open_thread(&sandbox, None, model).await?
         }
         result => result?,
     };
     let selected_model = result["model"].as_str().or(model).map(str::to_owned);
     let thread = rpc.thread_id().to_owned();
+    if let Some((parent, _)) = &fork {
+        anyhow::ensure!(thread != *parent, "Unable to create an independent session");
+    }
     let mut effective = json!(opened);
     effective["model"] = json!(selected_model);
+    if let Some(window) = context_window {
+        effective["context_window"] = window.raw.into();
+        effective["context_limit_tokens"] = window.usable().into();
+    }
     effective["reasoning_effort"] =
         json!(crate::agents::reported::label(&result["reasoningEffort"])
             .or(task_data.session.reasoning_effort.as_deref()));
+    if let Some(saved) = provider.as_deref() {
+        anyhow::ensure!(thread == saved, "Agent resumed a different conversation");
+    }
     app.db.tasks().bind_native_session(&task, &thread)?;
     let transcript = super::history::native::path(kind, claude_dir, &thread, &result);
-    if let Some(path) = transcript.clone().filter(|_| provider.is_some()) {
-        let (app, task, thread) = (app.clone(), task.clone(), thread.clone());
-        tokio::task::spawn_blocking(move || {
-            if let Err(error) = super::history::native::sync(&app.db, &task, &thread, &path) {
-                eprintln!("Could not sync local history for {task}: {error}");
-            }
-        })
-        .await?;
-    }
-    if provider.is_some() && kind == AgentKind::Codex {
-        // Older app-servers may support resume but not paginated history.
-        if let Err(error) = super::history::sync(&app.db, &task, &mut rpc).await {
-            eprintln!("Could not sync Codex history for {task}: {error}");
-        }
-    }
     if let Some(records) = history {
         if rpc.inject_history(&records).await? {
             app.db.tasks().history_injected(&task)?;
@@ -387,14 +493,14 @@ async fn serve(
     let session = active.insert(Session {
         prediction: None,
         transcript,
-        app,
+        app: app.clone(),
         task,
         rpc,
         thread,
         turn: None,
         pending: HashMap::new(),
-        started: None,
         summary: String::new(),
+        deltas: Default::default(),
         rate_meter: None,
         output_watermark: None,
         thread_config: effective,
@@ -402,7 +508,50 @@ async fn serve(
         reset_at: None,
         quota_limited: false,
     });
-    session.ready(&cwd, model)?;
+    if provider.is_some() {
+        session.sync_history().await?;
+    }
+    if before.is_some() {
+        // On a warm reopen the pending Start is in initial. On a cold launch
+        // the same Start was queued by enqueue_start before this task ran.
+        let start = match initial {
+            Some(action) => action,
+            None => {
+                rx.recv()
+                    .await
+                    .context("Session closed before resize")?
+                    .action
+            }
+        };
+        let Action::Start(prompt) = start else {
+            bail!("Context resize interrupted")
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        session.app.db.tasks().event(
+            &session.task,
+            "session.compact",
+            json!({"id":id,"status":"running"}),
+        )?;
+        let result = session.control(Action::Compact(id), rx).await?;
+        anyhow::ensure!(result["status"] == "succeeded", "Context resize cancelled");
+        if let Some(used) = session.app.db.task_metrics(&session.task)?["session"]["context_usage"]
+            ["used_tokens"]
+            .as_u64()
+        {
+            anyhow::ensure!(
+                target.is_some_and(|w| used < w.usable()),
+                "Compacted context still exceeds the window. Select a larger window or Auto."
+            );
+        }
+        session.close().await?;
+        return Ok(Some((
+            project_dir,
+            prompt,
+            task_data.permission_mode,
+            provider,
+        )));
+    }
+    session.ready(&cwd, model, &native_account)?;
     let native_source = task_data
         .session
         .provider_id
@@ -420,7 +569,7 @@ async fn serve(
     };
     // Automatic retries keep track of exhausted accounts across launches.
     if let Some(action) = initial {
-        if let Err(error) = session.control(action).await {
+        if let Err(error) = session.control(action, rx).await {
             if service.is_some() || !quota_rejection(&error) {
                 return Err(error);
             }
@@ -430,15 +579,65 @@ async fn serve(
         }
     }
     let timeout = Duration::from_secs(session.app.session_idle_secs);
-    let can_park = !timeout.is_zero() && session.rpc.can_park();
+    let can_park = !timeout.is_zero()
+        && session.rpc.can_park()
+        && crate::task::compact::can_resume(&session.app.db.0.lock().unwrap(), &session.task, 0)?;
+    let mut idle = super::idle::Deadline::default();
+    let mut used_repl = false;
+    let mut reported = None;
+    let host = session.app.clone();
+    let processes = &host.processes;
+    let mut checking: Option<BoxFuture<'_, _>> = None;
+    let mut fresh = provider.is_some() && session.turn.is_none();
     let mut background = super::idle::Background::default();
-    let mut tick = tokio::time::interval(Duration::from_millis(200));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let blocked = session
+            .pending
+            .values()
+            .any(|p| p.params["isBlocking"] != false);
+        // The first Start is already queued during launch. Don't briefly drop the
+        // assertion between opening the provider and submitting that turn.
+        if rx.is_empty() {
+            activity.set_active(background.active() || (session.turn.is_some() && !blocked));
+        }
+        let due = idle.update(
+            can_park
+                && session.turn.is_none()
+                && session.pending.is_empty()
+                && !session.quota_limited
+                && !background.active(),
+            timeout,
+        );
+        if due.is_none() {
+            checking = None;
+        }
+        let state = if !can_park {
+            "disabled_or_unsupported"
+        } else if due.is_none() {
+            "native_busy"
+        } else if idle.retrying() {
+            "child_or_rpc_busy"
+        } else {
+            "idle"
+        };
+        if reported != Some((state, due)) {
+            process.note(state, due);
+            reported = Some((state, due));
+        }
         tokio::select! {
             frame=session.rpc.next()=> {
                 let frame=frame?;
-                if can_park { background.observe(&session.thread,&frame); }
+                if can_park || cfg!(target_os = "macos") { background.observe(&session.thread,&frame); }
+                if can_park {
+                    let item = &frame["params"]["item"];
+                    if kind == AgentKind::Codex && matches!(frame["method"].as_str(),Some("item/started"|"item/completed"))
+                        && matches!(item["type"].as_str(),Some("mcpToolCall"|"dynamicToolCall")) {
+                        // MCP server aliases are user configurable. Only our own stateless
+                        // relay can be excluded without guessing which tool a name denotes.
+                        used_repl |= item["type"] == "dynamicToolCall" || item["server"] != "cala_ui";
+                        checking=None;
+                    }
+                }
                 if let Some(source)=native_source {
                     let (limited,reset)=(source.quota_frame)(&frame);
                     session.quota_limited |= limited;
@@ -457,8 +656,40 @@ async fn serve(
                 }
                 session.frame(frame).await?;
             },
-            control=rx.recv()=> {
-                let control=control.context("Session command channel closed")?;
+            control=async {if queued.is_some() {queued.take()} else {rx.recv().await}}=> {
+                let Some(mut control) = control else {
+                    session.rpc.retire().await;
+                    return Ok(None);
+                };
+                if matches!(control.action, Action::Predict(_) | Action::ContextUsage) {
+                    if idle.expired() || checking.is_some() {
+                        if let Some(reply) = control.reply { let _ = reply.send(Ok(Value::Null)); }
+                        continue
+                    }
+                } else {
+                    checking = None;
+                    idle.update(false,timeout);
+                }
+                if let Action::Continue(request)=control.action {
+                    let Some(reply)=control.reply.take() else {continue};
+                    if reply.is_closed() { continue; }
+                    if !fresh {
+                        if let Err(error) = session.sync_history().await {
+                            let _=reply.send(Err(error));
+                            continue
+                        }
+                    }
+                    let accepted = {
+                        let _lock = host.sessions.lock().unwrap();
+                        if reply.is_closed() || *host.shutdown.borrow() {continue}
+                        host.db.tasks().accept_reply(&session.task,&request)
+                    };
+                    let ok=accepted.is_ok();
+                    let _=reply.send(accepted);
+                    if !ok {continue}
+                    control.action=Action::Start(request.prompt);
+                }
+                fresh=false;
                 if matches!(control.action,Action::Start(_) | Action::Switch(_)){exhausted.clear();}
                 if let Action::Clear = control.action {
                     // Serialize with native restore and retire before accepting another turn.
@@ -496,6 +727,9 @@ async fn serve(
                     continue;
                 }
                 let is_start=matches!(control.action,Action::Start(_));
+                if is_start || matches!(control.action, Action::Compact(_) | Action::Switch(_)) {
+                    activity.set_active(true);
+                }
                 let result=match control.action {
                     Action::Switch(change)=>{
                         session.close().await?;
@@ -536,11 +770,11 @@ async fn serve(
                                 config.remove("service_tier");
                             }
                             opened=next;
-                            session.ready(&cwd,model)?;
+                            session.ready(&cwd,model,&native_account)?;
                         }
                         result
                     },
-                    action=>session.control(action).await,
+                    action=>session.control(action, rx).await,
                 };
                 if is_start && service.is_none() && result.as_ref().is_err_and(quota_rejection){
                     if let Some(reply)=control.reply{let _=reply.send(Ok(json!({"limited":true})));}
@@ -555,27 +789,48 @@ async fn serve(
                 if let Some(reply)=control.reply { let _=reply.send(result); }
                 if let Some(error)=fatal { bail!(error); }
             },
-            // Silence must last a full interval. Any event or control above restarts it.
-            safe=async {
-                tokio::time::sleep(timeout).await;
-                session.app.processes.can_release(pid).await
-            }, if can_park && session.turn.is_none() &&
-                session.pending.is_empty() && !session.quota_limited && !background.active() => {
-                if safe && session.rpc.quiet() && rx.is_empty() {
-                    session.rpc.retire().await;
-                    return Ok(None);
+            _=async {checkout.as_ref().unwrap().retirement_requested().await}, if checkout.is_some() => {
+                idle.expedite();
+            }
+            _=async {tokio::time::sleep_until(due.unwrap()).await}, if due.is_some() && checking.is_none() => {
+                if session.rpc.quiet() {
+                    checking=Some(processes.release_check(pid, kind==AgentKind::Codex && !used_repl).boxed());
+                } else {
+                    idle.defer();
                 }
             }
-            _=tick.tick(), if session.started.is_some() && !session.pending.values().any(|p|p.params["isBlocking"]!=false)=> {
-                // Human review time is not execution time. Reset the budget after the last answer.
-                if commander && session.started.is_some() && session.app.db.awaiting_worker(&session.task)? {session.started=Some(Instant::now());}
-                if session.started.is_some_and(|at|at.elapsed().as_secs()>=session.app.timeout) { bail!("Execution timed out"); }
+            result=async {checking.as_mut().unwrap().await}, if checking.is_some() => {
+                checking=None;
+                let Some(children)=result else {idle.defer();continue};
+                let closing={
+                    let _lock=host.sessions.lock().unwrap();
+                    queued.is_none() && rx.is_empty() && session.rpc.quiet() && !*host.shutdown.borrow()
+                        && crate::task::compact::can_resume(&host.db.0.lock().unwrap(), &session.task, 0)?
+                };
+                if !closing {idle.defer();continue}
+                process.note("closing",None);
+                let exit=async {
+                    session.rpc.drain_exit().await?;
+                    processes.wait_children(children).await;
+                    Ok::<_,anyhow::Error>(())
+                };
+                tokio::pin!(exit);
+                match tokio::time::timeout(Duration::from_secs(3),&mut exit).await {
+                    Ok(status)=>status?,
+                    Err(_)=>{
+                        process.note("exit_timeout",None);
+                        eprintln!("Session {} still closing after 3s",session.task);
+                        let _waiting=processes.waiting(&session.task);
+                        exit.await?;
+                    }
+                }
+                return Ok(None)
             }
         }
     }
 }
 impl Session {
-    fn ready(&self, cwd: &str, model: Option<&str>) -> Result<()> {
+    fn ready(&self, cwd: &str, model: Option<&str>, account: &str) -> Result<()> {
         // Keep changes readable even when the previous turn falls outside the history page.
         let previous: Option<String> = {
             let db = self.app.db.0.lock().unwrap();
@@ -591,7 +846,7 @@ impl Session {
             )?;
             previous
         };
-        let mut ready = json!({"thread_id":self.thread,"agent":self.rpc.kind.name(),"model":model,"cwd":cwd,
+        let mut ready = json!({"thread_id":self.thread,"account":account,"agent":self.rpc.kind.name(),"model":model,"cwd":cwd,
             "configuration":self.thread_config,"capabilities":self.rpc.capabilities()});
         if let Some(before) = previous.and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
             if before != self.thread_config {
@@ -602,6 +857,20 @@ impl Session {
             .db
             .tasks()
             .event(&self.task, "session.ready", ready)
+    }
+
+    async fn sync_history(&mut self) -> Result<()> {
+        if let Some(path) = self.transcript.clone() {
+            let (app, task, thread) = (self.app.clone(), self.task.clone(), self.thread.clone());
+            tokio::task::spawn_blocking(move || {
+                super::history::native::sync(&app.db, &task, &thread, &path)
+            })
+            .await??;
+        }
+        if self.rpc.kind == AgentKind::Codex {
+            super::history::sync(&self.app.db, &self.task, &mut self.rpc).await?;
+        }
+        Ok(())
     }
 
     async fn close(&mut self) -> Result<()> {
@@ -615,31 +884,75 @@ impl Session {
         }
     }
 
-    async fn compact(&mut self) -> Result<()> {
+    async fn interrupt_turn(&mut self, id: &str) -> Result<Value> {
+        self.rpc
+            .request(
+                "turn/interrupt",
+                json!({"threadId":self.thread,"turnId":id}),
+            )
+            .await
+    }
+
+    async fn compact(
+        &mut self,
+        operation: &str,
+        rx: &mut mpsc::Receiver<Control>,
+    ) -> Result<&'static str> {
         anyhow::ensure!(
             self.turn.is_none() && self.pending.is_empty(),
             "Session is busy"
         );
-        // After idle resume ACP advertises slash commands asynchronously.
-        // Keep consuming events under the existing compaction timeout.
-        if self.rpc.kind.protocol() == crate::agents::stdio::Protocol::Acp
-            && self.rpc.capabilities()["manual_compact"] != true
-        {
-            loop {
-                let frame = self.rpc.next().await?;
+        // ACP advertises slash commands asynchronously after idle resume.
+        let mut waiting = self.rpc.kind.protocol() == crate::agents::stdio::Protocol::Acp
+            && self.rpc.capabilities()["manual_compact"] != true;
+        if !waiting {
+            self.rpc.begin_compact(&self.thread).await?;
+        }
+        let mut turn: Option<String> = None;
+        let mut cleared = false;
+        let mut stopping = false;
+        loop {
+            let frame = tokio::select! {
+                frame = self.rpc.next() => frame?,
+                control = rx.recv() => {
+                    let control = control.context("Session command channel closed")?;
+                    let cancel = match control.action {
+                        Action::Interrupt => true,
+                        Action::CancelCompact(id) => id == operation,
+                        _ => false,
+                    };
+                    let result = if !cancel {
+                        Err(client("Session compaction in progress"))
+                    } else {
+                        if !stopping {
+                            // A late interrupt can race successful completion. A rejected
+                            // interrupt does not settle the operation, the native turn does.
+                            if let Some(id) = &turn {
+                                if let Err(e) = self.interrupt_turn(id).await {
+                                    if !e.is::<RpcRejected>() { return Err(e); }
+                                    if let Some(reply) = control.reply { let _ = reply.send(Err(e)); }
+                                    continue;
+                                }
+                            }
+                            stopping = true;
+                        }
+                        Ok(json!({"id":operation,"status":"stopping"}))
+                    };
+                    if let Some(reply) = control.reply { let _ = reply.send(result); }
+                    if waiting && stopping { return Ok("cancelled"); }
+                    continue;
+                }
+            };
+            if waiting {
                 let commands = frame["params"]["event"]["params"]["update"]["sessionUpdate"]
                     == "available_commands_update";
                 self.frame(frame).await?;
                 if commands {
-                    break;
+                    self.rpc.begin_compact(&self.thread).await?;
+                    waiting = false;
                 }
+                continue;
             }
-        }
-        self.rpc.begin_compact(&self.thread).await?;
-        let mut turn = None;
-        let mut cleared = false;
-        loop {
-            let frame = self.rpc.next().await?;
             let p = &frame["params"];
             if p["threadId"] == self.thread {
                 match frame["method"].as_str() {
@@ -650,9 +963,17 @@ impl Session {
                         self.app.db.tasks().event(
                             &self.task,
                             "session.compact.turn",
-                            json!({"thread_id":self.thread,"turn_id":id}),
+                            json!({"thread_id":self.thread,"turn_id":id,"id":operation}),
                         )?;
                         turn = Some(id.to_owned());
+                        if stopping {
+                            if let Err(e) = self.interrupt_turn(id).await {
+                                if !e.is::<RpcRejected>() {
+                                    return Err(e);
+                                }
+                                stopping = false;
+                            }
+                        }
                     }
                     Some("item/completed" | "thread/compacted")
                         if turn.is_some() && p["turnId"].as_str() == turn.as_deref() =>
@@ -667,6 +988,9 @@ impl Session {
                         if turn.is_some() && p["turn"]["id"].as_str() == turn.as_deref() =>
                     {
                         self.frame(frame.clone()).await?;
+                        if p["turn"]["status"] == "interrupted" {
+                            return Ok("cancelled");
+                        }
                         if p["turn"]["status"] != "completed" {
                             return Err(client(
                                 p["turn"]["error"]["message"]
@@ -684,7 +1008,7 @@ impl Session {
                                 json!({"thread_id":self.thread}),
                             )?;
                         }
-                        return Ok(());
+                        return Ok("succeeded");
                     }
                     _ => {}
                 }
@@ -727,7 +1051,6 @@ impl Session {
             .pause_for_quota(&self.task, self.selected_model.as_deref(), retry)?;
         self.turn = None;
         self.pending.clear();
-        self.started = None;
         Ok(None)
     }
 
@@ -764,26 +1087,21 @@ impl Session {
         self.prediction = None;
         self.turn = Some(turn);
         self.summary.clear();
-        self.started = Some(Instant::now());
         Ok(result)
     }
-    async fn control(&mut self, action: Action) -> Result<Value> {
+    async fn control(&mut self, action: Action, rx: &mut mpsc::Receiver<Control>) -> Result<Value> {
         match action {
             Action::Switch(_) | Action::ContextUsage | Action::Predict(_) | Action::Clear => {
                 unreachable!("Handled by runtime supervisor")
             }
-            // The command loop starts only after native resume and history import.
-            Action::Restore => Ok(json!(true)),
+            Action::Continue(_) => unreachable!("Handled before claim"),
             Action::Start(prompt) => self.start(prompt, None).await,
+            Action::CancelCompact(_) => Err(client("Compaction is no longer active")),
             Action::Compact(id) => {
                 self.prediction = None;
-                let timeout = Duration::from_secs(self.app.timeout);
-                let result = tokio::time::timeout(timeout, self.compact())
-                    .await
-                    .map_err(|_| anyhow!("Compaction timed out before completion was confirmed"))
-                    .and_then(|r| r);
+                let result = self.compact(&id, rx).await;
                 let op = match &result {
-                    Ok(()) => json!({"id":id,"status":"succeeded","error":null}),
+                    Ok(status) => json!({"id":id,"status":status,"error":null}),
                     Err(e) => json!({"id":id,"status":"failed","error":e.to_string()}),
                 };
                 self.app
@@ -816,13 +1134,7 @@ impl Session {
                     .as_ref()
                     .ok_or_else(|| client("No active turn to interrupt"))?
                     .clone();
-                let result = self
-                    .rpc
-                    .request(
-                        "turn/interrupt",
-                        json!({"threadId":self.thread,"turnId":turn}),
-                    )
-                    .await?;
+                let result = self.interrupt_turn(&turn).await?;
                 self.app.db.tasks().event(
                     &self.task,
                     "turn.interrupt_requested",
@@ -866,9 +1178,6 @@ impl Session {
                 self.pending.remove(&request);
                 if let Some(meter) = &mut self.rate_meter {
                     meter.blocking(format!("request:{request}"), false);
-                }
-                if self.pending.is_empty() {
-                    self.started = Some(Instant::now());
                 }
                 Ok(json!({"request_id":request,"status":"answered"}))
             }
@@ -920,7 +1229,7 @@ impl Session {
                 self.rpc.send(json!({"id":id,"error":{"code":-32602,"message":"No matching active Cala turn"}})).await?;
                 return Ok(());
             }
-            if !crate::agents::interaction::supported(method) {
+            if !crate::agents::interaction::supported(method, params) {
                 self.rpc.send(json!({"id":id,"error":{"code":-32601,"message":"Cala does not support this server request"}})).await?;
                 self.app
                     .db
@@ -994,6 +1303,8 @@ impl Session {
                     .finish_with_frame(&self.task, status, payload, Some(&frame))?;
             if let Some(review) = review {
                 tokio::spawn(review.run(self.app.clone()));
+            } else if status == "completed" {
+                self.app.compress_if_archived(&self.task);
             }
             if self.rpc.kind == AgentKind::Codex && status == "completed" {
                 self.prediction = self
@@ -1003,13 +1314,12 @@ impl Session {
             }
             self.turn = None;
             self.pending.clear();
-            self.started = None;
             return Ok(());
         }
         self.app
             .db
             .tasks()
-            .event(&self.task, "agent.frame", &frame)?;
+            .frame(&self.task, &frame, &mut self.deltas)?;
         if method == "serverRequest/resolved" {
             let request = self
                 .pending
@@ -1021,9 +1331,6 @@ impl Session {
                 self.pending.remove(&request);
                 if let Some(meter) = &mut self.rate_meter {
                     meter.blocking(format!("request:{request}"), false);
-                }
-                if self.pending.is_empty() {
-                    self.started = Some(Instant::now());
                 }
             }
         }

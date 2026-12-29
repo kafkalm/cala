@@ -64,21 +64,59 @@ impl App {
     }
 
     pub(crate) async fn task_directory(&self, task: &str) -> Result<Checkout> {
+        self.session_directory(task, false)
+            .await?
+            .context("Missing workspace")
+    }
+
+    pub(crate) fn touch_directory(&self, task: &str) -> Result<()> {
+        self.db.0.lock().unwrap().execute(
+            "UPDATE topics SET worktree_activity_at=max(coalesce(archived_at+1,0),CAST(round(unixepoch('subsec')*1000) AS INTEGER))
+             WHERE worktree AND id=(SELECT topic_id FROM tasks WHERE id=?)",[task])?;
+        Ok(())
+    }
+
+    pub(crate) async fn session_directory(
+        &self,
+        task: &str,
+        existing_only: bool,
+    ) -> Result<Option<Checkout>> {
         let (project, tree): (String, Option<String>) = self
             .db
             .0
             .lock()
             .unwrap()
             .prepare_cached(
-                "SELECT p.workdir, e.worktree FROM tasks t
+                "SELECT p.workdir, e.worktree FROM visible_tasks t
                  JOIN topics topic ON topic.id=t.topic_id
                  JOIN projects p ON p.id=topic.project_id
                  LEFT JOIN task_execution e ON e.task_id=t.id WHERE t.id=?",
             )?
             .query_row([task], |r| Ok((r.get(0)?, r.get(1)?)))
             .context("Task not found")?;
-        self.checkout_directory(project, tree.map(PathBuf::from))
-            .await
+        if let Some(ref tree) = tree {
+            if existing_only {
+                let Some((cwd, guard)) = self
+                    .worktrees
+                    .existing_dir(&project, Path::new(tree))
+                    .await?
+                else {
+                    return Ok(None);
+                };
+                return Ok(Some((
+                    tokio::fs::canonicalize(cwd).await?,
+                    project.into(),
+                    Some(guard),
+                )));
+            }
+        }
+        let checkout = self
+            .checkout_directory(project, tree.map(PathBuf::from))
+            .await?;
+        if checkout.2.is_some() {
+            self.touch_directory(task)?
+        }
+        Ok(Some(checkout))
     }
 
     pub(crate) async fn checkout_directory(
@@ -96,7 +134,18 @@ impl App {
         Ok((tokio::fs::canonicalize(cwd).await?, project.into(), guard))
     }
     pub async fn preview_file(&self, task: &str, path: &str) -> Result<(Vec<u8>, &'static str)> {
-        let (root, _, _guard) = self.task_directory(task).await?;
+        self.read_session_file(task, path, false).await
+    }
+    pub(crate) async fn read_session_file(
+        &self,
+        task: &str,
+        path: &str,
+        existing_only: bool,
+    ) -> Result<(Vec<u8>, &'static str)> {
+        let (root, _, _guard) = self
+            .session_directory(task, existing_only)
+            .await?
+            .context("checkout_absent")?;
         let relative = Path::new(path);
         ensure!(relative.is_relative(), "Expected a workspace-relative path");
         let file = tokio::fs::canonicalize(root.join(relative)).await?;

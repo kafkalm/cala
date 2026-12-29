@@ -1,5 +1,6 @@
 use super::collaboration::TaskPath;
 use super::*;
+use crate::task::{agent_choice::optional_selection, config::Config};
 #[derive(Deserialize)]
 // The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct NewTask {
@@ -9,6 +10,7 @@ pub(super) struct NewTask {
     collaborate: bool,
     #[serde(default)]
     child: bool,
+    parent_task_id: Option<String>,
     base_branch: Option<String>,
     fork_from: Option<String>,
     fork_at: Option<i64>,
@@ -39,6 +41,28 @@ pub(super) async fn task(
     }
     let default = app.db.topic_agent(&body.topic_id)?;
     let caller = session.as_ref().map(|s| s.0.task.as_str());
+    let parent = if body.child || body.parent_task_id.is_some() {
+        let reference = body.parent_task_id.as_deref().or(caller).ok_or_else(|| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                "Outside a session, specify --parent TASK".into(),
+            )
+        })?;
+        let parent = super::collaboration::resolve(&app, reference)?;
+        if body.collaborate
+            || caller.is_some_and(|id| id != parent)
+            || body.fork_from.as_ref().is_some_and(|id| *id != parent)
+            || app.db.tasks().get_task(&parent)?.topic_id != body.topic_id
+        {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Use a single parent in the same Topic for a child session".into(),
+            ));
+        }
+        Some(parent)
+    } else {
+        None
+    };
     let point = body
         .fork_from
         .as_deref()
@@ -65,18 +89,16 @@ pub(super) async fn task(
             )
             .map_err(anyhow::Error::from)?;
         Some(
-            super::races::prepare(
+            super::races::origin(
                 &app,
                 &project,
-                super::races::WorkspaceSource {
-                    topic: Some(&body.topic_id),
-                    commander: None,
-                    fork: point.as_ref(),
-                    branch: body.base_branch.as_deref(),
-                },
-                &uuid::Uuid::new_v4().to_string(),
-                1,
+                Some(&body.topic_id),
+                None,
+                point.as_ref(),
+                body.base_branch.as_deref(),
             )
+            .await?
+            .prepare(&uuid::Uuid::new_v4().to_string(), 1)
             .await?
             .0,
         )
@@ -87,21 +109,30 @@ pub(super) async fn task(
         Some(f) => Some(f.trees[0].clone()),
         None => app.db.topics().worktree(&body.topic_id, &app.data)?,
     };
-    let spec = body.choice.worker.spec(
+    let mut spec = body.choice.worker.spec(
         &default,
         &body.topic_id,
         &body.title,
         &body.prompt,
         tree.as_deref(),
     )?;
+    // Copy the active setting once. A queued edit belongs to the parent's next turn.
+    if spec.agent == "codex" && body.choice.worker.context_window.is_none() {
+        if let Some(source) = &point {
+            spec.context_window = source.source.session.context_window;
+        } else if let Some(id) = &parent {
+            spec.context_window = app.db.tasks().get_task(id)?.session.context_window;
+        }
+    }
     verify_account(&app, spec.provider_id, spec.agent)?;
-    validate_model_options(
+    validate_selection(
         &app,
         spec.agent,
         spec.provider_id,
         spec.model,
         spec.reasoning_effort,
         spec.service_tier,
+        ModelCheck::for_choice(spec.provider_id, spec.context_window),
     )
     .await?;
     if let Some(commander) = &body.choice.commander {
@@ -111,7 +142,7 @@ pub(super) async fn task(
         &spec,
         key,
         body.collaborate.then_some(&body.choice),
-        caller.filter(|_| body.child),
+        parent.as_deref(),
         point.as_ref().zip(forks.as_ref().map(|f| f.base.as_str())),
     )?;
     if let Some(f) = &mut forks {
@@ -138,7 +169,7 @@ pub(super) async fn resources(
     if !owners.is_empty() {
         let db = app.db.0.lock().unwrap();
         let mut stmt = db.prepare_cached(
-            "SELECT t.id,t.title,p.space_id,o.title FROM tasks t JOIN topics o ON t.topic_id=o.id
+            "SELECT t.id,t.title,p.space_id,o.title FROM visible_tasks t JOIN topics o ON t.topic_id=o.id
              JOIN space_projects p ON o.project_id=p.project_id WHERE t.id IN (SELECT value FROM json_each(?))"
         ).map_err(anyhow::Error::from)?;
         let rows = stmt.query_map([json!(owners).to_string()], |row| {
@@ -149,6 +180,11 @@ pub(super) async fn resources(
         sessions = rows
             .collect::<rusqlite::Result<_>>()
             .map_err(anyhow::Error::from)?;
+    }
+    for (id, session) in &mut sessions {
+        if let Some(info) = app.processes.retirement(id) {
+            session["retirement"] = info;
+        }
     }
     Ok(Json(json!({"processes":processes,"sessions":sessions})))
 }
@@ -171,14 +207,62 @@ pub(super) async fn stop_resource(
     Ok(Json(json!({"force":force})))
 }
 
-pub(super) async fn processes(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(super) struct DeleteQuery {
+    cascade: bool,
+    expected: Option<String>,
+}
+
+pub(super) async fn delete_session(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+    Query(query): Query<DeleteQuery>,
+) -> ApiResult {
+    // Serialize with turn claims. Drop idle runtimes only after commit.
+    let mut sessions = app.sessions.lock().unwrap();
+    let targets = app
+        .db
+        .tasks()
+        .delete_sessions(&id, query.cascade, query.expected.as_deref())
+        .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
+    for target in &targets {
+        sessions.remove(&target.id);
+    }
+    drop(sessions);
+    super::bot::job_changed(&app);
+    let mut result = json!({"deleted":true,"task_id":id});
+    if query.cascade {
+        result["sessions"] = json!(targets);
+    }
+    Ok(Json(result))
+}
+
+pub(super) async fn restore_session(
+    State(app): State<Arc<App>>,
+    Path(reference): Path<String>,
+) -> ApiResult {
+    let id = app.db.tasks().restore_session(&reference).map_err(|e| {
+        if e.is::<rusqlite::Error>() {
+            task_query_error(e)
+        } else {
+            ApiError(StatusCode::CONFLICT, e.to_string())
+        }
+    })?;
+    super::bot::job_changed(&app);
+    Ok(Json(json!({"task_id":id,"restored":true})))
+}
+
+pub(super) async fn processes(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
-    Ok(Json(json!({"processes":app.processes.list(&id).await?})))
+    Ok(Json(
+        json!({"processes":app.processes.list(&id).await?,"retirement":app.processes.retirement(&id)}),
+    ))
 }
 
 pub(super) async fn stop_process(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(request): Json<crate::processes::Stop>,
 ) -> ApiResult {
     app.db.tasks().get_task(&id).map_err(task_query_error)?;
@@ -190,33 +274,155 @@ pub(super) async fn stop_process(
     Ok(Json(json!({"force":force})))
 }
 
-pub(super) async fn config(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+pub(super) async fn config(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(app.db.tasks().configuration(&id, None)?))
 }
 pub(super) async fn set_config(
     State(app): State<Arc<App>>,
     Path(id): Path<String>,
-    Json(config): Json<crate::task::config::Config>,
+    Json(config): Json<Config>,
+) -> ApiResult {
+    save_config(&app, &id, config, None).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ModelPatch {
+    provider_id: Option<String>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    model: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    reasoning_effort: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    service_tier: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_selection")]
+    context_window: Option<Option<u64>>,
+}
+
+pub(super) async fn patch_config(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+    Json(patch): Json<ModelPatch>,
+) -> ApiResult {
+    if patch.provider_id.is_none()
+        && patch.model.is_none()
+        && patch.reasoning_effort.is_none()
+        && patch.service_tier.is_none()
+        && patch.context_window.is_none()
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Specify a provider, model, reasoning effort, service tier or context window".into(),
+        ));
+    }
+    let task = app.db.tasks().get_task(&id)?;
+    let previous = Config::selected(&task)?;
+    let mut config = previous.clone();
+    if let Some(provider) = patch.provider_id {
+        if config.provider_id.as_ref() != Some(&provider) {
+            config.provider_id = Some(provider);
+            config.model = None;
+            config.reasoning_effort = None;
+            config.service_tier = None;
+            config.context_window = None;
+        }
+    }
+    if let Some(model) = patch.model {
+        if model != config.model {
+            config.reasoning_effort = None;
+            config.service_tier = None;
+        }
+        config.model = model;
+    } else if config.provider_id == previous.provider_id
+        && config.model.is_none()
+        && task.session.next_config.is_none()
+        && (matches!(patch.reasoning_effort, Some(Some(_)))
+            || matches!(patch.context_window, Some(Some(_))))
+    {
+        config.model = task
+            .session
+            .effective_config
+            .as_ref()
+            .and_then(|v| v["model"].as_str())
+            .map(str::to_owned);
+    }
+    if let Some(window) = patch.context_window {
+        config.context_window = window;
+    }
+    if let Some(tier) = patch.service_tier {
+        config.service_tier = tier;
+    }
+    if let Some(effort) = patch.reasoning_effort {
+        config.reasoning_effort = effort;
+    }
+    if config.reasoning_effort.is_some() && config.model.is_none() {
+        let Json(catalog) = models(
+            State(app.clone()),
+            Path(config.agent.clone()),
+            Query(ModelQuery {
+                provider_id: config.provider_id.clone(),
+            }),
+        )
+        .await?;
+        config.model = catalog["models"]
+            .as_array()
+            .and_then(|entries| entries.iter().find(|entry| entry["is_default"] == true))
+            .and_then(|entry| entry["id"].as_str())
+            .map(str::to_owned);
+        if config.model.is_none() {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "No default model found. Specify --model with --effort.".into(),
+            ));
+        }
+    }
+    save_config(&app, &id, config, Some(&previous)).await
+}
+
+pub(super) async fn save_config(
+    app: &Arc<App>,
+    id: &str,
+    mut config: Config,
+    expected: Option<&Config>,
 ) -> ApiResult {
     config.validate()?;
-    validate_model_options(
-        &app,
+    // PUT may omit the existing connection. Check the same catalog the
+    // session will use, including when the current provider is an API.
+    if config.context_window.is_some() && config.provider_id.is_none() {
+        let previous = Config::selected(&app.db.tasks().get_task(id)?)?;
+        if config.agent == previous.agent {
+            config.provider_id = previous.provider_id;
+        }
+    }
+    verify_account(app, config.provider_id.as_deref(), &config.agent)?;
+    validate_selection(
+        app,
         &config.agent,
         config.provider_id.as_deref(),
         config.model.as_deref(),
         config.reasoning_effort.as_deref(),
         config.service_tier.as_deref(),
+        if config.context_window.is_some() {
+            ModelCheck::Window
+        } else if expected.is_some() {
+            ModelCheck::Model
+        } else {
+            ModelCheck::Options
+        },
     )
     .await?;
-    verify_account(&app, config.provider_id.as_deref(), &config.agent)?;
     Ok(Json(
         app.db
             .tasks()
-            .configuration(&id, Some(config))
+            .configuration_if(id, Some(config), expected)
             .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?,
     ))
 }
-fn verify_account(app: &App, provider: Option<&str>, agent: &str) -> Result<(), ApiError> {
+pub(super) fn verify_account(
+    app: &App,
+    provider: Option<&str>,
+    agent: &str,
+) -> Result<(), ApiError> {
     let Some((source, account)) = provider
         .and_then(crate::subscriptions::pinned)
         .filter(|(s, _)| s.native.name() == agent)
@@ -262,6 +468,8 @@ pub(super) async fn agents() -> Json<Value> {
 #[derive(Deserialize)]
 pub(super) struct TaskQuery {
     #[serde(default)]
+    delete_preview: bool,
+    #[serde(default)]
     metrics: bool,
 }
 pub(super) async fn get_task(
@@ -270,11 +478,15 @@ pub(super) async fn get_task(
     Query(query): Query<TaskQuery>,
 ) -> ApiResult {
     report(app, move |db| {
-        if query.metrics {
-            db.task_metrics(&id)
-        } else {
-            db.task_detail(&id)
+        if query.delete_preview {
+            return db.tasks().delete_preview(&id);
         }
+        if query.metrics {
+            return db.task_metrics(&id);
+        }
+        let mut task = db.task_detail(&id)?;
+        task["supports_passive_reads"] = true.into();
+        Ok(task)
     })
     .await
     .map(Json)
@@ -303,35 +515,10 @@ fn compact_view(
     crate::task::compact::view(c, id, available).map_err(task_query_error)
 }
 
-// Opening a saved chat may warm its process, but must never claim a turn.
+// Compatibility for older clients. Reading history never starts an Agent.
 pub(super) async fn restore(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
-    Ok(Json(json!(restore_idle(&app, &id).await?)))
-}
-
-async fn restore_idle(app: &Arc<App>, id: &str) -> Result<bool, ApiError> {
-    {
-        let mut sessions = app.sessions.lock().unwrap();
-        if *app.shutdown.borrow() || sessions.contains_key(id) || app.session_idle_secs == 0 {
-            return Ok(false);
-        }
-        let c = app.db.0.lock().unwrap();
-        let task = crate::task::repository::Repository::task_on(&c, id)?;
-        if !matches!(task.status.as_str(), "completed" | "failed" | "interrupted")
-            || !matches!(task.session.agent.as_str(), "codex" | "claude" | "pi")
-            || task.race_state.as_deref() == Some("inactive")
-            || task.session.next_config.is_some()
-            || task.session.next_account.is_some()
-            || task.worktree.as_ref().is_some_and(|path| !path.is_dir())
-            || !crate::task::compact::can_resume(&c, id, 0)?
-        {
-            return Ok(false);
-        }
-        let work = crate::task::repository::Repository::resume_on(&c, id)?;
-        drop(c);
-        crate::commands::spawn_session(app, &mut sessions, id, work, Value::Null);
-    }
-    command(app, id, Action::Restore).await?;
-    Ok(true)
+    app.db.tasks().get_task(&id)?;
+    Ok(Json(Value::Bool(false)))
 }
 
 pub(super) async fn compact_state(
@@ -359,6 +546,9 @@ fn begin_compact(app: Arc<App>, id: String, key: String) -> ApiResult {
         ));
     }
     let c = app.db.0.lock().unwrap();
+    app.processes
+        .check_closing(&id)
+        .map_err(|e| ApiError(StatusCode::SERVICE_UNAVAILABLE, e.to_string()))?;
     let sender = sessions.get(&id);
     let state = compact_view(&app, &c, &id, sender.is_some())?;
     if let Some(reason) = state["reason"].as_str() {
@@ -399,11 +589,13 @@ pub(super) struct Reply {
 pub(super) async fn reply(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(mut body): Json<Reply>,
 ) -> ApiResult {
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
     required(&body.prompt)?;
-    let task = app.db.tasks().get_task(&id)?;
+    let (task, start) = app.db.tasks().reply_target(&id)?;
+    let start = || start.ok_or_else(|| ApiError(StatusCode::CONFLICT, "No session turn".into()));
     let prompt = body.prompt.trim();
     if matches!(
         task.status.as_str(),
@@ -415,7 +607,7 @@ pub(super) async fn reply(
                 "Task is still active".into(),
             ));
         }
-        let start = app.db.tasks().turn_start(&id)?;
+        let start = start()?;
         let mut receipt = command(
             &app,
             &id,
@@ -436,10 +628,25 @@ pub(super) async fn reply(
             json!({"id":id,"task_id":id,"status":"compacting","operation":op}),
         ))
     } else {
-        // The process can also retire while the user keeps the chat open.
-        // Complete history import before the new prompt receives an event ID.
-        if body.expected_idle && task.session.native_session_id.is_some() {
-            restore_idle(&app, &id).await?;
+        // Serialize import and claim with the same owner as the next turn.
+        // Explicit configuration changes retain the handoff path.
+        if let Some(thread) = task.session.native_session_id.as_ref().filter(|_| {
+            task.session.next_config.is_none()
+                && task.session.next_account.is_none()
+                && task.race_state.as_deref() != Some("inactive")
+                && matches!(task.session.agent.as_str(), "codex" | "claude" | "pi")
+        }) {
+            let request = crate::task::repository::Continuation {
+                prompt: body.prompt,
+                operation: operation.map(|axum::Extension(op)| op.0),
+                start: start()?,
+                thread: thread.clone(),
+                config: crate::task::config::Config::current(&task),
+                account: task.session.account.clone(),
+            };
+            return Ok(Json(
+                command(&app, &id, Action::Continue(Box::new(request))).await?,
+            ));
         }
         Ok(Json(launch(app, id, Some(body.prompt))?))
     }
@@ -480,8 +687,19 @@ pub(super) async fn steer(
 pub(super) async fn resume(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(crate::commands::resume_interrupted(app, id)?))
 }
-pub(super) async fn interrupt(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
-    Ok(Json(command(&app, &id, Action::Interrupt).await?))
+#[derive(Deserialize)]
+pub(super) struct InterruptQuery {
+    compact_id: Option<String>,
+}
+pub(super) async fn interrupt(
+    State(app): State<Arc<App>>,
+    TaskPath(id): TaskPath,
+    Query(query): Query<InterruptQuery>,
+) -> ApiResult {
+    let action = query
+        .compact_id
+        .map_or(Action::Interrupt, Action::CancelCompact);
+    Ok(Json(command(&app, &id, action).await?))
 }
 pub(super) async fn requests(State(app): State<Arc<App>>, TaskPath(id): TaskPath) -> ApiResult {
     Ok(Json(json!({"requests":app.db.tasks().requests(&id)?})))
@@ -498,6 +716,7 @@ pub(super) async fn respond(
     actor: Option<axum::Extension<mesh::Actor>>,
     Json(body): Json<Respond>,
 ) -> ApiResult {
+    let id = super::collaboration::resolve(&app, &id)?;
     let flow = bot
         .map(|v| v.0.flow)
         .or_else(|| actor.and_then(|v| v.0.flow));
@@ -514,6 +733,11 @@ pub(super) async fn respond(
                 "Only pending public questions can be delegated".into(),
             ));
         }
+    }
+    if let Some(receipt) =
+        super::model_providers::answer_key(&app, &id, &request, &body.response).await?
+    {
+        return Ok(Json(receipt));
     }
     let result = command(
         &app,
@@ -588,19 +812,22 @@ pub(super) async fn history(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
     Query(page): Query<HistoryPage>,
-) -> ApiResult {
-    if let Some(q) = page.q {
-        required(&q)?;
-        return Ok(Json(
-            report(app, move |db| db.find_messages(&id, &q)).await?,
-        ));
-    }
-    Ok(Json(app.db.tasks().read_history(
-        &id,
-        page.after.unwrap_or(0),
-        page.limit.unwrap_or(30),
-        page.before,
-    )?))
+) -> Result<Response, ApiError> {
+    Ok(report(app, move |db| {
+        let result = if let Some(q) = page.q {
+            required(&q)?;
+            db.find_messages(&id, &q)?
+        } else {
+            db.read_history(
+                &id,
+                page.after.unwrap_or(0),
+                page.limit.unwrap_or(30),
+                page.before,
+            )?
+        };
+        Ok(Json(result).into_response())
+    })
+    .await?)
 }
 
 #[derive(Deserialize)]
@@ -629,8 +856,67 @@ pub(super) async fn validate_model_options(
     effort: Option<&str>,
     tier: Option<&str>,
 ) -> Result<(), ApiError> {
-    if effort.is_none() && tier.is_none() {
-        return Ok(());
+    validate_selection(
+        app,
+        agent,
+        provider_id,
+        model,
+        effort,
+        tier,
+        ModelCheck::Options,
+    )
+    .await
+}
+
+// A project default is resolved transactionally at creation. Only check
+// a specific source here when the caller has actually selected one.
+#[derive(PartialEq)]
+pub(super) enum ModelCheck {
+    Options,
+    Model,
+    Window,
+}
+
+impl ModelCheck {
+    fn for_choice(provider: Option<&str>, window: Option<u64>) -> Self {
+        if window.is_some() && provider.is_some() {
+            Self::Window
+        } else {
+            Self::Options
+        }
+    }
+}
+
+pub(super) async fn validate_selection(
+    app: &Arc<App>,
+    agent: &str,
+    provider_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    tier: Option<&str>,
+    check: ModelCheck,
+) -> Result<(), ApiError> {
+    if check != ModelCheck::Window && effort.is_none() && tier.is_none() {
+        if check == ModelCheck::Options || model.is_none() {
+            return Ok(());
+        }
+        // Custom endpoints can accept manually entered IDs outside their catalog.
+        if let Some(id) = provider_id.filter(|id| !crate::model_providers::native(id)) {
+            let adapter: String = app
+                .db
+                .0
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT adapter FROM model_connections WHERE id=?",
+                    [id],
+                    |r| r.get(0),
+                )
+                .map_err(anyhow::Error::from)?;
+            if crate::model_providers::custom_protocol(&adapter).is_some() {
+                return Ok(());
+            }
+        }
     }
     let Json(catalog) = models(
         State(app.clone()),
@@ -640,16 +926,49 @@ pub(super) async fn validate_model_options(
         }),
     )
     .await?;
-    let supported = catalog["models"]
-        .as_array()
-        .and_then(|models| {
-            models.iter().find(|entry| {
-                (model.is_none() && entry["is_default"] == true)
-                    || entry["id"].as_str() == model
-                    || (model.is_some() && entry["resolved_model"].as_str() == model)
-            })
+    let entry = catalog["models"].as_array().and_then(|models| {
+        models.iter().find(|entry| {
+            (model.is_none() && entry["is_default"] == true)
+                || entry["id"].as_str() == model
+                || (model.is_some() && entry["resolved_model"].as_str() == model)
         })
-        .is_some_and(|entry| crate::agents::accounts::supports_options(entry, effort, tier));
+    });
+    if check == ModelCheck::Window {
+        let supports = |record: &Value| record["context_options"]["raw"].as_u64().is_some();
+        let available = entry.is_some_and(|m| {
+            supports(m)
+                || m["accounts"].as_array().is_some_and(|offers| {
+                    offers
+                        .iter()
+                        .filter(|a| crate::agents::accounts::supports_options(a, effort, tier))
+                        .all(supports)
+                })
+        });
+        if !available {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Unknown context window. Select a supported Codex model or use Auto.".into(),
+            ));
+        }
+    }
+    if check == ModelCheck::Model
+        && model.is_some()
+        && entry.is_none()
+        && catalog["models"].as_array().is_some_and(|m| !m.is_empty())
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "Unknown model for {agent}. Check cala agent models {agent} --provider {}",
+                provider_id.unwrap_or_default()
+            ),
+        ));
+    }
+    if effort.is_none() && tier.is_none() {
+        return Ok(());
+    }
+    let supported =
+        entry.is_some_and(|entry| crate::agents::accounts::supports_options(entry, effort, tier));
     if !supported {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -674,13 +993,17 @@ pub(super) async fn validate_session(
     Ok(())
 }
 pub(super) async fn validate_choice(app: &Arc<App>, choice: &AgentChoice) -> Result<(), ApiError> {
-    validate_model_options(
+    validate_selection(
         app,
         choice.agent.as_deref().unwrap_or("codex"),
         choice.provider_id.as_deref(),
         choice.model.as_ref().and_then(|m| m.as_deref()),
         choice.reasoning_effort.as_deref(),
         choice.service_tier.as_deref(),
+        ModelCheck::for_choice(
+            choice.provider_id.as_deref(),
+            choice.context_window.flatten(),
+        ),
     )
     .await
 }
@@ -694,4 +1017,83 @@ fn parse_tasks_choices() {
     assert!(parse(&body).child);
     body["unknown"] = true.into();
     assert!(serde_json::from_value::<NewTask>(body).is_err());
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Retention {
+    trash_days: u32,
+}
+
+pub(super) async fn retention(State(app): State<Arc<App>>) -> ApiResult {
+    let c = app.db.0.lock().unwrap();
+    let days: u32 = c
+        .query_row("SELECT trash_days FROM session_retention", [], |r| r.get(0))
+        .map_err(anyhow::Error::from)?;
+    let sessions = c
+        .prepare(
+            "SELECT t.id,t.title,o.title,d.deleted_at FROM recoverable_sessions d
+        JOIN tasks t ON t.id=d.task_id JOIN topics o ON o.id=t.topic_id
+        ORDER BY d.deleted_at DESC,t.rowid ASC",
+        )
+        .map_err(anyhow::Error::from)?
+        .query_map([], |r| {
+            Ok(
+                json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,
+            "topic":r.get::<_,String>(2)?,"deleted_at":r.get::<_,i64>(3)?}),
+            )
+        })
+        .map_err(anyhow::Error::from)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(
+        json!({"trash_days":days,"trashed":sessions.len(),"sessions":sessions}),
+    ))
+}
+
+pub(super) async fn save_retention(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Retention>,
+) -> ApiResult {
+    if !(1..=3650).contains(&body.trash_days) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Use 1–3650 days".into()));
+    }
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE session_retention SET trash_days=?",
+            [body.trash_days],
+        )
+        .map_err(anyhow::Error::from)?;
+    app.compress_sessions.notify_one();
+    retention(State(app)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Purge {
+    TaskId(String),
+    All(bool),
+}
+
+pub(super) async fn purge(State(app): State<Arc<App>>, Json(body): Json<Purge>) -> ApiResult {
+    let reference = match &body {
+        Purge::All(true) => None,
+        Purge::TaskId(id) => Some(id.as_str()),
+        Purge::All(false) => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Specify task_id or all=true".into(),
+            ))
+        }
+    };
+    let n = app
+        .db
+        .tasks()
+        .purge_trash(reference)
+        .map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
+    app.compress_sessions.notify_one();
+    Ok(Json(json!({"queued":n})))
 }

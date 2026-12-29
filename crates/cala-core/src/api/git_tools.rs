@@ -178,16 +178,21 @@ pub(super) struct WorktreeChanges {
 pub(super) struct UsageQuery {
     #[serde(default)]
     poll: bool,
+    #[serde(default)]
+    cached: bool,
 }
 
-type ScanProgress = tokio::sync::watch::Receiver<(usize, Option<ApiResult>)>;
+type ScanProgress = tokio::sync::watch::Receiver<(usize, usize, Option<ApiResult>)>;
 
 #[derive(Default)]
-pub(crate) struct DiskScan(std::sync::Mutex<Option<ScanProgress>>);
+pub(crate) struct DiskScan {
+    current: std::sync::Mutex<Option<ScanProgress>>,
+    cache: std::sync::Mutex<crate::worktree::DiskCache>,
+}
 
 impl App {
     pub(super) fn request_worktree_cleanup(&self) {
-        let mut scan = self.disk_scan.0.lock().unwrap();
+        let mut scan = self.disk_scan.current.lock().unwrap();
         self.worktrees.request_cleanup();
         *scan = None;
     }
@@ -200,14 +205,14 @@ pub(super) async fn usage(
     // Large dependency trees can exceed both browser and peer timeouts.
     // All open settings panels on this host share the same walk.
     let mut reader = {
-        let mut scan = app.disk_scan.0.lock().unwrap();
+        let mut scan = app.disk_scan.current.lock().unwrap();
         if let Some(reader) = scan
             .as_ref()
             .filter(|r| query.poll || r.has_changed().is_ok())
         {
             reader.clone()
         } else {
-            let (writer, reader) = tokio::sync::watch::channel((0, None));
+            let (writer, reader) = tokio::sync::watch::channel((0, 0, None));
             *scan = Some(reader.clone());
             let host = app.clone();
             tokio::spawn(async move {
@@ -218,31 +223,44 @@ pub(super) async fn usage(
                     return;
                 }
                 let root = host.data.join("worktrees");
-                let result = report(host, {
-                    let writer = writer.clone();
-                    move |db| {
-                        crate::worktree::usage(db, &root, |n| {
-                            writer.send_replace((n, None));
-                        })
-                    }
+                let cleanup = host.worktrees.last_cleanup.lock().unwrap().clone();
+                let updates = writer.clone();
+                let result = report(host.clone(), move |db| {
+                    let mut cache = host.disk_scan.cache.lock().unwrap();
+                    cache.usage(db, &root, query.cached, |count, entries| {
+                        ensure!(
+                            !*host.shutdown.borrow() && !updates.is_closed(),
+                            "Worktree scan stopped"
+                        );
+                        updates.send_replace((count, entries, None));
+                        Ok(())
+                    })
                 })
                 .await
-                .map(|usage| Json(json!(usage)))
+                .map(|usage| {
+                    let mut value = json!(usage);
+                    value["cleanup"] = Value::Array(cleanup);
+                    Json(value)
+                })
                 .map_err(ApiError::from);
-                writer.send_replace((0, Some(result)));
+                writer.send_replace((0, 0, Some(result)));
             });
             reader
         }
     };
-    let wait = reader.wait_for(|(_, result)| result.is_some());
+    let wait = reader.wait_for(|(_, _, result)| result.is_some());
     if let Ok(Err(_)) = tokio::time::timeout(Duration::from_secs(1), wait).await {
         return Err(ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Worktree scan stopped".into(),
         ));
     }
-    let (count, result) = reader.borrow().clone();
-    result.unwrap_or_else(|| Ok(Json(json!({"scanning":true, "count":count}))))
+    let (count, entries, result) = reader.borrow().clone();
+    result.unwrap_or_else(|| {
+        Ok(Json(
+            json!({"scanning":true, "count":count, "entries":entries}),
+        ))
+    })
 }
 
 pub(super) async fn settings(State(app): State<Arc<App>>) -> ApiResult {

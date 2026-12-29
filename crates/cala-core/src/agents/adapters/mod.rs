@@ -8,6 +8,8 @@ use semver::Version;
 use serde_json::{json, Value};
 use std::path::Path;
 
+mod permissions;
+
 // Keep discovery, parsing and dispatch exhaustive with one entry per CLI.
 macro_rules! register_agents {
     ($($kind:ident => $module:ident,)+ ; $($extra:ident => $id:ident($cmd:literal, $args:expr, $login:expr, $guide:literal, $dist:ident $pkg:literal),)+) => {
@@ -18,10 +20,10 @@ macro_rules! register_agents {
             pub(super) const ADAPTER: Adapter = Adapter {
                 id: stringify!($id), command: $cmd, guide: $guide,
                 account_setup: Some(AccountSetup { args: $login, component: None, interactive_command: None }),
-                protocol: Protocol::Acp, modes: &["ask_for_approval"], api_sources: &[],
+                protocol: Protocol::Acp, modes: permissions::modes(AgentKind::$extra), api_sources: &[],
                 compact: false, handoff_on_model_change: false, meter: None, native_quota: None,
                 catalog: Catalog::Rpc(ARGS),
-                launch: |_| Ok(ARGS.iter().map(|arg| arg.to_string()).collect()),
+                launch: |ctx| Ok(permissions::launch(AgentKind::$extra, ARGS, ctx)),
                 cask: |_| None,
                 install: register_agents!(@install $dist $pkg),
                 update: register_agents!(@update $dist $pkg),

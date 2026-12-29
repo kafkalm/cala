@@ -4,8 +4,7 @@ import { marked, Renderer } from 'marked';
 
 const literal = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-// Text and delivered Markdown share typography. Only the explicit A2UI
-// components can create interactive controls or act on the workspace.
+// Workspace actions come from Core receipts. Markdown only links to the web.
 export const BotMarkdown = memo(function BotMarkdown({ text }: { text: string }) {
   const renderer = new Renderer();
   renderer.html = ({ text }) => literal(text);

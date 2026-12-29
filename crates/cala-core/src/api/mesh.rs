@@ -11,7 +11,23 @@ use pairing::db_error as db;
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
-const PREFIX: &str = "/v1/workspace/v2/hosts/";
+use cala_mesh::routing::{self, HOSTS as PREFIX};
+
+#[test]
+fn delegated_session_changes_follow_bot_permissions() {
+    for (method, tail) in [
+        (Method::PATCH, "tasks/a/session/config"),
+        (Method::DELETE, "tasks/a"),
+    ] {
+        assert_eq!(
+            bot_path(&method, &format!("{PREFIX}host/{tail}")),
+            Some(format!("/v1/{tail}"))
+        );
+    }
+    assert!(!allowed(&Method::PATCH, "tasks/a", true));
+    assert!(!allowed(&Method::DELETE, "tasks/a/session/config", true));
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct Mode {
     #[serde(default)]
@@ -245,12 +261,12 @@ fn bot_actor(c: &Connection, turn: &bot::BotTurn) -> Result<Actor, ApiError> {
     Ok(actor)
 }
 pub(super) fn bot_path(method: &Method, path: &str) -> Option<String> {
-    if let Some(s) = path.strip_prefix(PREFIX) {
-        let (_, native) = s.split_once('/')?;
+    if path.starts_with(PREFIX) {
+        let (host, native) = routing::split_target(path)?;
         if !allowed(method, native, true) {
             return None;
         }
-        return Some(format!("/v1/{native}"));
+        return Some(routing::request_path(host, native, true));
     }
     Some(path.to_owned())
 }
@@ -348,11 +364,7 @@ pub(super) fn authenticate(app: &App, req: &mut Request<Body>) -> Result<(), Api
         return Err(denied());
     }
     if through {
-        let native = path
-            .strip_prefix(PREFIX)
-            .and_then(|s| s.split_once('/'))
-            .ok_or_else(denied)?
-            .1;
+        let (_, native) = routing::split_target(path).ok_or_else(denied)?;
         if !allowed(req.method(), native, actor.flow.is_some()) {
             return Err(denied());
         }
@@ -372,7 +384,22 @@ fn valid_subject(s: &str) -> bool {
     s.split('.').count() <= 2 && s.split('.').all(|v| Uuid::parse_str(v).is_ok())
 }
 
-fn allowed(method: &Method, path: &str, bot: bool) -> bool {
+pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
+    // A phone can reach its selected Core via a gateway. The selected Core
+    // still authorizes and routes the write to the original Bot object's owner.
+    if let Some((owner, action)) = path
+        .strip_prefix("workspace/v2/hosts/")
+        .and_then(|s| s.split_once('/'))
+    {
+        return !bot
+            && Uuid::parse_str(owner).is_ok()
+            && (if *method == Method::GET {
+                action.starts_with("operations/")
+            } else {
+                action.starts_with("bot/")
+            })
+            && allowed(method, action, false);
+    }
     let p = path.split('/').collect::<Vec<_>>();
     if p.iter().any(|v| {
         v.is_empty()
@@ -386,13 +413,16 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         Method::GET => matches!(
             p.as_slice(),
             ["snapshot"
+                | "providers"
                 | "spaces"
                 | "events"
                 | "orchestrations"
+                | "session-retention"
                 | "project-sessions"
                 | "tasks"
                 | "topics"]
                 | ["spaces", _, "snapshot"]
+                | ["races", _, "checks", _]
                 | ["operations" | "orchestrations" | "races" | "tasks", _]
                 | [
                     "tasks",
@@ -414,18 +444,24 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         ),
         Method::POST => matches!(
             p.as_slice(),
-            ["topics" | "tasks" | "attachments"]
+            ["topics" | "tasks" | "attachments" | "providers"]
+                | ["session-trash", "purge"]
                 | ["topics", "start"]
                 | ["topics", _, "run"]
                 | [
                     "tasks",
                     _,
-                    "run" | "reply" | "steer" | "interrupt" | "resume"
+                    "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"
                 ]
                 | ["tasks", _, "session", "compact"]
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["tasks", _, "requests", _, "respond"]
         ),
+        Method::PATCH => matches!(
+            p.as_slice(),
+            ["tasks", _, "session", "config"] | ["session-retention"]
+        ),
+        Method::DELETE => matches!(p.as_slice(), ["tasks", _]),
         _ => false,
     };
     if bot {
@@ -434,7 +470,8 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     work || match *method {
         Method::GET => matches!(
             p.as_slice(),
-            ["agents" | "providers" | "provider-presets" | "connection-catalog"]
+            ["agents" | "provider-presets" | "connection-catalog"]
+                | ["connectors", "feishu", "groups"]
                 | ["providers", "usage"]
                 | ["agents", "installations"]
                 | ["agents", _, "models" | "defaults"]
@@ -468,14 +505,19 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
                 | ["tasks", "read"]
-                | ["tasks", _, "reply-review"]
+                | ["tasks", _, "reply-review" | "read"]
                 | ["races", _, "adopt"]
+                | ["race-criteria"]
                 | ["topics", _, "races" | "archive"]
         ),
-        Method::PUT => matches!(p.as_slice(), ["bot", "memory" | "agent"]),
+        Method::PUT => matches!(
+            p.as_slice(),
+            ["bot", "memory" | "agent"] | ["tasks", _, "files"]
+        ),
         Method::DELETE => matches!(
             p.as_slice(),
-            ["bot", "memory", _]
+            ["race-criteria", _]
+                | ["bot", "memory", _]
                 | ["bot", "schedules", _]
                 | ["tasks", _, "session", "side", _]
                 | ["topics", _, "archive"]
@@ -484,7 +526,21 @@ fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     }
 }
 
-async fn forward(
+#[test]
+fn gateway_can_deliver_an_owned_bot_write_and_its_receipt() {
+    let owner = Uuid::new_v4();
+    let prefix = format!("workspace/v2/hosts/{owner}/");
+    let route = |action: &str| format!("{prefix}{action}");
+    assert!(allowed(&Method::POST, &route("bot/send"), false));
+    assert!(allowed(&Method::GET, &route("operations/id"), false));
+    assert!(!allowed(&Method::POST, &route("bot/send"), true));
+    assert!(!allowed(&Method::GET, &route("bot/files"), false));
+    assert!(!allowed(&Method::POST, &route("topics/start"), false));
+    assert!(!allowed(&Method::POST, &route("bot/unknown"), false));
+    assert!(!allowed(&Method::POST, &route(&route("bot/send")), false));
+}
+
+pub(super) async fn forward(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
     Path((host, path)): Path<(String, String)>,
@@ -493,21 +549,16 @@ async fn forward(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let direct = app.peers.get(&host);
-    let hop = app
+    let hops = app
         .peers
-        .via
+        .mesh
         .lock()
         .unwrap()
+        .routes
         .get(&host)
-        .and_then(|v| v["via"].as_str().map(str::to_owned));
-    let indirect = direct.is_none();
-    if indirect && (actor.delegated || path.starts_with("mesh/introduce")) {
-        return Err(denied());
-    }
-    let peer = direct
-        .or_else(|| app.peers.get(hop.as_deref()?))
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Mesh target".into()))?;
+        .cloned()
+        .unwrap_or_else(|| vec![host.clone()]);
+    let direct_only = actor.delegated || path.starts_with("mesh/introduce");
     if path == "mesh/memory"
         || path == "mesh/revoke"
         || (path == "mesh/introduce" && (actor.peer || actor.device.is_empty()))
@@ -519,11 +570,7 @@ async fn forward(
     } else {
         None
     };
-    let mut route = if indirect {
-        format!("{PREFIX}{host}/{path}")
-    } else {
-        format!("/v1/{path}")
-    };
+    let mut route = path.clone();
     if let Some(q) = uri.query() {
         route.push('?');
         route.push_str(q);
@@ -537,54 +584,91 @@ async fn forward(
             return Err(denied());
         }
     }
-    // Legacy targets ignore delegation headers and would treat the operation
-    // as the peer itself. Confirm the destination accepts this subject first.
-    match app
-        .peers
-        .forward_as(
-            &peer,
-            Method::GET,
-            "/v1/mesh/identity",
-            Bytes::new(),
-            None,
-            Some(&actor.subject),
-        )
-        .await
-    {
-        Ok((StatusCode::OK, bytes, _)) => {
-            let info: Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
-            if info["host_id"] != peer.info()["host_id"] || info["version"] != 1 {
-                return Err(denied());
+    let grant = format!("{}/{}", actor.subject, actor.flow.as_deref().unwrap_or(""));
+    let routes = routing::plan(&host, &route, &hops, direct_only);
+    if routes.is_empty() {
+        return Err(denied());
+    }
+    let mut known = false;
+    let mut routes = routes.into_iter().peekable();
+    while let Some(route) = routes.next() {
+        let Some(peer) = app.peers.get(&route.host) else {
+            continue;
+        };
+        known = true;
+        // Check delegation support before sending anything on this path.
+        match app
+            .peers
+            .forward_as(
+                &peer,
+                Method::GET,
+                "/v1/mesh/identity",
+                Bytes::new(),
+                None,
+                Some(&actor.subject),
+            )
+            .await
+        {
+            Ok((StatusCode::OK, bytes, _)) => {
+                let info: Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
+                if info["host_id"] != route.host || info["version"] != 1 {
+                    return Err(denied());
+                }
             }
+            Err(Failure::Offline | Failure::Unknown) => continue,
+            Ok((status, _, _))
+                if routing::should_retry("GET", routing::Outcome::Http(status.as_u16())) =>
+            {
+                continue
+            }
+            _ => return Err(denied()),
         }
-        Err(Failure::Offline | Failure::Unknown) => {
-            return Err(ApiError(
+        let result = app
+            .peers
+            .forward_as(
+                &peer,
+                method.clone(),
+                &route.path,
+                body.clone(),
+                key.as_deref(),
+                Some(&grant),
+            )
+            .await;
+        let outcome = match &result {
+            Ok((status, _, _)) => routing::Outcome::Http(status.as_u16()),
+            Err(Failure::Offline) => routing::Outcome::BeforeSend,
+            Err(Failure::Unknown) => routing::Outcome::Transport,
+            Err(Failure::Unauthorized) => return Err(denied()),
+        };
+        if routes.peek().is_some() && routing::should_retry(method.as_str(), outcome) {
+            continue;
+        }
+        return match result {
+            Ok((StatusCode::UNAUTHORIZED, _, _)) | Err(Failure::Unauthorized) => Err(denied()),
+            Ok((status, bytes, mime)) => {
+                Ok((status, [(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
+            }
+            Err(Failure::Offline) => Err(ApiError(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Mesh target offline".into(),
-            ));
-        }
-        _ => return Err(denied()),
+            )),
+            Err(Failure::Unknown) => Ok((
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"state":"delivery_unknown","operation_id":key})),
+            )
+                .into_response()),
+        };
     }
-    let grant = format!("{}/{}", actor.subject, actor.flow.as_deref().unwrap_or(""));
-    let result = app
-        .peers
-        .forward_as(&peer, method, &route, body, key.as_deref(), Some(&grant))
-        .await;
-    match result {
-        Ok((StatusCode::UNAUTHORIZED, _, _)) | Err(Failure::Unauthorized) => Err(denied()),
-        Ok((status, bytes, mime)) => {
-            Ok((status, [(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
-        }
-        Err(Failure::Offline) => Err(ApiError(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Mesh target offline".into(),
-        )),
-        Err(Failure::Unknown) => Ok((
-            StatusCode::BAD_GATEWAY,
-            Json(json!({"state":"delivery_unknown","operation_id":key})),
-        )
-            .into_response()),
+    if !known {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "Unknown Mesh target".into(),
+        ));
     }
+    Err(ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Mesh target offline".into(),
+    ))
 }
 
 async fn info(
@@ -643,7 +727,11 @@ async fn directory(State(app): State<Arc<App>>, actor: Option<Extension<Actor>>)
                         target["mesh_id"] = info["mesh_id"].clone();
                         target["available"] = json!(true);
                     }
-                    Ok(Ok((StatusCode::FORBIDDEN | StatusCode::NOT_FOUND, _, _)))
+                    Ok(Ok((
+                        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND,
+                        _,
+                        _,
+                    )))
                     | Ok(Err(Failure::Unauthorized)) => return None,
                     _ => target["available"] = json!(false),
                 }
@@ -657,31 +745,21 @@ async fn directory(State(app): State<Arc<App>>, actor: Option<Extension<Actor>>)
             targets.push(v)
         }
     }
-    targets.sort_by_key(|v| v["host_id"].to_string());
     if actor.is_some() {
-        let mut via = std::collections::HashMap::new();
-        for target in &mut targets {
-            let Some(list) = target.as_object_mut().and_then(|o| o.remove("neighbors")) else {
-                continue;
-            };
-            for neighbor in list.as_array().into_iter().flatten() {
-                let Some(id) = neighbor["host_id"].as_str() else {
-                    continue;
-                };
-                if id == host || app.peers.get(id).is_some() || Uuid::parse_str(id).is_err() {
-                    continue;
-                }
-                if neighbor["via"] != target["host_id"] {
-                    continue;
-                }
-                if neighbor["available"] == true || !via.contains_key(id) {
-                    via.insert(id.to_owned(), neighbor.clone());
-                }
-            }
-        }
-        targets.extend(via.values().cloned());
-        targets.sort_by_key(|v| v["host_id"].to_string());
-        *app.peers.via.lock().unwrap() = via;
+        let mut directory = cala_mesh::directory::Directory::discover(&host, targets, |id| {
+            app.peers.get(id).is_some()
+        });
+        targets = directory.targets.clone();
+        // Direct-only peers retain the ordinary snapshot cache.
+        directory
+            .routes
+            .retain(|id, hops| hops.iter().any(|hop| hop != id));
+        directory.targets.retain(|t| {
+            directory
+                .routes
+                .contains_key(t["host_id"].as_str().unwrap())
+        });
+        *app.peers.mesh.lock().unwrap() = directory;
     }
     let c = app.db.0.lock().unwrap();
     let id = identity(&c)?;

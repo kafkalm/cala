@@ -79,6 +79,8 @@ pub(super) async fn sync(db: &Db, task: &str, agent: &mut Agent) -> Result<()> {
         }
         // An unrelated branch or truncated history has no safe common anchor.
         let Some(next) = page["nextCursor"].as_str() else {
+            // Some clients implement the list method with an empty history.
+            anyhow::ensure!(pages.is_empty(), "Native conversation has no matching turn");
             return Ok(());
         };
         anyhow::ensure!(query["cursor"] != next, "Repeated turn cursor");
@@ -91,9 +93,10 @@ pub(super) async fn sync(db: &Db, task: &str, agent: &mut Agent) -> Result<()> {
         let page = agent.request("thread/turns/list", query.clone()).await?;
         let turns = page["data"].as_array().context("Missing turn summaries")?;
         for turn in turns.iter().take(count).rev() {
-            if turn["status"] == "inProgress" {
-                return Ok(());
-            }
+            anyhow::ensure!(
+                turn["status"] != "inProgress",
+                "Native conversation is still active"
+            );
             import(db, task, &thread, turn)?;
         }
     }

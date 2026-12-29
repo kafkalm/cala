@@ -1,19 +1,36 @@
 import { useState } from 'react';
-import { ArrowLeft, Monitor, Link2, Mic, FolderOpen, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Monitor, Plus, Link2, Mic, FolderOpen, ChevronRight } from 'lucide-react';
 import { uiText } from '../../i18n';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
+import { SessionRetention } from '../../shared/settings/SessionRetention';
 import { DeviceGit } from '../../shared/settings/DeviceGit';
 import { DeviceInvite } from '../../shared/settings/DeviceInvite';
+import { PhonePairing } from '../spaces/onboarding/PhonePairing';
+import { botDevices, defaultHost, invalidateDirectory, phoneBotHost, selectBotHost } from '../../api/mesh';
+import { ChoicePicker } from '../../ui/ChoicePicker';
 
-function GeneralActions({ setView, api }: Pick<SettingsProps, 'setView' | 'api'>) {
-  const [inviting, setInviting] = useState(false);
+function GeneralActions({ setView, api, refresh }: Pick<SettingsProps, 'setView' | 'api' | 'refresh'>) {
+  const [inviteHost, setInviteHost] = useState<string>();
+  const [pairing, setPairing] = useState(false);
   return (
     <>
-      <button className="settings-project-item" aria-haspopup="dialog" onClick={() => setInviting(true)}>
+      <button className="settings-project-item" aria-haspopup="dialog" onClick={() => setInviteHost(defaultHost())}>
         <Monitor size={18} />
         <span>{uiText('inviteNewDevice')}</span>
         <ChevronRight size={16} />
       </button>
+      <button className="settings-project-item connect-computer" aria-haspopup="dialog" onClick={() => setPairing(true)}>
+        <Plus size={18} />
+        <span>{uiText('connectComputer')}</span>
+        <ChevronRight size={16} />
+      </button>
+      {pairing && (
+        <PhonePairing close={() => setPairing(false)} connected={(animate) => {
+          invalidateDirectory();
+          void refresh();
+          setTimeout(() => setPairing(false), animate ? 670 : 0);
+        }} />
+      )}
       <button className="settings-project-item" onClick={() => setView('PROJECTS_SETTINGS')}>
         <FolderOpen size={18} />
         <span>{uiText('projects')}</span>
@@ -29,13 +46,15 @@ function GeneralActions({ setView, api }: Pick<SettingsProps, 'setView' | 'api'>
         <span>{uiText('voiceInput')}</span>
         <ChevronRight size={16} />
       </button>
-      {inviting && <DeviceInvite api={api} close={() => setInviting(false)} />}
+      <SessionRetention api={api} hostId=""/>
+      {inviteHost != null && <DeviceInvite api={api} hostId={inviteHost} close={() => setInviteHost(undefined)} />}
     </>
   );
 }
 
 export function WorkspaceSettings(props: SettingsProps) {
   const [advanced, setAdvanced] = useState(false);
+  const botHost = phoneBotHost();
   const current = settingsPage(props.view);
   const back =
     current === 'VOICE_SETTINGS' && props.voiceBack
@@ -56,6 +75,18 @@ export function WorkspaceSettings(props: SettingsProps) {
         readOnlyConnections
         {...props}
         deviceTools={DeviceGit}
+        appOptions={botHost && (
+          <ChoicePicker
+            label="Cala Bot"
+            value={botHost}
+            onChange={selectBotHost}
+            items={botDevices().map((device) => ({
+              value: device.host_id,
+              label: device.name + (device.available ? '' : uiText('offline')),
+              icon: <Monitor size={16} />,
+            }))}
+          />
+        )}
         projectSummary={(p) => (
           <div key={p.id} className="settings-project-item project-summary">
             <FolderOpen size={20} />
@@ -78,7 +109,7 @@ export function WorkspaceSettings(props: SettingsProps) {
               {uiText('advanced')}
               <ChevronRight size={16} />
             </summary>
-            <GeneralActions setView={props.setView} api={props.api} />
+            <GeneralActions setView={props.setView} api={props.api} refresh={props.refresh} />
           </details>
         }
       />

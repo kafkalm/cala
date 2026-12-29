@@ -24,13 +24,21 @@ pub(super) fn accepts_gzip(headers: &HeaderMap) -> bool {
         })
 }
 
+#[derive(Clone)]
+pub(super) struct FullBoard;
+
 pub(super) async fn large_json(req: Request<axum::body::Body>, next: Next) -> Response {
     let gzip = accepts_gzip(req.headers());
     let mut res = next.run(req).await;
     let Some(size) = res.body().size_hint().exact() else {
         return res;
     };
-    if size < 128 * 1024 || !res.status().is_success() {
+    let threshold = if res.extensions().get::<FullBoard>().is_some() {
+        16 * 1024
+    } else {
+        128 * 1024
+    };
+    if size < threshold || !res.status().is_success() {
         return res;
     }
     res.headers_mut()

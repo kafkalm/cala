@@ -51,7 +51,7 @@ def check(core, count):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='cala-processes-') as tmp:
         host = Core(Path(tmp), 'data')
-        host.env.update(CALA_SESSION_IDLE_SECS='600', CALA_RUN_TIMEOUT_SECS='90')
+        host.env.update(CALA_SESSION_IDLE_SECS='600')
         try:
             host.start()
             check(host, 64)

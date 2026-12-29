@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {MobileDiscussion} from '../session/MobileDiscussion';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { phoneBotHost, subscribeBotHost } from '../../api/mesh';
 import { useKeyboard } from '../useKeyboard';
 import { Search } from 'lucide-react';
 import { uiText } from '../../i18n';
@@ -36,6 +38,7 @@ function IOSSpace(props: WorkspaceProps) {
   const appearance = useAppearance('17');
   const { t } = appearance;
   const [botOpen, setBotOpen] = useState(false);
+  const botHost = useSyncExternalStore(subscribeBotHost, phoneBotHost);
   const route = useMobileRoute(space.id);
   const { mobileTab, setMobileTab, mobileProject, setMobileProject, lane, setLane, scope, activeTask, setActiveTask } =
     route;
@@ -77,6 +80,8 @@ function IOSSpace(props: WorkspaceProps) {
     clearWorkspaceScroll,
     newTopic,
   } = useWorkspace(props, appearance, {
+    Discussion: MobileDiscussion,
+    botHost,
     feedbackOnly: true,
     foldExecution: true,
     branchSheet: true,
@@ -254,16 +259,19 @@ function IOSSpace(props: WorkspaceProps) {
             />
           ),
         })}
-        <CalaBot
-          {...botProps}
-          container={workspace}
-          open={botOpen}
-          change={setBotOpen}
-          voiceSettings={() => {
-            setBotOpen(false);
-            botProps.voiceSettings();
-          }}
-        />
+        {botHost && (
+          <CalaBot
+            key={botHost}
+            {...botProps}
+            container={workspace}
+            open={botOpen}
+            change={setBotOpen}
+            voiceSettings={() => {
+              setBotOpen(false);
+              botProps.voiceSettings();
+            }}
+          />
+        )}
         {view === 'KANBAN' && !botOpen && (
           <MobileDock
             action={
@@ -277,7 +285,7 @@ function IOSSpace(props: WorkspaceProps) {
                 </button>
               ))
             }
-            bot={<BotTrigger unread={botUnread} open={botOpen} change={setBotOpen} />}
+            bot={botHost && <BotTrigger unread={botUnread} open={botOpen} change={setBotOpen} />}
             tab={mobileTab}
             select={selectMobileTab}
             count={activity.count}

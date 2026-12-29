@@ -15,6 +15,10 @@ impl Agent {
         self.rpc.quiet()
     }
 
+    pub(crate) async fn drain_exit(&mut self) -> Result<()> {
+        self.rpc.drain_exit().await
+    }
+
     pub(crate) async fn retire(&mut self) {
         self.rpc.close_idle().await;
     }
@@ -103,7 +107,10 @@ impl Agent {
             self.send(json!({"method":"initialized"})).await?;
             self.initialized = true;
         }
-        if self.kind == super::AgentKind::Claude && self.sessions_opened > 0 {
+        if self.sessions_opened > 0
+            && (self.kind == super::AgentKind::Claude
+                || (self.kind == super::AgentKind::Codex && self.binding.is_some()))
+        {
             return Ok(json!({"thread":{"id":self.thread}}));
         }
         self.sessions_opened += 1;

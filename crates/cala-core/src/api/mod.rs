@@ -44,14 +44,16 @@ mod pairing;
 mod remote_routes;
 pub(crate) use pairing::enable_lan as restore_pairing_access;
 mod collaboration;
+mod file_actions;
 mod mesh;
 pub(crate) mod mesh_memory;
 mod peers;
 pub(crate) mod ports;
 mod preview;
+mod project_history;
 pub(crate) mod races;
 mod radar;
-mod receipts;
+pub(crate) mod receipts;
 mod session_changes;
 mod session_files;
 mod session_suggestions;
@@ -186,6 +188,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/spaces/{id}/archive",get(workspace::archive))
         .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
         .route("/v1/device/info", get(device_info::get))
+        .route("/v1/connectors/feishu/groups", get(feishu::groups))
+        .route(
+            "/v1/connectors/feishu/route",
+            get(feishu::route).post(feishu::save_route),
+        )
         .route(
             "/v1/connectors/feishu/bindings",
             get(feishu::list).post(feishu::bind),
@@ -223,7 +230,12 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/tasks/{id}/session/restore", post(tasks::restore))
         .route("/v1/tasks/{id}/session/prediction", post(session_suggestions::prediction))
-        .route("/v1/tasks/{id}/files", get(session_files::files).post(session_files::existing))
+        .route(
+            "/v1/tasks/{id}/files",
+            get(session_files::files)
+                .post(session_files::existing)
+                .merge(put(file_actions::edit).layer(DefaultBodyLimit::max(24 * 1024 * 1024))),
+        )
         .route(
             "/v1/tasks/{id}/file",
             get(preview::file).post(preview::open_file).merge(put(preview::save).layer(DefaultBodyLimit::max(preview::EDIT_LIMIT))),
@@ -238,19 +250,21 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/connection-catalog", get(channels::catalog))
         .route("/v1/external-channels", get(channels::external))
+        .route("/v1/connectors/feishu/external", get(channels::registered).post(channels::register_external))
         .route("/v1/codex-accounts", get(accounts::list))
         .route(
             "/v1/projects/{id}/account",
             get(accounts::project).post(accounts::save_project),
         )
         .route("/v1/tasks/read", post(workspace::mark_read))
+        .route("/v1/tasks/{id}/read", post(workspace::read_task))
         .route("/v1/tasks/{id}/account", post(accounts::save_task))
         .route("/v1/tasks/{id}/session/context", get(context::breakdown))
         .route("/v1/tasks/{id}/session/processes", get(tasks::processes))
         .route("/v1/tasks/{id}/session/processes/stop",post(tasks::stop_process))
         .route(
             "/v1/tasks/{id}/session/config",
-            get(tasks::config).put(tasks::set_config),
+            get(tasks::config).put(tasks::set_config).patch(tasks::patch_config),
         )
         .route(
             "/v1/tasks/{id}/session/compact",
@@ -319,6 +333,9 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route("/v1/topics/{id}/races", post(races::start_existing))
         .route("/v1/tasks/{id}/races", post(races::dispatch))
+        .route("/v1/race-criteria/{id}", axum::routing::delete(races::acceptance::cancel))
+        .route("/v1/race-criteria", post(races::acceptance::draft))
+        .route("/v1/races/{id}/checks/{root}",get(races::acceptance::detail))
         .route("/v1/races/{id}", get(races::details))
         .route("/v1/races/{id}/adopt", post(races::adopt))
         .route("/v1/topics/start", post(workspace::start_topic))
@@ -337,7 +354,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/topics/{id}", axum::routing::patch(rename))
         .route("/v1/tasks", get(collaboration::tasks).post(task))
         .route("/v1/tasks/{id}/result", get(collaboration::result))
-        .route("/v1/tasks/{id}", get(get_task))
+        .route("/v1/session-retention", get(tasks::retention).patch(tasks::save_retention))
+        .route("/v1/session-trash/purge", post(tasks::purge))
+        .route("/v1/tasks/{id}/restore", post(tasks::restore_session))
+        .route("/v1/tasks/{id}", get(get_task).delete(tasks::delete_session))
         .route(
             "/v1/tasks/{id}/switch-agent",
             get(tasks::switch_status).post(tasks::switch_agent),
@@ -445,6 +465,19 @@ async fn auth(
             )
             .into_response();
         }
+        if req.method() != axum::http::Method::GET
+            && req.uri().path().starts_with("/v1/bot/schedules")
+            && !matches!(
+                bot::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
+                Ok(None)
+            )
+        {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Manage schedules from an interactive request".into(),
+            )
+            .into_response();
+        }
         req.extensions_mut().insert(identity);
     } else if token != app.token {
         match pairing::authorize_client(&app, token, req.headers()) {
@@ -452,6 +485,20 @@ async fn auth(
             Ok(false) => return unauthorized(),
             Err(err) => return err.into_response(),
         }
+    }
+    if req.method() == "POST"
+        && req.extensions().get::<bot::BotTurn>().is_none()
+        && (matches!(
+            req.uri().path(),
+            "/v1/bot/delegate" | "/v1/bot/progress" | "/v1/bot/files"
+        ) || (req.uri().path().starts_with("/v1/bot/jobs/")
+            && req.uri().path().ends_with("/forward")))
+    {
+        return ApiError(
+            StatusCode::FORBIDDEN,
+            "Requires a running Cala Bot job".into(),
+        )
+        .into_response();
     }
     if let Err(e) = mesh::authenticate(&app, &mut req) {
         return e.into_response();

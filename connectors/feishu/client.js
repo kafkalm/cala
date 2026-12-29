@@ -11,7 +11,11 @@ export function clients(env, data) {
       body: body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(12000), redirect:'error'});
     const result = await res.json();
     if (result.state==='delivery_unknown'||result.state==='pending') throw Error('操作结果待确认，请在连接恢复后重试');
-    if (!res.ok || result.code) throw Error(result.error || result.msg || ('HTTP '+res.status));
+    if (!res.ok || result.code) {
+      const detail=[result.msg,result.error?.message,result.error].find(s=>typeof s==='string'&&s.trim());
+      const message=detail||('HTTP '+res.status);
+      throw Object.assign(Error(result.code?result.code+' · '+message:message),{code:result.code});
+    }
     return result;
   }
   const cala = (path,body,method=body===undefined?'GET':'POST',key) =>
@@ -30,11 +34,15 @@ export function clients(env, data) {
     const result=await request(base+path,method,body,{Authorization:'Bearer '+token});
     return result.data ?? result;
   }
+  feishu.user=async (access,path,body,method=body===undefined?'GET':'POST')=>{
+    const result=await request(base+path,method,body,{Authorization:'Bearer '+access});
+    return result.data ?? result;
+  };
   feishu.brand=lark?'lark':'feishu';
-  feishu.resource=async ({message,key,type})=>{
-    await authorize();
+  feishu.resource=async ({message,key,type},access)=>{
+    if(!access)await authorize();
     const path='/im/v1/messages/'+encodeURIComponent(message)+'/resources/'+encodeURIComponent(key)+'?type='+type;
-    const response=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+    const response=await fetch(base+path,{headers:{Authorization:'Bearer '+(access||token)},redirect:'error',signal:AbortSignal.timeout(20000)});
     if(!response.ok)throw Error('无法下载附件，请检查资源读取权限');
     const chunks=[];let size=0;
     for await(const chunk of response.body){

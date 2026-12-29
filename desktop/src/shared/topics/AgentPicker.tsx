@@ -2,6 +2,7 @@ import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import {workspaceError} from '../../api/workspace';
 import {ChoicePicker} from '../../ui/ChoicePicker';
+import {WindowPicker} from './WindowPicker';
 import {ModelSpeed,SpeedMark} from './ModelSpeed';
 import {availableSpeeds,supportsTier,type ModelEntry} from '../settings/modelChoices';
 import {Menu} from '@base-ui/react/menu';
@@ -30,7 +31,7 @@ import zcode from '@assets/shared/agents/zcode.png';
 import hermes from '@assets/shared/agents/hermes.png';
 import dsh from '@assets/shared/agents/dsh.png';
 
-export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string;reasoning_effort?:string;service_tier?:string};
+export type AgentSelection={agent:string;provider_id?:string;model?:string;permission_mode?:string;reasoning_effort?:string;service_tier?:string;context_window?:number|null};
 export const permissionLabel=(mode:string)=>({
   ask_for_approval:uiText('askForApproval'),
   approve_for_me:uiText('approveForMe'),
@@ -39,7 +40,7 @@ export const permissionLabel=(mode:string)=>({
 export const agentNames:Record<string,string>={codex:'Codex',claude:'Claude',opencode:'OpenCode',agy:'Antigravity',pi:'Pi',dsh:'DeepSeek Harness',
   copilot:'GitHub Copilot',kimi:'Kimi Code',qwen:'Qwen Code',cline:'Cline',kilo:'Kilo Code',kiro:'Kiro',traecli:'TRAE CLI',codebuddy:'WorkBuddy Code',qoder:'Qoder',grok:'Grok Build',
   muse:'Muse Code',mimo:'MiMo Code',minimax:'MiniMax Code',zcode:'ZCode',hermes:'Hermes Agent',};
-type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{permission_modes:string[];model_catalog:boolean;steer:boolean}};
+type AgentAccess={id:string;defaults:{permission_mode:string};capabilities:{race_acceptance?:boolean;permission_modes:string[];model_catalog:boolean;steer:boolean}};
 
 type InstalledAgents={ids?:string[];names?:Record<string,string>;error?:string;retry?:()=>void};
 export function useInstalledAgents(api:WorkspaceApi,hostId:string,enabled=true){
@@ -115,7 +116,7 @@ function usePickerData<T>(enabled:boolean,key:string,retry:number,load:()=>Promi
   return result?.key===key?result:{};
 }
 export const effortLabel=(value:string)=>({none:uiText('none'),minimal:uiText('minimal'),low:uiText('low'),medium:uiText('medium'),high:uiText('high'),xhigh:uiText('extraHigh'),max:uiText('max'),ultra:uiText('ultra')}[value]||value);
-export function AgentPicker({value,currentModel,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,openAbove=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,triggerContent,footer}:{currentModel?:AgentSelection;triggerContent?:React.ReactNode;footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;openAbove?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean|Catalog}){
+export function AgentPicker({value,currentModel,onChange,api,options,permissionModes,hostId=options?.hostId??'',label=uiText('agentLabel'),disabled=false,busy=false,unified=false,openAbove=false,installed=options?.installed,chooseProvider=true,providerSource,modelCatalog=true,triggerContent,footer,off}:{off?:()=>void;currentModel?:AgentSelection;triggerContent?:React.ReactNode;footer?:React.ReactNode;value:AgentSelection;onChange:(value:AgentSelection)=>void;api:WorkspaceApi;hostId?:string;label?:string;disabled?:boolean;busy?:boolean;options?:AgentOptions;permissionModes?:string[];unified?:boolean;openAbove?:boolean;installed?:InstalledAgents;chooseProvider?:boolean;providerSource?:string;modelCatalog?:boolean|Catalog}){
   const id=useId(),trigger=useRef<HTMLButtonElement>(null),search=useRef<HTMLInputElement>(null);
   const [cascade,setCascade]=useState<string>();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[retry,setRetry]=useState(0);
@@ -142,21 +143,20 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
   const descriptor=options?.agents?.find(a=>a.id===value.agent);
   const showAccess=!!(options||permissionModes);
   const access=value.permission_mode??descriptor?.defaults.permission_mode;
-  const defaultLabel=uiText(unified?'automaticEffort':'default');
+  const defaultLabel=uiText('default');
   const shown=currentModel??value;
 
   function chooseModel(model?:string,effort?:string,provider_id=value.provider_id){
     const speeds=availableSpeeds(model?catalog?.models.find(m=>m.id===model):defaultModel,effort);
     const service_tier=value.service_tier&&supportsTier(speeds,value.service_tier)?value.service_tier:undefined;
-    onChange({...value,provider_id,model,reasoning_effort:effort,service_tier});
+    onChange({...value,provider_id,model,reasoning_effort:effort,service_tier,
+      context_window:value.context_window&&!model&&!defaultModel?null:value.context_window});
     setCascade(undefined);
     if(!showAccess&&!speeds.service_tiers?.length)setOpen(false);
   }
 
   const term=query.trim().toLowerCase();
-  const models:PickerModel[]=unified
-    ?(catalog?.models??[]).filter(m=>m.id!=='default')
-    :[{id:'',name:defaultLabel},...(catalog?.models??[])];
+  const models:PickerModel[]=[{id:'',name:defaultLabel},...(catalog?.models??[]).filter(m=>m.id!=='default')];
   const filtered:(PickerModel & {manualProvider?:string})[]=models.filter(m=>!term||[m.name,m.id,...(m.aliases??[])].some(v=>v.toLowerCase().includes(term)));
   const custom=(providerSource??providers.find(p=>p.id===providerId)?.source)==='custom';
   const manualSources=catalog?.customProviders??(custom?[{id:providerId,name:''}]:[]);
@@ -166,8 +166,9 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
     for(const p of manualSources)filtered.push({id:manualId,name:uiText('useModelId',{id:manualId}),manualProvider:p.id,detail:p.name});
   }
   const defaultModel=catalog?.models.find(m=>m.is_default);
-  const selectedModel=value.model||(unified?(currentModel?.agent===agent&&currentModel.model)||defaultModel?.id:'');
-  const selectedEntry=selectedModel?catalog?.models.find(m=>m.id===selectedModel||m.resolved_model===selectedModel):defaultModel;
+  const selectedModel=value.model||'';
+  const selectedEntry=selectedModel?catalog?.models.find(m=>m.id===selectedModel||m.resolved_model===selectedModel)
+    :catalog?.models.find(m=>m.id===currentModel?.model)??defaultModel;
   const speeds=availableSpeeds(selectedEntry,value.reasoning_effort);
   const modelList=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
@@ -188,6 +189,7 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
       align={unified?"start":"center"} collisionPadding={12}>
     <Popover.Popup className={"combined-agent-panel base-popup"+(unified?" unified-agent-panel":"")} aria-label={label}
       initialFocus={type=>type==='touch'?false:search.current}>
+      {off&&<button type="button" className="criteria-off" onClick={()=>{off();setOpen(false)}}>{uiText('criteriaRemove')}</button>}
       {!installed?.ids?(installed?.error?<button type="button" title={installed.error} onClick={installed.retry}><RefreshCw size={15}/>{uiText('retry')}</button>:
         <span className="agent-catalog-status" role="status"><LoaderCircle className="spin" size={15}/>{uiText('loading')}</span>):
         !agents.length?<span className="agent-catalog-status" role="status">{uiText('noInstalledAgentsDetected')}</span>:
@@ -197,12 +199,12 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
           const name=installed?.names?.[agent]||agentNames[agent]||agent;
           return <button key={agent} type="button" aria-label={name} title={name} aria-pressed={value.agent===agent} aria-disabled={disabled||undefined}
             onClick={()=>{if(disabled||agent===value.agent)return;setQuery('');setCascade(undefined);onChange({agent})}}>
-            <AgentIcon agent={agent} size={23}/>{unified&&<span>{name}</span>}
+            <AgentIcon agent={agent} size={23}/>
           </button>
         })}
       </div></div>}
       {available&&<>
-      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined,service_tier:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(installed?.names?.[p.id.slice(7)]||agentNames[p.id.slice(7)]||p.id.slice(7))+(unified?'':' · '+uiText('defaultLogin')):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
+      {chooseProvider&&providers.length>0&&<div className="agent-provider-picker"><ChoicePicker label={uiText('modelAccount')} hideLabel value={providerId||'native-'+agent} onChange={id=>{setQuery('');setCascade(undefined);onChange({...value,provider_id:id,model:undefined,reasoning_effort:undefined,service_tier:undefined,context_window:undefined})}} items={providers.map(p=>({value:p.id,label:`${p.builtin?(installed?.names?.[p.id.slice(7)]||agentNames[p.id.slice(7)]||p.id.slice(7))+ ' · '+uiText('defaultLogin'):p.name} · ${p.kind==='api'?'API':uiText('subscription')}`}))}/></div>}
       {providerError&&<button type="button" onClick={()=>setRetry(n=>n+1)} title={providerError}>{uiText('reloadProviders')}</button>}
       <div className="agent-model-search"><Search size={17}/><input ref={search} aria-label={uiText('searchModels')} placeholder={uiText(manualSources.length?'customModelSearch':'searchModelsPlaceholder')} value={query} onChange={e=>{setQuery(e.target.value);setCascade(undefined)}} onKeyDown={e=>{
         if(e.nativeEvent.isComposing)return;
@@ -258,14 +260,18 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
       {!!speeds.service_tiers?.length&&<ModelSpeed tiers={speeds.service_tiers}
         value={value.service_tier??speeds.default_service_tier??'default'} disabled={disabled}
         onChange={service_tier=>onChange({...value,model:value.model||selectedEntry?.id,service_tier})}/>}
+      {options&&agent==='codex'&&<WindowPicker model={selectedEntry} effort={value.reasoning_effort}
+        tier={value.service_tier} value={value.context_window} disabled={disabled}
+        onChange={context_window=>onChange({...value,context_window,
+          model:value.model||(context_window&&!defaultModel?selectedEntry?.id:undefined)})}/>}
       {showAccess&&<div className="agent-access" aria-label={uiText('access')} aria-busy={!permissionModes&&!options?.agents&&!options?.error}>
-        {unified&&<span className="agent-access-label">{uiText('permissions')}</span>}
+        <span className="agent-access-label">{uiText('permissions')}</span>
         {options?.error?<button type="button" title={options.error} onClick={options.retry}>
           <RefreshCw size={15}/><span>{uiText('reloadAccessOptions')}</span>
         </button>:!permissionModes&&!options?.agents?<LoaderCircle className="spin" role="status" size={16} aria-label={uiText('loading')}/>:
           (permissionModes??descriptor?.capabilities.permission_modes)?.map(mode=><button type="button" key={mode} data-permission={mode} aria-pressed={access===mode} disabled={disabled} onClick={()=>onChange({...value,permission_mode:mode})}>
-            {unified&&<PermissionIcon mode={mode}/>}<span>{permissionLabel(mode)}</span>
-            {unified&&<span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>}
+            <PermissionIcon mode={mode}/><span>{permissionLabel(mode)}</span>
+            <span className="agent-access-check">{access===mode&&<Check size={16}/>}</span>
           </button>)}
       </div>}
       {footer}</>}

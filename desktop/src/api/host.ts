@@ -8,6 +8,7 @@ type NativeReply = { scope?: string; status: number; mime: string; data: string 
 type NativeMobile = {
   paired: boolean;
   scope: string;
+  call(body: { op: 'scanPairingCode'; title: string; manual: string }): Promise<string>;
   call(body: { op: 'pastePairingLink' }): Promise<string>;
   call(body: Record<string, unknown>): Promise<NativeReply>;
 };
@@ -39,7 +40,7 @@ async function request(path: string, method = 'GET', body?: unknown, key?: strin
   const scope = pairedStorageScope();
   const token = path === '/v1/pairing/claim' ? null : deviceToken();
   const response = nativeMobile
-    ? await nativeMobile.call({ op: 'request', path, method, body, key }).then(
+    ? await nativeMobile.call({ op: 'request', path, method, body, key, scope }).then(
         (reply) =>
           new Response(reply.status === 204 ? null : Uint8Array.from(atob(reply.data), (c) => c.charCodeAt(0)), {
             status: reply.status,
@@ -50,7 +51,7 @@ async function request(path: string, method = 'GET', body?: unknown, key?: strin
         method,
         redirect: 'error',
         cache: 'no-store',
-        signal: (path === '/v1/projects' && body && typeof body === 'object' && 'clone_url' in body && body.clone_url) || /^\/v1\/connectors\/[^/]+\/install$/.test(path)
+        signal: path === '/v1/race-criteria' || (path === '/v1/projects' && body && typeof body === 'object' && 'clone_url' in body && body.clone_url) || /^\/v1\/connectors\/[^/]+\/install$/.test(path)
           ? undefined
           : AbortSignal.timeout(
               path === '/v1/peers/ssh' ? 180000 : /^\/v1\/(peers\/code|pairing\/code)/.test(path) ? 60000 : 15000,
@@ -87,13 +88,27 @@ export function focusPairingInput(id: string) {
   return nativeMobile!.call({ op: 'focusInput', id });
 }
 
+export function scanPairingCode() {
+  return nativeMobile!.call({
+    op: 'scanPairingCode',
+    title: uiText('scanToPair'),
+    manual: uiText('enterPairingCode'),
+  });
+}
+
+export function openCameraSettings() {
+  return nativeMobile!.call({ op: 'openCameraSettings' });
+}
+
 export function pastePairingLink() {
   return nativeMobile!.call({ op: 'pastePairingLink' });
 }
 
 export async function pairDevice(code: string, deviceName = uiText('toolsBrowser')) {
   if (nativeMobile) {
-    const result = await nativeMobile.call({ op: 'pair', invitation: code });
+    const result = await nativeMobile.call({
+      op: nativeMobile.paired ? 'addHost' : 'pair', invitation: code, scope: nativeMobile.scope,
+    });
     nativeMobile.scope = result.scope || '';
     nativeMobile.paired = true;
     return;
@@ -126,19 +141,25 @@ async function requestValue(path: string, method = 'GET', payload?: unknown, key
   }
   return response.status === 204 ? {} : response.json();
 }
+const onHost = (id: string, path: string) => '/v1/workspace/v2/hosts/' + segment(id) + path.slice(3);
 export const pairedHost: WorkspaceApi = async <T>(op: string, args?: unknown) => {
-  const { hostId = '', idempotencyKey, meshRoute: _meshRoute, ...body } = (args ?? {}) as Args;
+  const { hostId = '', botOwner, idempotencyKey, meshRoute: _meshRoute, ...body } = (args ?? {}) as Args;
   if (!Object.hasOwn(routes, op)) throw Error(uiText('unsupportedOperation', { name: op }));
   const [path, method = 'GET', payload] = routes[op](body);
-  const target = hostId && op !== 'closePortPreview' ? '/v1/workspace/v2/hosts/' + segment(hostId) + path.slice(3) : path;
+  const owner = botOwner || hostId;
+  const target = owner && op !== 'closePortPreview' ? onHost(owner, path) : path;
   if (op === 'terminalTicket' || op === 'portPreview' || op === 'closePortPreview')
     return requestValue(target, method, payload) as Promise<T>;
-  return remoteOperation(requestValue, {
+  // Keep both the write and its receipt lookup on the selected Core's Mesh.
+  const send: typeof requestValue = botOwner
+    ? (route, ...args) => requestValue(onHost(hostId, route), ...args)
+    : requestValue;
+  return remoteOperation(send, {
     target,
     method,
     payload,
     key: idempotencyKey,
-    hostId,
+    hostId: owner,
     file: op === 'sessionFile',
   }) as Promise<T>;
 };

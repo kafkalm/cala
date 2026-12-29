@@ -1,19 +1,24 @@
-import React,{useRef,useState} from 'react';
-import {flushSync} from 'react-dom';
+import React,{useLayoutEffect,useRef,useState} from 'react';
+import {createPortal,flushSync} from 'react-dom';
 import {Drawer} from '@base-ui/react/drawer';
-import {ArrowRight,Check,ChevronRight,Link2,Monitor,X} from 'lucide-react';
-import {focusPairingInput,pairDevice,pastePairingLink} from '../../../api/host';
+import {ArrowRight,Check,ChevronRight,Link2,Monitor,ScanLine,X} from 'lucide-react';
+import {focusPairingInput,openCameraSettings,pairDevice,pastePairingLink,scanPairingCode} from '../../../api/host';
 import {uiText} from '../../../i18n';
 import CalaWordmark from '@assets/shared/brand/cala-wordmark.inline.svg';
 import {PairingCodeCells,pairingError} from '../../../shared/settings/RemoteConnect';
 import {Illustration,Introduction} from './Introduction';
+import {useKeyboard} from '../../useKeyboard';
+import {useAppearance} from '../../../useAppearance';
 
 type Props={
-  container:React.RefObject<HTMLElement|null>;
   connected:(animate:boolean)=>void;
+  close?:()=>void;
 };
 
-export function PhonePairing({container,connected}:Props){
+export function PhonePairing({connected,close}:Props){
+  const container=useRef<HTMLElement>(null);
+  useKeyboard(container);
+  const {darkMode}=useAppearance();
   const input=useRef<HTMLInputElement>(null);
   const visual=useRef<HTMLDivElement>(null);
   const viewport=useRef<HTMLDivElement>(null);
@@ -21,7 +26,12 @@ export function PhonePairing({container,connected}:Props){
   const [code,setCode]=useState('');
   const [selection,setSelection]=useState<{start:number;end:number}>();
   const [error,setError]=useState('');
+  const [scanning,setScanning]=useState(false);
+  const [cameraError,setCameraError]=useState<'denied'|'unavailable'>();
   const busy=phase==='connecting'||phase==='connected';
+  useLayoutEffect(()=>{
+    if(close)setPhase('editing');
+  },[]);
   // Keep legacy invitations available for retry without filling the number pad
   // with an invisible URL that intercepts long presses in WKWebView.
   const digits=code.length>8?'':code;
@@ -57,6 +67,22 @@ export function PhonePairing({container,connected}:Props){
       field.setSelectionRange(field.value.length,field.value.length);
     }
   }
+  async function scan(){
+    const field=input.current;
+    if(!field||scanning||busy)return;
+    const start=field.selectionStart,end=field.selectionEnd;
+    setScanning(true);
+    setCameraError(undefined);
+    field.blur();
+    const result=await scanPairingCode().catch(()=>'unavailable');
+    setScanning(false);
+    if(!field.isConnected||field!==input.current)return;
+    if(/^\d{8}$/.test(result))return change(result);
+    if(result)setCameraError(result==='denied'?'denied':'unavailable');
+    await focusPairingInput(field.id);
+    field.setSelectionRange(start,end);
+    syncSelection();
+  }
   async function pasteLink(){
     const field=input.current;
     const text=await pastePairingLink();
@@ -65,6 +91,7 @@ export function PhonePairing({container,connected}:Props){
   }
   function change(raw:string,linkOnly=false){
     if(busy)return;
+    setCameraError(undefined);
     const value=raw.trim();
     // Keep accepting existing invitations when pasted into the same native field.
     const invitation=value.startsWith('cala://pair#')||/^(?:\{|https?:\/\/[^/]+\/mobile#)/.test(value);
@@ -98,14 +125,17 @@ export function PhonePairing({container,connected}:Props){
     syncSelection();
   }
   function clearCode(){
-    setCode('');setError('');
+    setCode('');setError('');setCameraError(undefined);
     input.current?.focus({preventScroll:true});
     setSelection({start:0,end:0});
   }
-  return <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
-    if(busy)return event.cancel();
+  return createPortal(<main ref={container} className="workspace-app ios-app mobile-intro" data-theme={darkMode?'dark':'light'}>
+  <Drawer.Root open={phase==='editing'} onOpenChange={(next,event)=>{
+    if(busy||scanning)return event.cancel();
     if(!next){
       dismissKeyboard();
+      if(close)return close();
+      setCameraError(undefined);
       return setPhase('intro');
     }
     // WKWebView only shows the number pad while the tap gesture is still active.
@@ -113,11 +143,11 @@ export function PhonePairing({container,connected}:Props){
     input.current?.focus({preventScroll:true});
     input.current?.setSelectionRange(digits.length,digits.length);
   }}>
-    <div className="intro-body" data-open={phase!=='intro'} inert={busy}>
+    {!close&&<div className="intro-body" data-open={phase!=='intro'} inert={busy}>
       <CalaWordmark/>
       <Introduction open={phase!=='intro'}/>
       <Drawer.Trigger className="intro-connect">{uiText('connectComputer')}<ArrowRight size={20} aria-hidden="true"/></Drawer.Trigger>
-    </div>
+    </div>}
     {busy&&<div className="pair-progress" data-phase={phase}>
       <CalaWordmark/>
       <div className="intro-visual"><Illustration link/></div>
@@ -127,7 +157,7 @@ export function PhonePairing({container,connected}:Props){
       <Drawer.Backdrop className="pair-backdrop"/>
       <Drawer.Viewport className="pair-viewport" ref={viewport} inert={busy}>
         <div className="pair-scene" aria-hidden="true"><CalaWordmark/><div className="intro-visual" ref={visual}><Illustration link/></div></div>
-        <Drawer.Popup className="pair-sheet" initialFocus={false} finalFocus={busy?false:undefined} onMouseDown={e=>{
+        <Drawer.Popup className="pair-sheet" initialFocus={close?input:false} finalFocus={busy?false:undefined} onMouseDown={e=>{
           // Don't let the keyboard move a button away between touch-down and click.
           if((e.target as Element).closest('button'))e.preventDefault();
         }}>
@@ -145,7 +175,7 @@ export function PhonePairing({container,connected}:Props){
               <div className="pairing-code-field" data-invalid={!!error}>
                 <input ref={input} id="pair-code" inputMode="numeric" autoComplete="one-time-code" enterKeyHint="go"
                   autoCapitalize="none" autoCorrect="off" spellCheck={false} value={digits} aria-label={uiText('pairingCode')}
-                  aria-invalid={!!error} aria-describedby={error?'pair-error':'pair-source'}
+                  aria-invalid={!!error} aria-describedby={error&&!cameraError?'pair-error':'pair-source'}
                   onChange={e=>change(e.target.value)} onClick={pickDigit} onSelect={syncSelection}
                   onFocus={syncSelection} onBlur={()=>setSelection(undefined)}
                   onPaste={e=>{
@@ -155,10 +185,15 @@ export function PhonePairing({container,connected}:Props){
                 <div aria-hidden="true">{code&&!digits?<span className="pair-invitation">{uiText('pairingInvitation')}</span>:
                   <PairingCodeCells value={digits} selection={!busy&&!error?selection:undefined}/>}</div>
               </div>
+              {cameraError?<div className="pair-camera-error" role="alert">
+                {cameraError==='denied'?<>{uiText('pairCameraDenied')}<button type="button" onClick={openCameraSettings}>{uiText('openSettings')}</button></>:uiText('pairCameraUnavailable')}
+              </div>:error&&<p id="pair-error" role="alert">{error}</p>}
               <div className="pair-feedback">
-                {error&&<p id="pair-error" role="alert">{error}</p>}
+                <button type="button" onClick={scan} disabled={scanning} aria-busy={scanning}>
+                  <ScanLine size={17} aria-hidden="true"/>{uiText('scanToPair')}
+                </button>
                 {!error||error===uiText('invalidInviteLink')
-                  ?<button type="button" className="pair-paste" onClick={pasteLink}><Link2 size={16} aria-hidden="true"/>{uiText('pasteLink')}</button>
+                  ?<button type="button" onClick={pasteLink}><Link2 size={16} aria-hidden="true"/>{uiText('pasteLink')}</button>
                   :reenter?<button type="button" onClick={clearCode}>{uiText('reenterCode')}</button>
                     :<button type="submit">{uiText('retry')}</button>}
               </div>
@@ -167,5 +202,6 @@ export function PhonePairing({container,connected}:Props){
         </Drawer.Popup>
       </Drawer.Viewport>
     </Drawer.Portal>
-  </Drawer.Root>;
+  </Drawer.Root>
+  </main>,document.body);
 }

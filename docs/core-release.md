@@ -33,6 +33,8 @@ To connect Feishu through the browser, forward `ssh -L 14318:127.0.0.1:4318 user
 
 ## Optional connectors
 
+Core upgrades installed connectors with an older or missing version on startup. Source builds use local workers before reconnecting accounts. Release builds fetch the matching version in the background. If the download or checksum verification fails, Core keeps the previous worker and retries on the next startup.
+
 In Setup or Settings → Connections, install only the services this Core will host. The optional CLI asset is named `cala-cli-<os>-<arch>`. Use `~/.cala/bin/cala extension list` to inspect installations and `~/.cala/bin/cala extension update` to update installed services. The separate `feishu-worker.mjs` and `slack-worker.mjs` assets include their SDKs. If needed, the first install also fetches `cala-node-<os>-<arch>.zip`. Both connectors share the runtime. Core checks each asset against the version's `SHA256SUMS` before installation. Set `CALA_CONNECTOR_RELEASE_BASE_URL` on Core to use a release mirror. Custom IMAP discovery can use Node when available, with manual setup as a fallback.
 
 Browser automation requires its own runtime files and dependencies.

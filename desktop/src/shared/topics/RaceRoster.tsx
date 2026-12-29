@@ -1,3 +1,4 @@
+import {checkState} from './RaceChecks';
 import React,{useId,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronRight,Trophy} from 'lucide-react';
 import {uiText} from '../../i18n';
@@ -121,7 +122,7 @@ function RacePreview({task,index,root,onTask}:{task:ExecutionTask;index:number;r
   const state=previewState(status);
   const preview=formatTaskPreview(task,state,task.attention?.title);
   const agent=raceAgentDescription(task);
-  const name=[task!==root&&task.title,agent.name,agent.model].filter(Boolean).join(' · ');
+  const name=[task!==root&&task.title,agent.name,agent.modelEffort].filter(Boolean).join(' · ');
   return <button type="button" className="race-preview" data-state={state} data-board-task={task.id}
     aria-label={[entryLabel(index),name,statusText(status),preview?.text].filter(Boolean).join(' · ')}
     onClick={e=>onTask(task,e.currentTarget,e)}>
@@ -145,6 +146,8 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
   const attention=groups.map(raceAttention);
   const alert=race.decision?undefined:raceAttention(attention.filter(t=>t!=null));
   const alertStatus=alert&&boardTaskStatus(alert);
+  const {acceptance}=race;
+  const passed=acceptance?race.roots.filter(root=>checkState(acceptance,root)==='passed').length:0;
   const showGrid=total>3&&!race.decision;
   const result=race.decision==='original'?uiText('noSelection'):race.decision?uiText('selected')+entryLabel(race.roots.indexOf(race.decision)):null;
   return <div className="race-round" data-decided={!!race.decision||undefined} data-expanded={expanded}>
@@ -157,6 +160,8 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
         <RaceCount count={groups.filter(complete).length} total={total}/>}
       <ChevronRight size={15}/>
     </button>
+    {acceptance&&groups[0]?.[0]&&<button type="button" className="check-summary" onClick={e=>onTask(groups[0][0],e.currentTarget,e,true)}>
+      {uiText('acceptance')} · {uiText('criteriaPassed')} {passed}/{total}<ChevronRight size={14}/></button>}
     <div className="race-panel" ref={panel} id={panelId} data-moving={moving||undefined}>
       {(!expanded||moving)&&<div inert={expanded}>
         {showGrid&&<div className="race-grid" style={{'--columns':columns} as React.CSSProperties}

@@ -11,24 +11,7 @@ use tokio::{
 pub(super) const PROBE: Duration = Duration::from_secs(2);
 const LAN_HEAD_START: Duration = Duration::from_millis(300);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum Path {
-    Lan,
-    Ssh,
-    Tunnel,
-    Relay,
-}
-
-impl Path {
-    pub(super) fn request_timeout(self, default: Duration) -> Duration {
-        if self == Self::Tunnel {
-            default.max(crate::relay::HANDSHAKE_TIMEOUT)
-        } else {
-            default
-        }
-    }
-}
+pub(super) use cala_mesh::routing::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Lease {
@@ -182,35 +165,21 @@ pub(super) async fn supervise(
         if !keep {
             state.send_replace(State::Probing);
         }
+        let current = if let State::Online(lease) = old {
+            Some(lease.path)
+        } else {
+            None
+        };
+        let paths = peer.paths(lan).ordered(false, current, avoid);
         let select = async {
-            let remote = async {
-                let relay = peer.relay.is_some();
-                let tunnel = peer.remote_url.is_some();
-                match (relay, tunnel) {
-                    (true, true) => {
-                        let (first, other) = match (avoid, old) {
-                            (Some(Path::Relay), _) => (Path::Tunnel, Path::Relay),
-                            (Some(Path::Tunnel), _) => (Path::Relay, Path::Tunnel),
-                            (_, State::Online(l)) if l.path == Path::Tunnel => {
-                                (Path::Tunnel, Path::Relay)
-                            }
-                            _ => (Path::Relay, Path::Tunnel),
-                        };
-                        prefer(probe(&client, &peer, first), probe(&client, &peer, other)).await
-                    }
-                    (true, false) => probe(&client, &peer, Path::Relay).await,
-                    (false, true) => probe(&client, &peer, Path::Tunnel).await,
-                    _ => Err(ProbeError::Offline),
-                }
-            };
-            if !lan {
-                return remote.await;
-            }
-            let local = probe(&client, &peer, Path::Lan);
-            if avoid == Some(Path::Lan) {
-                prefer(remote, local).await
-            } else {
-                prefer(local, remote).await
+            let check = |path| probe(&client, &peer, path);
+            match paths.as_slice() {
+                [] => Err(ProbeError::Offline),
+                [a] => check(*a).await,
+                [a, b] => prefer(check(*a), check(*b)).await,
+                [a, b, Path::Lan] => prefer(prefer(check(*a), check(*b)), check(Path::Lan)).await,
+                [a, b, c] => prefer(check(*a), prefer(check(*b), check(*c))).await,
+                _ => unreachable!("at most three network paths"),
             }
         };
         let select = async {

@@ -19,6 +19,7 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
             "/v1/pairing/routes/{kind}",
             put(remote_routes::save).delete(remote_routes::remove),
         )
+        .route("/v1/device/keep-awake", put(keep_awake))
         .route("/v1/devices", get(devices))
         .route("/v1/devices/{id}", axum::routing::delete(revoke))
         .route_layer(middleware::from_fn_with_state(app.clone(), host_only))
@@ -276,7 +277,10 @@ async fn configure(State(app): State<Arc<App>>, Json(input): Json<Endpoints>) ->
         params![urls.local_url, urls.remote_url],
     )
     .map_err(db_error)?;
-    Ok(Json(json!(read_host(&app, &conn)?)))
+    let host = read_host(&app, &conn)?;
+    drop(conn);
+    app.refresh_keep_awake().map_err(db_error)?;
+    Ok(Json(json!(host)))
 }
 
 // {} uses the saved configuration. The original explicit-address request remains valid.
@@ -495,7 +499,36 @@ async fn devices(State(app): State<Arc<App>>) -> ApiResult {
         .map_err(db_error)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(db_error)?;
-    Ok(Json(json!({"devices":devices})))
+    let mut result = json!({"devices":devices});
+    if cfg!(target_os = "macos") {
+        result["keep_awake"] = app.awake.status();
+    }
+    Ok(Json(result))
+}
+
+#[derive(Deserialize)]
+struct KeepAwake {
+    enabled: bool,
+}
+
+async fn keep_awake(State(app): State<Arc<App>>, Json(input): Json<KeepAwake>) -> ApiResult {
+    if !cfg!(target_os = "macos") {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "Unsupported platform".into(),
+        ));
+    }
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE pairing_host SET keep_awake=?1 WHERE singleton=1",
+            [input.enabled],
+        )
+        .map_err(db_error)?;
+    app.refresh_keep_awake().map_err(db_error)?;
+    Ok(Json(app.awake.status()))
 }
 
 // A generic 401 can come from a proxy or an older Core. Only confirm a revocation

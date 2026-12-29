@@ -442,8 +442,9 @@ export function sessionHistory(
       }
       let more = true
       while (more && alive()) {
+        const version = generation
         const batch = await current({ after: cursor, ...(resume && atBottom() ? {resume: true} : {}) })
-        if (!alive()) return
+        if (!alive() || generation !== version) return
         if (batch.rebased) {
           // A scroll during the round trip takes priority. Continue from
           // the original cursor instead of replacing what is being read.
@@ -476,6 +477,7 @@ export function sessionHistory(
           return this.refresh()
         }
         if (batch.events.length) await accept(batch, true, laterBoundary === undefined)
+        if (generation !== version) return
         cursor = batch.next_cursor
         more = batch.events.length === (legacy ? 500 : 100)
       }
@@ -486,6 +488,23 @@ export function sessionHistory(
       const batch = await api<Batch>('events', { task_id: task, after: id - 1 })
       const event = batch.events.find((e) => e.task_id === task && e.id === id)
       if (event && alive() && generation === version) merge([event])
+    },
+    async latest() {
+      if (laterBoundary === undefined || !alive()) return
+      const version = generation
+      const batch = await api<Batch>('events', { task_id: task, tail: true })
+      if (!alive() || version !== generation || laterBoundary === undefined) return
+      // Discard the disconnected window and invalidate pending page reads.
+      generation++
+      laterBoundary = undefined
+      rows = []
+      cursor = batch.next_cursor
+      before = batch.events[0]?.id || 0
+      older = batch.events.length === 100
+      hasEarlier(older)
+      hasLater(false)
+      if (!batch.events.length) show(rows)
+      await accept(batch, true)
     },
     async later() {
       if (laterBoundary === undefined || !alive()) return

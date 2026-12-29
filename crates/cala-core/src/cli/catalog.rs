@@ -12,6 +12,11 @@ pub const ROUTES: &[Route] = &[
     ("project create", "POST", "/v1/projects", "Create a project from a name or JSON"),
     ("project set", "PATCH", "/v1/projects/{project}", "Change project defaults"),
     ("topic list", "GET", "/v1/topics", "List topics in a project"),
+    ("topic rename", "PATCH", "/v1/topics/{topic}", "Rename a Topic"),
+    ("topic changes", "GET", "/v1/topics/{topic}/changes", "Show checkout changes or a file patch"),
+    ("topic sources", "GET", "/v1/topics/{topic}/sources", "List linked sources"),
+    ("topic add-source", "POST", "/v1/topics/{topic}/sources", "Link a URL"),
+    ("topic remove-source", "DELETE", "/v1/topics/{topic}/sources/{source}", "Remove a linked source"),
     ("topic create", "POST", "/v1/topics", "Save a draft without starting work"),
     ("topic start", "POST", "/v1/topics/start", "Create a topic and start its first task"),
     ("topic run", "POST", "/v1/topics/{topic}/run", "Start a saved topic"),
@@ -21,8 +26,20 @@ pub const ROUTES: &[Route] = &[
     ("task search", "GET", "/v1/tasks", "Find tasks by title, prompts or final replies"),
     ("task wait", "GET", "/v1/tasks/{task}/result", "Wait for this turn to end or need input"),
     ("task changes", "GET", "/v1/tasks/{task}/changes", "List worktree changes or show one patch"),
-    ("task files", "GET", "/v1/tasks/{task}/files", "Browse the task directory or find files by name"),
+    ("task mark-read", "POST", "/v1/tasks/{task}/read", "Mark a session as read"),
+    ("task handled", "POST", "/v1/tasks/{task}/reply-review", "Mark a failure or reply reminder as handled"),
+    ("task context", "GET", "/v1/tasks/{task}/session/context", "Inspect context usage"),
+    ("task processes", "GET", "/v1/tasks/{task}/session/processes", "List session processes and stop targets"),
+    ("task stop-process", "POST", "/v1/tasks/{task}/session/processes/stop", "Stop a process listed by task processes"),
+    ("task account", "POST", "/v1/tasks/{task}/account", "Set the native account or automatic account switching policy"),
+    ("task file", "GET", "/v1/tasks/{task}/file", "Read a workspace file to stdout"),
+    ("task files", "GET", "/v1/tasks/{task}/files", "Browse, find by name or search file contents"),
     ("task get", "GET", "/v1/tasks/{task}", "Show a task and its session"),
+    ("task config", "GET", "/v1/tasks/{task}/session/config", "Show or change model, reasoning effort, speed and context window for the next turn"),
+    ("task delete", "DELETE", "/v1/tasks/{task}", "Move an idle session to trash. Keeps its Topic and files"),
+    ("task retention","GET","/v1/session-retention","View or change how long deleted sessions stay recoverable"),
+    ("task purge","POST","/v1/session-trash/purge","Permanently purge a trashed session or empty this executor's trash"),
+    ("task restore", "POST", "/v1/tasks/{task}/restore", "Restore a deleted session without starting it"),
     ("task read", "GET", "/v1/tasks/{task}/session/history", "Read history oldest first, or --last for the latest turn"),
     ("task send", "POST", "/v1/tasks/{task}/reply", "Steer an active turn or start a follow-up when idle"),
     ("task requests", "GET", "/v1/tasks/{task}/requests", "List questions and approvals"),
@@ -46,6 +63,7 @@ pub const ROUTES: &[Route] = &[
     ("radar concurrency", "PATCH", "/v1/radar/scanners/{channel}", "Set concurrent scans for a channel"),
     ("radar start", "POST", "/v1/projects/{project}/radar/start", "Start monitoring a project"),
     ("radar stop", "POST", "/v1/projects/{project}/radar/stop", "Stop monitoring a project"),
+    ("radar restart", "POST", "/v1/projects/{project}/radar/restart", "Restart pending analysis without pausing collection"),
     ("radar github add", "POST", "/v1/projects/{project}/radar/sources", "Monitor a GitHub repository"),
     ("radar github list", "GET", "/v1/projects/{project}/radar/channels/github", "List monitored sources"),
     ("radar github remove", "POST", "/v1/projects/{project}/radar/channels/github/{target}/remove", "Remove a monitored source"),
@@ -63,13 +81,27 @@ pub const ROUTES: &[Route] = &[
     ("bot ask", "POST", "/v1/bot/ask", "Ask Cala Bot to help from this task"),
     ("bot attention", "GET", "/v1/bot/attention", "Review tasks that need attention"),
     ("bot jobs", "GET", "/v1/bot/jobs", "List unfinished Bot jobs"),
+    ("bot context", "GET", "/v1/bot/context", "Read earlier messages in the originating chat or topic"),
     ("bot wait", "GET", "/v1/bot/jobs/{flow}/wait", "Wait for a verified result from an earlier Bot job"),
+    ("schedule list", "GET", "/v1/bot/schedules", "List schedules for this session, a Topic or all sessions"),
+    ("schedule get", "GET", "/v1/bot/schedules/{schedule}", "Show the prompt, timing and next run"),
+    ("schedule create", "POST", "/v1/bot/schedules", "Schedule work in a session or independently in Cala Bot"),
+    ("schedule update", "POST", "/v1/bot/schedules", "Change only the supplied fields"),
+    ("schedule pause", "POST", "/v1/bot/schedules", "Pause future runs"),
+    ("schedule resume", "POST", "/v1/bot/schedules", "Resume future runs"),
+    ("schedule run", "POST", "/v1/bot/schedules/{schedule}/run", "Run once without changing the schedule"),
+    ("schedule runs", "GET", "/v1/bot/schedules/{schedule}/runs", "List past runs and delivery IDs"),
+    ("schedule delete", "DELETE", "/v1/bot/schedules/{schedule}", "Remove a schedule and retain its runs"),
     ("bot schedules", "GET", "/v1/bot/schedules", "List scheduled work"),
+    ("bot run-schedule", "POST", "/v1/bot/schedules/{schedule}/run", "Run a schedule now"),
+    ("bot delete-schedule", "DELETE", "/v1/bot/schedules/{schedule}", "Delete a schedule and retain its runs"),
     ("bot schedule", "POST", "/v1/bot/schedules", "Create or edit a schedule with JSON"),
     ("bot runs", "GET", "/v1/bot/schedules/{schedule}/runs", "List runs of a schedule"),
     ("bot files", "GET", "/v1/bot/files", "Find delivered files and earlier versions"),
     ("bot file", "GET", "/v1/bot/files/{file}", "Read a delivered text file"),
     ("bot deliver", "POST", "/v1/bot/files", "Deliver text or an existing Task file"),
+    ("bot question", "POST", "/v1/bot/question", "Ask the user one or more questions"),
+    ("bot link", "POST", "/v1/bot/link", "Reference an existing Cala object in this reply"),
     ("bot progress", "POST", "/v1/bot/progress", "Report progress for this Bot job"),
     ("bot delegate", "POST", "/v1/bot/delegate", "Start an independent part of this request"),
     ("bot forward", "POST", "/v1/bot/jobs/{flow}/forward", "Relay this message to a running Bot job"),
@@ -83,18 +115,28 @@ pub const ROUTES: &[Route] = &[
     ("memory set", "PUT", "/v1/bot/memory", "Save a value or replace a known revision"),
     ("memory forget", "DELETE", "/v1/bot/memory/{revision}", "Forget only the specified revision"),
     ("agent registry", "GET", "/v1/agents/registry", "List ACP packages for this executor"),
-    ("agent install", "POST", "/v1/agents/registrations", "Install an ACP registry package by ID and version"),
+    ("agent install", "POST", "/v1/agents/registrations", "Install an ACP registry package (latest by default)"),
     ("agent register", "POST", "/v1/agents/registrations", "Register a local ACP executable and its arguments"),
     ("agent remove", "DELETE", "/v1/agents/registrations/{agent}", "Remove a custom ACP registration"),
     ("agent list", "GET", "/v1/agents", "List supported agents"),
+    ("agent defaults", "GET", "/v1/agents/{agent}/defaults", "Show model defaults"),
+    ("agent set-defaults", "PUT", "/v1/agents/{agent}/defaults", "Set the default provider, model and reasoning effort"),
+    ("agent reset-defaults", "DELETE", "/v1/agents/{agent}/defaults", "Clear the agent override"),
+    ("agent installations", "GET", "/v1/agents/installations", "Show installed agents and launch settings"),
+    ("agent versions", "GET", "/v1/agents/{agent}/versions", "Check installed and available versions"),
+    ("agent update", "POST", "/v1/agents/{agent}/update", "Update an agent"),
+    ("agent install-log", "GET", "/v1/agents/{agent}/install/log", "Read the installation log"),
+    ("agent launch", "PUT", "/v1/agents/{agent}/launch", "Set launch arguments, environment and permission_mode from JSON"),
+    ("agent executable", "PUT", "/v1/agents/{agent}/executable", "Set the executable path"),
     ("agent models", "GET", "/v1/agents/{agent}/models", "List models for an agent"),
     ("models", "GET", "/v1/agents/{agent}/models", "List models for an agent"),
     ("provider usage", "GET", "/v1/providers/usage", "Show subscription quotas and API spend"),
+    ("provider accounts", "GET", "/v1/subscriptions/{source}/accounts", "List subscription accounts and their provider IDs"),
     ("provider list", "GET", "/v1/providers", "List configured providers"),
     ("cloud connect", "POST", "/v1/pairing/cloud", "Register this computer using a Cala account key"),
     ("cloud status", "GET", "/v1/pairing/cloud", "Show this computer's managed Relay status"),
     ("cloud disconnect", "DELETE", "/v1/pairing/cloud", "Release this computer's managed Relay slot"),
-    ("provider add", "POST", "/v1/providers", "Add a provider from JSON or a hidden key prompt"),
+    ("provider add", "POST", "/v1/providers", "Add an API provider. In a session or Bot, Cala asks the user for the key"),
     ("provider update", "PATCH", "/v1/providers/{provider}", "Update a provider from JSON"),
     ("provider remove", "DELETE", "/v1/providers/{provider}", "Remove a provider"),
     ("extension list", "GET", "/v1/extensions", "List extensions on this Core"),
@@ -125,6 +167,59 @@ fn group(name: &'static str, about: &'static str) -> Command {
         .arg_required_else_help(true)
 }
 
+pub fn visible(role: &str, name: &str, method: &str, path: &str) -> bool {
+    match role {
+        "task" | "worker" | "commander" => {
+            matches!(
+                name,
+                "board" | "project list" | "connector status" | "connector connect" | "race start"
+            ) || crate::session_access::permits(
+                &method.parse().unwrap(),
+                path,
+                "{commander}",
+                role == "commander",
+            )
+        }
+        "bot" => {
+            !matches!(
+                name.split_whitespace().next(),
+                Some("cloud" | "peer" | "extension" | "email")
+            ) && !matches!(
+                name,
+                "bot ask"
+                    | "events"
+                    | "changes"
+                    | "workspace"
+                    | "peers"
+                    | "task switch-agent"
+                    | "task mark-read"
+                    | "task handled"
+                    | "task stop-process"
+                    | "task processes"
+                    | "task file"
+                    | "topic add-source"
+                    | "topic remove-source"
+                    | "agent install-log"
+                    | "task dispatch"
+                    | "task rework"
+                    | "task result"
+                    | "race choose"
+            )
+        }
+        _ => !matches!(
+            name,
+            "bot delegate"
+                | "bot deliver"
+                | "bot forward"
+                | "bot progress"
+                | "bot question"
+                | "bot link"
+                | "bot ask"
+                | "bot context"
+        ),
+    }
+}
+
 pub fn cli() -> Command {
     let role = std::env::var("CALA_ROLE").unwrap_or_default();
     let session = matches!(role.as_str(), "task" | "worker" | "commander");
@@ -142,6 +237,10 @@ pub fn cli() -> Command {
         ("task", "Sessions, assignments and progress"),
         ("race", "Competing agents and selection"),
         ("radar", "Monitoring, sources and findings"),
+        (
+            "schedule",
+            "Session and independent schedules and run history",
+        ),
         ("bot", "Jobs, deliveries, attention and history"),
         ("memory", "Cala Bot preferences and decisions"),
         ("agent", "Installed agents and models"),
@@ -163,20 +262,6 @@ pub fn cli() -> Command {
         .subcommand(group("github","GitHub sources"))
         .subcommand(group("feishu","Feishu chats"))
         .subcommand(group("email","Mailbox folders")));
-    if session {
-        for group in [
-            "cloud",
-            "provider",
-            "peer",
-            "extension",
-            "email",
-            "memory",
-            "radar",
-            "operation",
-        ] {
-            root = root.mut_subcommand(group, |c| c.hide(true));
-        }
-    }
     if session || role == "bot" {
         root = root.after_help(
             "Use cala context for current IDs. Run cala task --help for collaboration commands.",
@@ -197,6 +282,9 @@ pub fn cli() -> Command {
                     "agent" => "AGENT",
                     "provider" => "PROVIDER",
                     "service" => "SERVICE",
+                    "source" if name == "provider accounts" => "SOURCE",
+                    "source" => "MANUAL_ID",
+                    "schedule" => "SCHEDULE",
                     "finding" => "FINDING",
                     "revision" => "REVISION",
                     "channel" => "CHANNEL",
@@ -223,7 +311,10 @@ pub fn cli() -> Command {
                     name,
                     "task read"
                         | "task get"
+                        | "task config"
                         | "task files"
+                        | "task context"
+                        | "task processes"
                         | "task changes"
                         | "task requests"
                         | "task compact-status"
@@ -235,31 +326,7 @@ pub fn cli() -> Command {
             }
         }
         let mut command = options(command, name, method);
-        if session
-            && !matches!(
-                name,
-                "board" | "project list" | "connector status" | "connector connect" | "race start"
-            )
-            && !crate::session_access::permits(
-                &method.parse().unwrap(),
-                path,
-                "{commander}",
-                role == "commander",
-            )
-        {
-            command = command.hide(true);
-        }
-        if (!session && name == "bot ask")
-            || (role == "bot"
-                && matches!(
-                    name,
-                    "task switch-agent"
-                        | "task dispatch"
-                        | "task rework"
-                        | "task result"
-                        | "race choose"
-                ))
-        {
+        if !visible(&role, name, method, path) {
             command = command.hide(true);
         }
         match words.as_slice() {
@@ -273,7 +340,20 @@ pub fn cli() -> Command {
             _ => unreachable!(),
         }
     }
-    root.subcommand(Command::new("context").about("Show the injected session context"))
+    // Hide groups whose commands are all unavailable to this caller.
+    fn hide_empty(group: Command) -> Command {
+        if !group.has_subcommands() {
+            return group;
+        }
+        let group = group.mut_subcommands(hide_empty);
+        if group.get_subcommands().all(|c| c.is_hide_set()) {
+            group.hide(true)
+        } else {
+            group
+        }
+    }
+    root.mut_subcommands(hide_empty)
+        .subcommand(Command::new("context").about("Show the injected session context"))
         .subcommand(Command::new("skill").about("Print the bundled Cala skill"))
         .subcommand(
             Command::new("api")
@@ -293,6 +373,10 @@ pub fn id(s: &str) -> Result<String, String> {
         return Err("expected an ID containing letters, digits, '-' or '_'".into());
     }
     Ok(s.into())
+}
+
+fn context_window() -> clap::Arg {
+    arg!(--"context-window" <TOKENS> "Codex context window in tokens (e.g. 272k or 1M), or auto")
 }
 
 fn options(c: Command, name: &str, method: &str) -> Command {
@@ -318,7 +402,13 @@ fn options(c: Command, name: &str, method: &str) -> Command {
     };
     let c = if matches!(
         name,
-        "task send" | "task run" | "task resume" | "topic start" | "topic run" | "bot ask"
+        "task send"
+            | "task compact"
+            | "task run"
+            | "task resume"
+            | "topic start"
+            | "topic run"
+            | "bot ask"
     ) {
         wait(c)
     } else {
@@ -336,10 +426,13 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "connector install" | "radar start" => c.arg(arg!([EXTRA]).hide(true)),
         "provider list" => c.arg(arg!(--agent <AGENT>)),
         "provider add" => c
-            .arg(arg!(<SOURCE> "openrouter, openai, anthropic, deepseek or JSON"))
+            .arg(arg!(<SOURCE> "custom, openrouter, openai, anthropic, deepseek or JSON"))
             .arg(arg!([NAME]))
+            .arg(arg!(--protocol <PROTOCOL> "Custom API protocol").value_parser(["messages","openai-responses","openai-completions"]))
+            .arg(arg!(--"base-url" <URL> "Custom API gateway").requires("protocol"))
+            .arg(arg!(--"reuse-key-from" <ID> "Reuse this provider's key on the same gateway").value_parser(id).requires("protocol"))
             .arg(project),
-        "agent install" => c.arg(arg!(<ID>)).arg(arg!(<VERSION>)),
+        "agent install" => c.arg(arg!(<ID>)).arg(arg!([VERSION] "Defaults to the latest registry version")),
         "agent register" => c.arg(arg!(<NAME>)).arg(arg!(<COMMAND>)).arg(arg!([ARGUMENTS] "One quoted argument string").allow_hyphen_values(true)),
         "agent models" | "models" => c
             .hide(name == "models")
@@ -354,15 +447,36 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(<NAME> "Project name, JSON or -"))
             .arg(space)
             .arg(arg!(--workdir <PATH>)),
+        "agent set-defaults"=>c.arg(arg!(<PROVIDER>)).arg(arg!(--model <ID>)).arg(arg!(--effort <LEVEL>).visible_alias("reasoning-effort").requires("model")).arg(arg!(--"service-tier" <ID>)),
+        "agent installations"|"agent versions"|"provider accounts"=>c.arg(arg!(--refresh)),
+        "agent update"=>c.arg(arg!(--component <NAME>)),
+        "agent launch"=>c.arg(body).after_help(r#"Example:
+  cala agent launch codex '{"arguments":"","environment":{},"permission_mode":"approve_for_me"}'
+Read agent installations first. Use null for saved environment values to keep."#),
+        "agent executable"=>c.arg(arg!(<PATH>)),
+        "topic rename"=>c.arg(arg!(<TITLE>)),
+        "topic sources"=>c.arg(arg!(--offset <N>).value_parser(value_parser!(u64))).arg(arg!(--target <ID>)),
+        "topic add-source"=>c.arg(arg!(<URL>)).arg(arg!([LABEL])),
         "topic list" => c.arg(arg!([PROJECT] "Defaults to the current project").value_parser(id)),
-        "topic create" | "topic start" => c
+        "topic create" | "topic start" => (if name == "topic start" {c.arg(context_window())} else {c})
             .arg(arg!(<PROJECT> "Project ID, JSON or -"))
             .arg(arg!([TITLE] "Topic title"))
             .arg(arg!(--prompt <TEXT> "Instructions or - for stdin").requires("TITLE")),
-        "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)),
-        "task search" => c.arg(arg!(<TEXT>)).arg(project).arg(space).arg(before).arg(limit).arg(arg!(--topic <ID>).value_parser(id)),
-        "task changes" => c.arg(arg!(--path <FILE> "Show the patch for one file")),
-        "task files" => c.arg(arg!(--path <DIR>)).arg(query).arg(arg!(--cursor <CURSOR>)),
+        "task list" => c.arg(arg!([TOPIC] "Defaults to the current topic").value_parser(id)).arg(arg!(--deleted "List recoverable sessions only")),
+        "task search" => c.arg(arg!(<TEXT>)).arg(project).arg(space).arg(before.allow_negative_numbers(true).value_parser(value_parser!(i64))).arg(limit).arg(arg!(--topic <ID>).value_parser(id)),
+        "task retention"=>c.arg(arg!(--days <DAYS>).value_parser(value_parser!(u64).range(1..=3650))),
+        "task delete"=>c
+            .arg(arg!(--"dry-run" "Preview the session, descendants, forks and blockers without deleting"))
+            .arg(arg!(--cascade "Include all child sessions and dependent forks recursively"))
+            .arg(arg!(--expected <REVISION> "Require the previewed selection").requires("cascade").conflicts_with("dry-run")),
+        "task purge"=>c.arg(arg!([ID]).value_parser(id).required_unless_present("all")).arg(arg!(--all).conflicts_with("ID")).arg(arg!(--yes "Confirm permanent deletion").required(true)),
+        "task restore"|"task mark-read"|"bot run-schedule"=>c,
+        "task handled"=>c.arg(arg!(--undo "Reopen the reminder")).arg(arg!(--review <ID> "Only update this reminder")),
+        "task account"=>c.arg(arg!([ACCOUNT])).arg(arg!(--"auto-switch" <BOOL>).value_parser(value_parser!(bool)).required_unless_present("ACCOUNT")),
+        "task stop-process"=>c.arg(arg!(<PID>).value_parser(value_parser!(u32))).arg(arg!(<TARGET> "Target from task processes")).arg(arg!(--tree)).arg(arg!(--force <CONFIRMATION>)),
+        "task changes" | "topic changes" => c.arg(arg!(--path <FILE> "Show the patch for one file")).arg(arg!(--scope <SCOPE>).value_parser(["all","uncommitted","both"])).arg(arg!(--head).requires("path")),
+        "task file"=>c.arg(arg!(<PATH>)).arg(arg!(--event <ID>).value_parser(value_parser!(u64))),
+        "task files" => c.arg(arg!(--path <DIR>).conflicts_with_all(["query","content","cursor"])).arg(query.conflicts_with("content")).arg(arg!(--content <TEXT> "Find literal text inside files")).arg(arg!(--cursor <CURSOR>)),
         "task wait"=>c.arg(arg!(--start <EVENT> "Pin to a previously returned turn start").value_parser(value_parser!(i64).range(1..)))
             .arg(arg!(--timeout <SECONDS>).value_parser(value_parser!(u64).range(1..))),
 
@@ -376,10 +490,19 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             )
             .arg(after).arg(arg!(--before <EVENT> "Stop before this event").value_parser(value_parser!(i64)))
             .arg(limit),
+        "task config" => c
+            .arg(context_window())
+            .arg(arg!(--"service-tier" <ID> "Speed tier from the model catalog, or auto to reset"))
+            .arg(arg!(--provider <ID> "Switch providers and reset model and effort unless specified").value_parser(id))
+            .arg(arg!(--model <ID> "Switch models, or auto for the default. Switching resets effort unless specified"))
+            .arg(arg!(--effort <LEVEL> "Reasoning effort, or auto for the model default").visible_alias("reasoning-effort"))
+            .after_help("Without options, show the selected and effective settings. Use cala agent models AGENT --provider ID to list choices."),
         "task send" => c
             .arg(arg!(<TEXT> "Message or - for stdin"))
             .arg(arg!(--"if-idle" "Send only if the task is idle")),
         "task create" => c
+            .arg(context_window())
+            .arg(arg!(--parent <TASK> "Nest under this Task or Session ID").value_parser(id))
             .arg(arg!(--child "Nest under the calling session in the same Topic"))
             .arg(arg!(<TOPIC> "Topic ID, JSON or -"))
             .arg(arg!([TITLE] "Task title and default prompt"))
@@ -393,7 +516,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             .arg(arg!(--topic <ID> "Run on this Topic. Defaults to the current Topic outside Commander sessions")
                 .value_parser(id).conflicts_with("commander"))
             .arg(
-            arg!(--agent <AGENT> "Repeat at least twice, using AGENT or AGENT:MODEL")
+            arg!(--agent <AGENT> "Repeat at least twice. Use AGENT, AGENT:MODEL or JSON with agent, provider_id, model, reasoning_effort and optional worker")
                 .action(ArgAction::Append)
                 .required(true),
         ),
@@ -404,9 +527,45 @@ fn options(c: Command, name: &str, method: &str) -> Command {
             c.arg(arg!([GROUP] "workspace, tasks, settings, connections, radar or memory"))
         }
         "bot operations" => c.arg(arg!([FLOW]).value_parser(id)).arg(before),
+        "bot context" => c
+            .arg(arg!(--cursor <CURSOR> "Read the previous page using next"))
+            .arg(arg!(--scope <SCOPE> "Read the group before this topic started").value_parser(["ambient"]))
+            .arg(arg!(--attachment <ID> "Read one attachment from this request").conflicts_with_all(["cursor", "scope"])),
         "bot attention" => c.arg(space).arg(project),
+        "schedule list"=>c.arg(query).arg(before).arg(limit)
+            .arg(arg!(--session <ID>).value_parser(id).conflicts_with_all(["topic","all"]))
+            .arg(arg!(--topic <ID>).value_parser(id).conflicts_with("all"))
+            .arg(arg!(--all "Include all sessions and independent jobs")),
         "bot schedules"=>c.arg(query).arg(before).arg(limit),
-        "bot runs"=>c.arg(before).arg(limit),
+        "schedule runs"|"bot runs"=>c.arg(before).arg(limit),
+        "schedule run"=>wait(c),
+        "schedule create"|"schedule update"|"schedule pause"|"schedule resume"=>{
+            let create=name=="schedule create";
+            let c=if create {
+                c.arg(arg!(<NAME> "Schedule name")).arg(arg!(--paused "Start paused"))
+            } else {
+                c.arg(arg!(<ID> "Schedule ID").value_parser(id))
+                  .arg(arg!(--updated <REVISION> "Only change the revision from schedule get").value_parser(value_parser!(u64).range(0..=i64::MAX as u64)))
+            };
+            if matches!(name,"schedule pause"|"schedule resume"){return c}
+            let c=c.arg(arg!(--prompt <TEXT> "Instructions or - for stdin").required(create))
+                .arg(arg!(--time <TIME> "Local time, 24-hour clock"))
+                .arg(arg!(--every <MINUTES> "Repeat at a fixed interval in minutes").value_parser(value_parser!(u64).range(1..=i32::MAX as u64)))
+                .arg(arg!(--cron <PATTERN> "Five cron fields: minute hour day month weekday"))
+                .arg(arg!(--at <DATETIME> "Run once at local YYYY-MM-DDTHH:MM"))
+                .group(clap::ArgGroup::new("timing").args(["time","every","cron","at"]).required(create))
+                .arg(arg!(--zone <ZONE> "IANA time zone, e.g. Asia/Shanghai"))
+                .arg(arg!(--days <DAYS> "daily, weekdays, weekends or comma-separated weekdays (Mon=1 to Sun=7)").conflicts_with_all(["every","cron","at"]))
+                .arg(arg!(--session <ID> "Run in this session").value_parser(id).conflicts_with_all(["independent","project","global"]))
+                .arg(arg!(--independent "Run independently in Cala Bot"))
+                .arg(project.conflicts_with("global"))
+                .arg(arg!(--global "No project binding"));
+            if create {
+                c.after_help("Defaults to the current session, or independent Bot work outside a session. --project and --global imply independent work.\nExamples:\n  cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'\n  cala schedule create Check --every 5 --prompt 'Check progress'\n  cala schedule create Review --cron '0 9,17 * * MON-FRI' --prompt 'Review changes'")
+            }else{
+                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","every","cron","at","zone","days","project","global","session","independent"]).multiple(true).required(true))
+            }
+        },
         "bot schedule"=>c.arg(body).after_help(r#"Example:
   cala bot schedule '{"name":"Brief","prompt":"Review open questions","time":"09:30","zone":"Asia/Shanghai","days":[1,2,3,4,5]}'
   cala bot schedule '{"id":"...","enabled":false}'"#),
@@ -414,6 +573,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         "bot deliver"=>c.arg(arg!(<NAME>)).arg(arg!(--text <TEXT> "Content or - for stdin").conflicts_with("task").required_unless_present("task"))
             .arg(arg!(--task <ID>).value_parser(id).requires("path")).arg(arg!(--path <PATH>).requires("task"))
             .arg(arg!(--previous <ID> "Latest version to revise").value_parser(id)),
+        "bot question" | "bot link"=>c.arg(body),
         "bot progress"=>c.arg(arg!(<TITLE>)).arg(arg!(<STEP>))
             .arg(arg!(--completed <N>).value_parser(value_parser!(u64)).requires("total"))
             .arg(arg!(--total <N>).value_parser(value_parser!(u64)).requires("completed"))
@@ -460,6 +620,7 @@ fn options(c: Command, name: &str, method: &str) -> Command {
         | "task compact"
         | "topic archive"
         | "radar stop"
+        | "radar restart"
         | "radar open"
         | "radar archive"
         | "radar restore"

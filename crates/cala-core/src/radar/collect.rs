@@ -219,45 +219,80 @@ async fn fetch_feishu(app: &App, c: &Client, s: &Source) -> Result<(Vec<Item>, O
     "SELECT EXISTS(SELECT 1 FROM radar_sources r JOIN space_projects sp ON sp.project_id=r.project JOIN spaces s ON s.id=sp.space_id WHERE r.id=? AND (s.feishu_connections IS NULL OR r.account IN (SELECT value FROM json_each(s.feishu_connections))))",
     [&s.id], |r|r.get(0))?;
     ensure!(connected, "Feishu account is disconnected from this Space");
-    let dir = crate::connectors::feishu::Worker::directory(&app.data, &s.account);
-    ensure!(
-        !dir.join("feishu.disabled").exists(),
-        "Feishu account is disabled"
-    );
-    let file = dir.join("feishu-account.json");
-    let credentials: Value = if file.exists() {
-        serde_json::from_slice(&std::fs::read(file)?)?
-    } else if s.account == "default" {
-        json!({"FEISHU_APP_ID":std::env::var("FEISHU_APP_ID").context("Connect Feishu first")?,"FEISHU_APP_SECRET":std::env::var("FEISHU_APP_SECRET")?})
-    } else {
-        anyhow::bail!("Connect Feishu account first")
-    };
-    let origin = if crate::connectors::feishu::brand(&s.account) == "lark" {
-        "https://open.larksuite.com"
-    } else {
-        "https://open.feishu.cn"
-    };
-    let token:Value=c.post(format!("{origin}/open-apis/auth/v3/tenant_access_token/internal")).json(&json!({"app_id":string(&credentials,"FEISHU_APP_ID")?,"app_secret":string(&credentials,"FEISHU_APP_SECRET")?})).send().await?.error_for_status()?.json().await?;
-    let mut url = url::Url::parse(&format!("{origin}/open-apis/im/v1/messages"))?;
-    url.query_pairs_mut().extend_pairs([
+    if let Some((owner, account)) = s.account.split_once('/') {
+        let peer = app.peers.get(owner).context("Feishu host disconnected")?;
+        let request = json!({"host":app.db.host_id()?,"project":s.project,"account":account,"target":s.target,"since":s.since,"window":s.window});
+        let (status, bytes, _) = app
+            .peers
+            .forward(
+                &peer,
+                axum::http::Method::POST,
+                "/v1/connectors/feishu/history",
+                serde_json::to_vec(&request)?.into(),
+                None,
+            )
+            .await
+            .map_err(|_| anyhow::anyhow!("Feishu host unavailable"))?;
+        if !status.is_success() {
+            let error: Value = serde_json::from_slice(&bytes)?;
+            anyhow::bail!(
+                "{}",
+                error["error"]
+                    .as_str()
+                    .unwrap_or("Group history unavailable")
+            );
+        }
+        return Ok(serde_json::from_slice(&bytes)?);
+    }
+    read_group(app, c, &s.account, &s.target, s.since, &s.window).await
+}
+
+#[derive(Deserialize)]
+pub(crate) struct GroupHistory {
+    host: String,
+    project: String,
+    account: String,
+    target: String,
+    since: i64,
+    window: Window,
+}
+
+pub(crate) async fn group_history(app: &App, r: GroupHistory) -> Result<Value> {
+    let bound:bool=app.db.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM remote_channels c LEFT JOIN spaces s ON s.id=c.space
+        WHERE platform='feishu' AND host=? AND project=? AND account=? AND target=?
+        AND (s.feishu_connections IS NULL OR account IN (SELECT value FROM json_each(s.feishu_connections))))",
+        params![r.host,r.project,r.account,r.target],|row|row.get(0))?;
+    ensure!(bound, "Feishu group is no longer bound");
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+    Ok(json!(
+        read_group(app, &client, &r.account, &r.target, r.since, &r.window).await?
+    ))
+}
+
+async fn read_group(
+    app: &App,
+    c: &Client,
+    account: &str,
+    target: &str,
+    since: i64,
+    window: &Window,
+) -> Result<(Vec<Item>, Option<String>)> {
+    let start = since.to_string();
+    let end = window.end.to_string();
+    let mut query = vec![
         ("container_id_type", "chat"),
-        ("container_id", &s.target),
+        ("container_id", target),
         ("sort_type", "ByCreateTimeAsc"),
         ("page_size", "50"),
-        ("start_time", &s.since.to_string()),
-        ("end_time", &s.window.end.to_string()),
-    ]);
-    if let Some(page) = &s.window.page {
-        url.query_pairs_mut().append_pair("page_token", page);
+        ("start_time", &start),
+        ("end_time", &end),
+    ];
+    if let Some(page) = &window.page {
+        query.push(("page_token", page));
     }
-    let data: Value = c
-        .get(url)
-        .bearer_auth(string(&token, "tenant_access_token")?)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let data = crate::connectors::feishu::im_get(&app.data, c, account, "messages", &query).await?;
     feishu_page(&data)
 }
 

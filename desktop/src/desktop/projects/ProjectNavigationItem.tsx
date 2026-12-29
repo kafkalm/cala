@@ -1,8 +1,9 @@
+import { UnmergedIcon } from '../../shared/monitor/MergeQueue';
 import React from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { TooltipButton } from '../../ui/TooltipButton';
 import { uiText } from '../../i18n';
-import { CircleDashed, Diamond, Folder, GitBranch, Lightbulb, MoreHorizontal, Plus } from 'lucide-react';
+import { CircleDashed, Diamond, Folder, Lightbulb, MoreHorizontal, Plus } from 'lucide-react';
 import type { Project } from '../../shared/projects/project';
 import type { BoardProgress } from '../../shared/spaces/boardModel';
 import {
@@ -35,16 +36,16 @@ export function ProjectStatusPills({ counts }: { counts?: Partial<ProjectActivit
           <span>{formatBadgeCount(working)}</span>
         </span>
       )}
-      {merge > 0 && (
-        <span className="project-pill" data-tone="merge">
-          <GitBranch size={11} />
-          <span>{formatBadgeCount(merge)}</span>
-        </span>
-      )}
       {unread > 0 && (
         <span className="project-pill" data-tone="unread">
           <span className="project-attention activity-dot" />
           <span>{formatBadgeCount(unread)}</span>
+        </span>
+      )}
+      {merge > 0 && (
+        <span className="project-pill" data-tone="merge">
+          <UnmergedIcon size={11} />
+          <span>{formatBadgeCount(merge)}</span>
         </span>
       )}
     </span>
@@ -100,7 +101,7 @@ function ProjectPeekCard({
                 ) : item.kind === 'working' ? (
                   <CircleDashed size={12} className="project-working-icon" />
                 ) : item.kind === 'merge' ? (
-                  <GitBranch size={12} />
+                  <UnmergedIcon size={12} />
                 ) : (
                   <span className="activity-dot" />
                 )}

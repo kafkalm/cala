@@ -7,7 +7,7 @@
   --intro-light:light-dark(#54bba5,#76dac6);
   --intro-top:max(calc(env(safe-area-inset-top) + 12px),8.5dvh);
   position:absolute;
-  z-index:5;
+  z-index:101;
   container:welcome / size;
   overflow:hidden;
   width:100%;
@@ -243,21 +243,31 @@
 }
 .pair-sheet input::selection {background:transparent}
 .pair-invitation {height:var(--digit-height);display:grid;place-items:center;border:1px solid var(--seam);border-radius:10px}
-.pair-feedback {
-  min-height:44px;
-  margin-top:4px;
+.pair-feedback,.pair-camera-error {
   display:flex;
-  gap:10px;
+  justify-content:center;
   align-items:center;
+  color:var(--intro-mark);
   font-size:.875rem;
   line-height:1.35;
-  color:var(--intro-mark);
 }
-.pair-feedback [role=alert] {color:light-dark(#ad392c,#ff9888);overflow-wrap:anywhere}
-.pair-feedback button {margin-left:auto;white-space:nowrap;font-weight:550;min-height:44px}
-.pair-feedback .pair-paste {display:flex;align-items:center;gap:4px}
-.pair-paste:only-child {margin-inline:auto}
-.pair-feedback button:active {opacity:.55}
+.pair-feedback {margin-top:4px;gap:4px}
+.pair-feedback button,.pair-camera-error button {
+  display:flex;align-items:center;justify-content:center;
+  gap:5px;padding-inline:10px;min-height:44px;
+  font-weight:550;text-wrap:balance;
+}
+.pair-feedback svg {flex:none}
+.pair-feedback button+button {position:relative}
+.pair-feedback button+button::before {
+  content:'';position:absolute;left:-2px;width:1px;height:14px;background:var(--intro-muted);opacity:.24;
+}
+.pair-camera-error,#pair-error {
+  color:light-dark(#ad392c,#ff9888);text-align:center;
+  overflow-wrap:anywhere;font-size:.875rem;margin-top:8px;
+}
+.pair-camera-error button {color:var(--intro-mark);flex:none}
+.pair-feedback button:is(:active,:disabled),.pair-camera-error button:active {opacity:.55}
 
 @container welcome (height < 710px) {
   .intro-chapters {margin-bottom:3cqh}

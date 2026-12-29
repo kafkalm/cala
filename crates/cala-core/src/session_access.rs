@@ -1,6 +1,19 @@
 //! Shared by Core authorization and the CLI's role-specific help.
 use reqwest::Method;
 
+pub fn schedule(method: &Method, parts: &[&str]) -> bool {
+    matches!(
+        (method, parts),
+        (
+            &Method::GET,
+            ["bot", "schedules"] | ["bot", "schedules", _] | ["bot", "schedules", _, "runs"]
+        ) | (
+            &Method::POST,
+            ["bot", "schedules"] | ["bot", "schedules", _, "run"]
+        ) | (&Method::DELETE, ["bot", "schedules", _])
+    )
+}
+
 pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool {
     let Some(path) = path.strip_prefix("/v1/") else {
         return false;
@@ -9,11 +22,13 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
     match (method, parts.as_slice()) {
         (
             &Method::GET,
-            ["spaces" | "project-sessions" | "topics" | "tasks" | "agents" | "orchestrations"]
+            ["providers" | "spaces" | "project-sessions" | "topics" | "tasks" | "agents"
+            | "orchestrations"]
             | ["spaces", _, "snapshot"]
             | ["agents", _, "models"]
             | ["tasks" | "orchestrations" | "races", _]
-            | ["tasks", _, "requests" | "changes" | "files" | "result"]
+            | ["topics", _, "changes"]
+            | ["tasks", _, "requests" | "changes" | "files" | "file" | "result"]
             | ["tasks", _, "session", "context" | "history" | "compact" | "config"]
             | ["bot", "jobs", _, "wait"]
             | ["connection-catalog"]
@@ -21,10 +36,11 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
         ) => true,
         (
             &Method::POST,
-            ["tasks" | "topics"]
+            ["tasks" | "topics" | "providers"]
             | ["topics", "start"]
             | ["topics", _, "run" | "races"]
-            | ["tasks", _, "run" | "reply" | "steer" | "interrupt" | "resume"]
+            | ["tasks", _, "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"]
+            | ["tasks", _, "session", "compact"]
             | ["bot", "ask"],
         ) => true,
         (
@@ -32,8 +48,11 @@ pub fn permits(method: &Method, path: &str, own: &str, commander: bool) -> bool 
             ["tasks", task, "dispatches" | "races"] | ["tasks", task, "dispatches", "rework"],
         )
         | (&Method::GET, ["tasks", task, "delegations", _]) => commander && *task == own,
+        (&Method::PATCH, ["tasks", _, "session", "config"]) | (&Method::DELETE, ["tasks", _]) => {
+            true
+        }
         (&Method::POST, ["races", _, "adopt"]) => commander,
         (&Method::GET | &Method::POST, ["connectors", "feishu" | "slack", "setup"]) => true,
-        _ => false,
+        _ => schedule(method, &parts),
     }
 }

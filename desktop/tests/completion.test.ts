@@ -37,6 +37,22 @@ test('ghost text never replaces input or offers an unrelated sentence',()=>{
   for(const draft of [' ','试试','帮我检查','帮我检查一下'])assert.equal(continuation(draft,'帮我检查'),'');
 });
 
+test('native commands keep their order, parameter hints and exact spelling alongside local skills',()=>{
+  const skills=[{name:'audit',detail:'Review changes'},{name:'extra',detail:'Local only'}];
+  const commands=[{name:'goal',description:'Finish a goal'},{name:'plan',hint:'<task>',description:'Plan first'},
+    {name:'skill:audit'},{name:'goal'}];
+  const rows=skillChoices(skills,'','pi',commands);
+  assert.deepEqual(rows.map(row=>row.insert),['/goal','/plan','/skill:audit','/extra']);
+  assert.equal(rows[1].detail,'<task> · Plan first');
+  assert.equal(rows[2].detail,'Review changes');
+  const draft='/skill:au';
+  const token=tokenAt(draft,draft.length)!;
+  assert.equal(token.query,'skill:au');
+  assert.equal(insertChoice(draft,token,skillChoices(skills,token.query,'pi',commands)[0]).value,'/skill:audit ');
+  assert.equal(skillChoices(skills,'audit','claude',[{name:'audit'}]).length,1);
+  assert.equal(skillChoices(skills,'goal','agy',[]).length,0);
+});
+
 test('context commands are standalone and only suggested at the start',()=>{
   for(const name of ['clear','compact'] as const){
     assert.ok(isContextCommand(' /'+name+' '));

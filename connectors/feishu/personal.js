@@ -1,0 +1,191 @@
+import {operationKey} from '../shared/routes.js';
+import {background,quotedMessage} from './message-input.js';
+import {context,references} from './context.js';
+import {button,card} from './cards.js';
+
+const requests='/v1/connectors/feishu/requests/';
+const encode=encodeURIComponent;
+// Feishu rejects fractional seconds in message search (99992402).
+const searchTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
+export class Personal {
+  nextSearchAt=0;
+  constructor(cala,feishu,state,env){
+    Object.assign(this,{cala,feishu,state,owner:env.FEISHU_OWNER_OPEN_ID,app:env.FEISHU_APP_ID});
+  }
+  id(m){return operationKey(this.app,'personal',m)}
+  async receive(m,text,route,via,user,chat,{quoted,resources=[],card}={}){
+    if(!text||!m.message_id||!m.chat_id)return;
+    const {state}=this;
+    const id=this.id(m.message_id);
+    if(state.command(id)||state.get('out:'+m.message_id))return;
+    const group=via==='bot'?m.chat_type!=='p2p':chat?.chat_mode==='group'||chat?.chat_mode==='topic';
+    const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',root:m.root_id,parent:m.parent_id,name:chat?.name,group,
+      at:Number(m.create_time),internal:chat?.external===false,
+      via,visibility:route.visibility,text};
+    if(text==='stop'&&via==='user'){
+      if(!state.create(command))return;
+      const matches=state.active().filter(r=>r.id!==id&&r.chat===command.chat&&r.thread===command.thread&&
+        (!m.parent_id||r.message===m.parent_id));
+      if(matches.length!==1){state.advance(id,'ambiguous');return}
+      const target=matches[0];
+      if(target.phase==='received')state.advance(target.id,'cancelled');
+      else {
+        const {stopped}=await this.cala(requests+target.id,undefined,'DELETE');
+        if(!stopped.length){state.advance(id,'not_running');return}
+        state.advance(target.id,'stopped');
+      }
+      state.advance(id,'done',{target:target.id});
+      return;
+    }
+    if(quoted===undefined)quoted=await quotedMessage(via==='user'?user:this.feishu,m).catch(()=>null);
+    if(!quoted&&via==='bot'&&group&&command.internal&&user){
+      quoted=await quotedMessage(user,m).catch(()=>null);
+    }
+    const quote=quoted?.text||'';
+    if(m.root_id&&(!m.parent_id||m.parent_id===m.root_id))command.rootAt=quoted?.at;
+    const files={};
+    const attachments=references(id,files,resources);
+    const quote_attachments=references(id,files,quoted?.resources||[]);
+    if(attachments.length||quote_attachments.length)command.files=files;
+    const {selection}=await this.cala('/v1/bot/agent');
+    // Mentions and /ai share history in the same chat and topic, even after a rename.
+    const conversation=operationKey(this.app,'conversation',m.chat_id,command.thread);
+    const input={...selection,id,text,home:true,space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+      feishu:{conversation,source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
+        card:card?.slice(0,4000)||null,attachments,quote_attachments,
+        quote_unavailable:!!(m.parent_id||m.root_id)&&!quote}};
+    if(state.create({...command,input}))await this.start(id,input);
+  }
+  async start(id,input){
+    const {flow}=await this.cala('/v1/bot/send',input);
+    this.state.advance(id,'running',{flow,input:null});
+  }
+  context(r,user,options){return context(this,r,user,options)}
+  async search(user,route){
+    const {state,owner}=this;
+    const now=Date.now();
+    if(now<this.nextSearchAt)return;
+    this.nextSearchAt=now+5000;
+    // Overlap for search indexing latency, never replay pre-consent messages.
+    const since=Math.max(user.since,(state.get('searchTo')||now)-120000);
+    const found=[];
+    let cursor;
+    do{
+      const page=await user('/im/v1/messages/search?page_size=50'+(cursor?'&page_token='+encode(cursor):''),
+        {query:'ai',filter:{from_ids:[owner],time_range:{start_time:searchTime(since),end_time:searchTime(now)}}});
+      const ids=(page.items||[]).map(item=>item.meta_data?.message_id).filter(id=>id&&!state.command(this.id(id))&&!state.get('out:'+id));
+      if(ids.length){
+        const params=new URLSearchParams(ids.map(id=>['message_ids',id]));
+        const {items}=await user('/im/v1/messages/mget?'+params);
+        for(const m of items||[]){
+          if(!ids.includes(m.message_id)||m.sender?.id!==owner||!(Number(m.create_time)>=user.since)||m.mentions?.length)continue;
+          if(!['text','post'].includes(m.msg_type))continue;
+          const input=background(m);
+          const match=input?.text.match(/^\/ai\s+([\s\S]+)$/);
+          if(match)found.push({m,text:match[1].trim(),resources:input.resources});
+        }
+      }
+      cursor=page.has_more&&(page.page_token||page.next_page_token);
+    }while(cursor);
+    for(const {m,text,resources} of found.sort((a,b)=>a.m.create_time-b.m.create_time)){
+      const chat=await user('/im/v1/chats/'+encode(m.chat_id));
+      if(chat.external!==false)continue;
+      await this.receive(m,text,route,'user',user,chat,{resources});
+    }
+    state.set('searchTo',now);
+  }
+  async poll(route,user){
+    for(const r of this.state.active()){
+      if(r.phase==='received'){
+        if(r.input)await this.start(r.id,r.input);
+        else this.state.advance(r.id,'uncertain');
+        continue;
+      }
+      const result=await this.cala(requests+r.id);
+      if(result.context){
+        const {read}=result.context;
+        const page=await this.context(r,user,result.context).catch(()=>({error:'无法读取原会话，请提供原文'}));
+        await this.cala('/v1/connectors/feishu/context/'+encode(read),page);
+      }
+      if(result.pending)continue;
+      if(!result.reply){this.state.advance(r.id,result.state==='idle'?'empty':result.state);continue}
+      if(r.via==='bot'&&!r.group)await this.directReply(r,result.reply);
+      else await this.preview(r,result.reply,route,user);
+    }
+  }
+  async directReply(r,reply){
+    this.state.advance(r.id,'sending',{reply});
+    try{
+      const sent=await this.feishu('/im/v1/messages?receive_id_type=open_id',{
+        receive_id:this.owner,msg_type:'text',content:JSON.stringify({text:reply}),uuid:r.id});
+      if(!sent.message_id)throw Error('Missing receipt');
+      this.state.advance(r.id,'sent',{receipt:sent.message_id});
+    }catch(e){this.state.advance(r.id,e.code?'draft':'uncertain')}
+  }
+  async preview(r,reply,route,user){
+    const {state,feishu,owner}=this;
+    const visible=r.visibility==='original'&&route.visibility==='original';
+    const publish=visible&&(r.via==='bot'||user?.canSend)&&reply.length<=6000;
+    const target=r.name||r.chat;
+    const title='Cala Bot · '+target;
+    const preview=card(title,r.text.slice(0,140)+'\n\n'+reply.slice(0,6500));
+    if(publish){
+      const send=button(r.via==='bot'?'以 Cala Bot 回复':'以本人回复',{op:'publish',id:r.id});
+      const keep=button('保留草稿',{op:'keep',id:r.id});
+      if(reply.length<=1000){
+        preview.elements[0].text.content=r.text.slice(0,140);
+        preview.elements.push({tag:'form',name:'reply',elements:[
+          {tag:'input',name:'body',input_type:'multiline_text',default_value:reply,max_length:1000,required:true},
+          {...send,name:'send',action_type:'form_submit',type:'primary'},
+          {...keep,name:'keep',action_type:'form_submit'}
+        ]});
+      }else preview.elements.push({tag:'action',actions:[send,keep]});
+    }
+    state.advance(r.id,'previewing',{reply});
+    try{
+      let result;
+      if(r.group){
+        try{
+          result=await feishu('/ephemeral/v1/send',{chat_id:r.chat,open_id:owner,msg_type:'interactive',card:preview});
+        }catch(e){if(!e.code)throw e}
+      }
+      const ephemeral=!!result;
+      if(!result)result=await feishu('/im/v1/messages?receive_id_type=open_id',{
+        receive_id:owner,msg_type:'interactive',content:JSON.stringify(preview),uuid:r.id});
+      state.advance(r.id,publish?'review':'private',{preview:result.message_id,ephemeral});
+    }catch(e){state.advance(r.id,e.code?'draft':'uncertain')}
+  }
+  async confirm(e,route,user){
+    const {state}=this;
+    const {op,id}=e.action.value;
+    const r=state.command(id);
+    if(e.operator?.open_id!==this.owner||r?.phase!=='review'||!r.preview||r.preview!==e.context.open_message_id)return;
+    const reply=e.action.form_value?.body??r.reply;
+    if(typeof reply!=='string'||!reply.trim())return;
+    if(op==='keep'||route.visibility!=='original'||r.via==='user'&&!user?.canSend){
+      state.advance(id,'draft',{reply});
+      return this.closePreview(r,'已保留草稿',reply);
+    }
+    if(op!=='publish')return;
+    const api=r.via==='user'?user:this.feishu;
+    state.advance(id,'sending',{reply,confirmed:Date.now()});
+    try{
+      const sent=await api('/im/v1/messages/'+encode(r.message)+'/reply',{uuid:operationKey(id,'send'),
+        msg_type:'text',content:JSON.stringify({text:reply}),reply_in_thread:!!r.thread});
+      if(!sent.message_id)throw Error('Missing receipt');
+      state.set('out:'+sent.message_id,true);
+      state.advance(id,'sent',{receipt:sent.message_id});
+    }catch(e){
+      state.advance(id,e.code?'review':'uncertain');
+      if(!e.code)await this.closePreview(r,'发送结果待确认',reply);
+      return;
+    }
+    await this.closePreview(r,'已回复',reply);
+  }
+  async closePreview(r,status,reply){
+    // Receipt from the original send is final, even if the preview expired.
+    if(r.ephemeral)return this.feishu('/ephemeral/v1/delete',{message_id:r.preview}).catch(()=>{});
+    const content=JSON.stringify(card(status+' · '+(r.name||r.chat),reply));
+    await this.feishu('/im/v1/messages/'+encode(r.preview),{content},'PATCH').catch(()=>{});
+  }
+}

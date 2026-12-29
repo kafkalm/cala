@@ -3,14 +3,14 @@ import { ArrowUp, LoaderCircle, Reply, X } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
 import { offlineDrafts } from '../../api/offline';
-import { offlineOwner } from '../../api/mesh';
+import { meshTarget, offlineOwner } from '../../api/mesh';
 import { newId } from '../../ui/newId';
 import { VoiceInput } from '../session/VoiceInput';
 import { Conversation, Suggestions, type Destination } from './Conversation';
 import { BotTools } from './BotTools';
 import { Puffin } from './Puffin';
 import { useConversation } from './useConversation';
-import { pendingLink } from './Surface';
+import { pendingLink } from './BotMessage';
 import {
   draftKey,
   readAgent,
@@ -26,8 +26,8 @@ import {
 
 type Draft = { text: string; quote?: Quote; retryOf?: number };
 type Submission = { source: Draft; voice: boolean; body?: Record<string, unknown>; error: string };
-function readDraft(): Draft {
-  const value = (offlineDrafts()??sessionStorage).getItem(draftKey());
+function readDraft(key: string): Draft {
+  const value = (offlineDrafts() ?? sessionStorage).getItem(key);
   return value ? JSON.parse(value) : { text: '' };
 }
 
@@ -44,12 +44,14 @@ export function useBot(
     autoFocus?: boolean;
   },
 ) {
-  const { mode, client, space, project, host } = workspace;
+  const { mode, client, space, project, botHost } = workspace;
+  const host = botHost ?? workspace.host;
+  const key = draftKey(botHost);
   const single = options.layout !== 'split';
   const overlay = options.layout === 'overlay';
   const sheet = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(readDraft);
+  const [draft, setDraft] = useState(() => readDraft(key));
   const [agent, setAgent] = useState(() => readAgent(host));
   const [error, setError] = useState('');
   const [pane, setPane] = useState<Pane | undefined>('pulse');
@@ -67,9 +69,10 @@ export function useBot(
   const chat = !!mode && (options.layout !== 'stack' || !shown);
   const issue = (err: unknown) => setError(workspaceError(err));
   useEffect(() => {
-    if (draft.text || draft.quote) (offlineDrafts()??sessionStorage).setItem(draftKey(), JSON.stringify(draft));
-    else (offlineDrafts()??sessionStorage).removeItem(draftKey());
-  }, [draft]);
+    const store = offlineDrafts() ?? sessionStorage;
+    if (draft.text || draft.quote) store.setItem(key, JSON.stringify(draft));
+    else store.removeItem(key);
+  }, [draft, key]);
   useEffect(() => {
     const update = () => setAgent(readAgent(host));
     const sync = () => void syncAgent(host).catch(() => {});
@@ -137,6 +140,13 @@ export function useBot(
     },
     async jump(id, expand, query) {
       try {
+        // A session's Bot assignment is never a visible chat message.
+        const source = timeline.jobs.find((job) => job.id === id && job.topic)
+          ?? timeline.active.find((job) => job.id === id && job.topic);
+        if (source) {
+          nav.reveal({ taskId: source.task || undefined, topicId: source.topic, space: source.space });
+          return;
+        }
         await timeline.locate(id);
         if (single) setAuxiliary(false);
         go({ id, expand, query });
@@ -202,7 +212,8 @@ export function useBot(
         ...agent,
         space,
         project,
-        host,
+        host: workspace.host,
+        source: botHost,
         zone: timeZone(),
         home: !source.quote?.flow,
         flow: source.quote?.flow,
@@ -247,9 +258,10 @@ export function useBot(
     return () => window.removeEventListener('keydown', key);
   });
   const repeat = failed[0];
-  const message = repeat?.error || error || timeline.error;
+  const offline = !!botHost && !meshTarget(botHost);
+  const message = repeat?.error || error || (offline ? t('deviceOffline') : timeline.error);
   const submitting = sending && !draft.text;
-  const shortcuts = first && (
+  const shortcuts = first && !offline && (
     <Suggestions
       start={(text) => {
         if (options.autoFocus) focus();
@@ -314,6 +326,7 @@ export function useBot(
     send,
     submit,
     submitting,
+    offline,
     controls,
     timeline,
     showLatest,
@@ -455,7 +468,7 @@ export function BotConversation({
                   title={t('botSend')}
                   className="chat-send"
                   aria-busy={submitting}
-                  disabled={!draft.text.trim() || !!offlineOwner(draft.quote?.flow)}
+                  disabled={bot.offline || !draft.text.trim() || !!offlineOwner(draft.quote?.flow)}
                   onPointerDown={(e) => {
                     if (document.activeElement === input.current) e.preventDefault();
                   }}

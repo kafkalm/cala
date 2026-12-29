@@ -9,7 +9,7 @@ import {ChevronDown,ChevronRight,FileDiff,Folder,FolderOpen,SquareDot,SquareMinu
 
 import {useVirtualizer} from '@tanstack/react-virtual';
 
-type Change={path:string;status:string;added:number|null;removed:number|null;oversized?:boolean};
+export type Change={path:string;status:string;added:number|null;removed:number|null;oversized?:boolean};
 type Changes={entries:Change[];uncommitted?:Change[]};
 export type ChangeScope='all'|'uncommitted';
 type Branch={path:string;dirs:Map<string,Branch>;files:Change[]};
@@ -40,7 +40,7 @@ export function ChangeDiff({api,taskId,visible,revision,path,scope}:ReviewProps 
     if(!visible)return;
     let stale=false;
     setError('');
-    void api<FilePatch>('sessionChanges',{id:taskId,path,scope}).then(
+    void api<FilePatch>('sessionChanges',{id:taskId,path,scope,...(patch?.path===path?{existing_only:true}:{})}).then(
       file=>{if(!stale)setPatch(file)},
       e=>{if(!stale)setError(workspaceError(e))},
     );
@@ -52,9 +52,9 @@ export function ChangeDiff({api,taskId,visible,revision,path,scope}:ReviewProps 
   </div>;
 }
 
-type Props=ReviewProps & {selected?:string;rowHeight?:number;open:(path:string)=>void;
+type Props=ReviewProps & {restoredPanel?:boolean;onChanges?:(entries:Change[])=>void;selected?:string;rowHeight?:number;open:(path:string)=>void;
   scope?:ChangeScope;onScopeChange?:(scope:ChangeScope)=>void};
-export function SessionChanges({api,taskId,visible,revision,selected,rowHeight=24,open,scope,onScopeChange}:Props){
+export function SessionChanges({restoredPanel,onChanges,api,taskId,visible,revision,selected,rowHeight=24,open,scope,onScopeChange}:Props){
   const [page,setPage]=useState<Changes>();
   const entries=scope==='uncommitted'&&page?.uncommitted?page.uncommitted:page?.entries;
   const scoped=!!onScopeChange;
@@ -65,12 +65,12 @@ export function SessionChanges({api,taskId,visible,revision,selected,rowHeight=2
     if(!visible)return;
     let stale=false;
     const timer=setTimeout(()=>{
-      void api<Changes>('sessionChanges',{id:taskId,scope:scoped?'both':undefined}).then(result=>{
-        if(!stale){setPage(result);setError('')}
+      void api<Changes>('sessionChanges',{id:taskId,scope:scoped?'both':undefined,...(page||restoredPanel?{existing_only:true}:{})}).then(result=>{
+        if(!stale){setPage(result);onChanges?.(result.uncommitted??result.entries);setError('')}
       }).catch(e=>{if(!stale)setError(workspaceError(e))});
     },120);
     return ()=>{stale=true; clearTimeout(timer)};
-  },[api,taskId,revision,visible,scoped]);
+  },[api,taskId,revision,visible,scoped,restoredPanel]);
   const tree=useMemo(()=>group(entries||[]),[entries]);
   const rows=useMemo(()=>{
     const visibleRows:{path:string;label:string;depth:number;file?:Change}[]=[];

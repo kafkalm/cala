@@ -1,3 +1,4 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
@@ -10,7 +11,7 @@ import { chatFontSizes } from '../../useTheme';
 import { presets, type TerminalTheme } from '../session/terminalThemes';
 import { useSendMode } from '../session/SessionMessaging';
 import type { Provider } from '../settings/ConnectorInstall';
-import type { BotTarget } from './Surface';
+import type { BotTarget } from './BotMessage';
 
 const views = [
   'kanban',
@@ -48,6 +49,7 @@ export type Connection = {
   finish: (result: Receipt) => void;
 };
 type Workspace = {
+  botHost?: string;
   appearance: Appearance;
   space: string;
   topic?: string;
@@ -240,7 +242,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     }
     if (effect.action === 'bot_agent') {
       const { action, ...next } = effect;
-      return { status: 'applied', actual: await saveAgent(next, hostId) };
+      return { status: 'applied', actual: await saveAgent(next, w.botHost ?? hostId) };
     }
     const { key, value } = effect;
     if (key === 'microphone' && typeof value === 'string') {
@@ -262,19 +264,23 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
   // A network retry resends the receipt, never the user's action.
   const applying = useRef(new Map<string, { receipt?: Receipt }>());
   useEffect(() => {
-    if (!workspace.ready) return;
+    applying.current.clear();
+    setConnections([]);
+  }, [workspace.botHost]);
+  useEffect(() => {
+    if (!workspace.ready || workspace.botHost === '') return;
     let active = true,
       timer: ReturnType<typeof setTimeout>,
       busy = false;
     async function check() {
-      if (!active || document.hidden || busy) return;
+      if (!active || displayPaused() || busy) return;
       busy = true;
       clearTimeout(timer);
       try {
         const page = await api<{ items: Command[]; active: boolean }>('botClientActions', {
           client_id: clientId,
         });
-        if (!active || document.hidden) return;
+        if (!active || displayPaused()) return;
         const w = current.current.workspace;
         // Inline connections belong to their own messages and never move the window.
         const occupied = new Set<string>();
@@ -349,7 +355,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [workspace.ready, revision]);
+  }, [workspace.ready, workspace.botHost, revision]);
   return {
     context,
     wake,

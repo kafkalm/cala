@@ -452,6 +452,9 @@
   gap: 12px;
   height: max(72px, 4.5rem);
 }
+.ios-bot-panel .bot-pulse .bot-line + .bot-job::before {
+  inset-inline-start: 49px; /* 16px padding + 21px icon + 12px gap */
+}
 .ios-bot-panel .bot-job[data-state='waiting'] > small {
   padding: 4px 10px;
   font-size:var(--type-body);

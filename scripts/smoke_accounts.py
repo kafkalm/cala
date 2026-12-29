@@ -7,7 +7,8 @@ from uuid import uuid4
 import json
 import sys
 sys.dont_write_bytecode=True
-from smoke_peers import Core
+import subprocess
+from smoke_peers import Core, ROOT
 
 
 def check(root):
@@ -124,7 +125,24 @@ def check(root):
         assert unavailable.pop('failed_at_ms')>0
         assert unavailable=={'status':'unavailable','observed_at_ms':None,'windows':[]}
         assert calls.read_text().splitlines()==['query','query']
-        print('PASS: Claude /usage is independent per profile before any session, and failed refresh clears the meter')
+        print('PASS: Claude /usage is independent per profile before any session, and failed refresh has a distinct timestamp')
+
+        terminal={k:v for k,v in core.env.items() if not k.startswith('CALA_')}
+        terminal.update(CALA_URL=f'http://127.0.0.1:{core.port}',CALA_TOKEN=core.token)
+        def cli(*args):
+            return json.loads(subprocess.check_output([ROOT/'target/debug/cala','--json',*args],env=terminal,timeout=12))
+        listed=cli('provider','accounts','chatgpt')['accounts']
+        assert any(row['id']==c and row['connection_id']=='account-'+c for row in listed)
+        pinned=task(False)
+        cli('task','account',pinned,c)
+        assert cli('task','run',pinned,'--wait','--timeout','10')['status']=='completed'
+        assert cli('task','get',pinned)['session']['provider_id']=='account-'+c
+
+        cli('task','account',pinned,b)
+        assert cli('task','config',pinned)['selected']['provider_id']=='account-'+b
+        assert cli('task','config',pinned,'--effort','high')['selected']['provider_id']=='account-'+b
+        cli('task','send',pinned,'Check again')
+        assert wait(pinned,'interrupted')['provider_id']=='account-'+b
 
         fixed, automatic = task(False), task(True)
         for id in (fixed,automatic):

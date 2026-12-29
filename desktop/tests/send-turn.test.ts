@@ -67,3 +67,12 @@ test('a prompt racing compaction waits, unsupported commands stay in the compose
   await assert.rejects(sendTurn(undefined, rejected), /unsupported/);
   assert.deepEqual(rejected.calls, ['reply']);
 });
+
+test('a composer message during a scheduled turn gets its own interactive reply', async () => {
+  const d = { ...delivery(), scheduled: true };
+  await sendTurn('scheduled', d);
+  assert.deepEqual(d.calls, ['queue']);
+  d.samePairing = () => false;
+  await sendTurn('scheduled', d);
+  assert.deepEqual(d.calls, ['queue']);
+});

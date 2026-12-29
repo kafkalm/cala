@@ -22,10 +22,20 @@ pub async fn cli_main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.len() == 3 && args[1] == "help" && args[2] == "api" {
+        let role = env::var("CALA_ROLE").unwrap_or_default();
         let width = catalog::ROUTES.iter().map(|r| r.0.len()).max().unwrap_or(0);
         for &(name, method, path, _) in catalog::ROUTES {
+            if !catalog::visible(&role, name, method, path) {
+                continue;
+            }
+            if matches!(name, "task config" | "task retention") {
+                println!("{name:width$}  PATCH  {path}");
+            }
             if name == "race start" {
                 println!("{name:width$}  {method:6} /v1/topics/{{topic}}/races");
+                if matches!(role.as_str(), "task" | "worker" | "bot") {
+                    continue;
+                }
             }
             println!("{name:width$}  {method:6} {path}")
         }
@@ -151,6 +161,13 @@ async fn run(
     if let Some(reason) = matches.get_one::<String>("reason") {
         client = client.with_reason(reason)
     }
+    if key.is_some() {
+        ensure!(method != Method::GET, "--key requires a write");
+        ensure!(
+            !matches!(name, "cloud connect" | "cloud disconnect" | "peer ssh"),
+            "This local setup command does not support --key"
+        );
+    }
     if method != Method::GET {
         if path.starts_with("/v1/hosts/")
             || matches!(name, "task compact" | "bot ask")
@@ -208,12 +225,22 @@ async fn run(
                 None => name.to_string(),
             }
         })?;
-    if name == "api" {
-        let json = res
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|s| s.starts_with("application/json"));
+    if name == "task file" && machine {
+        let bytes = res.bytes().await?;
+        let result = match std::str::from_utf8(&bytes) {
+            Ok(text) => json!({"text":text}),
+            Err(_) => json!({"base64":base64::encode(bytes)}),
+        };
+        println!("{result}");
+        return Ok(());
+    }
+    if name == "api" || name == "task file" {
+        let json = name == "api"
+            && res
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|s| s.starts_with("application/json"));
         while let Some(chunk) = res.chunk().await? {
             io::stdout().write_all(&chunk)?;
         }
@@ -223,6 +250,15 @@ async fn run(
         return Ok(());
     }
     let mut data: Value = res.json().await?;
+    if name == "task context" && data.is_null() {
+        let task = path.strip_suffix("/session/context").unwrap();
+        let metrics: Value = client
+            .request(Method::GET, &format!("{task}?metrics=true"), None, None)
+            .await?
+            .json()
+            .await?;
+        data = metrics["session"]["context_usage"].clone();
+    }
     match name {
         "connector connect" | "connector status" => {
             if let Some(fields) = data.as_object_mut() {
@@ -240,6 +276,20 @@ async fn run(
         data = match name {
             "task dispatch" | "task rework" | "task result" | "race start" | "race get" => {
                 wait::result(&client, host, data, timeout).await?
+            }
+            "task compact" => wait::compact(&client, &path, &data, timeout).await?,
+            "task send" if data["status"] == "compacting" => {
+                wait::compact(&client, &path, &data, timeout).await?
+            }
+            "schedule run" => {
+                wait::schedule(
+                    &client,
+                    host,
+                    args.get_one::<String>("schedule").unwrap(),
+                    data,
+                    timeout,
+                )
+                .await?
             }
             "bot ask" => wait::bot(&client, data, timeout).await?,
             _ => wait::task(&client, host, data, timeout).await?,
@@ -259,6 +309,26 @@ async fn run(
         }
     }
     output::show(name, &data, machine, host, &path);
+    if waiting
+        && matches!(
+            data["status"].as_str(),
+            Some("failed" | "interrupted" | "cancelled")
+        )
+    {
+        anyhow::bail!(
+            "{} ended with status {}. {}",
+            name,
+            data["status"],
+            data["error"].as_str().unwrap_or_default()
+        );
+    }
+    if waiting && name == "schedule run" {
+        ensure!(
+            matches!(data["state"].as_str(), Some("idle" | "waiting")),
+            "Scheduled run ended in state {}",
+            data["state"]
+        );
+    }
     if waiting && matches!(name, "task dispatch" | "task rework" | "task result") {
         ensure!(
             data["status"] == "completed",
@@ -283,6 +353,134 @@ mod tests {
             .try_get_matches_from(std::iter::once("cala").chain(args.iter().copied()))?;
         let (name, matches) = command(&matches);
         input::prepare(&name, matches, &ctx)
+    }
+
+    #[test]
+    fn registry_install_accepts_latest_or_pinned_version() {
+        let install = |args: &[&str]| parse(args, json!({}));
+        let latest = install(&["agent", "install", "vendor.pkg"]).unwrap();
+        assert_eq!(latest.path, "/v1/agents/registrations");
+        assert_eq!(
+            latest.body.unwrap(),
+            json!({"source":"registry","id":"vendor.pkg"})
+        );
+        let package = install(&["agent", "install", "vendor.pkg", "1.2.3"]).unwrap();
+        assert_eq!(package.path, "/v1/agents/registrations");
+        assert_eq!(
+            package.body.unwrap(),
+            json!({"source":"registry","id":"vendor.pkg","version":"1.2.3"})
+        );
+    }
+
+    #[test]
+    fn schedule_selects_one_rule() {
+        let create = |options: &[&str]| {
+            let mut args = vec!["schedule", "create", "watch", "--prompt", "check"];
+            args.extend_from_slice(options);
+            parse(&args, json!({}))
+        };
+        for invalid in [
+            &[][..],
+            &["--every", "0"],
+            &["--time", "10:00", "--every", "5"],
+            &["--cron", "0 8 * * *", "--days", "daily"],
+        ] {
+            assert!(create(invalid).is_err());
+        }
+        for (args, expected) in [
+            (["--every", "5"], json!({"every":5})),
+            (["--cron", "0 8 * * *"], json!({"cron":"0 8 * * *"})),
+            (
+                ["--at", "2028-10-02T10:00"],
+                json!({"at":"2028-10-02T10:00"}),
+            ),
+        ] {
+            assert_eq!(create(&args).unwrap().body.unwrap()["rule"], expected);
+            assert_eq!(
+                parse(&["schedule", "update", "job", args[0], args[1]], json!({}))
+                    .unwrap()
+                    .body
+                    .unwrap(),
+                json!({"id":"job","rule":expected})
+            );
+        }
+    }
+
+    #[test]
+    fn schedule_edits_leave_unrelated_fields_alone() {
+        let ctx = json!({"project_id":"current","space_id":"personal"});
+        let patch = |args: &[&str]| parse(args, ctx.clone()).unwrap().body.unwrap();
+        assert_eq!(
+            patch(&[
+                "schedule",
+                "update",
+                "job",
+                "--days",
+                "weekends",
+                "--updated",
+                "42"
+            ]),
+            json!({"id":"job","days":[6,7],"updated":42})
+        );
+        assert_eq!(
+            patch(&["schedule", "pause", "job"]),
+            json!({"id":"job","enabled":false})
+        );
+        assert_eq!(
+            patch(&["schedule", "update", "job", "--global"]),
+            json!({"id":"job","project":null,"task":null})
+        );
+        assert!(parse(
+            &["schedule", "update", "job", "--updated", "42"],
+            ctx.clone()
+        )
+        .is_err());
+        assert!(parse(
+            &["schedule", "update", "job", "--global", "--project", "p"],
+            ctx
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn session_config_omits_unchanged_fields_and_delete_needs_an_id() {
+        let ctx = json!({"task_id":"current"});
+        let read = parse(&["task", "config"], ctx.clone()).unwrap();
+        assert_eq!(read.method, Method::GET);
+        assert_eq!(read.path, "/v1/tasks/current/session/config");
+        let write = parse(
+            &["session", "config", "other", "--reasoning-effort", "auto"],
+            ctx.clone(),
+        )
+        .unwrap();
+        assert_eq!(write.path, "/v1/tasks/other/session/config");
+        assert_eq!(write.method, Method::PATCH);
+        assert_eq!(write.body.unwrap(), json!({"reasoning_effort":null}));
+        let both = parse(
+            &["task", "config", "--model", "model-a", "--effort", "high"],
+            ctx.clone(),
+        )
+        .unwrap();
+        assert_eq!(
+            both.body.unwrap(),
+            json!({"model":"model-a","reasoning_effort":"high"})
+        );
+        assert!(parse(&["task", "delete"], ctx.clone()).is_err());
+        assert!(parse(&["task", "delete", "--cascade"], ctx.clone()).is_err());
+        let preview = parse(
+            &["task", "delete", "a", "--dry-run", "--cascade"],
+            ctx.clone(),
+        )
+        .unwrap();
+        assert_eq!(preview.method, Method::GET);
+        assert_eq!(preview.path, "/v1/tasks/a?delete_preview=true");
+        let cascade = parse(
+            &["task", "delete", "a", "--cascade", "--expected", "rev"],
+            ctx,
+        )
+        .unwrap();
+        assert_eq!(cascade.method, Method::DELETE);
+        assert_eq!(cascade.path, "/v1/tasks/a?cascade=true&expected=rev");
     }
 
     #[test]
@@ -313,7 +511,7 @@ mod tests {
             for arg in cmd.get_positionals().filter(|arg| arg.is_required_set()) {
                 let input = match arg.get_id().as_str() {
                     "JSON" | "SOURCE" => "{}",
-                    "N" | "revision" => "1",
+                    "PID" | "N" | "revision" => "1",
                     "service" => "feishu",
                     "PROJECT" if name.starts_with("topic ") && name != "topic list" => "{}",
                     "TOPIC" if name == "task create" => "{}",
@@ -330,6 +528,18 @@ mod tests {
             }
             if name == "race start" {
                 words.extend(["--agent", "codex", "--agent", "pi"]);
+            }
+            if name == "schedule create" {
+                words.extend(["--prompt", "test", "--time", "12:00"]);
+            }
+            if name == "schedule update" {
+                words.extend(["--time", "12:00"]);
+            }
+            if name == "task purge" {
+                words.extend(["id", "--yes"]);
+            }
+            if name == "task account" {
+                words.push("id");
             }
             if name == "bot deliver" {
                 words.extend(["--text", "A delivery"]);

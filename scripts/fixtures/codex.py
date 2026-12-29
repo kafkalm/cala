@@ -18,7 +18,7 @@ sys.dont_write_bytecode = True
 from delegation import check_skill, cli, exercise, radar_decision
 
 if sys.argv[1:] == ['--version']:
-    print('codex-cli 0.0.0-test')
+    print('codex-cli 0.177.4' if os.getenv('CALA_TEST_PROJECT_HISTORY') else 'codex-cli 0.0.0-test')
     sys.exit(0)
 
 if sys.argv[1:] == ['-c', 'cli_auth_credentials_store="file"', 'login']:
@@ -72,6 +72,12 @@ def complete(turn_id, status='completed', text='Fixture completed'):
           'item': {'id': 'msg', 'type': 'agentMessage', 'text': text}})
     event('turn/completed', {'threadId': thread, 'turn': {'id':turn_id, 'status':status, 'items':[], 'error': None}})
     turn = None
+    if prompt == 'fixture-heartbeat':
+        def heartbeat():
+            for _ in range(120):
+                time.sleep(.05)
+                event('fixture/heartbeat', {'threadId':thread})
+        threading.Thread(target=heartbeat, daemon=True).start()
 
 def delayed(turn_id):
     time.sleep(.35)
@@ -98,13 +104,17 @@ for line in sys.stdin:
         listed_models = True
         more = not params.get('cursor')
         model = 'fixture-lead' if more else 'fixture-worker'
-        item = {'model':model,'displayName':model}
+        item = {'model':model,'displayName':model,'isDefault':more}
+        if more and os.environ.get('CALA_TEST_RADAR_TRACE'):
+            item.update(model='radar-codex', contextWindow=4096)
         if more:
             if os.environ.get('CALA_TEST_CATALOG_LOG'):
                 with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:
                     print('model/list', file=log)
         if more or os.getenv('CALA_TEST_CODEX_ROOT') or os.getenv('CALA_TEST_DESKTOP_TIERS'):
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
+        if more and os.getenv('CALA_CLI_TEST_BINARY'):
+            item['serviceTiers']=[{'id':'priority','name':'Fast'}]
         if not more and (os.getenv('CALA_TEST_CODEX_ROOT') or os.getenv('CALA_TEST_DESKTOP_TIERS')):
             item['defaultReasoningEffort']='xhigh'
             item['serviceTiers']=[{'id':'priority','name':'Fast'},{'id':'ultrafast','name':'Ultrafast'}]
@@ -161,6 +171,9 @@ for line in sys.stdin:
             if shell['CALA_ROLE']=='bot' and (trace:=os.getenv('CALA_TEST_BOT_PROCESSES')):
                 with open(trace,'a') as f:
                     print(os.getpid(),shell['CALA_FLOW_ID'],shell['CALA_CLI_DIR'],file=f)
+                if method == 'thread/resume':
+                    while Path(trace+'.hold').exists():
+                        time.sleep(.02)
         assert params['sandbox'] in ('read-only','workspace-write','danger-full-access')
         assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
@@ -203,6 +216,20 @@ for line in sys.stdin:
         respond(req, {'thread': {'id': thread, 'turns':[], **props}, 'model':model, 'reasoningEffort':'xhigh', 'approvalPolicy':params['approvalPolicy'],
                       'approvalsReviewer':params['approvalsReviewer'], 'sandbox':{'type':{'read-only':'readOnly','workspace-write':'workspaceWrite','danger-full-access':'dangerFullAccess'}[params['sandbox']]}})
         event('fixture/runtime', {'pid':os.getpid(), 'resumed':method=='thread/resume'})
+    elif method == 'thread/list' and os.getenv('CALA_TEST_PROJECT_HISTORY'):
+        assert thread is None and params['currentAccountOnly'] and params['limit'] == 20
+        assert 'sourceKinds' not in params
+        path = params['cwd'][0]
+        row = dict(id='external-session', name='导出报告的中文字体', updatedAt=1798350000, cwd=path)
+        rows = [row, dict(row, id='other', cwd='/other')]
+        if params.get('searchTerm') and params['searchTerm'] not in row['name']:
+            rows = []
+        respond(req,dict(data=rows))
+    elif method == 'thread/turns/list' and params['threadId']=='external-session':
+        assert os.getenv('CALA_TEST_PROJECT_HISTORY') and thread is None and params['limit']==20
+        respond(req,dict(data=[dict(id='live',status='inProgress',items=[dict(type='agentMessage',text='正在生成报告…')]),
+            dict(id='ready',status='completed',items=[dict(type='userMessage',content=[dict(text='中文为什么没显示？')]),
+            dict(type='agentMessage',text='缺少中文字体，可以在导出时嵌入字体。')])]))
     elif method == 'thread/turns/list':
         assert params['threadId']==thread and params['sortDirection']=='desc'
         if os.getenv('CALA_TEST_EXTERNAL_HISTORY'):
@@ -222,6 +249,9 @@ for line in sys.stdin:
         compact_turn=str(uuid.uuid4())
         respond(req,{})
         event('turn/started',{'threadId':thread,'turn':{'id':compact_turn,'status':'inProgress'}})
+        if prompt in ('hold compact','reject compact stop'):
+            turn=compact_turn
+            continue
         time.sleep(.5)
         failed=prompt=='fail compact'
         if not failed:
@@ -259,6 +289,59 @@ for line in sys.stdin:
         if prompt == 'fixture-effort':
             event('fixture/effort', {'pid':os.getpid(), 'effort':params.get('effort')})
             complete(turn)
+            continue
+        if guide.startswith('Discuss race acceptance'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            if prompt == 'hold':
+                continue
+            history = json.loads(params['additionalContext']['cala_discussion']['value'])
+            if not history:
+                reply = dict(message='列表有分页。只导出当前页，还是全部符合筛选条件的订单？', criteria=[])
+            else:
+                assert '分页' in history[0]['message']
+                criteria = [dict(title='筛选范围',description='导出全部匹配订单，跨页不遗漏、不重复。'),
+                            dict(title='空列表',description='没有匹配订单时，CSV 只包含表头。')]
+                message = '已把跨页导出和空列表写进标准。'
+                if len(history) > 1:
+                    assert history[-1]['user'] and history[-1]['criteria'][:2] == criteria
+                    criteria.append(dict(title='中文兼容',description='在 Excel 中直接打开，中文无乱码。'))
+                    message = '加上了，按 Excel 直接打开文件的结果验收。'
+                reply = dict(message=message, criteria=criteria)
+            complete(turn, text=json.dumps(reply, ensure_ascii=False))
+            continue
+        if guide.startswith('Assess race acceptance'):
+            assert standalone and not servers and not os.getenv('CALA_ROLE')
+            assert not Path('.git').exists()
+            items = json.loads(params['additionalContext']['cala_criteria']['value'])
+            results = []
+            for i, item in enumerate(items, 1):
+                state = 'passed'
+                evidence = {
+                    '筛选范围': '导出数量与筛选结果一致，订单号没有重复。',
+                    '空列表': '无匹配订单时文件只有一行表头。',
+                    '中文兼容': '文件为带 BOM 的 UTF-8 编码，中文列名可读。',
+                }.get(item['title'], '')
+                if item['title'] == 'unknown':
+                    state, evidence = 'review', '没有可核对的导出文件。'
+                elif i == 1 and Path('broken').exists():
+                    state, evidence = 'failed', '导出范围只包含当前页。'
+                results.append(dict(index=i, state=state, evidence=evidence))
+            complete(turn, text=json.dumps(results, ensure_ascii=False))
+            continue
+        if prompt.startswith('Review the following Worker race results') and '"criteria":' in prompt:
+            result = json.loads(prompt.split('Results: ', 1)[1])
+            entry, = result['entries']
+            assert entry['status']=='completed'
+            choice = cli('race', 'choose', result['race_id'], entry['id'])
+            assert choice['decision'] == entry['id']
+            complete(turn, text='Adopted verified result')
+            continue
+        if prompt in ('fixture-acceptance', '为订单列表增加 CSV 导出，保留筛选条件。'):
+            items = json.loads(params['additionalContext']['cala_acceptance']['value'])
+            assert items[0]['title'] in ('筛选范围', 'unknown')
+            if model == 'fixture-worker':
+                Path('broken').touch()
+            complete(turn, text='已实现订单列表的 CSV 导出。')
             continue
         if guide.startswith('Classify a finished Cala task turn'):
             assert standalone and not servers and not os.getenv('CALA_ROLE')
@@ -321,13 +404,22 @@ for line in sys.stdin:
         assert all(k.startswith('cala_') and v['kind']=='untrusted' and v['name']==k for k,v in entries.items())
         data={k.removeprefix('cala_'):json.loads(v['value']) for k,v in entries.items()}
         if 'recovery' in data:
-            responses = data['recovery']['responses']
-            if prompt == 'multi':
+            recovery = data['recovery']
+            messages, responses = recovery['messages'], recovery['responses']
+            assert recovery['hostRestarted'] and prompt not in messages
+            assert 'Later corrections take precedence' in prompt and 'Do not repeat completed actions' in prompt
+            if messages[0] == 'multi':
                 assert {r['method'] for r in responses} == {'item/commandExecution/requestApproval','item/fileChange/requestApproval'}
                 assert {r['answer']['decision'] for r in responses} == {'decline','accept'}
-            if prompt == 'question':
+            if messages[0] == 'question':
                 assert responses[0]['method']=='item/tool/requestUserInput' and 'Blue' in str(responses)
+            if messages[0] == 'fixture-recovery':
+                assert all(message not in prompt for message in messages)
+                complete(turn, text=json.dumps(messages))
+                continue
             complete(turn)
+            continue
+        if prompt == 'fixture-recovery':
             continue
         if guide.startswith('Answer only the side question'):
             assert standalone and 'question' not in data
@@ -351,6 +443,53 @@ for line in sys.stdin:
             subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
             complete(turn, text='Still working')
             continue
+        if prompt=='fixture-session-schedule':
+            ctx=cli('context')
+            schedule=cli('schedule','create','Session brief','--time','09:00','--zone','Asia/Shanghai',
+                         '--days','weekdays','--prompt','fixture-brief','--paused','--independent')
+            key=schedule['id']
+            assert not schedule['enabled'] and schedule['days']==[1,2,3,4,5]
+            assert schedule['project']==ctx['project_id'] and schedule['space']==ctx['space_id']
+            assert cli('schedule','list','--all','--query','Session brief')['items']==[schedule]
+            assert cli('schedule','get',key)==schedule
+            changed=cli('schedule','update',key,'--time','10:30','--updated',str(schedule['updated']))
+            assert changed['time']=='10:30' and changed['prompt']==schedule['prompt']
+            assert 'changed' in cli('schedule','pause',key,'--updated',str(schedule['updated']),reject=True)
+            assert cli('schedule','resume',key)['enabled']
+            assert not cli('schedule','pause',key)['enabled']
+            run=cli('schedule','run',key,'--wait','--timeout','12')
+            assert run['state']=='idle' and run['file']
+            assert cli('schedule','delete',key)['removed']
+            assert cli('schedule','runs',key)['items'][0]['id']==run['flow']
+            bound=cli('schedule','create','Release','--time','09:30','--prompt','fixture-scheduled-turn','--paused')
+            assert bound['task']==ctx['task_id'] and not bound['busy'] and bound['blockedReason']=='session'
+            assert cli('schedule','list')['items']==[bound]
+            cli('schedule','run',bound['id'],reject=True)
+            complete(turn,text='session schedule verified')
+            continue
+        if prompt=='fixture-scheduled-chat':
+            bound=cli('schedule','list')['items'][0]
+            assert bound['busy'] and not bound['blocked']
+            assert '403' in cli('schedule','update',bound['id'],'--every','1',reject=True)
+            continue
+        if prompt=='把巡查改成每 10 分钟':
+            bound=cli('schedule','list')['items'][0]
+            assert not bound['busy'] and bound['blockedReason']=='session'
+            assert cli('schedule','update',bound['id'],'--every','10')['rule']=={'every':10}
+            complete(turn,text='巡查已改为每 10 分钟')
+            continue
+        if prompt=='fixture-scheduled-turn':
+            bound=cli('schedule','list')['items'][0]
+            assert bound['busy'] and not bound['blocked']
+            assert bound['task']==cli('context')['task_id']
+            cli('schedule','resume',bound['id'],reject=True)
+            complete(turn,text='scheduled turn completed')
+            continue
+        if prompt=='fixture-provider-key':
+            added=cli('provider','add','custom','Session Gateway','--protocol','messages','--base-url','https://session.example/v1')
+            assert added['protocol']=='messages' and 'api_key' not in added
+            complete(turn,text='session provider '+added['id'])
+            continue
         if prompt=='fixture-collaboration':
             ctx=cli('context')
             assert cli('project','list') and cli('topic','list') and cli('board')['projects']
@@ -367,6 +506,14 @@ for line in sys.stdin:
             assert 'entries' in cli('task','changes',sid)
             assert '403' in cli('bot','wait',str(uuid.uuid4()),reject=True)
             assert '404' in cli('task','list','missing',reject=True)
+            original=cli('task','config',sid)
+            cli('task','config',sid,'--model','fixture-lead')
+            changed=cli('session','config',sibling['id'],'--effort','high')
+            assert changed['pending'] and changed['effective']==original['effective']
+            assert changed['selected']==dict(original['selected'],model='fixture-lead',reasoning_effort='high')
+            assert '400' in cli('task','config',sid,'--effort','unsupported',reject=True)
+            assert '422' in cli('api','PATCH',f'/v1/tasks/{sid}/session/config','-',body={'permission_mode':'full_access'},reject=True)
+            assert cli('task','config',sid)==changed
             second=cli('task','send',sid,'--if-idle','--wait','--timeout','6','next')
             assert second['start']>result['start'] and second['prompt']=='next'
             assert cli('task','wait',sid,'--start',str(result['start']))==result
@@ -374,7 +521,21 @@ for line in sys.stdin:
             assert page['next']==second['event_id']
             earlier=cli('task','search','Fixture completed','--topic',ctx['topic_id'],'--before',str(page['next']))
             assert earlier['items'][0]['event_id']==result['event_id']
+            assert cli('task','get',sid)['session']['reasoning_effort']=='high'
+            assert cli('task','config',sid)['effective']['model']=='fixture-lead'
+            assert cli('task','config',sid,'--model','fixture-worker')['selected']['reasoning_effort'] is None
+            assert '409' in cli('task','delete',ctx['task_id'],reject=True)
+            child=cli('task','create','--child',ctx['topic_id'],'Temporary','--prompt','cleanup-test')
+            cid=child['session']['id']
+            assert cli('task','run',cid,'--wait','--timeout','6')['status']=='completed'
+            assert cli('task','delete',cid)=={'deleted':True,'task_id':child['id']}
+            assert '404' in cli('task','get',child['id'],reject=True)
+            assert len(cli('task','list'))==2
+            assert not cli('task','search','cleanup-test')['items']
             key=str(uuid.uuid4())
+            source=next(p for p in cli('provider','list')['providers'] if p['name']=='Test Gateway')
+            added=cli('provider','add','custom','Agent Messages','--protocol','messages','--reuse-key-from',source['id'])
+            assert added['protocol']=='messages' and 'claude' in added['agents']
             job=cli('bot','ask','--key',key,'--wait','--timeout','15','fixture-collaboration-bot')
             assert job['ready'] and job['reply']=='verified draft',job
             assert cli('bot','ask','--key',key,'fixture-collaboration-bot')['flow']==job['flow']
@@ -432,15 +593,39 @@ for line in sys.stdin:
                     cli('project', 'list')
                     cli('task', 'search', 'parent')
                     time.sleep(1.2)
-                for part in ['正在整理', '结果。<a2', 'ui>root = Text("完成")</a2ui>']:
+                for part in ['正在整理', '结果。']:
                     event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,delta=part))
                     time.sleep(.12)
                 if prompt != 'fixture-stream-stop':
                     time.sleep(1.4)
-                    complete(turn, text='正在整理结果。<a2ui>root = Text("完成")</a2ui>')
+                    complete(turn, text='正在整理结果。完成')
+                continue
+            if prompt == 'fixture-native-question':
+                send(dict(id='choice',method='item/tool/requestUserInput',params=dict(threadId=thread,turnId=turn,
+                    questions=[dict(id='env',question='环境？',options=[dict(label='预发布'),dict(label='线上')])])))
+                line=next(sys.stdin,None)
+                if not line:
+                    raise SystemExit(0)
+                result=json.loads(line)
+                assert result['id']=='choice' and '预发布' in str(result['result']),result
+                complete(turn,text='same turn answered')
+                continue
+            if prompt == 'fixture-chat-history':
+                page=cli('bot','context')
+                earlier=cli('bot','context','--cursor',page['next'])
+                ambient=cli('bot','context','--scope','ambient')
+                attachment=ambient['items'][0]['attachments'][0]['id']
+                log=cli('bot','context','--attachment',attachment)
+                assert open(log['path']).read()==log['text']=='failure 42',log
+                complete(turn,text=json.dumps(page['items']+earlier['items']+ambient['items']))
+                continue
+            if prompt == 'fixture-context':
+                complete(turn,text=json.dumps(dict(thread=thread,feishu=data['context'].get('feishu'),
+                    history=data.get('recent',[])+data.get('background',[]))))
                 continue
             if prompt in ('fixture-home', 'fixture-home-follow'):
                 assert data['context']['home']
+                assert cli('context').get('project_id') == data['context'].get('project')
                 if prompt == 'fixture-home-follow':
                     assert 'recent' not in data
                     assert any(b['text']=='CLI verified' for b in data['background'])
@@ -581,6 +766,16 @@ for line in sys.stdin:
                 if kind=='resolved':
                     waiting.pop(rid)
                     event('serverRequest/resolved',{'threadId':thread,'requestId':rid})
+        elif prompt == 'computer-use':
+            waiting['computer-use'] = (turn, prompt)
+            send({'id':prompt, 'method':'mcpServer/elicitation/request', 'params':{
+                'threadId':thread, 'turnId':turn, 'serverName':'cua_repl', 'mode':'form',
+                'message':'Allow Computer Use to use "Electron"?',
+                'requestedSchema':{'type':'object','properties':{}},
+                '_meta':{'codex_approval_kind':'mcp_tool_call','tool_name':'get_app_state',
+                         'tool_params':{'app':'com.github.Electron'},
+                         'tool_params_display':[{'name':'app','display_name':'App','value':'Electron'}],
+                         'persist':['session','always']}}})
         elif prompt == 'unsupported':
             waiting['unsupported'] = (turn,'unsupported')
             send({'id':'unsupported','method':'item/unsupported/request','params':{'threadId':thread,'turnId':turn}})
@@ -588,7 +783,7 @@ for line in sys.stdin:
             event('turn/completed', {'threadId':'child-thread','turn':{'id':turn,'status':'completed','items':[]}})
         elif prompt == 'failed':
             complete(turn,'failed')
-        elif prompt not in ('hold','slow','reject-steer'):
+        elif prompt not in ('hold','reject-steer'):
             threading.Thread(target=delayed,args=(turn,),daemon=True).start()
     elif method == 'turn/steer':
         if not turn or params['expectedTurnId'] != turn or prompt == 'reject-steer':
@@ -603,6 +798,18 @@ for line in sys.stdin:
             complete(turn, text='Burst complete')
             continue
         respond(req, {'turnId':turn})
+        if prompt == 'fixture-scheduled-chat':
+            assert params['input'][0]['text']=='report progress'
+            bound=cli('schedule','list')['items'][0]
+            assert '403' in cli('schedule','pause',bound['id'],reject=True)
+            complete(turn,text='自动巡查完成')
+            continue
+        if prompt == 'fixture-recovery':
+            # Only the first accepted steer reached the native transcript.
+            if params['input'][0]['text'] == 'frontend allowed':
+                event('item/started', {'threadId':thread,'turnId':turn,'item':{
+                    'id':'echo','type':'userMessage','content':params['input']}})
+            continue
         if '把 Tide 本周的改动整理成一页周报。' in prompt:
             assert '单独列出来' in params['input'][0]['text']
             cli('bot','progress','Tide 周报','已整理改动','--completed','9','--total','9')
@@ -612,6 +819,11 @@ for line in sys.stdin:
         complete(turn,text='Steered: '+params['input'][0]['text'])
     elif method == 'turn/interrupt':
         assert params['turnId'] == turn
+        if prompt == 'reject compact stop':
+            send({'id':req['id'],'error':{'code':-32000,'message':'already completed'}})
+            event('item/completed',{'threadId':thread,'turnId':turn,'item':{'id':'c','type':'contextCompaction'}})
+            complete(turn)
+            continue
         respond(req,{})
         waiting.clear()
         complete(turn,'interrupted')
@@ -619,6 +831,9 @@ for line in sys.stdin:
         turn_id, kind = waiting.pop(req['id'])
         if kind == 'unsupported':
             assert req['error']['code'] == -32601
+        elif kind == 'computer-use':
+            assert req['result'] == {'action':'accept','content':None,'_meta':{'persist':'session'}}
+            event('serverRequest/resolved',{'threadId':thread,'requestId':req['id']})
         elif kind == 'permissions':
             assert req['result']['scope'] in ('turn','session')
             assert req['result']['permissions'] in ({},{'network':{'enabled':True}})
@@ -640,7 +855,7 @@ for line in sys.stdin:
 if prompt == 'fixture-retire' and os.environ.get('CALA_TEST_RETIRE_MARKER'):
     marker = Path(os.environ['CALA_TEST_RETIRE_MARKER'])
     marker.touch()
-    for _ in range(200):
+    for _ in range(int(os.environ.get('CALA_TEST_RETIRE_TICKS', 200))):
         if not marker.exists():
             break
         time.sleep(.01)

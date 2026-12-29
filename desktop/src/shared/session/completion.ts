@@ -1,7 +1,7 @@
 // Only replace the token at a collapsed caret. Leave URLs, paths and email addresses alone.
 export function tokenAt(value:string,caret:number){
-  if(caret<0||/[\p{L}\p{N}_.-]/u.test(value[caret]||''))return;
-  const match=value.slice(0,caret).match(/(?:^|[\s（(，。；：]|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]))([$/][\p{L}\p{N}_.-]*|@"[^"\n]*|@[^\s@"，。；：]*)$/u);
+  if(caret<0||/[\p{L}\p{N}_.:-]/u.test(value[caret]||''))return;
+  const match=value.slice(0,caret).match(/(?:^|[\s（(，。；：]|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]))([$/][\p{L}\p{N}_.:-]*|@"[^"\n]*|@[^\s@"，。；：]*)$/u);
   if(!match)return;
   const token=match[1];
   return {start:caret-token.length,end:caret,mark:token[0],query:token.slice(1)};
@@ -27,14 +27,27 @@ export function isContextCommand(draft:string){
   const text=draft.trim();
   return text==='/clear'||text==='/compact';
 }
-export function skillChoices(skills:{name:string;detail:string}[],query:string,agent:string):Choice[]{
+export type NativeCommand={name:string;description?:string|null;hint?:string|null};
+export function skillChoices(skills:{name:string;detail:string}[],query:string,agent:string,commands:NativeCommand[]=[]):Choice[]{
+  const local=new Map(skills.map(skill=>[skill.name,skill]));
+  const native=new Map<string,Choice>();
+  for(const {name,description,hint} of commands){
+    if(!name||native.has(name))continue;
+    // Some agents expose a skill as /skill:name. Keep its advertised spelling.
+    const key=name.replace(/^skill:/,'');
+    const detail=[hint,description||local.get(key)?.detail].filter(Boolean).join(' · ');
+    native.set(name,{name,detail,insert:'/'+name});
+    local.delete(key);
+  }
   const q=query.toLowerCase();
   const rank=(skill:typeof skills[number])=>{
     const name=skill.name.toLowerCase();
     return name===q?0:name.startsWith(q)?1:name.includes(q)?2:skill.detail.toLowerCase().includes(q)?3:4;
   };
-  return skills.filter(skill=>rank(skill)<4).sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name))
+  const files=[...local.values()].sort((a,b)=>a.name.localeCompare(b.name))
     .map(skill=>({...skill,insert:(agent==='codex'?'$':'/')+skill.name}));
+  // Preserve the agent's order for equal matches, ahead of file-only skills.
+  return [...native.values(),...files].filter(skill=>rank(skill)<4).sort((a,b)=>rank(a)-rank(b));
 }
 
 export function insertChoice(value:string,token:{start:number;end:number},choice:Choice){

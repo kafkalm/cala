@@ -1,6 +1,7 @@
 //! Board projections are reconstructed from the execution host's durable events.
 //! Space and device snapshots share the projection.
 mod billing;
+mod codex;
 pub(crate) use billing::empty_provider_usage;
 pub(crate) mod history;
 mod monitor;
@@ -106,7 +107,8 @@ impl Card {
         let next = match event {
             "started" | "session.agent_switched" | "turn.started" => {
                 self.timeline.start.get_or_insert(at);
-                self.timeline.end = None;
+                // Keep the previous turn's end for ordering during a follow-up.
+                // Timeline::view hides finished_at until the new turn settles.
                 if event == "turn.started" {
                     self.usage.event(event, p);
                 }
@@ -185,6 +187,7 @@ const MAX_EVENTS: usize = 16_384;
 
 #[derive(Default)]
 pub(crate) struct CardCache {
+    codex: codex::Children,
     cards: hashlink::LinkedHashMap<String, Card>,
     previews: hashlink::LinkedHashMap<String, preview::LiveState>,
     events: usize,
@@ -225,7 +228,11 @@ pub(super) fn project(
     board["device"] = device.clone();
     board["snapshot_at"] = json!(now);
     let mut query = c.prepare_cached(
-        "SELECT at,event,data,id FROM card_events WHERE task_id=?1 AND id>?2 ORDER BY id",
+        "SELECT at,event,data,id FROM card_events WHERE task_id=?1 AND id>?2
+         UNION ALL
+         SELECT 0,'usage/sample',payload->'$.params',id FROM usage_samples
+         WHERE task_id=?1 AND id>?2 AND interim
+         ORDER BY id",
     )?;
     let mut pending = HashMap::new();
     for r in board["requests"].as_array().unwrap() {
@@ -237,6 +244,7 @@ pub(super) fn project(
     }
     let mut groups: HashMap<String, Group> = HashMap::new();
     let tasks = board["tasks"].as_array_mut().unwrap();
+    let children = cache.codex.totals(c, tasks)?;
     let cold = tasks.len().saturating_sub(MAX_CARDS);
     for t in tasks.iter() {
         let topic = t["topic_id"].as_str().unwrap();
@@ -247,7 +255,11 @@ pub(super) fn project(
         let group = groups.get_mut(t["topic_id"].as_str().unwrap()).unwrap();
         let done = terminal(&t["status"]);
         let parallel = group.sessions > 1;
-        let cached = if parallel { cache.take(id) } else { None };
+        // Retain live cards too so long single-agent turns only read new samples.
+        // A new parallel task needs the previous intervals, not scalar durations.
+        let cached = cache
+            .take(id)
+            .filter(|card| !parallel || (card.timeline.running == 0 && card.timeline.waiting == 0));
         let from_cache = cached.is_some();
         let mut card = match cached {
             Some(card) => card,
@@ -303,12 +315,20 @@ pub(super) fn project(
         }
         group.open |= !done;
         group.time.merge(&card.timeline);
-        let tokens = card.usage.summary();
+        let mut tokens = card.usage.summary();
+        if let Some(extra) = children.get(id) {
+            tokens.add(*extra);
+        }
         group.tokens.add(tokens);
-        let timing = card.timeline.view(now, done);
+        let mut timing = card.timeline.view(now, done);
+        if !done {
+            if let Some(at) = card.timeline.end {
+                timing["last_response_at"] = json!(at);
+            }
+        }
         // Streaming a large Done column through the LRU would displace the
         // very same entries the next snapshot is about to read.
-        if parallel && (!done || i >= cold) {
+        if !done || (parallel && i >= cold) {
             cache.keep(id, card);
         }
         t["timing"] = timing;

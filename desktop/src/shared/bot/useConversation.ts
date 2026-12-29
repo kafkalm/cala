@@ -1,10 +1,12 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import { useEffect, useRef, useState } from 'react';
 import { offlineScope, readWorkspace, saveWorkspace } from '../../api/offline';
 import { ownerOf, offlineOwner } from '../../api/mesh';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
-import type { Entry } from './Surface';
+import type { Entry } from './BotMessage';
 import type { ChatPage, Job } from './model';
 import { isActive } from './model';
+import { uiText } from '../../i18n';
 
 const page = (filter: Record<string, unknown> = {}) =>
   api<ChatPage>('botActivity', { tab: 'chat', limit: 60, ...filter });
@@ -14,6 +16,17 @@ function merge<T extends { id: string; seq: number; at: number; owner?: string }
   return Array.from(map.values()).sort((a, b) =>
     a.owner && b.owner ? a.at - b.at || a.owner.localeCompare(b.owner) || a.seq - b.seq : a.seq - b.seq,
   );
+}
+
+// A missing version means the host is still paired but did not answer.
+// A successful empty page (or a removed device) must clear its old data.
+function missingSources(page: ChatPage) {
+  return new Set(page.sources?.filter(id => !Object.hasOwn(page.versions ?? {}, id)));
+}
+
+export function mergeUnread(previous: string[], page: ChatPage, missing = missingSources(page)) {
+  const incoming = page.unread ?? [];
+  return missing.size ? incoming.concat(previous.filter(id => missing.has(ownerOf(id)))) : incoming;
 }
 
 type Conversation = {
@@ -81,7 +94,7 @@ export function useConversation(visible: boolean) {
   useEffect(() => {
     if (!pairing) return;
     let active = true;
-    void readWorkspace<Conversation>('bot.chat')
+    void readWorkspace<Conversation>('bot.chat.v2')
       .then((data) => {
         if (active && data) setTail((old) => (old.loaded ? old : data));
       })
@@ -104,7 +117,7 @@ export function useConversation(visible: boolean) {
     const flows = new Set(entries.map((e) => e.flow));
     const anchors = new Set(entries.map((e) => e.id));
     const jobs = tail.jobs.filter((j) => flows.has(j.id) || anchors.has(j.anchor));
-    void saveWorkspace('bot.chat', { ...tail, entries, jobs, before }, pairing).catch(() => {});
+    void saveWorkspace('bot.chat.v2', { ...tail, entries, jobs, before }, pairing).catch(() => {});
   }, [pairing, tail]);
   const current = useRef(tail);
   current.current = tail;
@@ -118,7 +131,7 @@ export function useConversation(visible: boolean) {
       dirty = false;
     let timer: ReturnType<typeof setTimeout>;
     function schedule(delay = 0) {
-      if (!alive || document.hidden) return;
+      if (!alive || displayPaused()) return;
       clearTimeout(timer);
       if (fetching) dirty = true;
       else timer = setTimeout(update, delay);
@@ -132,7 +145,7 @@ export function useConversation(visible: boolean) {
       if (waiting.has(source)) return;
       waiting.add(source);
       try {
-        while (alive && !document.hidden && source in versions) {
+        while (alive && !displayPaused() && source in versions) {
           const after = versions[source];
           const stream = cursors.get(source) ?? 0;
           const signal = await api<Signal>('botUpdates', {
@@ -161,18 +174,19 @@ export function useConversation(visible: boolean) {
       }
     }
     function subscribe(snapshot: ChatPage) {
-      setUnread(snapshot.unread ?? []);
+      const missing = missingSources(snapshot);
+      setUnread(previous => mergeUnread(previous, snapshot, missing));
       versions = snapshot.versions ?? { '': snapshot.version };
       for (const source of cursors.keys()) {
-        if (source in versions) continue;
+        if (source in versions || missing.has(source)) continue;
         cursors.delete(source);
         replies.update(source, {});
       }
       for (const source of Object.keys(versions)) void watch(source);
-      if (!Object.keys(versions).length) timer = setTimeout(update, 2400);
+      if (missing.size || !Object.keys(versions).length) timer = setTimeout(update, 2400);
     }
     async function update() {
-      if (!alive || document.hidden) return;
+      if (!alive || displayPaused()) return;
       fetching = true;
       dirty = false;
       try {
@@ -196,7 +210,11 @@ export function useConversation(visible: boolean) {
           ...(old.watermarks ? { changes: old.watermarks } : {}),
         });
         if (!alive) return;
-        const active = latest.active ?? [];
+        const missing = missingSources(latest);
+        const active = [
+          ...(latest.active ?? []),
+          ...old.active.filter(job => job.owner && missing.has(job.owner)),
+        ];
         const pages = [latest];
         // An inactive tab can miss several entire pages. Reconnect both ends
         // before publishing the new tail so no results vanish between them.
@@ -215,6 +233,7 @@ export function useConversation(visible: boolean) {
             .filter(
               (e) =>
                 e.flow &&
+                (!e.owner || (latest.sources?.includes(e.owner) && !missing.has(e.owner))) &&
                 (e.pending || ['queued', 'next'].includes(e.data?.dispatch || '')) &&
                 !ids.has(e.id) &&
                 (!active.some((j) => j.id === e.flow && j.state === e.state) ||
@@ -296,8 +315,9 @@ export function useConversation(visible: boolean) {
     }
     const number = ++excursion.current;
     const older = await page({ anchor: id });
+    if (number !== excursion.current) return;
     const seq = older.items[0]?.seq;
-    if (!seq || older.items[0].id !== id) throw Error('Missing message');
+    if (!seq || older.items[0].id !== id) throw Error(uiText('botMissing'));
     const source = ownerOf(id);
     const newer = await page({ after: seq, ...(source ? { source } : {}) });
     if (number !== excursion.current) return;

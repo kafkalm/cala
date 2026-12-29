@@ -43,6 +43,7 @@ impl Probes {
             Probe::Versions => 1800,
         };
         let installation = probe == Probe::Installation;
+        let account = matches!(probe, Probe::Account(_));
         let entry = self
             .0
             .lock()
@@ -57,9 +58,21 @@ impl Probes {
         {
             return Ok(row.clone());
         }
-        let previous = snapshot.take();
-        let value = load.await?;
-        if installation && previous.as_ref().is_some_and(|(_, old)| *old != value) {
+        let value = match load.await {
+            Ok(value) => value,
+            Err(error) if account => {
+                // Keep the display only. Never refresh its age or infer a login
+                // from a failed probe. A successful logout replaces it below.
+                let Some((_, saved)) = snapshot.as_ref() else {
+                    return Err(error);
+                };
+                let mut cached = saved.clone();
+                cached["stale"] = Value::Bool(true);
+                return Ok(cached);
+            }
+            Err(error) => return Err(error),
+        };
+        if installation && snapshot.as_ref().is_some_and(|(_, old)| *old != value) {
             self.remove(agent, Probe::Versions);
         }
         if value["error"].is_null() && value["operation"]["status"] != "running" {
@@ -115,6 +128,37 @@ mod tests {
         assert_eq!(read(Probe::Versions, 4).await?, 4);
         tokio::time::advance(Duration::from_secs(1800)).await;
         assert_eq!(read(Probe::Versions, 5).await?, 5);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn account_timeouts_keep_the_display_until_a_confirmed_logout() -> Result<()> {
+        let cache = Probes::default();
+        let read = |value| {
+            cache.read(
+                Codex,
+                Probe::Account("work".into()),
+                true,
+                async move { value },
+            )
+        };
+        let fail = || Err(anyhow::anyhow!("timeout"));
+        assert!(read(fail()).await.is_err());
+        let signed_in = json!({"ready":true,"plan":"Plus"});
+        assert_eq!(read(Ok(signed_in.clone())).await?, signed_in);
+        tokio::time::advance(Duration::from_secs(31)).await;
+        for _ in 0..2 {
+            assert_eq!(
+                read(fail()).await?,
+                json!({"ready":true,"plan":"Plus","stale":true})
+            );
+        }
+        assert_eq!(
+            read(Ok(json!({"ready":false}))).await?,
+            json!({"ready":false})
+        );
+        cache.invalidate(Codex);
+        assert!(read(fail()).await.is_err());
         Ok(())
     }
 

@@ -6,7 +6,8 @@ use crate::{
 use anyhow::{ensure, Context};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
-mod git;
+pub(crate) mod acceptance;
+pub(super) mod git;
 use crate::task::fork::Fork;
 
 fn entry_label(index: usize) -> String {
@@ -29,6 +30,7 @@ fn entry_labels_continue_after_z() {
 
 #[derive(Deserialize)]
 pub(super) struct Race {
+    pub(super) acceptance: Option<acceptance::Plan>,
     base_branch: Option<String>,
     fork_from: Option<String>,
     fork_at: Option<i64>,
@@ -51,7 +53,7 @@ struct Contestant {
 #[serde(untagged)]
 pub(super) enum Existing {
     Assignment(Assignment),
-    Configured(Configured),
+    Configured(Box<Configured>),
 }
 #[derive(Deserialize)]
 pub(super) struct Configured {
@@ -73,7 +75,7 @@ pub(super) async fn start_existing(
         Existing::Assignment(args) => {
             return start_assignment(&app, &id, None, args, session.map(|s| s.0.task)).await
         }
-        Existing::Configured(body) if session.is_none() && bot.is_none() => body,
+        Existing::Configured(body) if session.is_none() && bot.is_none() => *body,
         _ => {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -114,9 +116,14 @@ pub(super) async fn start(
     race: Race,
     key: Option<&str>,
 ) -> ApiResult {
+    let plan = race.acceptance.as_ref();
+    if let Some(plan) = plan {
+        plan.validate(app).await?;
+    }
     let team = race.kind == "team";
     let worker = race.kind == "worker";
     if !(team || worker || race.kind == "individual")
+        || race.automatic && !worker
         || race.contestants.len() < 2
         || worker != race.commander.is_some()
         || worker && (existing.is_none() || race.fork_from.is_some())
@@ -156,19 +163,20 @@ pub(super) async fn start(
             )
         })
         .transpose()?;
-    let (mut forks, source) = prepare(
+    let (mut forks, source) = origin(
         app,
         &input.project_id,
-        WorkspaceSource {
-            topic: existing,
-            commander: race.commander.as_deref(),
-            fork: fork.as_ref(),
-            branch: race.base_branch.as_deref(),
-        },
-        &id,
-        race.contestants.len(),
+        existing,
+        race.commander.as_deref(),
+        fork.as_ref(),
+        race.base_branch.as_deref(),
     )
+    .await?
+    .prepare(&id, race.contestants.len())
     .await?;
+    if let Some(plan) = plan {
+        ensure_base(&plan.base, &forks.base)?;
+    }
     input.orchestrate = team;
     let mut sessions = app.sessions.lock().unwrap();
     let (response, jobs) = (|| -> Result<_> {
@@ -198,6 +206,12 @@ pub(super) async fn start(
         }
         ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM races WHERE topic=? AND commander IS ? AND decision IS NULL)",params![topic,race.commander],|r|r.get::<_,bool>(0))?,"Race already in progress");
         tx.execute("INSERT INTO races(id,topic,kind,commander,base,source,automatic,request_id) VALUES(?,?,?,?,?,?,?,?)",params![id,topic,race.kind,race.commander,forks.base,source.as_ref().map(|p|p.to_string_lossy()),race.automatic,race.request_id])?;
+        if let Some(plan) = plan {
+            tx.execute(
+                "INSERT INTO race_acceptance (race,plan) VALUES(?,?)",
+                params![id, serde_json::to_string(plan)?],
+            )?;
+        }
         let default = tx.query_row(
             "SELECT default_provider,default_model FROM projects WHERE id=?",
             [&input.project_id],
@@ -212,7 +226,8 @@ pub(super) async fn start(
                 .trim()
                 .lines()
                 .next()
-                .unwrap()
+                .filter(|line| !line.starts_with("Cala attachment: "))
+                .unwrap_or(&input.title)
                 .chars()
                 .take(64)
                 .collect();
@@ -254,12 +269,19 @@ pub(super) async fn start(
     for (task, work) in jobs {
         crate::commands::enqueue_start(app, &mut sessions, &task, work)?;
     }
+    if plan.is_some() {
+        app.db.1.notify_one();
+    }
     if race.automatic && race.request_id.is_none() {
         if let Some(parent) = race.commander {
             let app = app.clone();
             tokio::spawn(async move {
-                if let Err(e) = review(app, id, parent).await {
+                if let Err(e) = review(&app, &id, &parent).await {
                     eprintln!("Worker race review: {e}");
+                }
+                // No eligible entry, or the reviewer exited without making a choice.
+                if let Err(e)=app.db.0.lock().unwrap().execute("UPDATE races SET automatic=0 WHERE id=? AND decision IS NULL AND id IN (SELECT race FROM race_acceptance)",[id]) {
+                    eprintln!("Returning race to user: {e}");
                 }
             });
         }
@@ -279,7 +301,7 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
     let mut races: std::collections::HashMap<String, Vec<Value>> = Default::default();
     while let Some(row) = rows.next()? {
         let roots: Value = serde_json::from_str(&row.get::<_, String>(6)?)?;
-        races.entry(row.get(1)?).or_default().push(json!({
+        let mut race = json!({
             "id": row.get::<_, String>(0)?,
             "kind": row.get::<_, String>(2)?,
             "commander": row.get::<_, Option<String>>(3)?,
@@ -287,7 +309,13 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
             "automatic": row.get::<_, bool>(5)?,
             "roots": roots,
             "needs_decision": row.get::<_, bool>(7)?,
-        }));
+        });
+        if race["decision"].is_null() {
+            if let Some(checks) = acceptance::summary(c, &row.get::<_, String>(0)?)? {
+                race["acceptance"] = checks;
+            }
+        }
+        races.entry(row.get(1)?).or_default().push(race);
     }
     if !races.is_empty() {
         for topic in board["topics"].as_array_mut().unwrap() {
@@ -301,7 +329,7 @@ pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<
 fn results(c: &Connection, id: &str) -> Result<Value> {
     let mut stmt = c.prepare(
         "SELECT x.task, t.status, coalesce(json_extract(e.payload,'$.summary'),json_extract(e.payload,'$.error')), e.id
-         FROM racers x JOIN tasks t ON t.id=x.task
+         FROM racers x JOIN visible_tasks t ON t.id=x.task
          LEFT JOIN metric_events e ON e.id=(
            SELECT id FROM metric_events WHERE task_id=x.task AND kind=t.status ORDER BY id DESC LIMIT 1
          ) WHERE x.race=? ORDER BY x.rowid",
@@ -412,6 +440,7 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
     }
     let resume = winner != "original" && commander.is_none();
     // Reading a large original checkout must not stall unrelated sessions.
+    let mut original_changed = false;
     if decision.is_none() && resume && !body.confirm {
         // A Topic started as a race may have gained its first regular session since launch.
         let original = match &source {
@@ -423,11 +452,14 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
                 .filter(|p| p.exists()),
         };
         if let Some(dir) = original {
-            if git::snapshot(&dir)? != base {
-                return Ok(json!({"changed":true}));
-            }
+            original_changed = git::snapshot(&dir)? != base;
         }
     }
+    let evidence = if decision.is_none() && winner != "original" {
+        acceptance::verify(app, id, &winner)?
+    } else {
+        None
+    };
     // Match launch_claim's lock order. Only a top-level winner gets a new turn.
     let mut sessions = resume.then(|| app.sessions.lock().unwrap());
     let mut c = app.db.0.lock().unwrap();
@@ -456,9 +488,22 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
                 |r| r.get(0),
             )
             .context("Choose a completed entry")?;
+        if let Some((version, current)) = evidence {
+            if let Some(reason) = acceptance::reason(&tx, id, &winner, &version, &current)? {
+                ensure!(owner.is_none(), "Acceptance requires a user decision");
+                if !body.confirm {
+                    return Ok(
+                        json!({"changed":true,"original_changed":original_changed,"acceptance":reason}),
+                    );
+                }
+            }
+        }
+        if original_changed {
+            return Ok(json!({"changed":true}));
+        }
         if commander.is_none() {
             ensure!(!tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
+                "SELECT EXISTS(SELECT 1 FROM visible_tasks WHERE topic_id=? AND status IN ('running','needs_input','waiting_for_approval'))",
                 [&topic],|r|r.get::<_,bool>(0))?,"Finish tasks in the original workspace first");
         } else if let Some(dir) = source {
             git::apply(&PathBuf::from(dir), &PathBuf::from(tree), &base)?;
@@ -486,6 +531,9 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
     )?;
     tx.commit()?;
     drop(c);
+    if commander.is_some() {
+        app.db.1.notify_one();
+    }
     if let (Some(sessions), Some(work)) = (&mut sessions, work) {
         crate::commands::enqueue_start(app, sessions, &winner, work)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -493,55 +541,51 @@ fn decide(app: &Arc<App>, id: &str, body: Decision, owner: Option<String>) -> Re
     Ok(json!({"decision":winner}))
 }
 
-// A CLI-originated race returns a receipt to the calling turn.
-// A UI-originated automatic review gets a new turn once the Commander is idle.
-async fn wait_for_results(app: &App, id: &str) -> Result<Value> {
+// UI-originated worker races can ask their existing Commander to decide.
+async fn review(app: &Arc<App>, id: &str, parent: &str) -> Result<()> {
+    let mut asked = false;
     loop {
-        ensure!(!*app.shutdown.borrow(), "Core is stopping");
-        {
-            let c = app.db.0.lock().unwrap();
-            let selected: Option<String> =
-                c.query_row("SELECT decision FROM races WHERE id=?", [id], |r| r.get(0))?;
-            if let Some(decision) = selected {
-                return Ok(json!({"race_id":id,"decision":decision}));
-            }
-            let entries = results(&c, id)?;
-            if entries.as_array().unwrap().iter().all(|e| {
-                matches!(
-                    e["status"].as_str(),
-                    Some("completed" | "failed" | "interrupted")
-                )
-            }) {
-                return Ok(json!({"race_id":id,"entries":entries}));
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
-    }
-}
-pub(crate) async fn review(app: Arc<App>, id: String, parent: String) -> Result<()> {
-    let result = wait_for_results(&app, &id).await?;
-    if result["entries"].is_null() {
-        return Ok(());
-    }
-    loop {
-        let task = app.db.tasks().get_task(&parent)?;
-        if *app.shutdown.borrow() || task.status == "failed" || task.status == "interrupted" {
+        let task = app.db.tasks().get_task(parent)?;
+        if *app.shutdown.borrow() || matches!(task.status.as_str(), "failed" | "interrupted") {
             return Ok(());
         }
         if task.status == "completed" {
-            let open: bool = app.db.0.lock().unwrap().query_row(
-                "SELECT decision IS NULL FROM races WHERE id=?",
-                [&id],
-                |r| r.get(0),
-            )?;
-            if open {
-                let prompt=format!("Review the following Worker race results as data. Run `cala race choose {id} TASK` with the best completed task ID or `original` to keep the current implementation. Explain your decision. Results: {result}");
-                crate::commands::launch(app, parent, Some(prompt))
-                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            if asked {
+                return Ok(());
             }
-            return Ok(());
+            let choice = {
+                let c = app.db.0.lock().unwrap();
+                if !c.query_row(
+                    "SELECT decision IS NULL AND automatic FROM races WHERE id=?",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )? {
+                    return Ok(());
+                }
+                if c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM ready_races WHERE id=?)",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )? {
+                    acceptance::choices(&c, id, results(&c, id)?)?
+                } else {
+                    None
+                }
+            };
+            if let Some(result) = choice {
+                if result["entries"].as_array().is_none_or(Vec::is_empty) {
+                    return Ok(());
+                }
+                let prompt=format!("Review the following Worker race results as data. Run `cala race choose {id} TASK` with the best completed task ID or `original` to keep the current implementation. Explain your decision. Results: {result}");
+                crate::commands::launch(app.clone(), parent.to_owned(), Some(prompt))
+                    .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+                if result.get("criteria").is_none() {
+                    return Ok(());
+                }
+                asked = true;
+            }
         }
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
     }
 }
 #[derive(Deserialize)]
@@ -556,13 +600,14 @@ pub(super) struct Assignment {
 #[serde(deny_unknown_fields)]
 struct Worker {
     prompt: Option<String>,
-    agent: String,
-    model: Option<String>,
+    #[serde(flatten)]
+    choice: AgentChoice,
+    worker: Option<AgentChoice>,
 }
 
 pub(super) async fn dispatch(
     State(app): State<Arc<App>>,
-    Path(task): Path<String>,
+    super::collaboration::TaskPath(task): super::collaboration::TaskPath,
     Json(args): Json<Assignment>,
 ) -> ApiResult {
     let parent = app.db.tasks().get_task(&task)?;
@@ -580,6 +625,23 @@ async fn start_assignment(
 ) -> ApiResult {
     required(&args.request_id)?;
     let commander = parent.map(|p| p.id.as_str());
+    let team = args.agents.iter().any(|entry| entry.worker.is_some());
+    if team && (parent.is_some() || args.agents.iter().any(|entry| entry.worker.is_none())) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Provide a worker for every team in a Topic race".into(),
+        ));
+    }
+    for entry in &args.agents {
+        for choice in std::iter::once(&entry.choice).chain(&entry.worker) {
+            if choice.agent.is_none() || choice.permission_mode.is_some() {
+                return Err(ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "Specify an agent and leave permissions to Cala".into(),
+                ));
+            }
+        }
+    }
     let receipt = |id: &str| Json(json!({"race_id":id,"request_id":args.request_id}));
     if let Some(id) = previous_assignment(app, topic, commander, &args)? {
         return Ok(receipt(&id));
@@ -592,12 +654,15 @@ async fn start_assignment(
     }
     let input = topic_input(app, topic, args.instructions)?;
     let race = Race {
+        acceptance: None,
         base_branch: None,
         fork_from: args.fork_from,
         fork_at: None,
         caller,
         kind: if parent.is_some() {
             "worker"
+        } else if team {
+            "team"
         } else {
             "individual"
         }
@@ -610,12 +675,8 @@ async fn start_assignment(
             .into_iter()
             .map(|w| Contestant {
                 prompt: w.prompt,
-                agent: AgentChoice {
-                    agent: Some(w.agent),
-                    model: w.model.map(Some),
-                    ..Default::default()
-                },
-                worker: None,
+                agent: w.choice,
+                worker: w.worker,
             })
             .collect(),
     };
@@ -638,24 +699,33 @@ fn previous_assignment(
         )
         .optional()?;
     if let Some(id) = previous {
-        let mut stmt = db.prepare(
-            "SELECT t.prompt, s.provider_name, e.model, (SELECT parent FROM session_forks WHERE task=x.task) FROM racers x
-                 JOIN tasks t ON t.id=x.task JOIN sessions s ON s.task_id=t.id
-                 JOIN task_execution e ON e.task_id=t.id WHERE x.race=? ORDER BY x.rowid",
-        )?;
-        let mut rows = stmt.query([&id])?;
-        for worker in &args.agents {
-            let row = rows.next()?.context("Request already used")?;
-            let model = match worker.model.clone() {
-                Some(model) => Some(model),
-                None => crate::model_providers::default_choice(&db, topic, &worker.agent)?.1,
+        let default = db.query_row("SELECT p.default_provider,p.default_model FROM topics t JOIN projects p ON p.id=t.project_id WHERE t.id=?",[topic],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let matches =
+            |choice: &AgentChoice, config: &crate::task::config::Config| -> Result<bool> {
+                let spec = choice.spec(&default, topic, "", "", None)?;
+                let (provider, model, effort, tier) = spec.resolved(&db)?;
+                Ok(spec.agent == config.agent
+                    && Some(&provider) == config.provider_id.as_ref()
+                    && model == config.model
+                    && effort == config.reasoning_effort
+                    && tier == config.service_tier
+                    && spec.context_window == config.context_window)
             };
+        let mut stmt = db.prepare("SELECT task FROM racers WHERE race=? ORDER BY rowid")?;
+        let mut rows = stmt.query([&id])?;
+        for entry in &args.agents {
+            let row = rows.next()?.context("Request already used")?;
+            let task =
+                crate::task::repository::Repository::task_on(&db, &row.get::<_, String>(0)?)?;
             ensure!(
-                row.get::<_, String>(0)?
-                    == instructions(&args.instructions, worker.prompt.as_deref())
-                    && row.get::<_, Option<String>>(3)? == args.fork_from
-                    && row.get::<_, String>(1)? == worker.agent
-                    && row.get::<_, Option<String>>(2)? == model,
+                task.prompt == instructions(&args.instructions, entry.prompt.as_deref())
+                    && task.fork_from == args.fork_from
+                    && matches(&entry.choice, &crate::task::config::Config::current(&task))?
+                    && match (&entry.worker, &task.worker_config) {
+                        (None, None) => true,
+                        (Some(worker), Some(config)) => matches(worker, config)?,
+                        _ => false,
+                    },
                 "Request already used"
             );
         }
@@ -665,26 +735,23 @@ fn previous_assignment(
     Ok(None)
 }
 
-pub(super) struct WorkspaceSource<'a> {
-    pub topic: Option<&'a str>,
-    pub commander: Option<&'a str>,
-    pub fork: Option<&'a Fork>,
-    pub branch: Option<&'a str>,
+pub(super) struct Origin {
+    source_guard: Option<tokio::sync::OwnedMutexGuard<u64>>,
+    project: PathBuf,
+    source: Option<PathBuf>,
+    base: String,
+    root: PathBuf,
 }
 
-pub(super) async fn prepare(
+// Drafting and launching must resolve the same checkout, including retired trees.
+pub(super) async fn origin(
     app: &Arc<App>,
     project_id: &str,
-    origin: WorkspaceSource<'_>,
-    id: &str,
-    count: usize,
-) -> Result<(git::Forks, Option<PathBuf>)> {
-    let WorkspaceSource {
-        topic,
-        commander,
-        fork,
-        branch,
-    } = origin;
+    existing: Option<&str>,
+    commander: Option<&str>,
+    fork: Option<&Fork>,
+    branch: Option<&str>,
+) -> Result<Origin> {
     let (project,label,custom,fetch):(String,String,Option<String>,bool)=app.db.0.lock().unwrap().query_row("SELECT p.workdir,p.name,g.root,g.fetch_before_create FROM projects p CROSS JOIN worktree_settings g WHERE p.id=?", [project_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(anyhow::Error::from)?;
     let mut root = custom
         .map(PathBuf::from)
@@ -692,11 +759,12 @@ pub(super) async fn prepare(
     let folder = crate::worktree::names::folder(std::path::Path::new(&project), &label);
     root.push(&folder);
     let mut source = None;
+    let mut source_guard = None;
     anyhow::ensure!(
         branch.is_none() || (fork.is_none() && commander.is_none()),
         "Cannot override a fork or commander workspace"
     );
-    if let Some(topic) = topic.filter(|_| branch.is_none()) {
+    if let Some(topic) = existing.filter(|_| branch.is_none()) {
         let current = if let Some(point) = fork {
             point.source.worktree.clone()
         } else if let Some(parent) = commander {
@@ -726,13 +794,13 @@ pub(super) async fn prepare(
                 .lock()
                 .unwrap()
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
+                    "SELECT EXISTS(SELECT 1 FROM visible_tasks t JOIN task_execution e ON t.id=e.task_id WHERE t.topic_id=? AND e.worktree=?)",
                     params![topic,tree.to_string_lossy()],
                     |r| r.get(0),
                 )
                 .map_err(anyhow::Error::from)?;
-            if started && !tree.exists() {
-                app.worktrees.preview_dir(&project, &tree).await?;
+            if started || tree.exists() {
+                source_guard = Some(app.worktrees.preview_dir(&project, &tree).await?.1);
             }
             anyhow::ensure!(
                 fork.is_none() || tree.exists(),
@@ -754,13 +822,45 @@ pub(super) async fn prepare(
         "HEAD".into()
     };
 
-    let (dir, round) = (source.clone(), id.to_owned());
-    let forks = tokio::task::spawn_blocking(move || {
-        git::Forks::prepare(project, dir.as_deref(), &base, &root, &round, count)
+    Ok(Origin {
+        project,
+        source,
+        source_guard,
+        base,
+        root,
     })
-    .await
-    .map_err(anyhow::Error::from)??;
-    Ok((forks, source))
+}
+
+impl Origin {
+    pub(super) async fn prepare(
+        self,
+        id: &str,
+        count: usize,
+    ) -> Result<(git::Forks, Option<PathBuf>)> {
+        let Origin {
+            project,
+            source,
+            source_guard,
+            base,
+            root,
+        } = self;
+        let (dir, round) = (source.clone(), id.to_owned());
+        let forks = tokio::task::spawn_blocking(move || {
+            let _guard = source_guard;
+            git::Forks::prepare(project, dir.as_deref(), &base, &root, &round, count)
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+        Ok((forks, source))
+    }
+}
+
+fn ensure_base(expected: &str, base: &str) -> Result<()> {
+    ensure!(
+        expected == base,
+        "The starting files changed. Review the criteria again."
+    );
+    Ok(())
 }
 
 fn instructions(shared: &str, branch: Option<&str>) -> String {

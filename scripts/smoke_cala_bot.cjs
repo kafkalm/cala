@@ -84,11 +84,12 @@ async function panel(p) {
     });
     await win.reload();
     await win.locator('.bot-trigger').waitFor();
-    const scenario = ['parallel', 'voice', 'workflow', 'unread'].find((name) => process.argv.includes('--' + name));
+    const scenario = ['parallel', 'voice', 'workflow', 'unread', 'schedules'].find((name) => process.argv.includes('--' + name));
     if (scenario) {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
       await require('./fixtures/bot_' + scenario + '.cjs')({
         win,
+        dir,
         app,
         api,
         shot,
@@ -120,19 +121,15 @@ async function panel(p) {
     await win.locator('.bot-trigger:focus').waitFor();
     const before = await api('workspace/activity?tab=pending');
     assert.equal(before.items.length, 1);
-    const id = before.items[0].id,
-      context = { questionId: id, selected: ['unknown'] };
-    const action = {
-      version: '1.0',
-      action: { name: 'answer', sourceComponentId: 'ask', surfaceId: id, context },
-    };
+    const choice = { question_id: 'q1', option_ids: ['unknown'] };
+    const action = { id: before.items[0].id, reply: { kind: 'question', answers: [choice] } };
     await api('bot/actions', action, 400);
     await new Promise((resolve) => {
       core.once('exit', resolve);
       core.kill('SIGKILL');
     });
     await start();
-    assert.equal((await api('workspace/activity?tab=pending')).items[0].id, id);
+    assert.equal((await api('workspace/activity?tab=pending')).items[0].id, action.id);
     web = await chromium.launch({
       executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       headless: true,
@@ -154,8 +151,8 @@ async function panel(p) {
     await phone.locator('.bot-request label').first().tap();
     await shot(phone, 'selection');
     await phone.locator('.bot-request [type=submit]').tap();
-    await phone.locator('.bot-link').filter({ hasText: '登录页' }).waitFor();
-    context.selected = ['手机验证码'];
+    await phone.locator('.bot-linked-task').filter({ hasText: '登录页' }).waitFor();
+    choice.option_ids = ['手机验证码'];
     const duplicate = await api('bot/actions', action);
     assert.deepEqual(duplicate.answer.answers[0].option_ids, ['邮箱验证码']);
     const snapshot = await api('snapshot');
@@ -166,8 +163,40 @@ async function panel(p) {
     );
     await shot(phone, 'result');
     await panel(win);
-    await win.locator('.bot-link').filter({ hasText: '登录页' }).waitFor();
+    await win.locator('.bot-linked-task').filter({ hasText: '登录页' }).waitFor();
+    await win.getByText('已创建登录页', { exact: true }).first().waitFor();
+    assert.equal(await win.locator('.bot-link, .bot-linked-task').filter({ hasText: '登录页' }).count(), 1);
     await shot(win, 'panel');
+    async function compoundQuestion() {
+      await input.fill('多项');
+      await input.press('Enter');
+      await win.locator('.bot-request').waitFor();
+      assert.equal(await win.locator('.bot-request fieldset').count(), 4);
+      await win.locator('.bot-request .choice-picker button').first().click();
+      await win.getByRole('menuitemradio', { name: /Cala Test/ }).click();
+      await win.locator('.bot-request .choice-picker button').last().click();
+      await win.getByRole('menuitemradio', { name: /codex/i }).first().click();
+      await win.locator('.bot-request input[type=checkbox]').first().check();
+      await win.locator('.bot-request input[type=text]').fill('登录页');
+      assert.ok(await win.locator('.bot-request button[type=submit]').isEnabled());
+      await shot(win, 'multiple');
+      await win.locator('.bot-cancel').click();
+      await win.locator('.bot-request').waitFor({ state: 'detached' });
+      assert.equal((await api('bot/watches')).pending, 0);
+    }
+    if (process.argv.includes('--questions')) {
+      await compoundQuestion();
+      // A later home turn no longer owns the login task. Its original result still opens it.
+      const previous = win.locator('.bot-link').filter({ hasText: '登录页' });
+      await previous.waitFor();
+      assert.equal(await win.locator('.bot-linked-task').filter({ hasText: '登录页' }).count(), 0);
+      await previous.click();
+      await win.locator('.bot-sheet[data-mode=side]').waitFor();
+      await win.locator('[id="topic-' + snapshot.topics.find((t) => t.title === '登录页').id + '"]').waitFor();
+      assert.deepEqual(errors, []);
+      console.log('PASS: restart, phone answer, single session link, history navigation and compound question');
+      return;
+    }
     await win.locator('.bot-heading [data-pane=settings]').click();
     const dictation = win.locator('.bot-settings [role=switch]');
     assert.equal(await dictation.getAttribute('aria-checked'), 'false');
@@ -191,7 +220,7 @@ async function panel(p) {
     await win.waitForFunction(() =>
       Array.from(CSS.highlights.get('cala-bot-match') ?? []).some((range) => range.toString() === '新建 Cala Test'),
     );
-    await search.fill('createSurface');
+    await search.fill('unmatched-query');
     await win.locator('.bot-tools .bot-empty').waitFor();
     assert.equal(await win.evaluate(() => CSS.highlights.has('cala-bot-match')), false);
     await search.fill('邮箱验证码');
@@ -205,21 +234,7 @@ async function panel(p) {
     await search.fill('');
     await hits.filter({ hasText: '已创建登录页' }).waitFor();
     assert.equal(await hits.count(), 3, 'following a Topic does not add a chat message');
-    await input.fill('多项');
-    await input.press('Enter');
-    await win.locator('.bot-request').waitFor();
-    assert.equal(await win.locator('.bot-request fieldset').count(), 4);
-    await win.locator('.bot-request .choice-picker button').first().click();
-    await win.getByRole('menuitemradio', { name: /Cala Test/ }).click();
-    await win.locator('.bot-request .choice-picker button').last().click();
-    await win.getByRole('menuitemradio', { name: /codex/i }).first().click();
-    await win.locator('.bot-request input[type=checkbox]').first().check();
-    await win.locator('.bot-request input[type=text]').fill('登录页');
-    assert.ok(await win.locator('.bot-request button[type=submit]').isEnabled());
-    await shot(win, 'multiple');
-    await win.locator('.bot-cancel').click();
-    await win.locator('.bot-request').waitFor({ state: 'detached' });
-    assert.equal((await api('bot/watches')).pending, 0);
+    await compoundQuestion();
     await win.keyboard.press('Escape');
     await win.keyboard.press('Meta+Shift+k');
     await input.fill('去登录页');
@@ -276,11 +291,12 @@ async function panel(p) {
     await inline.locator('[role=alert]').waitFor();
     assert.equal(await win.locator('.connector-dialog').count(), 0);
     const connectors = env.CALA_EXTENSION_SOURCE_DIR;
+    const header = fs.readFileSync(path.join(root,'connectors/dist/feishu-worker.mjs'),'utf8').split('\n',1)[0];
     const { size, data } = require('../desktop/node_modules/qrcode').create('cala-test-grant', {version:19}).modules;
     fs.mkdirSync(connectors, { recursive: true });
     fs.writeFileSync(
       path.join(connectors, 'feishu-worker.mjs'),
-      `// Cala extension 0.1.0
+      `${header}
 // Supports Lark
       import fs from 'node:fs';
       import path from 'node:path';
@@ -412,7 +428,7 @@ async function panel(p) {
     await input.press('Enter');
     await win.locator('.bot-receipt[data-state=applied]').filter({ hasText: 'Lark' }).nth(1).waitFor();
     assert.equal((await api('connection-catalog')).feishu.length,2);
-    fs.writeFileSync(path.join(connectors, 'slack-worker.mjs'), `
+    fs.writeFileSync(path.join(connectors, 'slack-worker.mjs'), `${header}
       import fs from 'node:fs';
       import path from 'node:path';
       if (process.env.SLACK_APP_TOKEN === 'invalid-test') process.exit(1);
@@ -474,7 +490,7 @@ async function panel(p) {
     });
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: shortcuts, CLI, A2UI, invalid/late answers, restart, paired phone, resumed thread, history, watch, compound form, navigation, focus, recovery, desktop + mobile settings, Radar, inline Feishu + Lark + Slack, same-turn creation, session targeting and Agent selection',
+      'PASS: shortcuts, CLI, native controls, invalid/late answers, restart, paired phone, resumed thread, history, watch, compound form, navigation, focus, recovery, desktop + mobile settings, Radar, inline Feishu + Lark + Slack, same-turn creation, session targeting and Agent selection',
     );
   } catch (err) {
     for (const [p, n] of [

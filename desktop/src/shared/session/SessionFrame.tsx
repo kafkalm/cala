@@ -1,17 +1,21 @@
+import { deviceToken } from '../../api/host';
 import { missingFile, type FilePanel } from './filePanels';
+import { accepted, outstanding, reconcile, type PendingSend } from './delivery';
+import { newId } from '../../ui/newId';
 import { sendTurn } from './sendTurn';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { replyAction, replyChange } from './replyReview';
 import { flushSync } from 'react-dom';
 import { ChildSessions, SessionDelegations, type RelatedSessions } from './SessionDelegations';
+import { NativeAgentInspector } from './NativeAgents';
 import { workspaceRef } from '../../api/workspaceSnapshot';
 import type { SearchHit } from '../navigation/useGoTo';
 import { renderedMatches } from '../../ui/textMatches';
-import { TurnNavigator } from './TurnNavigator';
+import { LatestButton, TurnNavigator } from './TurnNavigator';
 import { ChatSwitch, SideChat, useSideChat } from './SideChat';
 import { isContextCommand, sideQuestion } from './completion';
 import { GitStatus } from '../monitor/MergeQueue';
-import { pollWhileVisible } from '../spaces/workspacePolling';
+import { displayPaused, pollWhileVisible } from '../spaces/workspacePolling';
 import { boardTaskStatus, type TopicGit } from '../spaces/boardModel';
 import { uiText } from '../../i18n';
 import { workspaceError } from '../../api/workspace';
@@ -29,7 +33,7 @@ import { ComposerInput } from './ComposerInput';
 import { compactError, ContextWindow } from './ContextWindow';
 import { VoiceInput } from './VoiceInput';
 import type { SessionReply } from './transcript';
-import { useSendMode, useSessionQueue } from './SessionMessaging';
+import { deliveryStatus, useSendMode, useSessionQueue } from './SessionMessaging';
 import { addAttachments, needsFile, uploadAttachments, type DraftAttachment } from '../../api/attachments';
 import { useAgentAccess } from '../topics/AgentPicker';
 import { SessionConfiguration, type ConfigChange } from './SessionConfiguration';
@@ -48,7 +52,7 @@ import {
   LoaderCircle,
 } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
-import { SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
+import { Markdown, SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
 import type { SessionArtifact } from './transcript';
 import { absolute, batchFileChecks, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
@@ -61,7 +65,6 @@ import {
   pasteImages,
   useAttachmentTray,
 } from '../../ui/AttachmentTray';
-import { sessionMotion } from '../../ui/sessionMotion';
 import { needsReplyStart, responseReceipt, transcript, workspaceRevision, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
 
 import { entryLabel, taskHeading, type Race } from '../topics/raceDraft';
@@ -111,7 +114,7 @@ type RequestRow = { request: SessionRequestData; pending: boolean; receipt?: Cha
 export interface SessionProps {
   obscured?: boolean;
   visible: boolean;
-  raceAction?: React.ReactNode;
+  raceAction?: (respond:(text:string)=>void) => React.ReactNode;
   adoptionOrigin?: DOMRect;
   raceView?: import('../topics/RaceCompare').RaceView;
   sources?: React.ReactNode;
@@ -140,6 +143,7 @@ type Interaction = {
   holdToCopy?: boolean;
   readOnlyFiles?: boolean;
   sideBySide?: boolean;
+  subagentSheet?: boolean;
   filePanel?: FilePanel;
   snapshotOnly?: boolean;
   multiline?: boolean;
@@ -150,8 +154,11 @@ type Interaction = {
   onResize?: (node: HTMLElement, stick: boolean, widthChanged: boolean) => void;
   beforeLayout?: (node: HTMLElement, stick: boolean) => void;
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
-  renderTerminal?: (active: boolean, number: number, open: ContentProps['open']) => React.ReactNode;
+  renderTerminal?: (active: boolean, number: number, open: ContentProps['open'], directory?: string) => React.ReactNode;
   focusOnSend?: boolean;
+  keepExplorerOnEmpty?: boolean;
+  onToolTabs?: (hasTabs: boolean) => void;
+  onExplorerClose?: () => void;
 };
 function ForkHistory({task,related,api,content}:{
   task: SessionTask; related: RelatedSessions; api: SessionProps['api']; content: ContentProps;
@@ -190,22 +197,33 @@ export function useSessionFile(api: SessionProps['api'], id: string) {
   const apiRef = useRef(api);
   apiRef.current = api;
   const fileRoot = useRef<RootInfo | null>(null);
+  // Only probe a checkout if its executor understands non-creating reads.
+  const passive = useMemo(() => {
+    let capability: Promise<boolean> | undefined;
+    return () => capability ??= apiRef.current<{ supports_passive_reads?: boolean }>('getTask', { id })
+      .then(task => !!task.supports_passive_reads).catch(() => { capability = undefined; return false; });
+  }, [id]);
   const loadFile = useCallback(
-    async (path: string, event?: number) => {
-      // Inline images and clicked links resolve against the same executor checkout.
-      if (absolute(path) && !/[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path)) {
-        fileRoot.current ??= (
-          await apiRef.current<{ root: RootInfo }>('sessionFiles', { id, path: '' })
-        ).root;
-        path = workspacePath(path, fileRoot.current);
+    async (path: string, event?: number, existingOnly = true) => {
+      const attachment = /[/\\]attachments[/\\][a-f0-9]{64}[/\\]/i.test(path);
+      if (existingOnly && !attachment && !(await passive())) throw Error('checkout_absent');
+      const probe = existingOnly && !attachment ? { existing_only: true } : {};
+      if (absolute(path) && !attachment) {
+        try {
+          fileRoot.current ??= (await apiRef.current<{ root: RootInfo }>('sessionFiles', { id, path: '', ...probe })).root;
+          path = workspacePath(path, fileRoot.current);
+        } catch (error) {
+          // A generated image can live outside the checkout.
+          if (!existingOnly || !event) throw error;
+        }
       }
-      const file = await apiRef.current<FileContent>('sessionFile', { id, path, event: absolute(path) ? event : undefined });
+      const file = await apiRef.current<FileContent>('sessionFile', { id, path, event: absolute(path) ? event : undefined, ...probe });
       return { ...file, path };
     },
-    [id],
+    [id, passive],
   );
-  const resolveFile = useCallback(async (value: SessionArtifact): Promise<SessionArtifact> => {
-    const file = await loadFile(value.path!, value.imageEvent);
+  const resolveFile = useCallback(async (value: SessionArtifact, existingOnly = false): Promise<SessionArtifact> => {
+    const file = await loadFile(value.path!, value.imageEvent, existingOnly);
     return {
       ...value,
       ...file,
@@ -218,7 +236,7 @@ export function useSessionFile(api: SessionProps['api'], id: string) {
             : 'file',
     };
   }, [loadFile]);
-  return { apiRef, fileRoot, loadFile, resolveFile };
+  return { apiRef, fileRoot, loadFile, resolveFile, passive };
 }
 
 export function useSession(
@@ -289,7 +307,8 @@ export function useSession(
             : next,
         );
       },
-      () => setContextUsage(null),
+      // A failed metrics read says nothing about the current context.
+      () => {},
       10000,
     );
     return () => {
@@ -312,12 +331,14 @@ export function useSession(
   const context = entry == null && topic.title === taskName ? project : topic.title;
   const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [hasToolTabs, setHasToolTabs] = useState(false);
+  const [restoredPanel, setRestoredPanel] = useState(false);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
   const switches = side !== 'closed' && !toolsOpen;
   const showingSide = side === 'side' && !toolsOpen;
   const [childId,setChildId]=useState<string>();
+  const [inspecting,setInspecting]=useState<{entryId:string;agentId:string;order?:string[]}>();
   const child=expanded&&!toolsOpen&&side==='closed'&&childId?related?.tasks.find(t=>t.id===childId):undefined;
-  const parallel = !!child;
   const attachmentInput = useRef<HTMLInputElement>(null);
   const deliveryName = 'delivery.' + (hostId ? JSON.stringify([hostId, task.id]) : task.id);
   const deliveryKey = scopedKey(deliveryName);
@@ -328,7 +349,11 @@ export function useSession(
   const [sideRequest, requestSide] = useState(() => sideBySide && (chat.turns.length || chat.draft) ? 1 : 0);
   const attachmentKey = scopedKey('attachments.' + cacheTask);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
-    () => draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]'),
+    () => {
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      return (pending && !pending.filesEdited ? pending.attachments : undefined) ??
+        draftFiles.get(deliveryKey) ?? JSON.parse(offlineDrafts()?.getItem(attachmentKey) || '[]');
+    },
   );
   useEffect(() => {
     if (attachments.length) draftFiles.set(deliveryKey, attachments);
@@ -345,13 +370,13 @@ export function useSession(
       return;
     }
     setError('');
-    setAttachments(next);
+    editAttachments(next);
   }
 
   const { beforeLayout } = interaction;
   const resizeSession = useCallback((update: () => void) => {
     if (scroller.current) beforeLayout?.(scroller.current, stick.current);
-    sessionMotion(update, 'resize');
+    update();
   }, [beforeLayout]);
   const [toolRequest, setToolRequest] = useState<{ action: ToolAction }>();
   const [terminalActive, setTerminalActive] = useState(false);
@@ -364,6 +389,8 @@ export function useSession(
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(true);
+      setInspecting(undefined);
+      setRestoredPanel(false);
       if (action !== 'tools') setToolRequest({ action });
     });
   };
@@ -374,7 +401,7 @@ export function useSession(
   const [picture, setPicture] = useState<ChatImage>();
   const [artifact, setArtifact] = useState<SessionArtifact>();
   const [previewError, setPreviewError] = useState('');
-  const { apiRef, fileRoot, loadFile, resolveFile } = useSessionFile(api, task.id);
+  const { apiRef, fileRoot, loadFile, resolveFile, passive } = useSessionFile(api, task.id);
   const openRequest = useRef(0);
   useLayoutEffect(
     () => () => {
@@ -394,7 +421,7 @@ export function useSession(
     const current = () => request === openRequest.current && (!auto || auto.current());
     try {
       if (value.path && !value.src && value.text === undefined && value.kind !== 'diff') {
-        value = await resolveFile(value);
+        value = await resolveFile(value, !!auto);
       } else if (value.kind === 'file' && /\.md$/i.test(value.name)) value = { ...value, kind: 'markdown' };
       if (!current()) return;
       if (value.src?.startsWith('data:application/octet-stream;')) {
@@ -412,27 +439,28 @@ export function useSession(
         setPicture({ src: value.src, name: value.name, trigger });
         return;
       }
-      resizeSession(() => {
-        if (!current()) return;
-        auto?.opened();
-        setArtifact({ ...value });
-        setExpanded(true);
-        setToolsOpen(true);
-      });
+      // File previews update the tool tabs without transitioning the entire session.
+      if ((!expanded || !toolsOpen) && scroller.current) beforeLayout?.(scroller.current, stick.current);
+      auto?.opened();
+      setRestoredPanel(!!auto);
+      setArtifact({ ...value });
+      setExpanded(true);
+      setToolsOpen(true);
     } catch (e) {
       if (!current()) return;
       const message = workspaceError(e);
+      if (auto && message.includes('checkout_absent')) return;
       if (!value.path || !missingFile(message)) onError(message);
       auto?.skipped();
     }
-  }, [resolveFile, resizeSession]);
+  }, [resolveFile, expanded, toolsOpen, beforeLayout]);
   const openFromChat = useCallback(
     (item: SessionArtifact, onError?: (message: string) => void) => openArtifact(item, onError, 'chat'),
     [openArtifact],
   );
-  const fileExists = useMemo(() => batchFileChecks(paths =>
-    apiRef.current<string[]>('existingFiles', {id:task.id, paths})
-  ), [apiRef, task.id]);
+  const fileExists = useMemo(() => batchFileChecks(async paths =>
+    await passive() ? apiRef.current<string[]>('existingFiles', {id:task.id, paths}) : []
+  ), [apiRef, task.id, passive]);
   const contentProps = {
     externalLinks: interaction.externalLinks,
     holdToCopy: interaction.holdToCopy,
@@ -463,23 +491,49 @@ export function useSession(
   }
   const draftKey = scopedKey('cala.session.draft.' + 'host.' + (hostId ? hostId + '.' : '') + task.id);
   const [unconfirmed, setUnconfirmed] = useState(() => Boolean(localStorage.getItem(deliveryKey)));
-  function recordDelivery(pending: boolean) {
+  const draftRevision = useRef(0);
+  function recordDelivery(pending?: PendingSend) {
     if (!samePairing()) return;
-    if (pending) localStorage.setItem(deliveryKey, 'pending');
+    if (pending) localStorage.setItem(deliveryKey, JSON.stringify(pending));
     else localStorage.removeItem(deliveryKey);
-    setUnconfirmed(pending);
+    setUnconfirmed(!!pending);
+  }
+  function editAttachments(files: DraftAttachment[]) {
+    const pending = outstanding(localStorage.getItem(deliveryKey));
+    if (pending && !pending.filesEdited) recordDelivery({ ...pending, filesEdited: true });
+    setAttachments(files);
   }
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const draft = drafts[draftKey] ?? localStorage.getItem(draftKey) ?? '';
   function setDraft(value: string) {
+    draftRevision.current++;
     setDrafts((old) => ({ ...old, [draftKey]: value }));
     try {
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      if (pending && !pending.edited) recordDelivery({ ...pending, edited: true });
       if (value) localStorage.setItem(draftKey, value);
       else localStorage.removeItem(draftKey);
     } catch {
       setError(uiText('draftSaveFailed'));
     }
   }
+  useEffect(() => {
+    if (!visible || snapshotOnly || delivery || !unconfirmed) return;
+    const saved = localStorage.getItem(deliveryKey);
+    if (!saved || outstanding(saved)) return;
+    const id = saved.startsWith('{') ? JSON.parse(saved).id : saved;
+    let active = true;
+    void deliveryStatus(apiRef.current, id, hostId).then(status => {
+      if (!active || !samePairing() || localStorage.getItem(deliveryKey) !== saved || !status || status >= 500) return;
+      recordDelivery();
+      if (status < 300 && saved === JSON.stringify({ id, draft, files: attachments.map(({ name, id }) => ({ name, id })) }) && (localStorage.getItem(draftKey) ?? '') === draft) {
+        setDraft('');
+        setAttachments(current => current === attachments ? [] : current);
+        setError('');
+      }
+    });
+    return () => { active = false; };
+  }, [visible, snapshotOnly, delivery, unconfirmed, deliveryKey, hostId]);
   const page = useRef<HTMLElement>(null),
     scroller = useRef<HTMLDivElement>(null),
     stick = useRef(true),
@@ -488,6 +542,7 @@ export function useSession(
   const [hasEarlier, setHasEarlier] = useState(false);
   const detail = useRef<(id: number) => Promise<void>>(async () => {});
   const [hasLater, setHasLater] = useState(false);
+  const latest = useRef<() => Promise<void>>(async () => {});
   const later = useRef<() => Promise<void>>(async () => {});
   const laterSentinel = useRef<HTMLDivElement>(null);
   const [laterError, setLaterError] = useState('');
@@ -573,18 +628,31 @@ export function useSession(
   const inactive = task.race_state === 'inactive';
   const running = task && ['running', 'waiting_for_approval', 'needs_input'].includes(task.status);
   const activeAgent = task.session.agent;
-  const [restoring, setRestoring] = useState(false);
-  const [showRestore, setShowRestore] = useState(false);
-  const last = events.at(-1);
-  const compacting = !hasLater && (last?.kind === 'session.compact.turn' ||
-    (last?.kind === 'session.compact' && last.payload.status === 'running'));
-  const waiting = !running && (restoring || compacting || queued.some(m => m.state !== 'paused'));
+  const commandRevision = useMemo(() => {
+    const thread = task.session.native_session_id;
+    if (!thread || activeAgent === 'codex') return;
+    const update = events.findLast(({payload}) => payload?.params?.threadId === thread && (
+      payload.params.event?.params?.update?.sessionUpdate === 'available_commands_update' ||
+      payload.params.event?.slash_commands
+    ));
+    return thread + ':' + (update?.id ?? 0);
+  }, [events, activeAgent, task.session.native_session_id]);
+  const [panelOperation, setPanelOperation] = useState<string>();
+  const last = !hasLater && !running ? events.findLast(e =>
+    e.kind === 'session.compact' || e.kind === 'session.compact.turn' || e.kind === 'turn.started') : undefined;
+  // The panel sees acceptance before the next transcript poll, especially on a quick retry.
+  const inHistory = last?.kind === 'session.compact.turn' ||
+    (last?.kind === 'session.compact' && last.payload.status === 'running');
+  const compactId = !running && panelOperation && last?.payload.id !== panelOperation
+    ? panelOperation : inHistory ? last.payload.id : undefined;
+  const compacting = !!compactId;
+  const waiting = !running && (compacting || queued.some(m => m.state !== 'paused'));
   // Context commands run between turns. Keep subsequent prompts behind them.
   const commandPending = (!attachments.length && isContextCommand(draft)) ||
     queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
   const action = waiting ? 'queue' : running ? (commandPending || sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
-  const hasMessage = !!draft.trim();
-  const showStop = pending === 'stop' || (running && !hasMessage && pending !== 'send');
+  const hasMessage = !!draft.trim() || attachments.length > 0;
+  const showStop = pending === 'stop' || ((running || compacting) && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
   const actionLabel =
     question !== undefined
@@ -614,31 +682,10 @@ export function useSession(
     return () => animation.cancel();
   }, [adoptionOrigin]);
   const syncSession = useRef<() => void>(null);
-  // Run once on entry, never on a status change or on a background comparison.
-  useEffect(() => {
-    if (!visible || snapshotOnly || compact || inactive || running || !task.session.native_session_id ||
-        !['codex', 'claude', 'pi'].includes(activeAgent)) return;
-    let cancelled = false;
-    setRestoring(true);
-    const timer = setTimeout(() => setShowRestore(true), 150);
-    queue.restore(hostId, task.id).then(restored => {
-      if (!cancelled && restored) syncSession.current?.();
-    }).catch(error => {
-      if (!cancelled) setError(workspaceError(error));
-    }).finally(() => {
-      clearTimeout(timer);
-      if (!cancelled) {
-        setRestoring(false);
-        setShowRestore(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      setRestoring(false);
-      setShowRestore(false);
-    };
-  }, [task.id, hostId, visible, snapshotOnly, compact]);
+  const syncCompaction = useCallback((operation?: string) => {
+    setPanelOperation(operation);
+    syncSession.current?.();
+  }, []);
   const [historyAnchor, setHistoryAnchor] = useState(searchHit?.event);
   useLayoutEffect(() => {
     if (!searchHit) return;
@@ -648,7 +695,7 @@ export function useSession(
   }, [searchHit]);
   useEffect(() => {
     // A fast next/previous can overtake an earlier page request.
-    if (searchHit && !events.some(row => row.id === searchHit.event)) setHistoryAnchor(searchHit.event);
+    if (searchHit && jumped.current !== searchHit && !events.some(row => row.id === searchHit.event)) setHistoryAnchor(searchHit.event);
   }, [searchHit, events]);
   const activeTurn = useRef(false);
   activeTurn.current = task.status === 'running';
@@ -700,6 +747,7 @@ export function useSession(
     detail.current = history.detail;
     setHasLater(false);
     setLaterError('');
+    latest.current = history.latest;
     later.current = history.later;
     earlier.current = history.earlier;
     setVerified(!interaction.validateReply);
@@ -718,10 +766,28 @@ export function useSession(
       savedRequests = key;
       void saveWorkspace(requestsKey, cacheable, pairing).catch(() => { savedRequests = undefined; });
     }
+    async function checkDelivery() {
+      if (deliveries.has(deliveryKey) || !samePairing()) return;
+      const pending = outstanding(localStorage.getItem(deliveryKey));
+      if (!pending) return;
+      const result = await reconcile(api, hostId, task.id, pending.key, pending.turn);
+      if (!result || cancelled || !samePairing()) return;
+      const current = outstanding(localStorage.getItem(deliveryKey));
+      if (!current || current.key !== pending.key) return;
+      if (result.error && (current.edited || current.filesEdited)) {
+        queue.add({ task: task.id, topic: topic.id, hostId, prompt: current.prompt,
+          attachments: current.attachments, error: result.error });
+      }
+      recordDelivery();
+      setError(result.error);
+      // Text and attachments can be edited independently while offline.
+      if (!current.edited && (!result.error || current.filesEdited)) setDraft('');
+      if (!current.filesEdited) setAttachments(result.error && !current.edited ? current.attachments : []);
+    }
     let polling = false,
       again = false;
     async function poll() {
-      if (cancelled || document.hidden) return;
+      if (cancelled || displayPaused()) return;
       // A write can finish while the previous cursor is still in flight.
       if (polling) {
         again = true;
@@ -737,6 +803,7 @@ export function useSession(
           received = true;
           receiveRequests(items);
         });
+        if (!cancelled) await checkDelivery();
         // Older hosts only expose approvals on their dedicated endpoint.
         if (!received && !cancelled)
           receiveRequests((await api<{ requests: SessionRequestData[] }>('requests', { id: task.id })).requests);
@@ -803,6 +870,7 @@ export function useSession(
     task.status !== 'queued';
   function showSide() {
     setChildId(undefined);
+    setInspecting(undefined);
     resizeSession(() => {
       setExpanded(true);
       setToolsOpen(!!sideBySide);
@@ -873,36 +941,48 @@ export function useSession(
   }, [delivery]);
   async function deliver() {
     const prompt = draft;
+    const revision = draftRevision.current;
     try {
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
       const message = { id: task.id, topic: topic.id, prompt, attachments: uploaded };
-      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded,
-        restoreFrom: restoring && !running && !queued.length ? task.status : undefined });
+      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded });
       if (action === 'queue') {
         enqueue();
       } else {
-        const turn = action === 'steer'
-          ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session.active_turn_id
+        const session = action === 'steer'
+          ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session
           : undefined;
         if (!samePairing()) return;
-        recordDelivery(true);
-        await sendTurn(turn, {
-          steer: expected_turn_id => api('steer', { ...message, expected_turn_id }),
-          reply: () => api('reply', { ...message, expected_idle: true }),
+        async function write(op: 'reply' | 'steer', expected_turn_id?: string) {
+          const key = newId();
+          try {
+            recordDelivery({ key, prompt, attachments: uploaded, turn: expected_turn_id, edited: revision !== draftRevision.current });
+          } catch {
+            throw Error(uiText('draftSaveFailed'));
+          }
+          const result = await api<{id?: string; status?: string; turnId?: string}>(op, {
+            ...message, expected_turn_id, expected_idle: true, idempotencyKey: key,
+          });
+          if (!accepted(result, task.id, expected_turn_id)) throw Error(uiText('deliveryUnknown'));
+        }
+        await sendTurn(session?.active_turn_id, {
+          scheduled: !!session?.active_schedule,
+          steer: expected_turn_id => write('steer', expected_turn_id),
+          reply: () => write('reply'),
           enqueue,
           samePairing,
           workspaceError,
         });
       }
       if (!samePairing()) return;
-      recordDelivery(false);
-      if ((localStorage.getItem(draftKey) ?? '') === draft) setDraft('');
+      recordDelivery();
+      if (revision === draftRevision.current && (localStorage.getItem(draftKey) ?? '') === draft) setDraft('');
       offlineDrafts()?.removeItem(attachmentKey);
       draftFiles.delete(deliveryKey);
     } catch (e) {
       const message = workspaceError(e);
-      if (/^HTTP 4/.test(message)) recordDelivery(false);
+      if (/^HTTP 4/.test(message)) recordDelivery();
       if (message.startsWith('HTTP 409') && samePairing()) await refresh();
       return prompt.trim() === '/compact' ? compactError(message) : message;
     }
@@ -911,7 +991,7 @@ export function useSession(
     setPending(action);
     setError('');
     try {
-      await api(action, { id: task.id });
+      await api(action, { id: task.id, compactId });
       syncSession.current?.();
       await refresh();
     } catch (e) {
@@ -1097,7 +1177,7 @@ export function useSession(
       '[data-reading-id="' + CSS.escape(searchEntry.id) + '"] > .chat-message > .markdown-content',
     );
     if (!body) return;
-    const ranges = renderedMatches(body, searchHit.query, '.message-code-bar');
+    const ranges = searchHit.query ? renderedMatches(body, searchHit.query, '.message-code-bar') : [];
     // Wrap from the end so earlier offsets in the same text node stay valid.
     const marks = ranges.reverse().map(range => {
       const mark = document.createElement('mark');
@@ -1135,9 +1215,19 @@ export function useSession(
     });
     return { receipts, messages };
   }, [requestRows, entries, asyncQuestion]);
+  const inspectedGroup = expanded && !toolsOpen && side === 'closed' && !child && inspecting
+    ? entries.find((row) => row.id === inspecting.entryId && row.kind === 'subagents')?.subagents
+    : undefined;
+  const inspected = inspectedGroup?.find((row) => row.id === inspecting!.agentId);
+  const parallel = !!child || !!inspected;
+  const loadEventDetails = useCallback((ids: number[]) => {
+    for (const id of ids) {
+      const row = events.find((e) => e.id === id);
+      if (row?.cacheDetail) void detail.current(row.id).catch((err) => setError(workspaceError(err)));
+    }
+  }, [events]);
   const displayStatus = boardTaskStatus(task);
-  const status = showRestore && !running ? uiText('restoringSession') :
-    displayStatus === 'completed'
+  const status = displayStatus === 'completed'
       ? uiText(task.status === 'failed' ? 'taskFailed' : task.status === 'interrupted' ? 'interrupted' : 'sessionCompleted')
       : review?.kind === 'unknown'
         ? t('pendingVerification')
@@ -1150,7 +1240,7 @@ export function useSession(
           );
   const sessionMeta = (
     <div className="session-meta">
-      <span className="session-status" data-status={displayStatus} data-working={working || showRestore || undefined} title={status}>
+      <span className="session-status" data-status={displayStatus} data-working={working || undefined} title={status}>
         <span>{status}</span>
       </span>
       {!task.race_state && <GitStatus git={topic.git} details />}
@@ -1194,10 +1284,12 @@ export function useSession(
               if (!target.closest('summary,button')) return;
               const step = target.closest<HTMLDetailsElement>('details[data-event-entry]');
               const duration = target.closest('.chat-duration');
-              if (duration || step) {
+              const nativeToggle = target.closest('.native-agents-header, .native-agent-row');
+              if (duration || step || nativeToggle) {
                 // Pause bottom-follow before a refresh can race the disclosure's layout.
                 const node = scroller.current!;
                 stick.current = false;
+                if (nativeToggle) return;
                 if (step?.open || duration?.getAttribute('aria-expanded') === 'true') {
                   requestAnimationFrame(() => {
                     stick.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 2 && !hasLater;
@@ -1237,8 +1329,22 @@ export function useSession(
               renderChildren={related && ((ids) => <ChildSessions ids={ids} tasks={related.tasks} selected={child?.id}
                 openTask={id=>{
                   if(!sideBySide||!expanded||side!=='closed'||(page.current?.clientWidth??0)<720)return related.openTask(id);
-                  resizeSession(()=>{setToolsOpen(false);setChildId(id)});
+                  resizeSession(()=>{setToolsOpen(false);setInspecting(undefined);setChildId(id)});
                 }}/>)}
+              subagents={{
+                sheet: interaction.subagentSheet,
+                sideBySide: Boolean(sideBySide && expanded && side === 'closed'),
+                selected: inspected && inspecting ? { entryId: inspecting.entryId, agentId: inspected.id } : undefined,
+                onInspect: sideBySide ? (entryId, agentId, order) => {
+                  resizeSession(() => {
+                    setToolsOpen(false);
+                    setChildId(undefined);
+                    setExpanded(true);
+                    setInspecting({ entryId, agentId, order });
+                  });
+                } : undefined,
+                onLoadDetail: loadEventDetails,
+              }}
               retryImage={!running&&!busy&&verified&&!snapshotOnly&&!inactive&&task.status!=='queued'?async()=>{
                 await api('reply',{id:task.id,topic:topic.id,prompt:uiText('retryImagePrompt'),expected_idle:true});
                 await refresh();
@@ -1327,6 +1433,17 @@ export function useSession(
             </div>
           </div>
         </div>
+        <LatestButton scroller={scroller} entries={entries} working={working} hasLater={hasLater}
+          jump={async () => {
+            if (hasLater) await latest.current();
+            const node = scroller.current;
+            if (!node) return;
+            restored.current = stick.current = true;
+            historyStart.current = undefined;
+            setJumpAnchor(undefined);
+            node.scrollTop = node.scrollHeight;
+            interaction.savePosition?.(node, true);
+          }} />
         <TurnNavigator entries={entries} scroller={scroller} jump={jumpToTurn} />
       </div>
     );
@@ -1346,7 +1463,7 @@ export function useSession(
       !snapshotOnly &&
       !inactive && (
         <div className="session-compose-wrap">
-          {verified && raceAction}
+          {verified && raceAction?.(raceFeedback)}
           {unconfirmed && !busy && (
             <div role="status" className="session-queue">
               {uiText('previousDeliveryIsUnconfirmed')}
@@ -1354,7 +1471,7 @@ export function useSession(
                 type="button"
                 disabled={!verified}
                 onClick={(event) => {
-                  recordDelivery(false);
+                  recordDelivery();
                   setError('');
                   if (interaction.focusOnSend || event.detail === 0)
                     composer.current?.focus({ preventScroll: true });
@@ -1370,7 +1487,7 @@ export function useSession(
                 <div key={m.id}>
                   <ListPlus size={14} />
                   <span>
-                    {m.prompt}
+                    {m.prompt.trim() || m.attachments?.map(file => file.name).join(', ')}
                     {m.state === 'sending' && <small role="status">{uiText('sending')}</small>}
                     {m.error && <small role="alert">{m.error}</small>}
                   </span>
@@ -1382,7 +1499,7 @@ export function useSession(
                     aria-label={uiText('restoreQueuedMessage')}
                     onClick={() => {
                       setDraft([draft, m.prompt].filter(Boolean).join('\n'));
-                      setAttachments((list) => [...list, ...(m.attachments || [])]);
+                      editAttachments([...attachments, ...(m.attachments || [])]);
                       queue.remove(m.id);
                     }}
                   >
@@ -1438,7 +1555,7 @@ export function useSession(
                       onClick={(e) => {
                         if (i === attachments.length - 1) focusBesideAttachment(e.currentTarget);
                         if (error === uiText('upTo8Attachments8MiBEach')) setError('');
-                        setAttachments((list) => list.filter((_, n) => n !== i));
+                        editAttachments(attachments.filter((_, n) => n !== i));
                       }}
                     >
                       <X size={13} />
@@ -1476,6 +1593,7 @@ export function useSession(
                 if (!busy) pasteImages(event, attach);
               }}
               turn={predictionTurn}
+              commandRevision={commandRevision}
             />
             <div className="session-compose-actions">
               <button
@@ -1507,6 +1625,7 @@ export function useSession(
                   id={task.id}
                   api={api}
                   onCompacted={contextCompacted}
+                  onOperation={syncCompaction}
                 />
               </>}
               <div className="session-send-actions">
@@ -1551,9 +1670,18 @@ export function useSession(
       )
     );
   }
+  const onToolTabsRef = useRef(interaction.onToolTabs);
+  onToolTabsRef.current = interaction.onToolTabs;
+  const openLocalFileRef = useRef<(() => void) | null>(null);
+  const handleToolTabs = useCallback((hasTabs: boolean) => {
+    setHasToolTabs(hasTabs);
+    onToolTabsRef.current?.(hasTabs);
+  }, []);
   function tools(afterAnnotate: () => void) {
     return (
       <SessionTools
+        restoredPanel={restoredPanel}
+        localFiles={!hostId && !deviceToken()}
         filePanel={interaction.filePanel}
         resolveFile={resolveFile}
         rootCache={fileRoot}
@@ -1564,6 +1692,20 @@ export function useSession(
         ) : undefined}
         toolRequest={toolRequest}
         onTerminalActive={setTerminalActive}
+        onHasTabsChange={handleToolTabs}
+        onCollapseEmpty={() => {
+          interaction.onExplorerClose?.();
+          hideTools();
+        }}
+        openFileRef={openLocalFileRef}
+        onFilePicked={() => {
+          resizeSession(() => {
+            setExpanded(true);
+            setToolsOpen(true);
+            setInspecting(undefined);
+            setRestoredPanel(false);
+          });
+        }}
         api={api}
         taskId={task.id}
         artifact={artifact}
@@ -1571,13 +1713,13 @@ export function useSession(
         appearance={appearance}
         onEmpty={() =>
           resizeSession(() => {
-            setToolsOpen(false);
+            if (!interaction.keepExplorerOnEmpty) setToolsOpen(false);
             requestAnimationFrame(() => scroller.current?.focus({ preventScroll: true }));
           })
         }
         visible={visible && expanded && toolsOpen}
         changeVersion={task.status + ':' + revision.edit}
-        commandVersion={revision.command}
+        commandVersion={revision.command} editVersion={revision.edit}
         onAnnotate={
           inactive
             ? undefined
@@ -1590,6 +1732,10 @@ export function useSession(
     );
   }
 
+  function raceFeedback(text:string){
+    setDraft([draft,text].filter(Boolean).join('\n\n'));
+    requestAnimationFrame(()=>composer.current?.focus());
+  }
   const metadata = (
     <>
       {!snapshotOnly && sources}
@@ -1598,6 +1744,7 @@ export function useSession(
   );
   const image = visible && picture && <SessionImageDialog image={picture} closed={() => setPicture(undefined)} />;
   return {
+    raceFeedback,
     reminderLabel: uiText(replyAction(task, !!change && !!change.dismissed)),
     needsReply: !!change && !!change.dismissed,
     toggleReview: change ? toggleReview : undefined,
@@ -1612,7 +1759,10 @@ export function useSession(
     resizeSession,
     toolsOpen,
     setToolsOpen,
+    hasToolTabs,
+    setRestoredPanel,
     hideTools,
+    openLocalFile: () => openLocalFileRef.current?.(),
     openArtifact,
     showTool,
     taskName,
@@ -1626,12 +1776,23 @@ export function useSession(
     parallel,
     showSide,
     returnToMain,
-    closeChild: child ? ()=>resizeSession(()=>setChildId(undefined)) : undefined,
+    closeChild: child ? ()=>resizeSession(()=>setChildId(undefined)) : inspected ? ()=>resizeSession(()=>setInspecting(undefined)) : undefined,
     sideChat: child && related ? (
       <ChildPane key={child.id} visible={visible} task={{...child,id:workspaceRef(child.id).id,topic_id:topic.id}}
         appearance={appearance} topic={topic} project={project} api={api} hostId={hostId}
         refresh={refresh} readingPositions={readingPositions} openVoiceSettings={openVoiceSettings}
         related={related} close={()=>resizeSession(()=>setChildId(undefined))} />
+    ) : inspected && inspectedGroup ? (
+      <NativeAgentInspector
+        rows={inspectedGroup}
+        order={inspecting?.order}
+        agentId={inspected.id}
+        working={!hasLater && working}
+        onSelect={(agentId) => setInspecting((prev) => prev ? { ...prev, agentId } : undefined)}
+        onClose={() => resizeSession(() => setInspecting(undefined))}
+        onLoadDetail={loadEventDetails}
+        renderMarkdown={(text) => <Markdown assistant text={text} {...contentProps} open={openFromChat} />}
+      />
     ) : side !== 'closed' && (
       <SideChat
         multiline={interaction.multiline}
@@ -1689,7 +1850,7 @@ export function SessionFrame({
   tools: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { page, visible, appearance, expanded, toolsOpen, metadata, image } = session;
+  const { page, visible, appearance, expanded, toolsOpen, hasToolTabs, metadata, image } = session;
   const { t } = appearance;
   const { sideChat, parallel, showingSide, switches, setSide, returnToMain } = session;
   const [toolSplit, setToolSplit] = useState(initialSplit),
@@ -1715,6 +1876,7 @@ export function SessionFrame({
       className="session-page"
       data-expanded={expanded}
       data-tools-open={toolsOpen}
+      data-tools-mode={toolsOpen ? (hasToolTabs ? 'tabs' : 'explorer') : undefined}
       data-parallel={parallel}
       aria-label={t('chatSession')}
       onKeyDown={(e) => {

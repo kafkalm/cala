@@ -63,6 +63,8 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         pairing_lan: std::sync::Mutex::new(None),
         peers: peers::Peers::open(&data)?,
         remote: remote::Remote::load(&data)?,
+        awake: Default::default(),
+        compress_sessions: Default::default(),
         db,
         ports: Default::default(),
         terminals: Default::default(),
@@ -77,7 +79,8 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         mcp: agent_mcp::Hub::start().await?,
         bot_updates: Default::default(),
         bot_processes: Default::default(),
-        bot_home_processes: Default::default(),
+        bot_home_processes: crate::agents::BotProcessPool::home(),
+        bot_context_reads: Default::default(),
         bot_streams: Default::default(),
         bot_revision: tokio::sync::watch::channel(1).0,
         agent_probes: Default::default(),
@@ -90,15 +93,14 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
             .unwrap_or_else(|_| "600".into())
             .parse()
             .context("CALA_SESSION_IDLE_SECS must be a non-negative integer")?,
-        timeout: std::env::var("CALA_RUN_TIMEOUT_SECS")
-            .unwrap_or_else(|_| "1800".into())
-            .parse()?,
         shutdown,
+        criteria_drafts: Default::default(),
         topic_start: Default::default(),
         processes: Default::default(),
         sessions: Default::default(),
         startup_event_id,
         side_chats: Default::default(),
+        radar_analyses: Default::default(),
         worktrees,
         disk_scan: Default::default(),
         default_cleanup_minutes: std::env::var("CALA_WORKTREE_RETENTION_DAYS")

@@ -249,9 +249,11 @@ async function check(page,task,prompt,theme){
   await pause(300);
   await shot(page,(mobile?'phone-side-':'desktop-side-')+theme);
   if(!mobile){
-    await page.getByRole('button',{name:'收起工具区'}).click();
+    await page.locator('.session-new-tool').click();
+    await page.getByRole('menuitem',{name:'收起工具区'}).click();
     await side.waitFor({state:'hidden'});
-    await page.getByRole('button',{name:'显示工具区'}).click();
+    await page.locator('.session-new-tool').click();
+    await page.getByRole('menuitem',{name:'显示工具区'}).click();
     await side.waitFor();
     assert.equal(await field.inputValue(),'怎么验证？');
   }

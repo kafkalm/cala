@@ -176,6 +176,8 @@ mod tests {
         assert!(identity.permits(&Method::GET, "/v1/tasks/a/session/history"));
         assert!(identity.permits(&Method::GET, "/v1/tasks/b/session/history"));
         assert!(identity.permits(&Method::POST, "/v1/tasks/b/reply"));
+        assert!(identity.permits(&Method::PATCH, "/v1/tasks/b/session/config"));
+        assert!(identity.permits(&Method::DELETE, "/v1/tasks/b"));
         assert!(!identity.permits(&Method::PUT, "/v1/tasks/b/session/config"));
         assert!(!identity.permits(&Method::POST, "/v1/bot/send"));
         assert!(!identity.permits(&Method::POST, "/v1/tasks/b/requests/r/respond"));

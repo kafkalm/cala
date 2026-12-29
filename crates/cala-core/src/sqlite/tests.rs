@@ -392,7 +392,7 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
     let path = temp.path().join("db");
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
-    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","service_tier":"ultrafast","permission_mode":"ask_for_approval"});
+    let config = json!({"agent":"codex","model":"test-model","reasoning_effort":"high","service_tier":"ultrafast","permission_mode":"ask_for_approval","context_window":272000});
     db.tasks()
         .configuration(&id, Some(serde_json::from_value(config).unwrap()))
         .unwrap();
@@ -420,11 +420,18 @@ fn reasoning_selection_survives_restart_applies_next_turn_and_clears() {
         Some("high")
     );
     let mut config = crate::task::config::Config::current(&db.tasks().get_task(&id).unwrap());
+    assert_eq!(config.context_window, Some(272000));
+    config.context_window = None;
     assert_eq!(config.service_tier.as_deref(), Some("ultrafast"));
     config.service_tier = Some("default".into());
     config.reasoning_effort = None;
     db.tasks().configuration(&id, Some(config)).unwrap();
     assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["reasoning_effort"].is_null());
+    assert!(db.tasks().configuration(&id, None).unwrap()["selected"]["context_window"].is_null());
+    assert_eq!(
+        db.tasks().get_task(&id).unwrap().session.context_window,
+        Some(272000)
+    );
     assert_eq!(
         db.tasks().configuration(&id, None).unwrap()["selected"]["service_tier"],
         "default"
@@ -438,10 +445,14 @@ fn version_one_upgrade_preserves_existing_tasks() {
     let db = Db::open(&path, temp.path()).unwrap();
     let id = task(&db, "inspiration");
     db.rewind_bot_jobs().unwrap();
-    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
+    db.0.lock().unwrap().execute_batch("ALTER TABLE task_execution DROP COLUMN context_window; ALTER TABLE orchestration_roots DROP COLUMN context_window; ALTER TABLE task_execution DROP COLUMN reasoning_effort; ALTER TABLE orchestration_roots DROP COLUMN reasoning_effort; DROP INDEX topic_worktree_path; ALTER TABLE topics DROP COLUMN worktree_path; ALTER TABLE topics DROP COLUMN worktree_root; DROP TABLE worktree_settings; ALTER TABLE projects DROP COLUMN icon; PRAGMA user_version=1;").unwrap();
     drop(db);
     let db = Db::open(&path, temp.path()).unwrap();
     assert_eq!(db.tasks().get_task(&id).unwrap().title, "task");
+    assert_eq!(
+        db.tasks().get_task(&id).unwrap().session.context_window,
+        None
+    );
     assert!(db
         .tasks()
         .get_task(&id)
@@ -608,8 +619,17 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
     let create = |caller| db.tasks().create(&spec, None, None, caller);
     let child = create(Some(&parent.id))?;
     assert_eq!(child.parent_task_id.as_ref(), Some(&parent.id));
-    assert!(create(None)?.parent_task_id.is_none());
-    assert!(create(Some(&other))?.parent_task_id.is_none());
+    let peer = create(None)?;
+    assert!(peer.parent_task_id.is_none());
+    assert!(create(Some(&other)).is_err());
+    db.tasks().delete_session(&peer.id)?;
+    assert!(create(Some(&peer.id)).is_err());
+    let count: i64 = db.0.lock().unwrap().query_row(
+        "SELECT count(*) FROM visible_tasks WHERE topic_id=?",
+        [&parent.topic_id],
+        |r| r.get(0),
+    )?;
+    assert_eq!(count, 2);
     let payload: String = db.0.lock().unwrap().query_row(
         "SELECT payload FROM events WHERE task_id=? AND kind='session.child'",
         [&parent.id],
@@ -619,5 +639,452 @@ fn same_topic_session_creation_records_the_parent() -> Result<()> {
         serde_json::from_str::<serde_json::Value>(&payload)?["task_id"],
         child.id
     );
+    Ok(())
+}
+
+#[test]
+fn feishu_upgrade_keeps_group_owners_project_routes_and_slack_constraints() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(include_str!("schema.sql"))?;
+    db.execute_batch("INSERT INTO projects(id,name,workdir) VALUES('p','P','/tmp'),('q','Q','/tmp');
+        INSERT INTO spaces(id,name,inspiration_id) VALUES('s','S','p');
+        INSERT INTO feishu_accounts VALUES('lark','Lark'),('home','Home');
+        CREATE TABLE feishu_routes(account TEXT PRIMARY KEY,role TEXT,project TEXT REFERENCES projects(id),visibility TEXT,grant_id TEXT);
+        INSERT INTO feishu_routes VALUES('default','channels',NULL,'private',NULL),('lark','project','q','private',NULL),('home','personal',NULL,'original','grant');
+        INSERT INTO feishu_binding_accounts VALUES('chat','oc_a','default'),('chat','oc_b','home'),('base','base1','lark');
+        INSERT INTO feishu_bindings VALUES('p','chat','oc_a'),('q','chat','oc_b');
+        INSERT INTO remote_channels VALUES('h','r','s','feishu','lark','oc_a'),('h','r','s','slack','workspace','C1');
+        INSERT INTO external_channels VALUES('p','feishu','owner','bot','oc_a'),('p','slack','owner','workspace','C2');")?;
+    db.execute_batch(include_str!("feishu.sql"))?;
+    let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0));
+    assert_eq!(count("SELECT count(*) FROM feishu_projects")?, 2);
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_bindings WHERE account='default' AND project_id='p'")?,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_routes WHERE role='project'")?,
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_routes WHERE role='personal' AND grant_id='grant'")?,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM feishu_binding_accounts WHERE kind='base'")?,
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM feishu_remote_projects")?, 1);
+    db.execute_batch(
+        "INSERT INTO remote_channels VALUES('h','r','s','feishu','lark','oc_b');
+        INSERT INTO external_channels VALUES('p','feishu','owner','bot','oc_b',0);
+        INSERT INTO feishu_bindings VALUES('p','chat','default','oc_b');",
+    )?;
+    assert_eq!(count("SELECT count(*) FROM external_channels")?, 3);
+    assert!(db
+        .execute(
+            "INSERT INTO remote_channels VALUES('h','r','s','slack','workspace','C3')",
+            []
+        )
+        .is_err());
+    assert!(db
+        .execute(
+            "INSERT INTO external_channels VALUES('p','slack','owner','workspace','C3',0)",
+            []
+        )
+        .is_err());
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check")?, 0);
+    Ok(())
+}
+
+#[test]
+fn deleting_the_entry_preserves_the_topic_across_restart() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("db");
+    let db = Db::open(&path, tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Keep")?;
+    let entry = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    db.tasks().delete_session(&entry.id)?;
+    drop(db);
+    let db = Db::open(&path, tmp.path())?;
+    assert!(db.tasks().get_task(&entry.id).is_err());
+    let fresh = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    assert_ne!(fresh.id, entry.id);
+    assert_eq!(fresh.title, "Keep");
+    assert_eq!(fresh.topic_id, topic.id);
+    assert_eq!(db.tasks().restore_session(&entry.session.id)?, entry.id);
+    assert_eq!(
+        db.topics()
+            .entry(&topic.id, &Default::default(), tmp.path())?
+            .id,
+        fresh.id
+    );
+    Ok(())
+}
+
+#[test]
+fn deleting_a_child_preserves_its_family() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let tasks = db.tasks();
+    let parent = tasks.get_task(&task(&db, "inspiration"))?;
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&parent.topic_id)?;
+    let spec = choice.spec(&defaults, &parent.topic_id, "review", "check", None)?;
+    let create = |caller| tasks.create(&spec, None, None, Some(caller));
+    let child = create(&parent.id)?;
+    let sibling = create(&parent.id)?;
+    let nested = create(&child.id)?;
+    assert!(tasks.delete_session(&parent.id).is_err());
+    assert!(tasks.delete_session(&child.id).is_err());
+    tasks.delete_session(&nested.id)?;
+    tasks.claim(&child.id, None, false)?;
+    assert!(tasks.delete_session(&child.id).is_err());
+    tasks.finish(&child.id, "completed", json!({"summary":"done"}))?;
+    tasks.delete_session(&child.id)?;
+    assert!(tasks.get_task(&child.id).is_err());
+    assert_eq!(
+        tasks.get_task(&sibling.id)?.parent_task_id.as_ref(),
+        Some(&parent.id)
+    );
+    assert_eq!(tasks.get_task(&parent.id)?.status, parent.status);
+    let c = db.0.lock().unwrap();
+    let links: Vec<String> = c
+        .prepare(
+            "SELECT payload->>'$.task_id' FROM expanded_events WHERE task_id=? AND kind='session.child'",
+        )?
+        .query_map([&parent.id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    assert_eq!(links, vec![sibling.id]);
+    assert!(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bot_items WHERE task=?)",
+        [&child.id],
+        |r| r.get::<_, bool>(0)
+    )?);
+    drop(c);
+    assert!(tasks.restore_session(&nested.id).is_err());
+    assert!(!tasks.purge_expired_session()?);
+    tasks.restore_session(&child.id)?;
+    tasks.restore_session(&nested.id)?;
+    assert_eq!(
+        tasks.get_task(&nested.id)?.parent_task_id,
+        Some(child.id.clone())
+    );
+    assert_eq!(tasks.get_task(&child.id)?.status, "completed");
+    tasks.delete_session(&nested.id)?;
+    tasks.delete_session(&child.id)?;
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE session_trash SET deleted_at=0", [])?;
+    assert!(tasks.purge_expired_session()?);
+    assert!(tasks.purge_expired_session()?);
+    assert!(!tasks.purge_expired_session()?);
+    let c = db.0.lock().unwrap();
+    assert!(!c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE task_id=?1 OR (kind='session.child' AND payload->>'$.task_id'=?1))
+         OR EXISTS(SELECT 1 FROM bot_items WHERE task=?1)",
+        [&child.id], |r|r.get::<_,bool>(0))?);
+    Ok(())
+}
+
+#[test]
+fn cascade_moves_only_the_selected_tree_and_restores_parents_first() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Build")?;
+    let root = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let tasks = db.tasks();
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&topic.id)?;
+    let create = |name: &str, parent: Option<&str>| {
+        let spec = choice.spec(&defaults, &topic.id, name, "check", None)?;
+        tasks.create(&spec, None, None, parent)
+    };
+    let front = create("Frontend", Some(&root.id))?;
+    let back = create("Backend", Some(&root.id))?;
+    let nested = create("Review", Some(&back.id))?;
+    let fork = create("Experiment", None)?;
+    let sibling = create("Continue", None)?;
+    let old = create("Previous", Some(&root.id))?;
+    tasks.delete_session(&old.id)?;
+    let file = tmp.path().join("keep.txt");
+    std::fs::write(&file, "local changes")?;
+    for (t, status) in [
+        (&root, "failed"),
+        (&front, "interrupted"),
+        (&back, "interrupted"),
+    ] {
+        tasks.claim(&t.id, None, false)?;
+        tasks.finish(&t.id, status, json!({}))?;
+    }
+    {
+        let c = db.0.lock().unwrap();
+        // Ordinary forks also have a child event. A fork-only edge must still be followed.
+        c.execute(
+            "INSERT INTO session_forks(task,parent,cutoff,base) VALUES(?1,?2,1,'a'),(?3,?1,2,'b')",
+            [&nested.id, &back.id, &fork.id],
+        )?;
+        c.execute(
+            "UPDATE session_trash SET deleted_at=unixepoch()-1000 WHERE task_id=?",
+            [&old.id],
+        )?;
+        c.execute(
+            "INSERT INTO quota_wait(task_id,account,resets_at) VALUES(?,'default',1)",
+            [&front.id],
+        )?;
+    }
+    let preview = tasks.delete_preview(&root.id)?;
+    assert_eq!(preview["sessions"].as_array().unwrap().len(), 5);
+    assert_eq!(preview["sessions"][3]["fork"], true);
+    assert!(tasks.delete_session(&root.id).is_err());
+    let moved = tasks.delete_sessions(&root.id, true, preview["revision"].as_str())?;
+    let expected = [&root, &front, &back, &nested, &fork];
+    assert_eq!(
+        moved.iter().map(|t| &t.id).collect::<Vec<_>>(),
+        expected.map(|t| &t.id)
+    );
+    assert!(expected.iter().all(|t| tasks.get_task(&t.id).is_err()));
+    assert_eq!(tasks.get_task(&sibling.id)?.topic_id, topic.id);
+    assert_eq!(std::fs::read_to_string(file)?, "local changes");
+    {
+        let c = db.0.lock().unwrap();
+        assert_eq!(
+            c.query_row(
+                "SELECT count(DISTINCT deleted_at) FROM session_trash",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            2
+        );
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM quota_wait", [], |r| r
+                .get::<_, i64>(0))?,
+            0
+        );
+        assert!(c.query_row(
+            "SELECT entry_task_id IS NULL FROM topics WHERE id=?",
+            [&topic.id],
+            |r| r.get::<_, bool>(0)
+        )?);
+    }
+    for child in [&front, &nested, &fork] {
+        assert!(tasks.restore_session(&child.id).is_err());
+    }
+    for t in expected {
+        tasks.restore_session(&t.session.id)?;
+    }
+    assert_eq!(tasks.get_task(&root.id)?.status, "failed");
+    assert_eq!(tasks.get_task(&front.id)?.status, "interrupted");
+    assert_eq!(tasks.get_task(&nested.id)?.parent_task_id, Some(back.id));
+    assert_eq!(tasks.get_task(&fork.id)?.fork_from, Some(nested.id));
+    assert!(tasks.get_task(&old.id).is_err());
+    assert_eq!(
+        db.topics()
+            .entry(&topic.id, &Default::default(), tmp.path())?
+            .id,
+        root.id
+    );
+    Ok(())
+}
+
+#[test]
+fn cascade_rechecks_every_member_and_rolls_back_late_failures() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let db = Db::open(&tmp.path().join("db"), tmp.path())?;
+    let tasks = db.tasks();
+    let topic = db.topics().topic("inspiration", "Atomic")?;
+    let root = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let choice = crate::task::agent_choice::AgentChoice::default();
+    let defaults = db.topic_agent(&topic.id)?;
+    let spec = choice.spec(&defaults, &topic.id, "check", "run", None)?;
+    let child = tasks.create(&spec, None, None, Some(&root.id))?;
+    let preview = tasks.delete_preview(&root.id)?;
+    let leaf = tasks.create(&spec, None, None, Some(&child.id))?;
+    let rejected = |expected: Option<&str>, reason: &str| -> Result<()> {
+        let err = tasks
+            .delete_sessions(&root.id, true, expected)
+            .err()
+            .expect("must reject");
+        assert!(err.to_string().contains(reason), "{err}");
+        for task in [&root, &child, &leaf] {
+            tasks.get_task(&task.id)?;
+        }
+        assert_eq!(
+            db.topics()
+                .entry(&topic.id, &Default::default(), tmp.path())?
+                .id,
+            root.id
+        );
+        Ok(())
+    };
+    rejected(preview["revision"].as_str(), "Sessions changed")?;
+    let preview = tasks.delete_preview(&root.id)?;
+    tasks.claim(&leaf.id, None, false)?;
+    rejected(preview["revision"].as_str(), &leaf.id)?;
+    for state in ["needs_input", "waiting_for_approval"] {
+        db.0.lock()
+            .unwrap()
+            .execute("UPDATE tasks SET status=? WHERE id=?", [state, &leaf.id])?;
+        rejected(None, "Stop the session")?;
+    }
+    tasks.finish(&leaf.id, "interrupted", json!({}))?;
+    tasks.event(&leaf.id, "session.compact", json!({"status":"running"}))?;
+    rejected(None, "compaction")?;
+    tasks.event(&leaf.id, "session.compact", json!({"status":"completed"}))?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO session_switches(task_id,request_id,provider,state) VALUES(?,'a','codex','pending')",
+        [&leaf.id],
+    )?;
+    rejected(None, "switch pending")?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute("DELETE FROM session_switches WHERE task_id=?", [&leaf.id])?;
+        c.execute(
+            "INSERT INTO quota_wait(task_id,account,resets_at) VALUES(?,'default',1)",
+            [&leaf.id],
+        )?;
+        c.execute_batch("CREATE TEMP TRIGGER fail_cleanup BEFORE DELETE ON quota_wait BEGIN SELECT RAISE(ABORT,'late failure'); END;")?;
+    }
+    rejected(None, "late failure")?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute_batch("DROP TRIGGER fail_cleanup")?;
+        c.execute(
+            "INSERT INTO races(id,topic,kind,base) VALUES('r',?,'individual','base')",
+            [&topic.id],
+        )?;
+        c.execute(
+            "INSERT INTO racers(race,task,tree) VALUES('r',?,'tree')",
+            [&leaf.id],
+        )?;
+    }
+    rejected(None, "Race entries")?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO orchestration_roots(task_id,provider,permission_mode) VALUES(?,'codex','ask_for_approval')",
+        [&child.id],
+    )?;
+    rejected(None, "Commander")?;
+    Ok(())
+}
+
+#[test]
+fn expiry_only_purges_manually_deleted_sessions_in_pages() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("db");
+    let db = Db::open(&path, tmp.path())?;
+    let topic = db.topics().topic("inspiration", "Archive")?;
+    let entry = db
+        .topics()
+        .entry(&topic.id, &Default::default(), tmp.path())?;
+    let other = db
+        .tasks()
+        .task(&topic.id, "Keep", "stay", "ask_for_approval")?;
+    db.topics().set_archived(&topic.id, true)?;
+    {
+        let c = db.0.lock().unwrap();
+        c.execute(
+            "INSERT INTO events(task_id,kind,payload) VALUES(?,'agent.frame','{}')",
+            [&entry.id],
+        )?;
+        c.execute(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<256)
+           INSERT INTO events(task_id,kind,payload,frame_base)
+           SELECT ?1,'agent.frame','{}',?2 FROM n",
+            rusqlite::params![entry.id, c.last_insert_rowid()],
+        )?;
+    }
+    db.tasks().delete_session(&entry.id)?;
+    assert!(!db.tasks().purge_expired_session()?);
+    assert!(db.tasks().claim(&entry.id, None, false).is_err());
+    let count = |db: &Db, table: &str| -> Result<i64> {
+        Ok(db.0.lock().unwrap().query_row(
+            &format!("SELECT count(*) FROM {table} WHERE task_id=?"),
+            [&entry.id],
+            |r| r.get(0),
+        )?)
+    };
+    assert_eq!(count(&db, "expanded_events")?, 0);
+    assert_eq!(count(&db, "events")?, 257);
+    db.0.lock().unwrap().execute(
+        "UPDATE session_trash SET deleted_at=unixepoch()-30*86400",
+        [],
+    )?;
+    assert!(db.tasks().restore_session(&entry.id).is_err());
+    assert!(db.tasks().purge_expired_session()?);
+    assert_eq!(count(&db, "events")?, 1);
+    drop(db);
+    let db = Db::open(&path, tmp.path())?;
+    assert!(db.tasks().purge_expired_session()?);
+    assert!(!db.tasks().purge_expired_session()?);
+    for table in [
+        "sessions",
+        "events",
+        "task_execution",
+        "task_accounts",
+        "session_trash",
+    ] {
+        assert_eq!(count(&db, table)?, 0);
+    }
+    assert_eq!(db.tasks().get_task(&other.id)?.topic_id, topic.id);
+    let c = db.0.lock().unwrap();
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+            .get::<_, i64>(
+            0
+        ))?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn bot_questions_and_destinations_survive_upgrade_and_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("bot.sqlite");
+    let form = json!({"kind":"question","blocking":true,"questions":[{"id":"q0","text":"环境？","mode":"single",
+        "secret":false,"allow_text":false,"options":[{"id":"dev","label":"测试"}]}]});
+    let old = json!({"createSurface":{"dataModel":{"question":{"interaction":form},"submit":"继续"},"components":[
+        {"component":"Text","text":"背景"},{"component":"Button","label":"原会话",
+        "action":{"event":{"name":"reveal","context":{"taskId":"task","requestId":"request"}}}}
+    ]}});
+    {
+        let db = Db::open(&file, dir.path())?;
+        let conn = db.0.lock().unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version=22;
+            INSERT INTO bot_flows(id,settings,state,token) VALUES('f','{}','waiting','stale');",
+        )?;
+        conn.execute(
+            "INSERT INTO bot_items(id,flow,kind,text,data,pending,signature)
+            VALUES('old','f','ask','环境？',?,1,'digest')",
+            [old.to_string()],
+        )?;
+    }
+    for _ in 0..2 {
+        let db = Db::open(&file, dir.path())?;
+        let conn = db.0.lock().unwrap();
+        let data:String=conn.query_row("SELECT data FROM bot_items b JOIN bot_flows f ON b.flow=f.id
+            WHERE b.id='old' AND b.pending AND b.signature='digest' AND f.token IS NULL AND f.state='waiting'",[],|r|r.get(0))?;
+        let item: serde_json::Value = serde_json::from_str(&data)?;
+        assert_eq!(
+            item,
+            json!({"prompt":"背景","submit":"继续","interaction":form,
+            "links":[{"label":"原会话","target":{"taskId":"task","requestId":"request"}}]})
+        );
+        let reply =
+            json!({"kind":"question","answers":[{"question_id":"q0","option_ids":["dev"]}]});
+        assert_eq!(
+            crate::agents::interaction::validate_answers(&item["interaction"], &reply)?.concat(),
+            ["测试"]
+        );
+    }
     Ok(())
 }

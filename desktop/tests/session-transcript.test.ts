@@ -118,6 +118,11 @@ test('only trailing Core attachment references become filenames in user messages
  const text='Review this example:\nCala attachment: '+first+'\nend of example';
  const prompt=text+'\nCala attachment: '+first+'\nCala attachment: '+second;
  const files=[{path:first,name:'简报 [1].txt'},{path:second,name:'final #2.pdf'}];
+ for(const caption of ['','  \n ']){
+   const [row]=transcript([],{...task,prompt:caption+'\nCala attachment: '+first+'\nCala attachment: '+second});
+   assert.equal(row.text,'');
+   assert.deepEqual(row.attachments,files);
+ }
  for(const kind of ['started','message.steered','fallback']){
    const [row]=transcript(kind==='fallback'?[]:[{id:1,kind,task_id:task.id,payload:{prompt}}],{...task,prompt});
    assert.equal(row.text,text);
@@ -534,6 +539,15 @@ test('history keeps each reply’s agent across switches, including a partial fi
  assert.deepEqual(authors([timed(0,'session.ready',{configuration:{agent:'pi'}}),history[0]]),['pi']);
 });
 
+test('cancelling manual compaction updates the same row without a task failure',()=>{
+  const rows=transcript([
+    timed(1,'session.compact',{id:'op',status:'running'}),
+    timed(2,'session.compact.turn',{id:'op',turn_id:'native'}),
+    timed(3,'session.compact',{id:'op',status:'cancelled'}),
+  ],task);
+  assert.deepEqual(rows.map(row=>[row.kind,row.text]),[['user',task.prompt],['context','Cancelled']]);
+});
+
 test('context commands keep history and update one row per operation',()=>{
   const rows=transcript([
     timed(1,'started',{prompt:'Old'}),timed(2,'completed',{summary:'Done'}),
@@ -544,4 +558,105 @@ test('context commands keep history and update one row per operation',()=>{
   assert.deepEqual(rows.filter(row=>row.kind==='context').map(row=>row.sourceEvent),[4,5]);
   assert.equal(rows.find(row=>row.kind==='context')?.text,'Unavailable');
   assert.deepEqual(rows.filter(row=>row.kind==='user').map(row=>row.text),['Old','Next']);
+});
+
+test('Codex automation titles come from the matching structured tool result',()=>{
+ const automation={id:'Automation_a',title:'跟进店铺人群分析三组卡点'};
+ const text='\uE200genui\uE202{"display_automation":{"id":"Automation_a"}}\uE201';
+ const rows=transcript(events([
+  {method:'item/completed',params:{item:{type:'mcpToolCall',tool:'automations.create',result:{structuredContent:{structuredContent:{automation}}}}}},
+  {method:'item/completed',params:{item:{type:'agentMessage',text}}},
+ ]),task);
+ assert.equal(rows.at(-1)?.automationTitles?.get(automation.id),automation.title);
+ assert.equal(rows.at(-1)?.text,text);
+});
+
+test('native Codex agents merge activity and wait results separately from Cala children',()=>{
+ const item=(n:number,fields:object)=>timed(n,'agent.frame',{method:'item/completed',params:{item:{id:String(n),...fields}}});
+ const start={type:'subAgentActivity',kind:'started',agentThreadId:'front',agentPath:'/root/sol_fe_native',model:'gpt-6.2-sol'};
+ const call={type:'collabAgentToolCall',status:'completed',receiverThreadIds:['back']};
+ const turns=[
+  timed(1,'started',{prompt:'review'}),timed(2,'session.child',{task_id:'other'}),
+  item(3,start),item(4,{...call,tool:'spawnAgent',prompt:'Review API',agentsStates:{back:{status:'pendingInit'}}}),
+  item(5,{...call,tool:'wait',agentsStates:{}}),item(6,{...start,model:null,kind:'interacted'}),
+ ];
+ const agents=(list:SessionEvent[])=>transcript(list,task).find(row=>row.subagents)!.subagents!;
+ assert.deepEqual(agents(turns).map(row=>row.status),['running','running']);
+ const done=[...turns,item(7,{...start,kind:'completed',model:null}),
+  item(8,{...call,tool:'wait',agentsStates:{back:{status:'errored',message:'missing test'}}}),
+  timed(9,'completed',{summary:'Done'})];
+ assert.deepEqual(transcript(done,task).map(row=>row.kind),['user','children','subagents','assistant']);
+ const [front,back]=agents(done);
+ assert.equal(front.name,'sol_fe_native');
+ assert.equal(front.model,start.model);
+ assert.equal(front.status,'completed');
+ assert.equal(back.prompt,'Review API');
+ assert.equal(back.status,'failed');
+ assert.equal(back.message,'missing test');
+});
+
+test('Claude Agent output and background notifications never become the parent answer',()=>{
+ const frame=(event:object)=>({method:'claude/event',params:{turnId:'turn',event}});
+ const turns=events([
+  frame({type:'assistant',message:{content:[{type:'tool_use',id:'a',name:'Agent',input:{description:'Review',subagent_type:'Explore',prompt:'Check API',model:'sonnet'}}]}}),
+  frame({type:'stream_event',parent_tool_use_id:'a',event:{delta:{type:'text_delta',text:'child'}}}),
+  frame({type:'assistant',parent_tool_use_id:'a',message:{content:[{type:'tool_use',id:'r1',name:'Read',input:{file_path:'src/auth.ts'}}]}}),
+  frame({type:'user',tool_use_result:{status:'async_launched',agentId:'claude-sub-1'},message:{content:[{type:'tool_result',tool_use_id:'a',content:'started'}]}}),
+ ]);
+ const child=(history:SessionEvent[])=>transcript(history,{...task,session:{agent:'claude'}});
+ const running=child(turns);
+ assert.deepEqual(running.map(row=>row.kind),['user','subagents']);
+ assert.equal(running[1].subagents![0].status,'running');
+ assert.equal(running[1].subagents![0].role,'Explore');
+ assert.equal(running[1].subagents![0].liveNote,'Read auth.ts');
+ assert.equal(running[1].subagents![0].message,undefined);
+ // Background completion after parent turn finishes updates the original row in place.
+ const done=child([
+  ...turns,
+  timed(5,'completed',{summary:'Launched in background'}),
+  timed(6,'agent.frame',frame({type:'system',subtype:'task_notification',tool_use_id:'a',status:'completed',summary:'API OK',usage:{duration_ms:12000}})),
+ ]);
+ assert.deepEqual(done.map(row=>row.kind),['user','subagents','assistant']);
+ assert.equal(done[1].subagentsSettled,true);
+ assert.equal(done[1].subagents![0].message,'API OK');
+ assert.equal(done[1].subagents![0].liveNote,undefined);
+ assert.equal(done[1].subagents![0].status,'completed');
+ assert.equal(done[1].subagents![0].durationMs,12000);
+ // Resuming the same Claude agentId marks a cross-turn follow-up without copying old prompt/message.
+ const resumed=child([
+  ...turns,
+  timed(5,'completed',{summary:'Done'}),
+  timed(6,'agent.frame',frame({type:'system',subtype:'task_notification',tool_use_id:'a',status:'completed',summary:'API OK'})),
+  timed(7,'started',{prompt:'Follow up'}),
+  timed(8,'agent.frame',frame({type:'assistant',message:{content:[{type:'tool_use',id:'b',name:'Agent',input:{resume:'claude-sub-1',prompt:'Check token refresh'}}]}})),
+ ]);
+ const groups=resumed.filter(row=>row.kind==='subagents');
+ assert.equal(groups.length,2);
+ const follow=groups[1].subagents![0];
+ assert.equal(follow.continued,true);
+ assert.equal(follow.round,2);
+ assert.equal(follow.name,'Review');
+ assert.equal(follow.model,'sonnet');
+ assert.equal(follow.prompt,'Check token refresh');
+ assert.equal(follow.message,undefined);
+ assert.equal(follow.previous?.[0]?.message,'API OK');
+});
+
+test('a native follow-up preserves the previous reply and does not inherit its prompt or result',()=>{
+ const item=(id:number,tool:string,status:string,prompt?:string,message?:string)=>timed(id,'agent.frame',{
+  method:'item/completed',params:{item:{type:'collabAgentToolCall',tool,status:'completed',prompt,agentsStates:{a:{status,message}}}},
+ });
+ const activity=(id:number,kind:string)=>timed(id,'agent.frame',{
+  method:'item/completed',params:{item:{type:'subAgentActivity',kind,agentThreadId:'a',agentPath:'/root/design_review',model:'gpt-6.2-sol'}},
+ });
+ const history=[timed(1,'started'),activity(2,'started'),item(3,'spawnAgent','running','Review'),item(4,'wait','completed',undefined,'Approved'),
+   timed(5,'completed',{summary:'Done'}),timed(6,'started'),activity(7,'interacted')];
+ const children=(events:SessionEvent[])=>transcript(events,task).flatMap(r=>r.subagents??[]);
+ const [first,next]=children(history);
+ assert.deepEqual([first.name,first.prompt,first.message,first.status],['design_review','Review','Approved','completed']);
+ assert.deepEqual([next.name,next.model,next.prompt,next.message,next.status,next.continued,next.round],['design_review','gpt-6.2-sol',undefined,undefined,'running',true,2]);
+ assert.equal(next.previous?.[0]?.message,'Approved');
+ assert.ok((first.sourceEvents?.length??0)>=3);
+ assert.equal(children([...history,timed(8,'interrupted')])[1].status,'interrupted');
+ assert.equal(children([...history,timed(8,'failed')])[1].status,'unknown');
 });

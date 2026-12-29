@@ -17,7 +17,7 @@ import {
 import { uiText as t } from '../../i18n';
 import { renderedMatches } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
-import { BotSurface, decision, type Entry } from './Surface';
+import { BotMessage, BotLinks, decision, type Entry } from './BotMessage';
 import { type Controls, type Delivery, type Job, stamp, target, title } from './model';
 import { BotMarkdown } from './BotMarkdown';
 import { BotConnection } from './BotConnection';
@@ -141,6 +141,7 @@ function Result({
         <ChevronRight size={15} />
       </button>
     );
+  const links = <BotLinks entry={e} reveal={nav.reveal} pending={pending} />;
   if (e.kind === 'error')
     return (
       <div className="bot-failed">
@@ -148,6 +149,7 @@ function Result({
           <CircleAlert size={16} />
           <span>{e.text}</span>
         </div>
+        {links}
         {job?.state === 'error' && job.result === e.id && (
           <button className="bot-link" onClick={() => retry(job)}>
             <RotateCcw size={15} />
@@ -159,17 +161,20 @@ function Result({
   if (e.decision && e.answer) {
     const reply = decision(e);
     return (
-      <button className="bot-answer" onClick={() => nav.inspect({ kind: 'entry', entry: e })}>
-        <CircleCheck size={17} />
-        <span>
-          <strong>{reply.title}</strong>
-          <small>{reply.choice || t('answered')}</small>
-        </span>
-        <ChevronRight size={15} />
-      </button>
+      <>
+        <button className="bot-answer" onClick={() => nav.inspect({ kind: 'entry', entry: e })}>
+          <CircleCheck size={17} />
+          <span>
+            <strong>{reply.title}</strong>
+            <small>{reply.choice || t('answered')}</small>
+          </span>
+          <ChevronRight size={15} />
+        </button>
+        {links}
+      </>
     );
   }
-  return <BotSurface entry={e} busy={busy} respond={respond} reveal={nav.reveal} pending={pending} />;
+  return <BotMessage entry={e} busy={busy} respond={respond}>{links}</BotMessage>;
 }
 
 function Request({ entry: e, job, controls }: { entry: Entry; job?: Job; controls: Controls }) {
@@ -318,7 +323,21 @@ export function Conversation({ covered, empty, timeline, controls, visible, dest
     // back above another user's message or another job's delivery.
     const rows: Entry[] = [];
     const plans = new Map<string, Entry>();
-    for (const e of entries) {
+    // The job owns the session shortcut while its original request is visible.
+    // A historical reply must still work on its own after the home flow moves on.
+    const visible = new Map([...work.values()].flat().map((j) => [j.result, j]));
+    for (let e of entries) {
+      const job = visible.get(e.id);
+      if (job?.tasks?.length && job.seq < e.seq && e.data?.links?.length) {
+        const links = e.data.links.filter(
+          ({ target }) =>
+            target.requestId ||
+            !job.tasks?.some((task) =>
+              target.taskId ? task.id === target.taskId : target.topicId && task.topic === target.topicId,
+            ),
+        );
+        e = { ...e, data: { ...e.data, links } };
+      }
       const prev = rows.at(-1);
       if (
         e.kind === 'show' &&

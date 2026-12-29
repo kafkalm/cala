@@ -6,6 +6,7 @@ export interface Topic {
   id: string;
   type: string;
   column: string;
+  unmerged?: boolean;
   project: string;
   title: string;
   titleKey?: MessageKey;

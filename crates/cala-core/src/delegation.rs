@@ -103,11 +103,10 @@ impl Db {
             root.status == "running",
             "Orchestrator must be running to delegate"
         );
-        let (provider, model, access,connection,effort,tier): (String, Option<String>, String,String,Option<String>,Option<String>) = tx.query_row(
-            "SELECT provider,model,permission_mode,connection_id,reasoning_effort,service_tier FROM orchestration_roots WHERE task_id=?",
-            [commander_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?)),
-        )?;
+        let config = root
+            .worker_config
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Not an orchestrator"))?;
         let worker = if let Some(id) = task_id {
             let worker = Repository::task_on(&tx, id)?;
             ensure!(
@@ -133,15 +132,19 @@ impl Db {
                 .collect::<String>();
             NewTask {
                 inherit_model: false,
-                provider_id: Some(&connection),
+                provider_id: config.provider_id.as_deref(),
                 topic: &root.topic_id,
                 title: &title,
                 prompt: instructions,
-                model: model.as_deref(),
-                reasoning_effort: effort.as_deref(),
-                service_tier: tier.as_deref(),
-                agent: &provider,
-                permission_mode: &access,
+                model: config.model.as_deref(),
+                reasoning_effort: config.reasoning_effort.as_deref(),
+                service_tier: config.service_tier.as_deref(),
+                context_window: config.context_window.or(root
+                    .session
+                    .context_window
+                    .filter(|_| config.agent == root.session.agent)),
+                agent: &config.agent,
+                permission_mode: &config.permission_mode,
                 worktree: root.worktree.as_deref(),
             }
             .insert(&tx)?
@@ -162,9 +165,6 @@ impl Db {
     }
     pub fn assignment(&self, commander_id: &str, key: &str) -> Result<Value> {
         receipt(&self.0.lock().unwrap(), commander_id, key)
-    }
-    pub fn awaiting_worker(&self, commander_id: &str) -> Result<bool> {
-        Ok(self.0.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM delegations WHERE commander_id=? AND state IN ('pending','running'))",[commander_id],|r|r.get(0))?)
     }
 }
 fn receipt(c: &Connection, commander_id: &str, key: &str) -> Result<Value> {
@@ -194,9 +194,18 @@ mod tests {
             model: None,
             reasoning_effort: None,
             service_tier: None,
+            context_window: None,
             worktree: None,
         };
-        let commander_id = db.create_root(spec(), spec()).unwrap()["id"]
+        let commander_id = db
+            .create_root(
+                NewTask {
+                    context_window: Some(272000),
+                    ..spec()
+                },
+                spec(),
+            )
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -212,6 +221,10 @@ mod tests {
             right
         });
         let worker = receipt["task_id"].as_str().unwrap();
+        assert_eq!(
+            db.tasks().get_task(worker).unwrap().session.context_window,
+            Some(272000)
+        );
         assert_eq!(
             db.root_flow(&commander_id).unwrap().unwrap()["dispatched_task_ids"],
             json!([worker])
@@ -311,7 +324,6 @@ mod tests {
             db.assignment(&commander_id, "new-account").unwrap()["status"],
             "interrupted"
         );
-        assert!(!db.awaiting_worker(&commander_id).unwrap());
         db.tasks().resume_interrupted(worker).unwrap();
     }
 }

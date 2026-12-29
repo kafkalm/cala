@@ -202,6 +202,7 @@ struct Hello {
     #[serde(flatten)]
     size: Size,
     resume: Option<Uuid>,
+    directory: Option<String>,
     #[serde(default)]
     after: u32,
 }
@@ -220,6 +221,7 @@ struct Shell {
     output: mpsc::Receiver<Bytes>,
     ready: Message,
     pin: Option<Arc<()>>,
+    owner: Option<(std::sync::Weak<App>, String)>,
     _startup: Option<tempfile::TempDir>,
 }
 impl Drop for Shell {
@@ -230,10 +232,16 @@ impl Drop for Shell {
         // portable-pty waits for a grace period after SIGHUP. Keep the checkout
         // pinned during that wait without blocking a Core worker.
         let pin = self.pin.take();
+        let owner = self.owner.take();
         tokio::task::spawn_blocking(move || {
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
                 let _ = child.wait();
+            }
+            if let Some((app, task)) = owner {
+                if let Some(app) = app.upgrade() {
+                    let _ = app.touch_directory(&task);
+                }
             }
             drop(pin);
         });
@@ -315,17 +323,32 @@ fn spawn(cwd: PathBuf, size: PtySize, id: Uuid, pin: Option<Arc<()>>) -> Result<
         output,
         ready,
         pin,
+        owner: None,
         _startup: startup,
     })
 }
 
-async fn start(app: &App, task: Option<Uuid>, size: PtySize, id: Uuid) -> Result<Shell> {
+async fn start(
+    app: &App,
+    task: Option<Uuid>,
+    size: PtySize,
+    id: Uuid,
+    directory: Option<String>,
+) -> Result<Shell> {
     let Some(task) = task else {
         let cwd = std::env::home_dir().context("Missing home directory")?;
         return tokio::task::spawn_blocking(move || spawn(cwd, size, id, None)).await?;
     };
     let task = task.to_string();
-    let (cwd, _, guard) = app.task_directory(&task).await?;
+    let (mut cwd, _, guard) = app.task_directory(&task).await?;
+    if let Some(directory) = directory {
+        let path = tokio::fs::canonicalize(cwd.join(directory)).await?;
+        ensure!(
+            path.starts_with(&cwd) && path.is_dir(),
+            "Invalid terminal directory"
+        );
+        cwd = path;
+    }
     let pin = app
         .db
         .tasks()
@@ -343,7 +366,12 @@ impl Drop for Registration<'_> {
     }
 }
 
-async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket) -> Result<()> {
+async fn attach(
+    app: &Arc<App>,
+    task: Option<Uuid>,
+    owner: Owner,
+    mut socket: Socket,
+) -> Result<()> {
     let Some(Ok(Message::Text(text))) =
         tokio::time::timeout(Duration::from_secs(15), socket.next()).await?
     else {
@@ -367,7 +395,7 @@ async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket)
         return Ok(());
     }
     let id = Uuid::new_v4();
-    let mut shell = match start(app, task, hello.size.pty(), id).await {
+    let mut shell = match start(app, task, hello.size.pty(), id, hello.directory).await {
         Ok(shell) => shell,
         Err(err) => {
             socket
@@ -377,6 +405,7 @@ async fn attach(app: &App, task: Option<Uuid>, owner: Owner, mut socket: Socket)
             return Ok(());
         }
     };
+    shell.owner = task.map(|t| (Arc::downgrade(app), t.to_string()));
     let _process = shell
         .child
         .as_ref()

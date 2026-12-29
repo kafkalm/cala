@@ -59,7 +59,7 @@
 }
 
 .wm-pop-head h2 svg {flex: none;color: var(--wm-accent)}
-.wm-pending-pop:has(.wm-pending-item,.merge-list) .wm-pop-head h2 svg {color: var(--wm-amber)}
+.wm-pending-pop:has(.wm-pending-item) .wm-pop-head h2 svg {color: var(--wm-amber)}
 .wm-pop-head .project-label {font-size: var(--type-control);line-height: var(--leading-control)}
 
 .wm-pending-copy {
@@ -103,7 +103,7 @@
 .topic-git svg,.topic-git code {flex:none}
 .topic-git>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topic-git code {font:11px ui-monospace,monospace;color:var(--text-secondary);user-select:text}
-.merge-list>p {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
+.git-checking {color:var(--text-secondary);font-size:var(--type-body);padding:12px 8px;text-align:center}
 .activity-section + .activity-section {
   margin-top:6px;
   padding-top:6px;
@@ -123,6 +123,7 @@
   cursor:pointer;
   color:var(--wm-amber);
 }
+.activity-row.merge-row {color:var(--wm-muted)}
 .activity-merged .activity-row {color:var(--wm-green)}
 .activity-icon {
   position:relative;
@@ -152,22 +153,22 @@
   text-overflow:ellipsis;
   font-weight:500;
 }
-.activity-row:hover,.activity-merged summary:hover {background:var(--nav-hover)}
+.activity-row:hover,.activity-section summary:hover {background:var(--nav-hover)}
 .activity-row:active {background:var(--selected)}
-.activity-row:focus-visible,.activity-merged summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
-.activity-merged summary {cursor:pointer;list-style:none;border-radius:8px}
-.activity-merged summary::-webkit-details-marker {display:none}
-.activity-merged[open] summary svg {transform:rotate(180deg)}
+.activity-row:focus-visible,.activity-section summary:focus-visible {outline:2px solid var(--wm-accent);outline-offset:-2px}
+.activity-section summary {cursor:pointer;list-style:none;border-radius:8px}
+.activity-section summary::-webkit-details-marker {display:none}
+.activity-section[open] summary svg {transform:rotate(180deg)}
 
 .activity-dot, .project-attention.activity-dot {
   display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--unread-dot,#3988ff);
 }
 .activity-dot[data-attention=true] {background:var(--status-amber)}
-.execution-title .activity-dot,.execution-task-title .activity-dot {align-self:center}
+.execution-task-title .activity-dot {align-self:center}
 .notification-trigger .activity-dot,.mobile-tabs .activity-dot {position:absolute;top:0;right:0}
 .mobile-tabs .activity-dot {right:-4px}
 .mobile-project .activity-dot {margin-inline-start:8px;vertical-align:middle}
 .activity-heading {display:flex;align-items:center;justify-content:space-between;padding:8px;min-height:36px;color:var(--text-secondary);font-size:var(--type-control)}
 .activity-heading button {color:var(--status-cyan);font:inherit;background:none;border:none;cursor:pointer}
 .activity-heading button:hover {text-decoration:underline}
-.mobile-attention .activity-heading button {min-height:44px}
+.mobile-attention .activity-heading button,.mobile-attention summary.activity-heading {min-height:44px}

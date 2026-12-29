@@ -4,6 +4,7 @@ use rusqlite::params;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/v1/radar/scanners", get(scanners))
+        .route("/v1/connectors/feishu/history", post(feishu_history))
         .route(
             "/v1/radar/scanners/{channel}",
             axum::routing::patch(set_concurrency),
@@ -12,6 +13,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/projects/{id}/radar/findings", get(findings))
         .route("/v1/projects/{id}/radar/start", post(start_radar))
         .route("/v1/projects/{id}/radar/stop", post(stop_radar))
+        .route("/v1/projects/{id}/radar/restart", post(restart_analysis))
         .route("/v1/projects/{id}/radar/sources", post(add))
         .route("/v1/projects/{id}/radar/channels/{kind}", get(list_sources))
         .route(
@@ -78,6 +80,53 @@ async fn start_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiR
 async fn stop_radar(State(app): State<Arc<App>>, Path(p): Path<String>) -> ApiResult {
     set_running(&app, &p, false)
 }
+
+#[derive(Deserialize)]
+struct RestartQuery {
+    analysis_id: Option<String>,
+}
+
+async fn restart_analysis(
+    State(app): State<Arc<App>>,
+    Path(p): Path<String>,
+    Query(query): Query<RestartQuery>,
+) -> ApiResult {
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction().map_err(anyhow::Error::from)?;
+    let running: bool = tx.query_row(
+        "SELECT COALESCE(r.running,1) FROM projects p LEFT JOIN project_radars r ON r.project=p.id WHERE p.id=?",
+        [&p], |r| r.get(0),
+    ).map_err(anyhow::Error::from)?;
+    if !running {
+        return Err(ApiError(StatusCode::CONFLICT, "Radar is paused".into()));
+    }
+    let active = app.radar_analyses.lock().unwrap();
+    // A delayed click or retry from another device must not cancel a newer batch.
+    if let Some(expected) = query.analysis_id {
+        if expected != active.get(&p).map(|a| a.id.to_string()).unwrap_or_default() {
+            return Ok(Json(json!({"restarted":false})));
+        }
+    }
+    let restarted = if let Some(batch) = active.get(&p) {
+        batch.cancel.abort();
+        true
+    } else {
+        // During backoff there is no Agent to stop. Retry now, keeping split sizes.
+        let project = tx.execute(
+            "UPDATE project_radars SET analysis_retry_at=0 WHERE project=? AND analysis_retry_at>unixepoch()",
+            [&p],
+        ).map_err(anyhow::Error::from)?;
+        let reports = tx.execute(
+            "UPDATE radar_evidence SET retry_at=unixepoch() WHERE analyzed=0 AND retry_at>unixepoch()
+             AND source IN (SELECT id FROM radar_sources WHERE project=?)",
+            [&p],
+        ).map_err(anyhow::Error::from)?;
+        project + reports > 0
+    };
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"restarted":restarted})))
+}
+
 #[derive(Deserialize)]
 struct SnapshotQuery {
     #[serde(default = "include_findings")]
@@ -93,18 +142,23 @@ async fn show(
 ) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
     let mut snapshot = crate::radar::snapshot_options(&conn, &p, query.include_findings)?;
-    if let Some((_, account)) = project_group(&conn, &p)? {
+    if snapshot["running"] == true && snapshot["analysis_pending"] != 0 {
+        if let Some(batch) = app.radar_analyses.lock().unwrap().get(&p) {
+            snapshot["analysis_id"] = json!(batch.id);
+            snapshot["analysis_elapsed_ms"] = json!(batch.started.elapsed().as_millis());
+        }
+    }
+    let groups = bound_groups(&conn, &p, None)?;
+    drop(conn);
+    if let Some((_, account)) = groups.first() {
         snapshot["project_group_account"] = json!(account);
     }
+    snapshot["project_groups"] = groups
+        .into_iter()
+        .map(|(target, account)| json!({"target":target,"account":account}))
+        .collect();
+    super::feishu::describe_chats(&app.data, snapshot["sources"].as_array_mut().unwrap());
     Ok(Json(snapshot))
-}
-
-fn project_group(conn: &rusqlite::Connection, project: &str) -> Result<Option<(String, String)>> {
-    use rusqlite::OptionalExtension;
-    Ok(conn.query_row(
-        "SELECT b.target,a.account FROM feishu_bindings b JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
-        [project], |r| Ok((r.get(0)?, r.get(1)?)),
-    ).optional()?)
 }
 
 async fn findings(
@@ -141,19 +195,36 @@ async fn add(
     Path(p): Path<String>,
     Json(s): Json<Source>,
 ) -> ApiResult {
-    let conn = app.db.0.lock().unwrap();
-    let (target, requested_account) = match (s.kind.as_str(), s.target) {
-        ("feishu", None) => {
-            let (chat, owner) = project_group(&conn, &p)?.ok_or_else(|| {
-                invalid("Bind a Feishu project group first or specify its chat ID")
-            })?;
-            if s.account.as_ref().is_some_and(|id| id != &owner) {
-                return Err(invalid("Account does not match the bound Feishu group"));
+    if s.kind == "feishu" && s.target.is_none() {
+        let remote = peer_groups(&app, &p, s.account.as_deref()).await?;
+        let mut conn = app.db.0.lock().unwrap();
+        let tx = conn.transaction().map_err(anyhow::Error::from)?;
+        let mut groups = bound_groups(&tx, &p, s.account.as_deref())?;
+        for (target, account) in remote {
+            if tx.query_row("SELECT feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(feishu_connections))
+                FROM spaces s JOIN space_projects sp ON sp.space_id=s.id WHERE sp.project_id=?2",
+                params![account,p],|r|r.get::<_,bool>(0)).map_err(anyhow::Error::from)? {
+                groups.push((target,account));
             }
-            (chat, Some(owner))
         }
-        (_, target) => (target.unwrap_or_default(), s.account),
-    };
+        if groups.is_empty() {
+            return Err(invalid(
+                "Bind a Feishu project group first or specify its chat ID",
+            ));
+        }
+        let mut ids = Vec::new();
+        for (target, account) in groups {
+            if !target.starts_with("oc_") {
+                return Err(invalid("Expected Feishu chat ID"));
+            }
+            ids.push(add_source(&tx, &p, "feishu", &target, &account)?);
+        }
+        tx.commit().map_err(anyhow::Error::from)?;
+        return Ok(Json(json!({"id":ids[0],"ids":ids})));
+    }
+    let conn = app.db.0.lock().unwrap();
+    let requested_account = s.account;
+    let target = s.target.unwrap_or_default();
     let target = target.trim();
     required(target)?;
     let mut account = String::new();
@@ -205,8 +276,82 @@ async fn add(
     } else {
         target.into()
     };
-    let id:String=conn.query_row("INSERT INTO radar_sources(id,project,kind,target,account) VALUES(?,?,?,?,?) ON CONFLICT(project,kind,target,account) DO UPDATE SET enabled=1,since=CASE WHEN removed THEN unixepoch() ELSE since END,removed=0 RETURNING id",params![uuid::Uuid::new_v4().to_string(),p,s.kind,target,account],|r|r.get(0)).map_err(anyhow::Error::from)?;
+    let id = add_source(&conn, &p, &s.kind, &target, &account)?;
     Ok(Json(json!({"id":id})))
+}
+
+// The account host keeps the bindings and credentials for a paired executor.
+async fn peer_groups(
+    app: &App,
+    project: &str,
+    account: Option<&str>,
+) -> Result<Vec<(String, String)>> {
+    let mut groups = Vec::new();
+    let path = format!(
+        "/v1/connectors/feishu/external?host={}&project={}",
+        app.db.host_id()?,
+        url::form_urlencoded::byte_serialize(project.as_bytes()).collect::<String>()
+    );
+    for peer in app.peers.all() {
+        let info = peer.info();
+        let Some(owner) = info["host_id"].as_str() else {
+            continue;
+        };
+        if account.is_some_and(|a| !a.starts_with(owner)) {
+            continue;
+        }
+        let Ok((StatusCode::OK, bytes, _)) = app
+            .peers
+            .forward(
+                &peer,
+                axum::http::Method::GET,
+                &path,
+                Default::default(),
+                None,
+            )
+            .await
+        else {
+            continue;
+        };
+        for [_, id, target] in serde_json::from_slice::<Vec<[String; 3]>>(&bytes)? {
+            let key = format!("{owner}/{id}");
+            if account.is_none_or(|a| a == key) {
+                groups.push((target, key));
+            }
+        }
+    }
+    Ok(groups)
+}
+
+async fn feishu_history(
+    State(app): State<Arc<App>>,
+    Json(request): Json<crate::radar::GroupHistory>,
+) -> ApiResult {
+    Ok(Json(crate::radar::group_history(&app, request).await?))
+}
+
+fn bound_groups(
+    conn: &rusqlite::Connection,
+    project: &str,
+    account: Option<&str>,
+) -> Result<Vec<(String, String)>> {
+    let mut q=conn.prepare("SELECT b.target,b.account FROM feishu_bindings b
+        JOIN space_projects sp USING(project_id) JOIN spaces s ON s.id=sp.space_id
+        WHERE b.project_id=?1 AND b.kind='chat' AND (?2 IS NULL OR b.account=?2)
+        AND (s.feishu_connections IS NULL OR b.account IN (SELECT value FROM json_each(s.feishu_connections)))
+        ORDER BY b.rowid")?;
+    let rows = q.query_map(params![project, account], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn add_source(
+    conn: &rusqlite::Connection,
+    p: &str,
+    kind: &str,
+    target: &str,
+    account: &str,
+) -> Result<String> {
+    Ok(conn.query_row("INSERT INTO radar_sources(id,project,kind,target,account) VALUES(?,?,?,?,?) ON CONFLICT(project,kind,target,account) DO UPDATE SET enabled=1,since=CASE WHEN removed THEN unixepoch() ELSE since END,removed=0 RETURNING id",params![uuid::Uuid::new_v4().to_string(),p,kind,target,account],|r|r.get(0))?)
 }
 async fn list_sources(
     State(app): State<Arc<App>>,

@@ -6,11 +6,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cala-mesh = { path = "../cala-mesh" }
 bpe-openai = "0.3.3"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 grep-regex = "=0.1.14"
 grep-searcher = "=0.1.17"
 ignore = "0.4"
+notify = "9.0.1"
 hashlink = "0.10"
 grep-matcher = "=0.1.9"
 tempfile = "3"
@@ -27,7 +29,7 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 fs2 = "0.4"
 libc = "0.2"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 percent-encoding = "2"
 url = { version = "2", features = ["serde"] }
@@ -35,6 +37,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "nat
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 jiff = "0.2"
+croner = { version = "4.0.3", default-features = false, features = ["jiff"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4", "serde"] }
@@ -44,6 +47,7 @@ mail-parser = "0.11"
 rpassword = "7"
 portable-pty = "0.9"
 zip = { version = "4", default-features = false, features = ["deflate"] }
+zstd = { version = "0.13", default-features = false }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 
 [dev-dependencies]
@@ -54,3 +58,6 @@ nix = { version = "0.28", features = ["fs"] }
 
 [build-dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"

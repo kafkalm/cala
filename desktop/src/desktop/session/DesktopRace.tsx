@@ -8,11 +8,15 @@ import {
   ForkReview, EntryDirectory, EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
 } from '../../shared/topics/RaceCompare';
 
-export function DesktopRace(props: RacePageProps) {
-  const { session, view: { round: { groups }, index }, children } = props;
+export function DesktopRace(props: RacePageProps & { onComparingChange?: (comparing: boolean) => void }) {
+  const { session, view: { round: { groups }, index }, children, onComparingChange } = props;
   const state = useComparison(props, !raceAttention(groups[index]));
   const { comparing, setComparing, pinned, pair } = state;
   const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    onComparingChange?.(comparing);
+    return () => onComparingChange?.(false);
+  }, [comparing, onComparingChange]);
   useLayoutEffect(() => {
     if (!comparing || !session.visible) return;
     const board = document.querySelector<HTMLElement>('.board-viewport');

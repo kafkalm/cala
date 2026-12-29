@@ -171,6 +171,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
     if matches!(parts.as_slice(), ["tasks", _, "session", "side", _]) {
         return matches!(*method, Method::GET | Method::POST | Method::DELETE);
     }
+    if path == "connectors/feishu/route" {
+        return matches!(*method, Method::GET | Method::POST);
+    }
+    if cala_core::session_access::schedule(method, &parts) {
+        return true;
+    }
     if path == "bot/agent" {
         return matches!(*method, Method::GET | Method::PUT);
     }
@@ -182,6 +188,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["extensions" | "tasks" | "topics"]
                 | ["connectors", "installations"]
+                | ["connectors", "feishu", "groups"]
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["git"
                     | "snapshot"
@@ -194,7 +201,8 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                     | "agents"
                     | "codex-accounts"
                     | "connection-catalog"
-                    | "external-channels"]
+                    | "external-channels"
+                    | "session-retention"]
                 | ["connectors", "gmail", "accounts" | "labels" | "preview"]
                 | ["connectors", "email", "accounts" | "discover" | "folders"]
                 | [
@@ -225,6 +233,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 ]
                 | ["tasks", _]
                 | ["topics", _, "sources" | "changes" | "card-extensions"]
+                | ["races", _, "checks", _]
                 | ["races", _]
                 | [
                     "tasks",
@@ -254,7 +263,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::DELETE => matches!(
             parts.as_slice(),
-            ["extensions", "feishu" | "slack"]
+            ["race-criteria", _]
+                | ["tasks", _]
+                | ["extensions", "feishu" | "slack"]
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["subscriptions", _, "accounts", _]
                 | ["subscriptions", _, "accounts", _, "login"]
@@ -269,7 +280,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::PUT => matches!(
             parts.as_slice(),
             ["connectors", "slack", "setup"]
-                | ["tasks", _, "file"]
+                | ["tasks", _, "file" | "files"]
                 | ["projects", _, "orchestrator" | "card-extensions"]
                 | ["card-extensions", "defaults"]
                 | ["tasks", _, "session", "config"]
@@ -281,7 +292,9 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         ),
         Method::PATCH => matches!(
             parts.as_slice(),
-            ["subscriptions", _, "accounts", _]
+            ["tasks", _, "session", "config"]
+                | ["session-retention"]
+                | ["subscriptions", _, "accounts", _]
                 | ["providers", _]
                 | ["radar", "scanners", _]
                 | ["topics", _]
@@ -292,12 +305,13 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
         Method::POST => matches!(
             parts.as_slice(),
             ["extensions", "update"]
+                | ["session-trash", "purge"]
                 | ["extensions", "feishu" | "slack", "install" | "update"]
                 | ["connectors", "feishu" | "slack", "install" | "setup"]
                 | ["providers"]
                 | ["projects"]
                 | ["tasks", "read"]
-                | ["tasks", _, "reply-review"]
+                | ["tasks", _, "reply-review" | "read"]
                 | ["tasks", _, "session", "compact" | "prediction"]
                 | ["tasks", _, "session", "processes", "stop"]
                 | ["providers", _, "login"]
@@ -314,7 +328,12 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["topics"]
                 | ["topics", _, "sources"]
                 | ["topics", _, "card-extensions", "refresh"]
-                | ["projects", _, "radar", "sources" | "start" | "stop"]
+                | [
+                    "projects",
+                    _,
+                    "radar",
+                    "sources" | "start" | "stop" | "restart"
+                ]
                 | ["projects", _, "radar", "channels", _, _, "remove"]
                 | ["projects", _, "radar", "sources", _, "messages"]
                 | [
@@ -330,12 +349,13 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                 | ["tasks", _, "dispatches", "rework"]
                 | ["topics", _, "races"]
                 | ["races", _, "adopt"]
+                | ["race-criteria"]
                 | ["topics", _, "run" | "archive"]
                 | ["tasks"]
                 | [
                     "tasks",
                     _,
-                    "run" | "reply" | "steer" | "interrupt" | "resume"
+                    "run" | "reply" | "steer" | "interrupt" | "resume" | "restore"
                 ]
                 | ["tasks", _, "account" | "switch-agent"]
                 | ["projects", _, "account"]
@@ -394,6 +414,26 @@ async fn forward(
             StatusCode::NOT_FOUND,
             "Unsupported peer route".into(),
         ));
+    }
+    // The desktop's host-only proxy also uses shared paths for workspace
+    // operations. Administrative operations remain direct-only.
+    if mesh::allowed(&method, &path, false)
+        && app.peers.mesh.lock().unwrap().routes.contains_key(&id)
+    {
+        let actor = mesh::Actor {
+            subject: own_host(&app)?,
+            ..Default::default()
+        };
+        return mesh::forward(
+            State(app),
+            axum::Extension(actor),
+            Path((id, path)),
+            OriginalUri(uri),
+            method,
+            headers,
+            body,
+        )
+        .await;
     }
     let key = if method != Method::GET {
         Some(super::receipts::key(&headers)?)

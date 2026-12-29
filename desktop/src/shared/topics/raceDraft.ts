@@ -4,7 +4,9 @@ import {workspaceRef} from '../../api/workspaceSnapshot';
 
 export type RaceKind='individual'|'team'|'worker';
 export type RaceEntry={prompt?:string;agent:AgentSelection;worker:AgentSelection};
-export type Race={id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean;needs_decision?:boolean};
+export type CheckSummary={state:string;passed:number;version:string};
+export type Acceptance={total:number;checks:Record<string,CheckSummary>};
+export type Race={acceptance?:Acceptance;id:string;kind:RaceKind;roots:string[];decision:string|null;commander:string|null;automatic:boolean;needs_decision?:boolean};
 
 export function entryLabel(index:number):string{
  const prefix=index<26?'':entryLabel(Math.floor(index/26)-1);
@@ -29,7 +31,7 @@ export function entriesFor(agent:AgentSelection,lead:AgentSelection|null,install
 export function selection(config?:SessionChoice):AgentSelection|undefined{
   if(!config)return;
   return {agent:config.agent,model:config.model??undefined,provider_id:config.provider_id??undefined,
-    permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined,service_tier:config.service_tier??undefined};
+    permission_mode:config.permission_mode,reasoning_effort:config.reasoning_effort??undefined,service_tier:config.service_tier??undefined,context_window:config.context_window};
 }
 
 export const hasOpenTopicRace=(races:Race[]=[])=>races.some(r=>!r.commander&&!r.decision);

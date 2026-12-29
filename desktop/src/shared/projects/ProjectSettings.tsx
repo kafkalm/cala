@@ -13,6 +13,7 @@ import {Switch} from '@base-ui/react/switch';
 import {Laptop,LoaderCircle,ChevronRight,RefreshCw} from 'lucide-react';
 import {accountApi,connections,type Account} from '../../api/accounts';
 import {accountChoice,ConnectionIcon} from '../settings/ConnectionIcon';
+import {FeishuProjectChannels,type FeishuChatBinding} from './FeishuProjectChannels';
 import type {Appearance} from '../../useAppearance';
 import {SubmitButton} from '../../ui/SubmitButton';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -20,9 +21,8 @@ import {AgentPicker,useInstalledAgents,type AgentSelection} from '../topics/Agen
 
 export type SettingsProject=ProjectSummary & {cardContext?:import('./ExtensionPreview').PreviewContext};
 type Platform='feishu'|'slack';
-type Binding={project_id:string;account:string;kind:string;target:string;platform?:Platform};
+type Binding=FeishuChatBinding & {platform?:Platform};
 type Destination={account:string;target:string};
-const platforms:Platform[]=['feishu','slack'];
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 
 export function ProjectSettings({back,project,inspirationId,api,appearance,hostId='',deviceName,onSaved,allowedFeishuIds,allowedSlackIds,spaceId='',radar,initialTab='general'}:{
@@ -66,10 +66,11 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
   const [commander,setCommander]=useState<Commander|null>();
   const [commanderChoice,setCommanderChoice]=useState(()=>choice('agy'));
   const [commanderError,setCommanderError]=useState('');
-  const [destinations,setDestinations]=useState<Record<Platform,Destination>>();
-  const savedDestinations=useRef<Record<Platform,Destination>|undefined>(undefined);
+  const [slackDestination,setSlackDestination]=useState<Destination>();
+  const savedSlackDestination=useRef<Destination|undefined>(undefined);
+  const [feishuBindings,setFeishuBindings]=useState<FeishuChatBinding[]>();
   const [accounts,setAccounts]=useState<Record<Platform,Account[]>>({feishu:[],slack:[]});
-  const [messageError,setMessageError]=useState(''),[retry,setRetry]=useState(0);
+  const [messageError,setMessageError]=useState(''),[retry,setRetry]=useState(0),[channelsRevision,setChannelsRevision]=useState(0);
   const [icon,setIcon]=useState<string>();
   const [saving,setSaving]=useState(false),[error,setError]=useState('');
 
@@ -78,18 +79,26 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
   },[project.id,hostId]);
   useEffect(()=>{
     let current=true;
-    setCommander(undefined);setDestinations(undefined);setCommanderError('');setMessageError('');setError('');
+    setCommander(undefined);setCommanderError('');setError('');
     readCommander(api,hostId,project.id).then(value=>{if(current){setCommander(value);setCommanderChoice(value?{...value,model:value.model??undefined}:choice('agy'))}}).catch(e=>{if(current)setCommanderError(workspaceError(e))});
-    const catalog=hostId?Promise.all([accountApi<Account[]>('accounts'),accountApi<Account[]>('slackAccounts')]).then(([feishu,slack])=>({feishu,slack})):connections();
+    return()=>{current=false};
+  },[api,project.id,hostId,retry]);
+  useEffect(()=>{
+    let current=true;
+    if(!channelsRevision){setSlackDestination(undefined);setFeishuBindings(undefined);}
+    setMessageError('');
+    const catalog=hostId?accountApi<{feishu:Account[];slack:Account[]}>('connectionCatalog'):connections();
     const bindings=hostId?accountApi<Binding[]>('remoteChannels',{executor:hostId,project:project.id}):Promise.all([
       accountApi<{bindings:Binding[]}>('feishuBindings'),accountApi<{bindings:Binding[]}>('slackBindings'),accountApi<(Binding&{owner:string})[]>('externalChannels',{project:project.id})
     ]).then(([feishu,slack,external])=>[...external.map(b=>({...b,account:b.owner+'/'+b.account})),...feishu.bindings.map(b=>({...b,platform:'feishu' as const})),...slack.bindings.map(b=>({...b,platform:'slack' as const}))]);
     Promise.all([catalog,bindings]).then(([list,rows])=>{if(current){
-      const destination=(platform:Platform)=>{const binding=rows.find(b=>b.platform===platform&&b.project_id===project.id&&b.kind==='chat');return {account:binding?.account||'',target:binding?.target||''}};
-      const loaded={feishu:destination('feishu'),slack:destination('slack')};setDestinations(loaded);savedDestinations.current=loaded;setAccounts(list);
+      const slackBinding=rows.find(b=>b.platform==='slack'&&b.project_id===project.id&&b.kind==='chat');
+      const loadedSlack={account:slackBinding?.account||'',target:slackBinding?.target||''};
+      const loadedFeishu=rows.filter(b=>b.platform==='feishu'&&b.project_id===project.id&&b.kind==='chat'&&b.target);
+      setSlackDestination(prev=>prev&&channelsRevision?prev:loadedSlack);savedSlackDestination.current=loadedSlack;setFeishuBindings(loadedFeishu);setAccounts(list);
     }}).catch(e=>{if(current)setMessageError(workspaceError(e))});
     return()=>{current=false};
-  },[project.id,hostId,retry]);
+  },[project.id,hostId,retry,channelsRevision]);
   const target={hostId,id:project.id};
   async function execution(method:string,fields:Record<string,unknown>){
     await api(method,{...target,...fields});
@@ -117,22 +126,16 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
       await onSaved?.();
     });
   }
-  const changed=destinations&&platforms.some(p=>{
-    const previous=savedDestinations.current?.[p];
-    return destinations[p].account!==previous?.account||destinations[p].target!==previous?.target;
-  });
+  const changed=slackDestination&&(slackDestination.account!==savedSlackDestination.current?.account||slackDestination.target!==savedSlackDestination.current?.target);
   async function save(e:React.FormEvent){
     e.preventDefault();
-    if(!destinations||!changed||saving)return;
-    if(platforms.some(p=>destinations[p].account&&!destinations[p].target.trim())){setError(uiText('enterTheChatOrChannelID'));return}
+    if(!slackDestination||!changed||saving)return;
+    if(slackDestination.account&&!slackDestination.target.trim()){setError(uiText('enterTheChatOrChannelID'));return}
     setSaving(true);setError('');
     try{
-      for(const platform of platforms){
-        const value=destinations[platform],previous=savedDestinations.current?.[platform];
-        if(value.account===previous?.account&&value.target===previous?.target)continue;
-        await accountApi('channelDestination',{host:hostId,project:project.id,space:spaceId,platform,account:value.account||previous?.account||'',target:value.account?value.target.trim():''});
-        if(savedDestinations.current)savedDestinations.current={...savedDestinations.current,[platform]:value};
-      }
+      const value=slackDestination,previous=savedSlackDestination.current;
+      await accountApi('channelDestination',{host:hostId,project:project.id,space:spaceId,platform:'slack',account:value.account||previous?.account||'',target:value.account?value.target.trim():''});
+      savedSlackDestination.current=value;
       await onSaved?.();
     }catch(e){setError(workspaceError(e))}finally{setSaving(false)}
   }
@@ -191,18 +194,25 @@ export function ProjectSettings({back,project,inspirationId,api,appearance,hostI
     </Tabs.Panel><Tabs.Panel value="messages">
     <form onSubmit={save}>
     <section className="project-settings-section" aria-label={uiText('notifications')}>
-      {destinations&&platforms.map(platform=>{
-        const allowed=platform==='feishu'?allowedFeishuIds:allowedSlackIds;
-        const accountItems=accounts[platform].filter(a=>!allowed||allowed.includes(a.id)).map(accountChoice);
-        const value=destinations[platform];
-        return <div className="project-settings-glass project-message-fields" key={platform}>
-          <div className="project-message-brand"><ConnectionIcon kind={platform}/><span>{platform==='feishu'?uiText('feishuAndLark'):'Slack'}</span></div>
-          <ChoicePicker label={uiText('connection')} value={value.account} items={[{value:'',label:uiText('notConnected')},...accountItems]} onChange={account=>{setDestinations({...destinations,[platform]:{account,target:''}});setError('')}} disabled={saving}/>
-          {value.account&&<><label className="project-chat-field" htmlFor={id+'-'+platform}>{platform==='feishu'?uiText('chatID'):uiText('channelID')}</label><input id={id+'-'+platform} name={platform+'Target'} placeholder={platform==='feishu'?'oc_…':'C…'} value={value.target} required maxLength={128} disabled={saving} onChange={e=>{setDestinations({...destinations,[platform]:{...value,target:e.target.value}});setError('')}} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></>}
+      {feishuBindings&&<FeishuProjectChannels
+        projectId={project.id}
+        spaceId={spaceId}
+        hostId={hostId}
+        accounts={accounts.feishu.filter(a=>!allowedFeishuIds||allowedFeishuIds.includes(a.id))}
+        bindings={feishuBindings}
+        disabled={saving}
+        onRefresh={()=>setChannelsRevision(x=>x+1)}
+      />}
+      {slackDestination&&(()=>{
+        const accountItems=accounts.slack.filter(a=>!allowedSlackIds||allowedSlackIds.includes(a.id)).map(accountChoice);
+        return <div className="project-settings-glass project-message-fields">
+          <div className="project-message-brand"><ConnectionIcon kind="slack"/><span>Slack</span></div>
+          <ChoicePicker label={uiText('connection')} value={slackDestination.account} items={[{value:'',label:uiText('notConnected')},...accountItems]} onChange={account=>{setSlackDestination({account,target:''});setError('')}} disabled={saving}/>
+          {slackDestination.account&&<><label className="project-chat-field" htmlFor={id+'-slack'}>{uiText('channelID')}</label><input id={id+'-slack'} name="slackTarget" placeholder="C…" value={slackDestination.target} required maxLength={128} disabled={saving} onChange={e=>{setSlackDestination({...slackDestination,target:e.target.value});setError('')}} autoCapitalize="none" autoCorrect="off" spellCheck={false}/></>}
           {accountItems.length===0&&<span className="project-settings-loading">{uiText('noConnectionEnabledInThisSpace')}</span>}
         </div>;
-      })}
-      {!destinations&&!messageError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{uiText('loading')}</span>}
+      })()}
+      {(!slackDestination||!feishuBindings)&&!messageError&&<span className="project-settings-loading" role="status"><LoaderCircle size={15} className="spin"/>{uiText('loading')}</span>}
       {messageError&&<div className="project-settings-load-error" role="alert"><span>{uiText('couldNotLoadMessageDestinations')}</span><button type="button" title={messageError} onClick={()=>setRetry(x=>x+1)}><RefreshCw size={15}/>{uiText('retry')}</button></div>}
     </section>
     {error&&<p className="project-settings-error" role="alert">{error}</p>}

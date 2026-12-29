@@ -9,7 +9,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | GET | `/health` | Host liveness |
 | GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean, cleanup_minutes:number}`. |
 | PATCH | `/v1/git/worktrees` | Send any subset of `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), `cleanup_minutes` (30, 120, 1440, 10080 or 0 for archive only). Returns the saved settings. |
-| GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}]}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. While scanning, returns `{scanning:true,count}` with completed checkouts. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
+| GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}],cleanup}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. Settings opens with `?cached=true` to reuse per-checkout measurements. Each checkout has a five-minute cooldown after a successful scan. macOS tracks changes via FSEvents and remeasures changed checkouts on the first request after cooldown. Other hosts reuse measurements for up to 15 minutes if Topic activity and root modification time are unchanged. Omit `cached` to force a refresh even during cooldown. While scanning, returns `{scanning:true,count,entries}` with completed checkouts and the running number of filesystem entries visited, including the current checkout. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
 | GET | `/v1/git/versions` | Check the execution host’s Git package manager. Returns `supported`, current and optional target version, command and operation. |
 | POST | `/v1/git/update` | Update Git through its detected package manager, then recheck the version. The host tracks the job across page changes. |
 | GET | `/v1/git` | Live execution-host probe: `{installed:boolean, version:string|null, platform:string}`. Also available through `/v1/hosts/{id}/git`. |
@@ -18,24 +18,37 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | PATCH / DELETE | `/v1/providers/{id}` | Rename, rotate the API key or remove a saved provider. |
 | GET | `/v1/agents` | Adapter IDs, custom display name, source (`builtin`, `registry`, `local`), transport (`app-server`, `stream-json`, `acp`), defaults and capabilities. Use installations for executable status. |
 | GET | `/v1/agents/registry` | Official ACP entries for this executor, excluding built-in presets. Returns `platform` and `agents` with ID, version, distribution, author, repository and registration status. |
-| POST | `/v1/agents/registrations` | Send `{"source":"registry","id":"…","version":"…"}` or `{"source":"local","name":"My Agent","command":"/path/to/executable","arguments":"acp","environment":{"NO_COLOR":"1"}}`. Arguments and environment are optional and use the same launch settings as subsequent edits. Installation responses expose variable names only. Returns `{id,installed:true}` only after ACP v1 initialization. |
+| POST | `/v1/agents/registrations` | Send `{"source":"registry","id":"…","version":"…"}` or `{"source":"local","name":"My Agent","command":"/path/to/executable","arguments":"acp","environment":{"NO_COLOR":"1"}}`. Omit `version` to install the latest registry release. An explicit version must match the registry. Arguments and environment are optional and use the same launch settings as subsequent edits. Installation responses expose variable names only. Returns `{id,installed:true}` only after ACP v1 initialization. |
 | DELETE | `/v1/agents/registrations/{id}` | Remove a registered agent and its managed package on this executor. Keeps historical sessions and local programs. |
 | GET | `/v1/snapshot` | All local projects, topics, tasks and open requests. The legacy CLI view includes archived topics. Use `?active=true` for an active board. |
 | GET | `/v1/spaces/{id}/archive` | Archived titles on this executor, 50 per page. Filter by `project_id` or `q` and continue with the last row’s `before_ms` and `before_id` when `more` is true. |
 | POST | `/v1/projects` | `{name, icon?, workdir?, clone_url?, space_id?, default_agent?, default_model?, default_reasoning_effort?, default_service_tier?, default_provider_id?}`. With `clone_url`, Core runs Git clone before registering the project. HTTP(S), SSH and `git@host:path` addresses use the host’s Git credentials. Omit `workdir` for a managed checkout or supply an absolute, unused destination under an existing directory. Without `clone_url`, an explicit `workdir` selects an existing folder. |
 | PATCH | `/v1/projects/{id}` | Update `icon`, `default_agent`, `default_model`, `default_reasoning_effort`, `default_service_tier`, `default_provider_id`. All appear in Project snapshots. |
 | GET | `/v1/project-sessions` | Supply `project_id` or the exact original `workdir`. Returns an array of `{project_id, task_id, title, agent, native_session_id, cwd}` ordered by latest session open. Includes archived Tasks and prior Agents after handoff. |
+| GET | `/v1/project-sessions?project_id=…&history=linked` | Search Cala sessions using optional `search` and `cursor`. Returns `{items,next}`. Pass an item's `ready` for paginated read-only history. |
+| GET | `/v1/project-sessions?project_id=…&history=codex` | Search the current account on this executor in the project and its Git worktrees. Pass `thread` and `account` together for `{messages,next,files}`. Only completed replies have a selectable `turn`. |
+| GET | `/v1/project-sessions?project_id=…&history=local` | Search installed Claude, OpenCode, Pi, DeepSeek Harness and Antigravity profiles on the executor. Optional `search` and `cursor`. Returns `{items,next,unavailable}` with up to 20 items, excluding already linked sessions. |
+| GET | `/v1/project-sessions?project_id=…&history=AGENT&thread=…&account=…` | Pass the item's `agent` as `history` (`claude`, `opencode`, `pi`, `dsh` or `agy`). Returns `{messages,next,files}`. Use `next` as `cursor` for earlier messages. Only completed answers have a selectable opaque `turn`. |
+| POST | `/v1/topics/start` | Use `from_session: {agent?,thread,account,turn,cursor?,commit}` from the selected reply and file preview with `project_id`, `title` and `prompt`. Core rechecks the account, project, selected reply and commit. Codex (default) forks natively. The other five start a fresh session with the visible conversation through that answer, bounded to 48,000 characters. All use a separate checkout at the displayed commit. Uncommitted changes stay in the original directory. |
 | POST | `/v1/topics` | `{project_id, title, prompt?, orchestrate?}`. Save a draft. |
-| POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. |
+| POST / DELETE | `/v1/topics/{id}/archive` | Archive / restore. Returns `{id,status,archived_at}`. Repeating archive preserves its timestamp. Restore before starting another turn. |
 | POST | `/v1/topics/start` | Default create-and-start operation. Same fields as topic creation plus optional agent/model/permission_mode/commander. With `auto_title: true`, the supplied title is provisional. Core asks the entry Agent to name the Topic from the original prompt in the background and keeps any manual rename. Returns `{topic, task}`. |
 | POST | `/v1/topics/{id}/run` | `{}` or `{agent?, provider_id?, model?, permission_mode?, commander?}`. Starts the entry Task and returns it. |
 | GET | `/v1/agents/{agent}/models` | Discover selectable models on this execution host. |
-| POST | `/v1/tasks` | `{topic_id, title, prompt, collaborate?, commander?, agent?, provider_id?, model?, permission_mode?}`. With `collaborate=true`, `commander` overrides the project default for this session only. The worker defaults to the project Agent. |
+| POST | `/v1/tasks` | `{topic_id, title, prompt, child?, parent_task_id?, collaborate?, commander?, agent?, provider_id?, model?, permission_mode?}`. With `collaborate=true`, `commander` overrides the project default for this session only. The worker defaults to the project Agent. |
 | GET | `/v1/tasks/{id}` | Task and Session. `session.active_turn_id` is null when idle or starting. Use `?metrics=true` for just the current turn ID, context usage and output rate fields under `session`. |
+| GET / PATCH | `/v1/session-retention` | Executor trash policy and recoverable sessions. PATCH `{"trash_days":7}` (1–3650). Recalculates deadlines from deletion time. |
+| POST | `/v1/session-trash/purge` | Permanently mark a trashed Task or Session with `{"task_id":"ID"}`, or empty the executor’s trash with `{"all":true}`. Returns `queued`. Restore is immediately unavailable. Physical removal runs in batches. |
+| DELETE | `/v1/tasks/{id}` | Hide an idle ordinary session or child until its retention deadline (default 30 days). By default requires no children or dependent forks. GET with `?delete_preview=true` returns `{sessions:[{id,title,fork,schedule_count,blocked}],revision}` in creation order. DELETE with `?cascade=true&expected=REVISION` includes all visible descendants and dependent forks once and returns the affected `sessions` too. A changed selection (when expected is supplied) or any blocked member rejects the entire write with 409. Excludes race entries, commanders and workers. Accepts Task or Session ID. Returns `{task_id,deleted:true}`. Keeps the Topic, files and native transcripts. Deleting the entry resets `entry_task_id` to null. Core purges expired sessions in batches. Archiving never starts this timer. The original Topic prompt and previously recorded operation receipts can still contain the initial request. |
+| GET | `/v1/tasks?topic_id={topic}&deleted=true` | Recoverable sessions only. Returns IDs, title, status, `deleted_at` and `purge_at` in Unix seconds. |
+| POST | `/v1/tasks/{id}/restore` | Restore by Task or Session ID. Restore parents first. Keeps any replacement entry and never starts a turn. Returns `{task_id,restored:true}`. |
 | POST | `/v1/tasks/{id}/run` | Start queued task; retry failed/interrupted task only if no native session ID exists |
-| POST | `/v1/tasks/{id}/reply` | `{prompt}`; start next turn when idle, steer current turn when active |
+| POST | `/v1/tasks/{id}/reply` | `{prompt,expected_idle?,attachments?}` starts the next turn when idle. An active turn can accept steering unless `expected_idle` is true. |
+| POST | `/v1/tasks/{id}/session/restore` | Compatibility endpoint. Returns false without starting an agent or touching the checkout. |
 | POST | `/v1/tasks/read` | Send a map of task IDs to the `unread_event` IDs from the board snapshot. Clears only matching completions on this executor. Paired clients share read state. |
-| POST | `/v1/tasks/{id}/reply-review` | Send `{completed_event}` to mark the latest completed turn as Needs You. Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. No message is sent. |
+| PATCH | `/v1/topics/{id}` | Rename with `{title}`. Include both `project_id` and `previous` to check the prior title. |
+| POST | `/v1/tasks/{id}/read` | Mark the session read. For a delayed acknowledgement use `/v1/tasks/read` with the observed event ID. |
+| POST | `/v1/tasks/{id}/reply-review` | Send `{completed_event}` to mark the latest completed turn as Needs You. Send `{review, dismissed}` with the current `attention.id` and a boolean to dismiss or restore a reminder. A stale ID fails. Send `{current:true,dismissed}` to act on the current reminder. No message is sent. |
 | POST | `/v1/tasks/{id}/steer` | `{prompt, expected_turn_id}`; never silently starts a new turn |
 | POST | `/v1/tasks/{id}/interrupt` | Interrupt the active turn. Observe the interrupted status through events or the Task endpoint. |
 | POST | `/v1/tasks/{id}/resume` | Continue an interrupted Task in its original Session. Other states return 409. |
@@ -43,7 +56,7 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | POST | `/v1/device/processes/stop` | Host only. Send `{owner,request:{pid,target,tree:false,force?}}` with the row’s owner and stop key. An empty owner denotes a global terminal. Same instance checks and force confirmation as the task endpoint. |
 | GET | `/v1/tasks/{id}/session/processes` | Executor snapshot `{processes:[{pid,parent,kind,name,cpu,rss_kib,ports,stop,tree,count}]}`. TCP ports are collected for controllable children. Nullable opaque keys `stop` and `tree` select one process or its exact subtree of `count` processes (including itself). Parents precede children. Each registered root has `parent:null` and its subtree has kind `agent`, `side` or `terminal`. Only executable basenames are returned. CPU is the host's `ps %cpu` and RSS is in KiB. An idle released session with no other roots returns an empty list. [Scope and measurements](session-processes.md). |
 | POST | `/v1/tasks/{id}/session/processes/stop` | Send `{pid,target,tree,force?}`. For `tree:false`, use the row’s `stop` key as `target`. For `tree:true`, use its `tree` key. Omit `force` on the first request. Returns `{force:null}` on exit. A non-null `force` token can be sent with the same selection after separate confirmation. On 409 refresh and reselect. A subtree may have partially exited. Remote writes require a UUID Idempotency-Key, distinct for each confirmed action. |
-| GET / PUT | `/v1/tasks/{id}/session/config` | Read current and selected configuration or save a complete selection for the next turn. |
+| GET / PUT / PATCH | `/v1/tasks/{id}/session/config` | Read settings, replace the selection (PUT), or update provider, model, effort, speed and context window independently (PATCH) for the next turn. |
 | GET | `/v1/tasks/{id}/requests` | `{requests}`; pending approvals and user questions |
 | POST | `/v1/tasks/{id}/requests/{request-id}/respond` | `{response: ...}`; see below |
 | GET | `/v1/events?task_id=ID&tail=true` | Most recent 100 task events in ascending order. Use exclusive `before=ID` for older pages, or `after=ID` to follow new events. The response echoes `task_id`. A `reset` flag means the saved cursor is beyond the current task history. Use `requests=true` to read open requests in the same call. An unanchored reconnect with `after` and `resume=true` returns `rebased:true` and the latest 100 events if more than 100 were missed. Earlier events remain accessible with `before`. |
@@ -79,20 +92,32 @@ Project 默认 Agent 时继承 `default_model`，显式指定的模型优先。P
 
 Topic 的 `status` 由执行机 Core 计算。桌面、Web、CLI 和 Connector 读取同一字段。已归档为 `archived`，`archived_at` 为 Unix 毫秒。未归档时，任一 Task 等审批、等回复、失败或中断，对应 `needs_you`；至少有一个 Task 且全部完成，对应 `done`；其余为 `working`，包括草稿。恢复归档后立即按当前 Task 状态计算。归档时保留正在执行的任务和 worktree。
 
-快照中未归档、已开始且使用隔离工作目录的 Topic 可带独立的 `git` 字段。没有代码变化时省略。同一 Topic 的 Task 共享 Git 状态。工作区的「待合入」只统计 `status=done` 且 `git.state` 为 `dirty`、`pending` 或 `unpushed` 的 Topic。
+快照中未归档、已开始且使用隔离工作目录的 Topic 可带独立的 `git` 字段。没有代码变化时省略。同一 Topic 的 Task 共享 Git 状态。工作区的「未合入」只统计 `status=done` 且 `git.state` 为 `dirty`、`pending` 或 `unpushed` 的 Topic。
 
 | `git.state` | 含义 |
 | --- | --- |
 | `checking` | 首次检查或执行状态变化后等待刷新 |
 | `dirty` | 有未提交改动，包含暂存和未跟踪文件 |
-| `pending` | 目标分支的提交历史尚未包含当前 Topic 的 HEAD |
+| `pending` | 尚未确认目标分支包含当前 Topic 的改动 |
 | `unpushed` | 本地主干已包含，远端主干尚未包含 |
-| `merged` | 目标分支已包含当前提交，工作目录干净 |
+| `merged` | 目标分支已包含当前提交或等效改动，工作目录干净 |
 | `unknown` | 无法核实，例如远端不可达、分支已切换或旧分支缺少起点 |
 
-有提交时 `oid` 为 Topic HEAD。`dirty` 状态下能识别目标分支时也会返回 `target` 和 `local`，无需拉取远端。`target` 给出目标分支名，`local` 表示仓库无远端，使用本地分支。优先使用 origin 或首个远端的默认分支，缺少默认分支引用时依次查找 main、master。无远端且没有这两个分支时使用项目检出的分支。只按提交祖先关系核验，squash、rebase 或 cherry-pick 改写提交后可能仍显示待合入。
+有提交时 `oid` 为 Topic HEAD。`dirty` 状态下能识别目标分支时也会返回 `target` 和 `local`，无需拉取远端。`target` 给出目标分支名，`local` 表示仓库无远端，使用本地分支。优先使用 origin 或首个远端的默认分支，缺少默认分支引用时依次查找 main、master。无远端且没有这两个分支时使用项目检出的分支。
 
-执行机在读取快照时异步更新。常规本地检查间隔 12 秒。存在需核验的提交时按项目共用目标分支的 Git fetch，成功后 90 秒内复用，失败后 30 秒内不重试。只更新远端跟踪引用，不改动工作目录，不自动提交、合并或推送。此检查与下文的创建前 Fetch 开关独立。
+优先检查提交祖先关系。若提交被改写，先从本地目标分支的 reflog 定位 rebase 前后的提交。缺少记录时，在本地和远端目标分支最近 256 条非合并提交中，按作者邮箱、原始作者时间和标题筛选候选。两条路径均需核对完整改动和候选提交的可达性。最后检查 Topic 从共同祖先以来改动的所有路径是否与目标分支完全一致，覆盖部分 squash 场景。证据不足时保留未合入。核验不写入合入记录，返回的 `oid` 始终指向 Topic 自己的提交。
+
+执行机首次读取看板时异步检查 Git，之后复用项目内存缓存。普通文件变化按 Topic 合并，只保留最后一次写入时间。运行中或已有未提交改动的 Topic 停写 2 秒、距上次检查至少 5 秒后才复查。其他 Topic 停写 500 毫秒、距上次检查至少 2 秒后复查。
+
+持续写入期间，已显示未提交的 Topic 不再因普通写入复查。其他 Topic 若有待处理的写入，距上次检查满 30 秒后会在下次读取看板时检查，以便发现未提交改动。没有写入时，这条规则不触发检查。
+
+索引、HEAD 和分支引用变化无需等停写，项目内文件系统事件触发的检查批次至少间隔 500 毫秒。会话结束时处理尚未检查的写入，已有最新结果时直接复用。只有目标分支变化时，复用已知的 Topic 提交判断合入状态。本地 main 单独移动时，保留远端已确认的合入结果。自动清除合入提醒前会再核验工作目录和 HEAD，有新事件或远端数据过期时保留提醒。
+
+待核实的 Topic 独立重试，等待时间从 30 秒开始逐次翻倍，最长 5 分钟。自身发生变化可提前检查，其他 Topic 的普通文件变化不影响重试时间。监听器报告事件丢失时重新检查项目，无法启动监听时在读取看板时每 5 分钟重试。
+
+远端推送不会直接产生本机事件。新提交、未合入、待推送或有待清除合入提醒的 Topic 共用项目的目标分支 fetch。成功后 90 秒内复用，失败后 30 秒内不重试。其余已合入的 Topic 不触发周期性 fetch。切换项目、恢复可见、重新聚焦或联网时，客户端在下次看板请求附带 `git_focus`（项目 ID 或当前 Space 的 `ALL`），已合入且远端缓存过期时也会核验一次。此参数可与 `revision` 或 `progress_key` 同用。
+
+远端不可达时可用上次获取的跟踪引用核验并标记 `stale: true`。远端历史改写后跟踪引用也可回退，只更新对应的 `refs/remotes/…`，不改动本地分支或工作目录，不自动提交、合并或推送。此检查与下文的创建前 Fetch 开关独立。
 
 执行机有可用 Git 时，Inspiration 与普通项目统一在目录创建时初始化 Git 并建立首个基线提交。默认 Space 在 Core 启动、其他 Space 在创建接口返回前完成初始化；已有 Space 的 Inspiration 在启动时补齐。保存 Topic 不创建 Worktree，首次执行才创建；已有提交的仓库不会自动提交后续改动。
 
@@ -105,6 +130,8 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 执行机缺少可用 Git 时，Project / Space / Inspiration 创建不受影响；尚未启动且没有现存 checkout 的 Task 直接在项目目录运行，并把 `task_execution.worktree` 持久化为 null。安装 Git 后，新任务自动初始化旧项目并使用 Worktree；原目录会话续聊、切换 Agent 或重启仍使用原目录，不迁移已有文件。已有 Worktree 会话缺少 Git 时提示安装，不自动切换目录。Git 检测不缓存；安装变更 PATH 后可能需要重启 Core。无 Git 时回收扫描跳过。
 
 执行机在启动、归档和修改清理时间后触发回收，平时每 5 分钟检查一次。归档后立即检查，`done` 的 Topic 默认保留 2 小时。显式保存的设置优先于旧环境变量 `CALA_WORKTREE_RETENTION_DAYS`。工作树所在磁盘可用空间低于 10 GiB 时，按最近活动时间从旧到新提前回收已闲置 15 分钟的目录。「仅归档时」不受低磁盘空间影响。排队、执行、待输入或审批、竞赛未决和终端占用均阻止回收。同一 Topic 只要还有未读的会话结果或 Cala Bot 关注通知，工作树及其缓存就会保留，即使已归档或磁盘空间不足。全部已读后，下一次检查按原策略判断。子会话、协作执行任务和未采用的竞赛结果不单独计为未读。
+
+执行机会按实际目录合并重复引用。已到期且仅被空闲 Agent 占用时，先请求进程提前检查，等进程退出再重查目录。终端、工作中的进程、挂起的切换或压缩、额度等待都会保留目录。主动文件访问、实时差异和终端退出会续期。归档后再次使用按普通保留期保护，仅归档模式下保护两小时。用量响应中的 `cleanup` 列出最近一轮检查的目录、Topic、原因与时间，不包含命令或聊天内容。
 
 回收保留本地分支。未提交的改动通过 `refs/cala/snapshots/cala/<name>` 保存文件和暂存区，恢复时校验原分支，成功后移除快照引用。继续执行或访问工作区文件会按原路径恢复，查看会话历史不触发恢复。切换分支、detached HEAD、Git 锁或未结束的合并等情况跳过。Git 忽略的 Cargo 缓存目录和带有包管理器标记的 node_modules 允许重建，其他忽略文件保留在原目录。
 
@@ -120,6 +147,10 @@ Agent 选择中的 `service_tier` 保存档位 ID，适用于任务、会话配�
 
 新建 Topic 通过 `POST /v1/topics/start` 加上 `race`，已有 Topic 向 `POST /v1/topics/{id}/races` 提交 `{prompt, attachments?, race}`。两者都返回 `{topic, task, race}`，其中 `race` 为本轮 ID。表单开关只改变本次提交内容。
 
+- 可选 `POST /v1/race-criteria` 提交 `{request_id,project_id,agent,prompt,branches,attachments?,topic_id?,base_branch?,fork_from?,fork_at?,commander?,history?,feedback?}`。当前支持独立只读调用的 Codex。后续轮次携带之前的 `history:[{user,message,criteria}]` 和本轮 `feedback`。每轮返回 `{base,message,criteria:[{title,description}]}`。空数组表示仍在澄清，有内容时为完整的新版本。讨论不创建参赛任务。用 `DELETE /v1/race-criteria/{request_id}` 取消当前轮。
+- 直接开赛省略 `race.acceptance`。确认开赛时传 `race.acceptance:{base,agent,criteria}`，使用最新回复的起点和非空标准。起点变化时需重新核对。验收标准随会话上下文交给各参赛方，用户原文保持不变。
+- 竞赛摘要中的 `acceptance` 包含 `{total,checks:{[root]:{passed,state,version}}}`。`GET /v1/races/{id}/checks/{root}` 返回 `{criteria,version?,state?,results}`。状态为 `checking`、`passed`、`failed` 或 `review`。每条结果为 `{index,state,evidence}`，序号从 1 开始。整次中断或无法验收时返回 `{reason,evidence?}`。续跑只重验对应候选。
+- 采用前重新核对候选工作区。响应带有 `acceptance` 原因时，用户可审阅后显式确认。执行者竞赛中，指挥只能从全部通过且仍有效的候选中自动选择。没有合格候选时交回用户。
 - `race.kind` 为 `individual` 时，`contestants` 至少包含两项 `{agent}`。选 `team` 时每项是 `{agent, worker}`，分别指定指挥和执行配置。
 - `worker` 仅适用于已有 Topic。每项是 `{agent}`，另在 `race` 上传指挥任务 ID `commander` 和布尔值 `automatic`，后者表示由指挥选择。
 - 快照中 `topic.races` 按创建顺序返回。指挥任务的 `worker_config` 提供预设执行配置，即使尚未分派任务也可用于下一轮。
@@ -150,6 +181,12 @@ Every assignment creates a peer Task directly in the commander's Topic, sharing 
 | `GET /v1/tasks/{id}/delegations/{request_id}` | Receipt with `request_id, commander_task_id, task_id, session_id, status, result` |
 
 HTTP and the [CLI](cli.md) return a receipt immediately. Add `--wait` to wait for a terminal result. A local timeout stops waiting and leaves the assignment running. Resume with `cala task result REQUEST --wait`. Replaying an identical request returns the original receipt. A conflicting key, unknown rework target, target from another dispatch, or busy target returns 409. Stopping the commander leaves dispatched Tasks individually controllable.
+
+### Recovering a pending send
+
+For a reply, steering message or queued send with an unknown outcome, read `GET /v1/operations/{operation_id}` on the original executor using the original idempotency key. Check for a finished receipt with a matching Task or turn before clearing the submitted draft. A pending, missing or unreachable receipt leaves the send unresolved. Clients never automatically resubmit it.
+
+For ordinary `POST /v1/tasks/{id}/reply` and `/steer` requests, the executor retains the result and idempotency key for seven days after a final 2xx (except 202) or 4xx response. Expiration runs at startup and hourly. A missing receipt can mean the key has expired. Reposting an expired key may execute the action again. This policy excludes Bot flows, pending or uncertain outcomes, server errors, undated legacy records and other operations. See the [retention policy](design/proposals/workspace-continuity/07-retention.md).
 
 ### Worker races
 
@@ -187,11 +224,14 @@ The excerpt does not change stored history. Use `cala task read --limit 20` and 
 
 ## Cala Bot
 
+Bot memory selection ranks exact keys first, then matching words, identifiers, numbers and adjacent Han characters in visible preference text. Scope, manual search and the limits of 16 entries and 4,096 serialized bytes are unchanged.
+
 See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接口) for memory, operations, attention, watches and activity. Window operations and human decisions use separate lifecycles.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `home: true` or explicit `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| GET | `/v1/bot/context` | A live Feishu or Lark Bot turn can read earlier messages in its originating chat or topic. Use `scope=ambient` for group messages before the topic began. Keep the scope when paging with `cursor`. Pass `attachment=ID` alone to fetch one file listed for this request. |
 | GET, PUT | `/v1/bot/agent` | Read or save the Core's Bot `{selection}` containing `agent` and optional `provider_id`, `model` and `reasoning_effort`. An unset selection reads as null. Use `initialize: true` to import a local preference only when unset. |
 | GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
 | GET | `/v1/bot/updates?after=N&stream=S` | Wait up to six seconds for a job change, assistant text or workspace read. Omit `stream` for job changes only. Each Core owns its own cursors. |
@@ -201,15 +241,21 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | POST | `/v1/bot/jobs/{id}/forward`, `/v1/bot/jobs/{id}/stop` | Forward the caller's own message once to the named live job, or stop the named job alone. A stopping job stays visible until its process exits. |
 | POST, GET | `/v1/bot/files` | Deliver `name` and either `text` or a Task ID in `task` and its relative `path`. Pass `previous` to revise the latest version. Filter by `q`, `project`, MIME prefix `type`, or `series` for all versions. |
 | GET | `/v1/bot/files/{id}` | Retrieve one immutable delivery, including base64 `data`, or use `?text=true` for a text file. |
-| GET, POST | `/v1/bot/schedules` | List or save a schedule. Create with `name`, `prompt`, IANA `zone`, `time` in HH:MM and `days` from 1 (Monday) to 7. Edit with `id`, the previous `updated` value and changed fields. Set `enabled` to pause or resume. |
-| GET | `/v1/bot/schedules/next` | Preview the next instant with query parameters `days=1,2,3,4,5`, `time` and `zone`. |
+| GET, POST | `/v1/bot/schedules` | Filter by `task`, `topic`, `archived` and `q`. With `archived=false` the response includes `archivedCount`. Pass `task` (Task or Session ID) to run in that session, or null to run independently. Archived Topics suspend bound schedules without changing `enabled`. Trashed sessions hide them until restored. Create with `name`, `prompt` and either `time` (HH:MM, optional `days` from Monday 1 to Sunday 7, default daily) or a `rule` object. Use `{"every":5}` for fixed positive minutes, `{"cron":"0 9,18 * * MON-FRI"}` for five-field cron, or `{"at":"2030-05-02T10:30"}` for a single local date and time. Providing `time` or `rule` replaces the other. Intervals start after one period and keep their phase across delayed ticks. `busy` indicates this schedule is running. `blockedReason` distinguishes `session`, `approval`, `input`, `firstTurn`, `attention` and `maintenance`. An overdue `deferred` schedule keeps its original deadline until it can claim one run. A single run disables on claim. IANA `zone` defaults to the interactive Bot or execution host time zone. CLI requests without agent overrides use the saved Bot agent. Edit with `id` and changed fields. Pass the previous `updated` to reject conflicting edits. Set `enabled` to pause or resume. |
+| GET | `/v1/bot/schedules/next` | Preview with `zone` plus one of `every`, `cron`, `at`, or `time` with `days=1,2,3,4,5`. |
 | GET, DELETE | `/v1/bot/schedules/{id}` | Read or remove a schedule. Runs and files survive removal. |
-| POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one headless run. GET lists run state and result references including delegated work. Reuse the same `Idempotency-Key` to retry a save or manual run. |
+| POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one session turn or headless Bot run. Session history links to `topic`, `task` and the `start` event. GET lists run state and result references including delegated work. Filter by `?flow=ID` to follow one run. Reuse the same `Idempotency-Key` to retry a save or manual run. |
 | GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
 | POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
-| POST | `/v1/bot/actions` | Submit an A2UI `answer` or `cancel` and the answering window's optional `client`. Only the first valid answer resumes the thread. |
+| POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. Only the first valid answer resumes the thread. |
+| POST | `/v1/bot/question` | Bot only. Submit `{questions, prompt?, submit?}` with text, options, mode or a project/agent picker. |
+| POST | `/v1/bot/link` | Bot only. Attach a verified projectId, topicId or taskId with optional requestId to this reply. |
 
 The sending window assigns an optional `client.origin` and increasing `client.order` before collecting device capabilities. Core returns these values with the pending window action and omits them from the model prompt. The window drops delayed navigation if the user has moved on. When two jobs target the same window or setting out of order, the newer instruction wins. Different settings remain independent.
+
+Desktop and iOS read Cala Bot activity, deliveries, schedules and memories from each authorized Core. The client combines the results by host and native ID. Detail reads, stream cursors and pagination stay with the owning Core.
+
+On iOS the selected Core receives all Bot writes. A new message runs there, with `host` and `project` describing the current project. To reply to an existing flow or modify an item on another Core, the phone sends the owning Core’s `/v1/workspace/v2/hosts/{owner}/bot/…` route through the selected Core. The same path is used for operation receipts. Only the selected Core’s authorized Mesh can forward the write. Switching the selected Core preserves the combined timeline.
 
 Desktop and iOS send `home: true` for unquoted chat. Core resumes the idle foreground thread for the same caller, space, executor, agent, provider, model and reasoning effort. A new request while it is busy or waiting runs independently. Stopped, failed, interrupted or non-resumable threads give way to a new home on the next unquoted request. Explicit `flow` takes precedence. Omitting both fields starts independent work. The response contains a unique message `id` and a potentially shared `flow`. Delegates keep their own thread and the initiating message as `anchor`.
 
@@ -223,7 +269,13 @@ The [window adapter](../desktop/src/shared/bot/useBotClient.tsx) sends its UUID,
 
 ## Session and turn lifecycle
 
-A Task has exactly one logical Session and a current agent thread ID. Its CLI process remains alive between turns. The following wire method names describe Codex; see [agent protocols](agents.md) for other adapters. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other agents, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. For a queued next-turn message, `/reply` accepts `expected_idle: true`: an active Task returns 409 instead of steering. Clients retain that message for explicit retry. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+A Task has exactly one logical Session and a current agent thread ID. The executor can release an idle CLI process and restore the original native thread on demand. The following wire method names describe Codex; see [agent protocols](agents.md) for other adapters. During a scheduled turn, the session detail and metrics expose `session.active_schedule`. The composer queues new messages for a separate idle-only user turn. Direct steering and answers do not grant the current turn permission to manage schedules. In-turn steering is Codex-only; active `/reply` and `/steer` return 409 on other agents, without queuing or restarting. `/reply` uses `turn/start` for an idle thread, `turn/steer` for an active one. For a queued next-turn message, `/reply` accepts `expected_idle: true`: an active Task returns 409 instead of steering. Clients retain that message for explicit retry. If a client needs a strict precondition, use `/steer` with `session.active_turn_id`. Until startup supplies that ID, steering can return 409. A stale/rejected steer stays rejected; Cala does not silently turn it into a new turn.
+
+Reading a conversation does not start a process. For eligible Codex, Claude and Pi replies the executor restores the checkout, checks the native thread and imports any intervening messages before accepting the turn. A different thread or a changed turn invalidates preparation. The new `started` event and the success receipt for a keyed continuation commit together. Reuse the same `Idempotency-Key` only for the same request. A 202 or a lost response requires checking `GET /v1/operations/{id}`. Keep the draft while the result is unknown.
+
+The full Task detail advertises `supports_passive_reads: true`. On those executors `GET /v1/tasks/{id}/file`, `/files` and `/changes` accept `existing_only=true` to skip checkout creation and activity updates. A missing checkout returns 404 with `checkout_absent`. Batch path discovery and skill suggestions return empty matches. An explicit file or change request without that flag can restore the checkout independently of the agent.
+
+The process response and each active agent's resource summary can include `retirement` with `reason`, `checked_at` and optional `next_check` in Unix milliseconds. See [session processes](session-processes.md).
 
 Task states:
 
@@ -244,6 +296,8 @@ Tasks waiting for approval or ordinary blocking user input keep the same pending
 ## Session input suggestions
 
 The shared composer asks the task executor for `GET /v1/tasks/{id}/skills` on `$` or `/`. The `headers` array contains the YAML blocks of local SKILL.md files in project and user skill directories, in that order. The client uses its existing Markdown metadata parser, filters locally, and keeps the list for 30 seconds. `@` reuses the task file listing and name search. Choosing a suggestion inserts a text reference in the draft.
+
+For an existing native session, the response may also contain `commands` with `name`, nullable `description` and nullable `hint`. The latest ACP `available_commands_update` or Claude root `system/init.slash_commands` replaces the previous list. A leading `/` shows these alongside local skills. Cala handles `/side`, standalone `/clear` and standalone `/compact` first. Other commands go to the Agent as ordinary input, including their arguments.
 
 Before creating a Topic, the same triggers use the selected executor’s `GET /v1/projects/{id}/skills?agent=…&provider_id=…` and `GET /v1/projects/{id}/files`. The project directory supplies the root until a task worktree exists. No conversation or prediction is created for this draft.
 
@@ -285,11 +339,22 @@ Model entries also expose `reasoning_efforts` (an array of opaque level IDs), op
 
 Supply `reasoning_effort` with an explicit model ID when creating a Task/Topic or updating session configuration. Unsupported levels return HTTP 400. Null or omission selects the model default; switching model, account or agent clears the previous level. The choice persists across restart and applies on the next explicit turn, including delegated workers. A live Codex session applies effort-only changes through `turn/start.effort`. Returning to automatic uses the model’s advertised default. If Codex omits the default, Cala reopens the thread to clear the override. Claude receives `--effort`. Provider discovery follows [Codex model/list](https://learn.chatgpt.com/docs/app-server) and [Claude ModelInfo](https://code.claude.com/docs/en/agent-sdk/typescript#modelinfo).
 
+For a partial update send `PATCH /v1/tasks/{id}/session/config` with any subset of `provider_id`, `model`, `reasoning_effort`, `service_tier` and `context_window`. GET and PATCH accept Task or Session IDs. Changes build on the pending selection and preserve agent and permissions. Changing provider resets model, effort, service tier and window unless supplied. Changing the model resets effort and service tier unless supplied. Use null to reset model, effort or tier. Setting explicit effort on an implicit model selects the reported model or catalog default.
+
 For an existing Task send one `PUT /v1/tasks/{id}/session/config` with the complete selection. Its response has the same shape as GET. For `POST /v1/tasks`, supply these fields alongside `topic_id`, `title` and `prompt`. Creation inherits the Project agent/model (model only when the agent matches) and Provider. Permission mode inherits the agent’s saved launch preference. Without a saved preference, agents supporting `approve_for_me` default to it. Other agents use their first supported mode. On creation an omitted model inherits the compatible Project default. An explicit `"model": null` on creation or configuration update requests the selected Provider’s default.
 
 ```json
 {"agent":"codex","provider_id":"native-codex","model":"chosen-model-id","permission_mode":"full_access"}
 ```
+
+**Codex context windows**
+
+Send `{"context_window":272000}` to set a raw token ceiling for this session, or `{"context_window":null}` for Auto. The same field works in a Task, Topic start or individual team role. A PATCH without this field keeps the previous setting on the same provider. PUT replaces the selection. A top-level session with no window uses Auto. An omitted field on a child Task or fork copies the parent’s active setting once. An explicit null starts it on Auto. A delegated worker uses the configured worker ceiling first, then the current same-agent commander ceiling. Existing siblings and workers keep their own settings.
+
+* A Codex model with a known limit exposes `context_options`. `raw` is the maximum selectable budget and `auto_tokens` is the usable Auto budget. `percent` applies to a smaller raw window. `standard`, when present, comes from the installed Codex model template. A pool with different capacities reports options per account. The actual account determines the launch limit.
+* Gateway and API limits come from model discovery. A binding `max_input_tokens` already represents usable input. For example, a total of 1,050,000 with an input limit of 922,000 yields 922,000 in Auto. Selecting 272,000 at 95% yields 258,400 usable tokens. Native Codex uses the reported model window or its matching bundled profile. Auto leaves native launch settings alone. An unknown API limit or unsupported agent offers no manual override.
+* `selected.context_window` is the requested ceiling. A smaller model clamps it for that launch. Switching back restores the selection. For a manual launch, `effective.context_window` and `effective.context_limit_tokens` report the applied raw and calculated usable sizes. The live meter uses `session.context_usage.limit_tokens` from the agent. A missing or null selection means Auto.
+* On the next explicit turn, Cala reopens the same Codex thread for a changed window. When the latest measurement already meets or exceeds the smaller usable limit, Cala first requests native compaction with the previous model and window. Failure or cancellation stops the new turn before sending its prompt. Retry with a larger window or Auto. Ordinary compaction remains under Codex control. Neither switching nor restoring Auto deletes transcript events or expands a previously compacted model context.
 
 | Task state when selecting | Effect |
 | --- | --- |
@@ -347,11 +412,13 @@ Events contain `id`, `task_id`, `kind`, `payload`, `created_at`. Useful kinds:
 - `completed`, `failed`, `interrupted`: terminal state; successful completion includes the agent turn and last completed assistant message as `summary`.
 - `request.unsupported`: unsupported agent callback was rejected.
 
+Event pages always include the complete original payload, even when a page starts partway through a stream. [Local storage optimizations](design/proposals/workspace-continuity/07-retention.md) preserve event IDs, timestamps, ordering and cursors across archival and restore. No client decompression is required.
+
 On reconnect, load `/v1/snapshot`, then replay after the last cursor and deduplicate by event ID. Continue until the page is empty. There is no atomic snapshot/cursor handshake or SSE/WebSocket endpoint yet. Authentication is required for both sending and reading.
 
 401 = missing/invalid token; 404 = missing task read; 400 = invalid input; 409 = stale turn, pending/request conflict, agent rejection, closed runtime or a duplicate Task start. 504 means control delivery is unknown: refresh state and do not automatically retry. Lifecycle timeouts count active execution time between human waits; waiting for a human is not timed out. RPC acknowledgements have a separate 30-second deadline.
 
-Creation requests and steering do not yet have client idempotency keys. A transport failure may occur after provider receipt; never automatically resend a timed-out message.
+Use a distinct `Idempotency-Key` for each write. A transport failure may occur after provider receipt. [Check the receipt](#recovering-a-pending-send) before taking any further action.
 
 ## Space icons
 
@@ -400,6 +467,10 @@ Cala also recognizes a standalone Codex content reference (`U+E200`, `visualize`
 ### Session file explorer
 
 The right-hand Session file explorer uses authenticated `GET /v1/tasks/{id}/files` on the task executor. With `path` it lists one workspace-relative directory and returns `root` with project label (`project`), executor name (`device`), repository name (`name`), checkout directory (`path`), original project directory (`project_path`) and path separator (`separator`). For the root listing, `branch` is the checked-out Git branch, the short commit ID for detached HEAD, or null outside Git. Clients resolve absolute links under either directory to a relative path in the active checkout. A line fragment such as `#L42-L45` selects lines in the viewer and is excluded from the file request. With `mode=name|content&q=…` it searches non-ignored files recursively. Content search returns the first match per matching UTF-8 line in files up to 16 MiB. Results include relative paths and one-based line numbers. Read subsequent batches with `cursor`; release an unfinished search with `cursor&cancel=true`. The UI shows up to 200 entries and uses one extra entry to detect truncation.
+
+The desktop explorer can set `hide_ignored=true` on directory listings and `path` on searches. Search results stay relative to the checkout. An optional `directory` in the terminal WebSocket hello starts a new task shell in that checkout subdirectory.
+
+`PUT /v1/tasks/{id}/files` accepts an ordered array of edits with a workspace-relative `path`. Each `action` is `file` (optional base64 `data`), `folder`, `move` or `copy` (with `to`), `trash`, or `restore` (with `ticket`). A copy to the same path picks a free sibling name. The executor returns `changes` in order with actual destinations or trash tickets, stopping at the first `error`. Clients apply only this successful prefix. Restore tickets are held in memory and cannot overwrite an existing path. Inactive Race workspaces are read-only.
 
 To save an existing UTF-8 workspace file, send authenticated `PUT /v1/tasks/{id}/file` with `{"path":"docs/notes.md","expected":"original text","text":"draft text"}`. The executor checks the original, preserves any UTF-8 BOM and file permissions, and replaces the file on each successful save. The shared editor flushes 800 ms after typing stops, on leaving the editor and on Ctrl/Cmd+S. A conflicting edit returns HTTP 409 (`file_changed`). Keep the draft until the user reloads or discards it. A repeat save of identical content succeeds. The file size limit is 16 MiB. Inactive Race checkouts are read-only.
 
@@ -480,7 +551,10 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 | `POST /v1/pairing/invites` | Host | 传 `{}` 使用已保存的地址；未配置返回 409。显式传入的地址仅对本次邀请生效 |
 | `GET /v1/pairing/host` | 无 | 返回 `{"host_id":"…"}`，用于辨认地址对应的主机 |
 | `POST /v1/pairing/claim` | 一次性码 | 兑换设备 Token |
-| `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问 |
+| `GET /v1/devices`、`DELETE /v1/devices/{id}` | Host | 列出设备，或立即撤销其后续访问。macOS 的列表响应另含本机 `keep_awake: {enabled, failed}` |
+| `PUT /v1/device/keep-awake` | Host | 仅 macOS 支持。提交 `{"enabled":true}` 或 `{"enabled":false}`，立即应用并持久化，返回 `{enabled, failed}` |
+
+**保持电脑唤醒** 默认开启。`enabled` 表示本机偏好，`failed` 仅在需要防休眠却未能向系统申请时为真，重新提交同一值即可重试。执行机 Core 在本机有工作运行时，或配置了 HTTPS / Relay 且接通电源时，阻止系统因闲置休眠。等待审批、仅局域网配对不单独触发。关闭后立即释放，不改变屏幕熄灭策略。
 
 **Mac mini** 首次设置时提交下面的 JSON 到 `PUT /v1/pairing/endpoints`。`local_url` 是手机可访问的地址。示例中的局域网 IP 需换成实际值。`remote_url` 要求 HTTPS，省略或传 null 会清除保存的值，恢复使用 `CALA_REMOTE_URL`（若有）。该接口只保存地址，监听接口和 Tunnel 由部署方配置。
 
@@ -539,9 +613,9 @@ App 用本机管理 token 访问以下接口。每个方向单独签发凭据。
 | `GET /v1/hosts/{host_id}/…` | 支持 snapshot、agents、providers、providers/usage、agents/{id}/models、spaces、spaces/{id}/snapshot、tasks/{id}、tasks/{id}/requests、tasks/{id}/session/history、operations/{operation_id}。 |
 | `POST /v1/hosts/{host_id}/…` | 支持 topics、topics/start、topics/{id}/run、tasks、tasks/{id}/run、reply、steer、stop、interrupt、resume，以及 tasks/{id}/requests/{request_id}/respond。请求体与执行机的原 API 相同，必须带 UUID 格式的 Idempotency-Key。创建 Task 使用执行机的 topic_id。 |
 
-**写入回执**　每次用户操作生成一个 UUID。重试沿用它。同一键和同一 JSON 返回原结果，同一键用于不同路径或请求体返回 409。创建 Task 和成功回执一并提交。执行机调用 CLI 期间中断可能得到 delivery_unknown；查看历史或审批状态后再决定下一步。
+**写入回执**　每次用户操作生成一个 UUID。回执保留期间，同一键和同一请求返回原结果，同一键用于不同路径或请求体返回 409。创建 Task 和成功回执一并提交。投递中断可能得到 delivery_unknown，查看历史或审批状态后再决定下一步。
 
-转发写请求时丢失响应，本机返回 502 和 `{"state":"delivery_unknown","operation_id":"…"}`。通过同一主机的 operations 接口查询。finished 包含原 status 和 result，pending 表示执行中，delivery_unknown 表示执行机重启后结果仍待核对，404 表示查询时尚无记录。可以使用原键重试，目标只接收一次。执行机尚不可连接时返回 503。
+转发写请求时丢失响应，本机返回 502 和 `{"state":"delivery_unknown","operation_id":"…"}`。通过同一主机的 operations 接口查询。finished 包含原 status 和 result，pending 表示执行中，delivery_unknown 表示结果仍待核对。执行机尚不可连接时返回 503。普通回复和插话的最终回执保留 7 天，404 可能表示已过期，不能据此补发。详见[保留规则](#recovering-a-pending-send)。
 
 **选路**　Core 记住通过 LAN 配对时的网络指纹（接口与默认网关 MAC）。macOS 和 Linux 可识别该指纹，其他网络或无法识别时使用已配置的远程线路。通过 Tunnel 首次配对仅登记 Tunnel 信任。在可信局域网并行探测两条路径，给 LAN 300 ms 优先窗口。网络变化、唤醒或当前路径失败时重新选路。离线重试间隔从 1 秒退避到 30 秒。使用明文 LAN 入口时应在可信网络配对和使用；无线网络名称或网段重合不会单独触发 LAN 授权。
 
@@ -567,22 +641,27 @@ Core 可以同时使用局域网、自建 Relay 和自建 HTTPS。持续连接�
 
 ## 群聊 Connector 的执行设备与托管
 
-`PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。一个群应绑定一个项目。同一执行机上的重复外部绑定返回 409；连接所在设备发现多个执行机把同一群绑定到不同项目时，会暂停向该群投递，直到解除冲突。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
+`PATCH /v1/spaces/{id}` 的 `connections.feishu` 和 `connections.slack` 可分别更新。省略保留原值，`null` 启用全部连接，`[]` 禁用该平台的所有连接。飞书和 Lark 允许一个群绑定多个项目，详见下文。Slack 仍然要求一个频道只绑定一个项目。同一执行机上的重复 Slack 外部绑定返回 409，多个执行机绑定同一频道时暂停投递。Slack 用户在 Topic 线程里发送「@机器人 回答 …」即可答题；同时有多项提问时，机器人会列出可回答的问题供选择。
 
-飞书和 Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。跨机多维表格改名使用 `PATCH /v1/hosts/{host_id}/topics/{topic_id}`，请求体为 `{project_id, previous, title}`，写入须带 Idempotency-Key。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
+Slack 的建 Topic 卡支持选择执行设备、记住对应项目、直接或指挥执行以及「仅保存 / 创建并开始」。审批和消息使用原 Task 的设备引用。托管配置、Socket Mode 清单和完整动线见[群聊执行流程](design/connector-execution.md)。
 
 ## Project Radar
 
 Each project in a board snapshot includes `radar_pending`, the unfiltered Radar Review count for that project. Each finding with no linked Topic and no archive flag counts once, regardless of how many reports it contains.
 
-Each Project has one Radar. All its sources share one analysis queue. The default is manual review. Enabling automatic starts applies to newly classified findings. Existing pending or archived findings keep their disposition.
+Each Project has one Radar. All its sources share one analysis queue. Manual review is the default. **Auto Mode** uses the same `auto_start` setting for new findings and later feedback.
+
+- A new finding starts one Topic. Existing unstarted findings stay in Review. Archived findings and archived Topics receive no automatic work.
+- A new report matched to an existing Topic goes to its original entry Task, including when someone started the Topic manually. Core waits for that Task to reach `completed`. It never interrupts an active turn or answers a pending approval. Reports are delivered oldest first, up to five per turn with up to 2,000 characters each. Full reports remain available in Radar.
+- Pausing Radar or restarting Core preserves queued reports. Disabling `auto_start` cancels queued starts and follow-ups. Archiving a Topic cancels its queued follow-ups. Existing turns continue. Re-enabling automation or restoring a Topic does not replay historical reports.
 
 | Method | Path under `/v1/projects/{project}/radar` | Input or result |
 | --- | --- | --- |
-| GET | base path | Project policy, sources, findings, collection and analysis errors |
+| GET | base path | Project policy, sources, findings, errors and pending analysis count. Active batches include their ID and elapsed time. |
 | GET | `/findings` | Cursor-paged findings; `q`, `status`, `before`, `limit` |
 | PATCH | base path | `{"auto_start":true}` |
 | POST | `/start`, `/stop` | Set the Project Radar's persistent `running` state. Repeating a command is safe. |
+| POST | `/restart` | Restart analysis for this project. Accepts an optional `analysis_id` query parameter. Returns `{"restarted":true}` when a restart or immediate retry was requested. |
 | POST | `/sources` | `{"kind":"github","target":"owner/repo"}` → source ID. CLI: `cala radar github add PROJECT OWNER/REPO`, `list PROJECT`, `remove PROJECT SOURCE_ID`. |
 | POST | `/sources` | `{"kind":"reddit","target":"subreddit_name"}` → source ID. Adding an existing source enables it again. |
 | GET | `/channels/{kind}` | List configured sources of this kind. |
@@ -599,9 +678,15 @@ For browsing, use `GET /radar?include_findings=false` for policy/sources without
 
 Use `cala radar stop PROJECT` and `cala radar start PROJECT` to pause and resume monitoring. Radar starts enabled by default. Stopping pauses polling, classification and automatic dispatch. Running Tasks continue. Pending items, source settings and cursors survive restart. Push senders receive HTTP 409 while stopped and can retry after resume.
 
+The Radar snapshot includes `analysis_pending`, the number of unclassified reports across all sources, including the active batch and scheduled retries. This is separate from the board's review count. During analysis, `analysis_id` identifies the current attempt and `analysis_elapsed_ms` measures its duration on the Core. Clients can advance the displayed timer locally.
+
+Use `cala radar restart PROJECT` to cancel just the active analysis. The scheduler reads the unfinished reports again. While waiting for a retry, this command makes delayed reports eligible immediately without resetting split sizes or attempt counts. Collection, source cursors, committed findings and existing Topics are unaffected. A paused Radar returns HTTP 409. An idle queue returns `{"restarted":false}`.
+
+To scope a restart to the batch on screen, send `POST /restart?analysis_id=<id>`. For a delayed retry, send `?analysis_id=` to require that no batch is running. A mismatch returns `{"restarted":false}` and leaves the current batch alone. Omitting the parameter targets the current state at request time.
+
 ### Feishu group setup
 
-Use `cala radar feishu add PROJECT` to monitor the Project's bound Feishu group using the account that owns the binding. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
+Use `cala radar feishu add PROJECT` to monitor all bound Feishu groups using each binding’s account. With no target, the API adds all matching groups in one transaction and returns `ids` plus the first `id` for older clients. Set `account` to limit the selection to that account. For paired projects the executor asks reachable account hosts for bound groups. The owner reads history only while the binding remains active and keeps credentials on its device. Use `cala radar feishu add PROJECT oc_CHAT_ID` to add another group, `cala radar feishu list PROJECT` to list groups, and `cala radar feishu remove PROJECT oc_CHAT_ID` to stop monitoring one. The API equivalent is `POST /v1/projects/{project}/radar/sources` with `{"kind":"feishu"}` or explicit `target` and optional `account`. Repeating the call reuses the same source.
 
 Feishu and Slack are optional extensions on the Core hosting the accounts. Setup targets the directly connected Core. Desktop Settings and the CLI can also target a paired Core using the host proxy or `cala --host ID …`. The host owns the installation, Node runtime, processes, credentials and account catalog.
 
@@ -624,6 +709,29 @@ Feishu and Lark share the `feishu` extension, bindings and API routes. Each acco
 `cala connector list`, `cala connector status SERVICE ID` and `cala connector connect SERVICE ID` operate on accounts on the selected Core. Use `feishu`, `lark` or `slack` for SERVICE. Omitting ID uses that service’s default account. Cala Bot uses `client_connect` to install and authorize inline in the requesting window. Only the native connection controls receive the QR matrix or Slack credentials. Core verifies Feishu or Lark `phase=connected` or Slack `ready=true` before acknowledging success. Settings also supports direct authorization. Core supervises enabled workers and retries failed processes with exponential backoff from one to sixty seconds. Manual disconnect persists until explicitly re-enabled.
 
 For managed Feishu or Lark apps, request group history via `POST /v1/connectors/feishu/setup?account=ACCOUNT&radar=true` on the connector host. Use the existing setup status endpoint for QR authorization. This upgrades the same app and requests tenant scopes `im:message:readonly` and `im:message.group_msg`. Tenant approval and membership in the target group are required. The ordinary chat setup still requests mention-only access. External workers manage their own permissions. The Project Radar and Feishu account must both be enabled for polling.
+
+#### Feishu message routing
+
+Each Feishu or Lark row in `GET /v1/connection-catalog` and `GET /v1/workspace/connections` includes a `route` summary with `role`, `project_ids`, `visibility` and nullable `grant`. A grant adds `authorization` with `phase`, `canSend` and `message`. Only `GET /v1/connectors/feishu/route?account=ID` includes `qr`, `size` and `expires` during scanning. This detail endpoint also returns eligible `projects`, each with `id`, `name`, nullable `icon`, `space` and the account’s bound chat IDs in `groups`.
+
+`GET /v1/connectors/feishu/groups?account=ID` lists the selected bot’s active joined groups in recent activity order. Each page returns `groups` with `target`, `name` and nullable `avatar`. Pass the returned `cursor` to load more until null. Radar snapshots include local `project_groups` (account and target) allowed in the Space and optional source names and group avatars. The existing source and binding APIs still accept chat IDs.
+
+Chat bindings in `GET /v1/connectors/feishu/bindings`, `GET /v1/connector-channels` and `GET /v1/external-channels` include optional `name` and `avatar` fields. Route details keep `projects[].groups` as chat IDs and include known names in `group_names` keyed by bound chat ID. The worker refreshes names and avatar URLs in the background every ten minutes with the bot’s chat read permission. Failed lookups retain the previous name. Clients can display the ID until a name is available.
+
+POST to the detail endpoint to save a role, project membership or both. Omit `role` to preserve personal settings and authorization. Omit `project_ids` to preserve projects and group bindings. Both roles accept `visibility` of `private` (default) or `original`. Direct messages from the paired owner to a personal Bot always receive a private Bot reply, regardless of visibility. They use the app scope `im:message.p2p_msg:readonly` and require no user grant. Project Bots ignore direct messages.
+
+- `{"role":"personal","authorize":true,"replace_personal":true}` assigns the owner’s Cala Bot. Only one account per Core can hold this role. Replacing it atomically clears the old grant and returns the previous account to project-only mode with its bindings intact. Without replacement a conflicting assignment returns 400. Set `authorize` to true for a new grant, false to disable it, or null/omit to keep it. Poll GET for status. Sending as the user requires a write grant and owner confirmation.
+- `{"role":"project","project_ids":[]}` explicitly clears the projects and sets the default role. Both roles accept eligible project IDs. Legacy channels and single-project routes retain their projects. Removing a project unbinds its groups for that account.
+
+`GET /v1/connectors/feishu/bindings` returns project chat bindings, optionally filtered by `account`. POST accepts `kind: "chat"`, `project_id`, `target` and optional `account`. Each chat row identifies a unique `(project_id, kind, account, target)`. POST `/v1/connector-channels` with `{"host":"","space":"personal","project":"inspiration","platform":"feishu","account":"default","target":"oc_CHAT","action":"add"}` to enable a project Bot and append a group. Adding is the default with a target. This also works for the personal Bot. Use `remove` with the same fields to remove only that group and retain project membership. For paired devices the account host owns membership and the executor reconciles external bindings when read.
+
+When the owner mentions the personal Bot in a group, the worker uses the same candidate scope as a project Bot. Even with one candidate it requests intent classification via `POST /v1/connectors/feishu/match` with `owner_intent: true`. A matching ID starts a project task. Clear project work with several plausible projects returns `{"pick":true}`. Other requests, empty scopes and classification failures go to the personal conversation. Owner DMs and explicit `/ai` stay personal. Other members can only invoke project work.
+
+When a tenant member mentions a project Bot, only projects bound to that group on that Bot are candidates. An unbound group uses all available projects on the Bot. A single candidate starts immediately. With several candidates the worker asks the selected Agent to match the request and quoted context. On uncertainty only the sender may pick from the card (up to four buttons, otherwise a dropdown). Selection updates that card in place and never changes bindings. Replies to a task card continue its task in the original group.
+
+Workers include a stable `feishu.conversation` for each app, chat and thread. This scopes both the Bot thread and the recent messages supplied to the Agent. Desktop and iOS keep their own shared home.
+
+Workers read `GET /v1/connectors/feishu/requests/{id}` with the user message UUID returned by Bot send. A pending result may include `context` with a read ID and cursor. The worker resolves the chat from its original command and posts the page to `/v1/connectors/feishu/context/{read}`. DELETE on the request stops only work belonging to that request.
 
 ### Email channel
 
@@ -685,9 +793,23 @@ The Core polls enabled sources from binding time, approximately once a minute. I
 | `feishu` | Group chat ID (`oc_…`) | Select a Space connection with optional source field `account`; it defaults to the Space's preferred available Feishu account. Its bot must belong to the group and be granted access to group message history, including messages without a mention. Collects user text messages. |
 | `push` | Adapter or feed name | Submit messages to the authenticated messages endpoint. |
 
-Each classification uses the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task. A failed turn or invalid decision leaves the report queued for retry.
+Radar collects reports across sources within one Project for about two seconds from the oldest arrival. Due retries can run immediately. Each Project runs one analysis at a time so the next batch sees committed findings. Up to four Projects run in parallel. Reports are ordered by their arrival or scheduled retry time, whichever is later.
 
-The model classifies each report as unrelated, an issue, a request, or evidence for an existing finding. Matching is scoped to the Project and includes archived and started findings. Each classification attempt sends one Agent prompt with at most 32 candidates. Core keeps the eight newest findings and ranks all other Project titles locally using word and CJK character overlap, with recency breaking ties. Older paraphrases without shared terms can be missed. Evidence remains associated with its original source. Input to classification is capped at 12,000 characters per report. The Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback`. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
+Core uses the selected model's reported context window and any smaller input limit. Native clients reuse cached discovery. If no limit is available, Core budgets 16,384 tokens. It estimates the size of the instructions, project data, candidate findings and serialized reports, allowing space for framing and a reply. A report that would exceed the remaining budget waits for the next batch. Core sends at most 12,000 characters per report and shortens an oversized first report to fit. Original evidence stays intact.
+
+Each batch uses one prompt in a temporary Session with the current Project default Agent and model through its CLI adapter. An unset model uses the provider default. Codex uses the selected Project account. Analysis runs separately from the worktree and does not create a board Task.
+
+The model groups reports by issue or request, matches groups to existing findings, and marks unrelated reports for dismissal. Each report retains its original source and external ID. Core saves each group together. If any report in a new group came from linked X notification mail, the whole finding awaits manual review regardless of arrival order. Matching an existing finding leaves its review policy unchanged.
+
+Once an Agent turn starts, Radar waits for completion, a reported failure or a disconnect. It sends no probes and imposes no time limit on the turn or on gaps in output. A connected Agent that never finishes holds the Project's analysis queue. Collection continues.
+
+Core commits valid groups immediately. Missing, duplicate or invalid decisions retry only the affected reports. An unreadable response retries the submitted batch. Each failed subset is split into batches at most half its size (rounded up), down to one report. Retries run separately from new feedback. Failed launches, connection failures and failed Agent turns also pause new analysis requests for that Project until the next attempt.
+
+The first retry runs two minutes after a failure. The delay doubles on each successive failure up to one hour. Pending evidence, errors, retry sizes, attempt counts and the next retry time survive a Core restart. A successful decision clears the retry state for that report. Retries continue automatically while Radar is enabled. An explicit stop cancels active work and invalidates late results.
+
+Each prompt includes up to 32 findings from the same Project, including archived and started findings. For GitHub comments, Core prioritizes findings from the same issue or PR. Recent findings fill the rest of the first eight slots. Reports take turns selecting the remaining candidates by word and CJK character overlap with the title, with recency breaking ties. Older paraphrases without shared terms can be missed.
+
+Core owns transitions and starts a normal Topic with the Project's execution defaults. Later matches appear in the evidence list and emit a Task event `radar.feedback` even in manual mode. A Radar finding marked `working` has been handed off to its Topic. Read the Task for current execution progress.
 
 ### Topic and Task cards in snapshots
 
@@ -719,8 +841,8 @@ Project pickers and `cala project list` use `GET /v1/snapshot?projects_only=true
 - **Device.** Every Topic belongs to one execution host. Local names come from the machine. For paired hosts the workspace view uses the local pairing name and connection state (`online`, `connecting`, `offline`, `unauthorized`). Device type is the OS reported by the execution host. If the workspace entry has `stale:true`, show the cached values as of its `snapshot_at` and freeze counters. Refreshing connectivity never changes Task status.
 - **Agent.** Use `session.effective_config.agent/model` for the current or last opened native session. Core records the model reported by the CLI, or the explicitly configured model when the CLI omits it. A null effective config means no confirmed configuration is available. The Session agent/model can label the selection in that case. `next_config` describes the next turn.
 - **Reasoning effort.** Read `task.session.effective_config.reasoning_effort` (optional string or null); the same field appears in `GET /v1/tasks/{id}/session/config` under `effective`. Example: `{"agent":"codex","model":"example-model","reasoning_effort":"xhigh"}` (other configuration fields omitted). Show a dash for null or absent. The `effective` value is a runtime report; choose a level with the writable `selected.reasoning_effort` field. Preserve the provider’s own level ID; levels have no common numeric unit. Codex supplies `reasoningEffort` on thread open/resume and `threadSettings.effort` on updates. A reported model reroute clears the previous level. Claude supplies `effort` when present in the main session’s `system/init`; CLI versions that omit it yield null. On ACP, the first select option in the `thought_level` category supplies its current value, including on a full config update. Numeric thinking budgets and model defaults never supply a label.
-- **Timing.** Instant fields and `snapshot_at` are Unix epoch milliseconds. Durations are milliseconds. Before first start, timing fields are null. Task elapsed runs from first start to latest terminal transition (completed, failed, interrupted) or snapshot time. On resume it includes the intervening gap. Running and waiting measure wall time in the persisted execution state, including downtime until the next transition. Only outstanding blocking requests count as human wait. Topic elapsed spans first start to the last terminal transition when all tasks are terminal. Across overlapping intervals, any running Task makes that interval running; otherwise any blocked Task makes it waiting. Idle gaps contribute only to elapsed. `waiting_since` is the start of the current uninterrupted wait.
-- **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. Claude uses the main-loop result per turn, including cache reads and writes in input. ACP uses explicit usage in the prompt result when available. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
+- **Timing.** Instant fields and `snapshot_at` are Unix epoch milliseconds. Durations are milliseconds. Before first start, timing fields are null. Task elapsed runs from first start to latest terminal transition (completed, failed, interrupted) or snapshot time. On resume it includes the intervening gap. While a follow-up runs, task timing retains the previous terminal transition as `last_response_at` and leaves `finished_at` null. Running and waiting measure wall time in the persisted execution state, including downtime until the next transition. Only outstanding blocking requests count as human wait. Topic elapsed spans first start to the last terminal transition when all tasks are terminal. Across overlapping intervals, any running Task makes that interval running; otherwise any blocked Task makes it waiting. Idle gaps contribute only to elapsed. `waiting_since` is the start of the current uninterrupted wait.
+- **Usage.** Null means unreported, zero means reported zero. Each field sums known values only. Codex uses the cumulative watermark per native thread, so replayed events and resumed turns do not add the same tokens twice. Claude counts each reported message ID once, including subagents, and includes cache reads and writes in input. Antigravity reports cumulative turn usage. The final Claude or ACP usage replaces live counts. An interruption without a final reading preserves the last known counts. Context-window occupancy, costs and unreported subagent usage are excluded. Topic usage adds its Tasks' known totals. Model/account changes retain earlier reports.
 - **Attention.** The earliest outstanding blocking request supplies its ID, normalized interaction kind, first question or approval summary, and creation time. The same request can appear on both the Task and Topic. Resolving it clears or advances the summary. With no such request the value is null, including failed Tasks. For remote Tasks check the host state independently.
 
 ### Model providers
@@ -756,6 +878,7 @@ Create a named Codex profile with `POST /v1/providers {"kind":"subscription","ag
 | Operation | Request |
 | --- | --- |
 | Save a custom API | `POST /v1/providers` with `{"kind":"api","source":"custom","protocol":"openai-responses","base_url":"https://gateway.example/v1","api_key":"<key>"}`. Omit `name` to use the hostname. |
+| Reuse a custom gateway | `POST /v1/providers` with `{"kind":"api","source":"custom","protocol":"messages","reuse_key_from":"ID","name":"Gateway Claude"}`. Core copies the saved key locally and derives the URL from the original gateway. Independent rotations. Omit both `reuse_key_from` and `api_key` for private user input (include `base_url` for custom APIs). Sessions wait for the response. Local Bot gets HTTP 428, then resumes with `provider_id` without repeating the write. Sessions and Bot cannot set `project_id`. |
 | Save OpenRouter | `POST /v1/providers` with `{"kind":"api","source":"openrouter","api_key":"<key>"}`. Optional `name` defaults to OpenRouter. |
 | List providers | `GET /v1/providers` returns `{"providers":[{"id":"…","name":"Work OpenRouter","kind":"api","source":"openrouter","base_url":"https://openrouter.ai/api/v1","agents":["codex","claude","pi","dsh"],"actions":["rename","rotate_key","delete"]}]}` |
 | List models | `GET /v1/agents/codex/models?provider_id=ID` or substitute `claude`, `pi` or `dsh`. Returns selectable models with `id`, `name`, `reasoning_efforts` and optional `verified`. Upstream API failures return 502 when no usable catalog is cached. |
@@ -853,7 +976,9 @@ Send `POST /v1/tasks/{id}/session/compact` with an empty body and a UUID in the 
 {"id":"be0c95ff-f094-4ac8-9774-b735a4548922","status":"running","error":null}
 ```
 
-Reuse the key on transport retries. The mutation receipt replays the accepted result. A simultaneous retry can receive HTTP 202 with the receipt still pending. Read the GET endpoint for the current result (`running`, `succeeded`, or `failed` with an error string). A distinct request while unavailable returns HTTP 409 with the reason; a full control queue returns `session_busy`. A client disconnect leaves compaction running. If Core restarts before native completion is confirmed, the operation becomes failed. After success, the old context sample is cleared until the Agent reports a fresh measurement.
+Reuse the key on transport retries. The mutation receipt replays the accepted result. A simultaneous retry can receive HTTP 202 with the receipt still pending. Read the GET endpoint for the current result (`running`, `succeeded`, `cancelled`, or `failed` with an error string). A distinct request while unavailable returns HTTP 409 with the reason; a full control queue returns `session_busy`. A client disconnect leaves compaction running. If Core restarts before native completion is confirmed, the operation becomes failed. After success, the old context sample is cleared until the Agent reports a fresh measurement.
+
+Use `POST /v1/tasks/{id}/interrupt?compact_id={operation_id}` to stop a specific manual compaction. A stale ID returns 409 and cannot interrupt a later turn. The `stopping` acknowledgement is provisional. Read the operation for its final result. An interrupted compaction leaves the task status unchanged.
 
 Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/session/compact`. CLI equivalents are `cala task compact <id>` and `cala task compact-status <id>`.
 
@@ -868,7 +993,7 @@ Paired devices use the same GET/POST under `/v1/hosts/{host_id}/tasks/{id}/sessi
 ```
 
 - **Dates** use the execution host’s IANA time zone at first initialization or upgrade. That zone stays fixed in `pairing_host.usage_zone`. The client sends local midnight boundaries and `calendar_zone` so each host can match its stored civil dates. Core echoes the client’s boundaries. Without a zone, the half-open interval selects stored day starts. Intraday filtering and retroactive time-zone changes are unavailable at daily granularity.
-- **Total tokens** sums reported usage for settled turns in the selected Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native totals. A day without turns returns zero. A day with turns but no usable counts returns null. Live usage remains visible on the session card until settlement.
+- **Total tokens** sums settled usage and reported usage from active turns in the selected Space and optional Project. Codex cumulative thread counters contribute differences. Claude and ACP contribute distinct native totals. A day without turns returns zero. A day with turns but no usable counts returns null. Active turns with readings count once in the report.
 - **Output rate**: `session.output_rate` on Task detail and `output_rate` on Monitor contain `{basis,output_tokens,duration_ms}`. The scalar `output_tokens_per_second` is their quotient in seconds. Null means the counters or matching interval are unavailable. Zero output over a measured interval is zero. Successful Task turns only, never a manual compact, failed/interrupted turn or context-size delta.
 - **Timing bases.** Claude uses native `model_api` (SDK API time). Codex and agy use `observed_active_turn`: Core measures prompt dispatch through completion, including first-token latency, subtracting the union of observed tool execution and blocking user-request intervals. Codex differences the turn's thread output watermark against its initial pre-call baseline; agy uses the ACP prompt result's reported output. OpenCode reads the current session's final tool-free assistant step in its local database: `native_response` uses first-token to stream-end when both stamps exist, otherwise `native_model_step` uses step creation to completion. Native OpenCode step counts include output and reasoning. If native history is unavailable, OpenCode uses ACP final-message output. A tool-free turn uses the observed turn interval; after tools it uses only the interval following the last observed tool batch (`observed_final_step`).
 - **Scope and aggregation.** Session resets on next turn. New adapter samples persist with the completion event; older Claude results remain readable. Monitor returns `output_rate_groups` keyed by basis, each containing summed tokens, duration and measured turn count. Its headline selects the group with the most measured turns and shows that group's weighted rate. Combine hosts only within each basis before selecting a headline. `rate_measured_turns` counts turns across groups; `turns` includes unmeasured turns. `model_api_usage` contains only native API-time samples.
@@ -887,11 +1012,11 @@ Send 2–367 strictly increasing Unix-millisecond boundaries (inclusive start, e
 
 For each day, `cache_input_tokens` includes only input with a corresponding cache-read count. Divide the sum of `cached_input_tokens` by the sum of `cache_input_tokens` across devices and days. A zero denominator has no hit rate. `cost_usd` follows [provider usage](#provider-usage), including receipt deduplication and cumulative Claude estimates. Empty days cost zero. Active days with no priced turns return null.
 
-SQLite schema v15 backfills `token_usage_history` once. A turn’s terminal event, session checkpoint and daily increment commit in the same transaction. The day is determined by the turn’s start even if it finishes after midnight. Rows group by project, day, agent, model, account and rate basis. A checkpoint per session prevents replay from adding the same totals twice. Monitor, activity and provider reports read these aggregates. Archiving a Topic keeps its historical usage.
+SQLite schema v15 backfills `token_usage_history` once. A turn’s terminal event, session checkpoint and daily increment commit in the same transaction. The day is determined by the turn’s start even if it finishes after midnight. Rows group by project, day, agent, model, account and rate basis. A checkpoint per session prevents replay from adding the same totals twice. Monitor, activity and provider reports combine these aggregates with active turns in one read transaction. Archiving a Topic keeps its historical usage.
 
 Core owns executor selection, deduplication by `host_id`, parallel native reads, and domain aggregation through `api/federation.rs`. The desktop and mobile bridges each make one workspace request. Failed or unsupported hosts are listed with an error and excluded from the sums. The daily detail shows each executor's contribution. Projects retain their host-qualified identity: selecting one Project queries its owner; same-name Projects on separate hosts are not implicitly merged. Removing a paired host removes it from future aggregate reads; this page is not a cross-host archival ledger. Paired mobile clients read the same multi-device aggregate through their connected Core; the client does not enumerate peers itself.
 
-The dashboard shows total tokens, settled turns, cache hit rate and estimated USD cost. The calendar and trend share daily token counts. Selecting a day uses the current report. The dashboard requests `group_by=none` and derives Agent and model distributions from `devices[].report.days[].breakdown`. Switching distributions requires no network request.
+The dashboard shows total tokens, turns, cache hit rate and estimated USD cost. The calendar and trend share daily token counts. Selecting a day uses the current report. The dashboard requests `group_by=none` and derives Agent and model distributions from `devices[].report.days[].breakdown`. Switching distributions requires no network request.
 
 ### Unified workspace reads
 
@@ -905,6 +1030,7 @@ A workspace client can use `?cards=true` to fetch compact headings. A task on an
 For polling, keep the last full snapshot and pass its optional opaque cursor back to the same host, space and projection. Discard the cursor after a local mutation or if the client no longer has the matching base. A full response replaces the previous snapshot and both cursors.
 
 - An idle board can supply `revision`. Pass `?revision=...` to accept `{"unchanged":true}`. Direct owner reads support multiple idle hosts when all are available. Scoped and relayed reads must recheck permissions.
+- Only complete card snapshots with `cards=true` negotiate gzip from 16 KiB. Other compressed routes retain the 128 KiB threshold.
 - A local board with up to 128 running or waiting topics can supply `progress_key`. Pass `?progress_key=...` to accept `{"progress":{"snapshot_at":...,"tasks":{...},"topics":{...}}}`. Both maps use IDs as keys. Replace only the specified timing, usage and task `preview` fields (`{kind, action?, text, at?, event_id?}`). Within a race, compare `preview.event_id` to find the latest visible activity. Usage updates do not advance it. A change beyond agent frames, a different active set, or an invalid cursor triggers a full response.
 - Cursors are optional. A host with externally updated card data may need a fresh projection. Clients must also accept a normal snapshot on every poll.
 - Clients advertising gzip can receive compressed responses on local and workspace snapshot, event and token calendar reads at or above 128 KiB. The decompressed JSON has the same schema.

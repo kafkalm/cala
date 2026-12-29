@@ -59,7 +59,7 @@ Cala is open source and works with [21 built-in coding agents](docs/agents.md), 
   <td width="50%" valign="middle">
     <h3>Radar turns feedback into tasks</h3>
     <p><a href="docs/api.md#project-radar">Radar</a> groups related reports from GitHub, email, Feishu, and Reddit, preserving each message and its source.</p>
-    <p>Review the reports and select <strong>Start Topic</strong> to have an agent investigate, or let agents pick up new issues automatically.</p>
+    <p>Select <strong>Start Topic</strong> to have an agent investigate. Enable <strong>Auto Mode</strong> to start Topics for new issues and send later reports back to the original session.</p>
   </td>
   <td width="50%" align="center" valign="middle">
     <picture>
@@ -114,6 +114,8 @@ Cala Desktop runs on [GPUI](crates/cala-desktop/README.md). On macOS or Linux, i
 npm ci --ignore-scripts --prefix desktop
 npm --prefix desktop start
 ```
+
+On macOS, use [the development launcher](desktop/README.md#macos-开发启动) after installing dependencies. Run `./scripts/cala-dev start` to start Cala or `./scripts/cala-dev restart` to rebuild and restart both Electron and Core.
 
 On first launch, [set up an agent](docs/agents.md). Press <kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> and type what you want to do. If you don’t have a project yet, start in **Inspiration**.
 

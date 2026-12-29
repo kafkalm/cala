@@ -13,6 +13,7 @@ pub(crate) struct Context {
     thread: String,
     cursor: i64,
     model: Option<String>,
+    window: Option<u64>,
     task_turn: bool,
     rate_sample: Option<crate::agents::output_rate::Sample>,
     turn: Option<String>,
@@ -92,6 +93,11 @@ impl Context {
         if kind == "session.ready" {
             if data["thread_id"] == self.thread {
                 self.observe_model(data["configuration"]["model"].as_str());
+                let window = data["configuration"]["context_window"].as_u64();
+                if self.window != window {
+                    self.sample = None;
+                    self.window = window;
+                }
             }
             return;
         }
@@ -285,6 +291,11 @@ fn add_metrics(
     } else {
         (None, None)
     };
+    if session["active_turn_id"].is_string() {
+        if let Some(id) = crate::api::bot::schedules::turn_schedule(c, id)? {
+            session["active_schedule"] = id.into();
+        }
+    }
     session["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
     session["output_rate"] = json!(sample);
     session["model_api_usage"] = json!(sample

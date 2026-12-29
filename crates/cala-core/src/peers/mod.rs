@@ -23,7 +23,8 @@ use std::{
 use tokio::sync::watch;
 use url::Url;
 
-pub(crate) const PROTOCOL_VERSION: &str = "2";
+pub(crate) use cala_mesh::pairing::{origin, PROTOCOL_VERSION};
+pub(crate) type Invitation = cala_mesh::pairing::Invitation<crate::relay::Offer>;
 
 #[derive(Deserialize, Serialize)]
 struct Profile {
@@ -94,6 +95,13 @@ impl Profile {
         }
         self.client(fallback)
     }
+    fn paths(&self, lan: bool) -> cala_mesh::routing::Paths {
+        cala_mesh::routing::Paths {
+            lan: lan && self.local_url.is_some(),
+            tunnel: self.remote_url.is_some(),
+            relay: self.relay.is_some(),
+        }
+    }
     fn trusts(&self, network: &Network) -> bool {
         self.local_url.as_ref().is_some_and(network::loopback)
             || self.trusted_network.is_some() && self.trusted_network == network.fingerprint
@@ -123,7 +131,7 @@ pub(crate) struct Peers {
     db: Arc<Mutex<Connection>>,
     entries: Mutex<HashMap<String, Arc<Peer>>>,
     // Volatile next hops, never credentials or proof of access.
-    pub(crate) via: Mutex<HashMap<String, Value>>,
+    pub(crate) mesh: Mutex<cala_mesh::directory::Directory>,
     network: watch::Receiver<Network>,
     pairing: tokio::sync::Mutex<()>,
 }
@@ -136,31 +144,6 @@ pub(crate) struct Peer {
     refresh: Arc<tokio::sync::Mutex<Option<String>>>,
     failures: watch::Sender<u64>,
     network: watch::Receiver<Network>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Invitation {
-    version: u32,
-    pub host_id: String,
-    local_url: String,
-    remote_url: Option<String>,
-    code: String,
-    relay: Option<crate::relay::Offer>,
-}
-
-pub(crate) fn origin(text: &str, remote: bool) -> Result<Url> {
-    let url = Url::parse(text)?;
-    ensure!(
-        url.has_host()
-            && (url.scheme() == "https" || !remote && url.scheme() == "http")
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none(),
-        "Invalid host origin"
-    );
-    Ok(url)
 }
 
 impl Peers {
@@ -186,7 +169,7 @@ impl Peers {
             db: Arc::new(Mutex::new(db)),
             network: network::monitor(),
             entries: Mutex::default(),
-            via: Mutex::default(),
+            mesh: Mutex::default(),
             pairing: Default::default(),
         });
         for profile in profiles {
@@ -246,12 +229,7 @@ impl Peers {
         reverse: Option<&Value>,
         own: &str,
     ) -> Result<Value> {
-        ensure!(
-            ((qr.version == 1 && qr.relay.is_none()) || (qr.version == 2 && qr.relay.is_some()))
-                && !qr.host_id.is_empty()
-                && !qr.code.is_empty(),
-            "Invalid pairing invite"
-        );
+        let (local, remote) = qr.endpoints()?;
         ensure!(
             !name.trim().is_empty()
                 && name.len() <= 128
@@ -263,12 +241,6 @@ impl Peers {
             .pairing
             .try_lock()
             .context("Another pairing is in progress")?;
-        let local = origin(&qr.local_url, false)?;
-        let remote = qr
-            .remote_url
-            .as_deref()
-            .map(|v| origin(v, true))
-            .transpose()?;
         let ssh_target = self
             .get(&qr.host_id)
             .and_then(|p| p.profile.ssh_target.clone());
@@ -289,14 +261,10 @@ impl Peers {
         let client = profile.client(&self.client);
         let network = self.network.borrow().clone();
         let mut selected = None;
-        for path in [Path::Lan, Path::Relay, Path::Tunnel] {
-            if path == Path::Lan
-                && profile.protected.is_none()
-                && network.fingerprint.is_none()
-                && !profile.local_url.as_ref().is_some_and(network::loopback)
-            {
-                continue;
-            }
+        let lan = profile.protected.is_some()
+            || network.fingerprint.is_some()
+            || profile.local_url.as_ref().is_some_and(network::loopback);
+        for path in profile.paths(lan).ordered(false, None, None) {
             if let Some(base) = profile.url(path) {
                 if route::identity(client, base, &profile.host_id, path).await {
                     selected = Some((path, base));
@@ -556,7 +524,7 @@ impl Peers {
                 }
                 _ => {
                     peer.invalidate(lease);
-                    if method != Method::GET {
+                    if !cala_mesh::routing::can_retry(method.as_str()) {
                         return Err(Failure::Unknown);
                     }
                     if previous.is_some() {
@@ -567,13 +535,22 @@ impl Peers {
             }
         }
     }
-    pub async fn snapshot(self: &Arc<Self>, peer: &Arc<Peer>, defer: bool) -> Option<Value> {
+    pub async fn snapshot(
+        self: &Arc<Self>,
+        peer: &Arc<Peer>,
+        defer: bool,
+        path: String,
+    ) -> Option<Value> {
         // Waiting for another client is not a disconnect. Bound the queue
         // and network wait together. Only an already started refresh may
         // outlive that deadline and commit a new offline snapshot.
         let read = async {
             let revision = peer.refresh.clone().lock_owned().await;
-            tokio::spawn(self.clone().fetch_snapshot(peer.clone(), revision, defer)).await
+            tokio::spawn(
+                self.clone()
+                    .fetch_snapshot(peer.clone(), revision, defer, path),
+            )
+            .await
         };
         match tokio::time::timeout(Duration::from_millis(750), read).await {
             Ok(Ok(Ok(fresh))) => Some(fresh),
@@ -586,8 +563,8 @@ impl Peers {
         peer: Arc<Peer>,
         mut revision: tokio::sync::OwnedMutexGuard<Option<String>>,
         defer: bool,
+        mut path: String,
     ) -> Result<Value> {
-        let mut path = String::from("/v1/snapshot?active=true");
         if let Some(value) = revision.as_ref() {
             url::form_urlencoded::Serializer::new(&mut path)
                 .append_pair("revision", value)

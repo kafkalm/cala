@@ -86,9 +86,22 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
     db.import_usage(&a)?;
     db.import_usage(&b)?;
     drop(db);
-    let restored = Db::open(&path, dir.path())?.snapshot()?;
+    let db = Db::open(&path, dir.path())?;
+    let restored = db.snapshot()?;
     assert_eq!(restored["topics"], board["topics"]);
     assert_eq!(restored["tasks"], board["tasks"]);
+    db.0.lock()
+        .unwrap()
+        .execute("UPDATE tasks SET status='running' WHERE id=?", [&a])?;
+    db.0.lock().unwrap().execute(
+        "INSERT INTO events(task_id,kind,payload) VALUES(?,'started','{}')",
+        [&a],
+    )?;
+    let resumed = db.snapshot()?;
+    let timing = &resumed["tasks"][0]["timing"];
+    assert_eq!(timing["last_response_at"], 8000);
+    assert!(timing["finished_at"].is_null());
+    assert!(resumed["topics"][0]["timing"]["finished_at"].is_null());
     Ok(())
 }
 
@@ -576,7 +589,7 @@ fn daily_history_is_written_once_per_finish_and_survives_replays() -> Result<()>
         }
         assert_eq!(
             day(&db)?["total_tokens"],
-            if turn == "one" { 0 } else { 40000 }
+            if turn == "one" { 40000 } else { 340000 }
         );
         let frame = json!({"method":"turn/completed","params":{"threadId":"t","turn":{"id":turn,"status":"completed"}}});
         db.tasks()
@@ -798,5 +811,116 @@ fn reports_do_not_block_on_a_turn_in_flight_or_expose_uncommitted_totals() -> Re
         10
     );
     assert_eq!(db.provider_usage()?["a"]["total_tokens"], 10);
+    Ok(())
+}
+
+#[test]
+fn live_usage_is_replaced_by_the_result_or_retained_on_interrupt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Meter")?;
+    let tasks = db.tasks();
+    let id = tasks.task(&topic.id, "Live", "run", "ask_for_approval")?.id;
+    tasks.task(&topic.id, "Other", "run", "ask_for_approval")?;
+    let start = |turn: &str, agent: &str| -> Result<()> {
+        tasks.claim(&id, (turn != "first").then_some("again"), false)?;
+        tasks.bind_native_session(&id, agent)?;
+        tasks.start_turn(
+            &id,
+            agent,
+            &json!({"id":turn}),
+            &json!({"agent":agent,"provider_id":"api","model":"custom"}),
+        )?;
+        Ok(())
+    };
+    let check = |expected: u64, count: usize| -> Result<()> {
+        let day = &db.token_activity(
+            "personal",
+            Some("inspiration"),
+            &[0, 4_102_444_800_000],
+            None,
+        )?["days"][0];
+        assert_eq!(day["total_tokens"], expected);
+        assert_eq!(day["turns"], count);
+        assert_eq!(
+            db.monitor("personal", None, 0, 4_102_444_800_000, None)?["total_tokens"],
+            expected
+        );
+        assert_eq!(
+            db.snapshot()?["topics"][0]["usage"]["total_tokens"],
+            expected
+        );
+        assert_eq!(db.provider_usage()?["api"]["total_tokens"], expected);
+        Ok(())
+    };
+    start("first", "claude")?;
+    let claude = |turn: &str, event: Value| {
+        tasks.event(&id,"agent.frame",json!({"method":"claude/event","params":{"threadId":"claude","turnId":turn,"event":event}}))
+    };
+    let message = json!({"id":"m","usage":{"input_tokens":5,"cache_read_input_tokens":10,"cache_creation_input_tokens":3,"output_tokens":1}});
+    claude(
+        "first",
+        json!({"type":"stream_event","event":{"type":"message_start","message":message}}),
+    )?;
+    check(19, 1)?;
+    for _ in 0..2 {
+        claude("first", json!({"type":"assistant","message":message}))?;
+        claude(
+            "first",
+            json!({"type":"assistant","parent_tool_use_id":"tool","message":{"id":"child","usage":{"input_tokens":7,"output_tokens":2}}}),
+        )?;
+        claude(
+            "first",
+            json!({"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":6}}}),
+        )?;
+    }
+    check(33, 1)?;
+    assert_eq!(db.provider_usage()?["api"]["cached_input_tokens"], 10);
+    assert_eq!(
+        db.monitor("personal", Some("other"), 0, 4_102_444_800_000, None)?["total_tokens"],
+        0
+    );
+    assert_eq!(
+        db.monitor("personal", None, 0, 1000, None)?["total_tokens"],
+        0
+    );
+    assert_eq!(
+        db.0.lock()
+            .unwrap()
+            .query_row("SELECT count(*) FROM token_usage_history", [], |r| r
+                .get::<_, i64>(0))?,
+        0
+    );
+    let result = json!({"method":"turn/completed","params":{"threadId":"claude","turn":{"id":"first","status":"completed","error":{"type":"result","usage":{"input_tokens":10,"output_tokens":3}}}}});
+    tasks.finish_with_frame(&id, "completed", json!({}), Some(&result))?;
+    check(13, 1)?;
+    start("second", "claude")?;
+    claude("second", json!({"type":"assistant","message":message}))?;
+    check(32, 2)?;
+    tasks.finish(&id, "interrupted", json!({}))?;
+    check(32, 2)?;
+    tasks.clear_context(&id)?;
+    start("third", "agy")?;
+    let acp = |update: Value| {
+        tasks.event(&id,"agent.frame",json!({"method":"acp/event","params":{"threadId":"agy","turnId":"third","event":{"params":{"update":update}}}}))
+    };
+    acp(json!({"sessionUpdate":"usage_update","used":8192,"size":65536}))?;
+    check(32, 2)?;
+    for total in [20, 50, 50, 20] {
+        acp(
+            json!({"sessionUpdate":"usage_update","_meta":{"antigravity":{"turnUsage":{
+                "inputTokens":total-15,"cachedReadTokens":10,"outputTokens":5,"totalTokens":total
+            }}}}),
+        )?;
+    }
+    check(82, 3)?;
+    let failed = json!({"method":"turn/completed","params":{"threadId":"agy","turn":{"id":"third","status":"failed","error":{"stopReason":"cancelled","usage":{}}}}});
+    tasks.finish_with_frame(&id, "failed", json!({}), Some(&failed))?;
+    check(82, 3)?;
+    drop(db);
+    let db = Db::open(&path, dir.path())?;
+    assert_eq!(db.snapshot()?["topics"][0]["usage"]["total_tokens"], 82);
+    assert_eq!(db.provider_usage()?["api"]["total_tokens"], 82);
     Ok(())
 }

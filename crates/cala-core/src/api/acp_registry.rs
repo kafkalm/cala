@@ -1,5 +1,5 @@
 //! Resolve distributions on the selected executor.
-//! Clients select an id/version pair, never a download URL or install script.
+//! Clients select an ID and optional version, never a download URL or install script.
 use super::*;
 use crate::agents::{
     install,
@@ -93,9 +93,16 @@ pub(super) enum Registration {
     },
     Registry {
         id: String,
-        version: String,
+        version: Option<String>,
     },
 }
+// The latest registry publishes the current release for each ID.
+fn package(rows: Vec<Value>, id: &str, version: Option<&str>) -> Result<Value> {
+    rows.into_iter()
+        .find(|row| row["id"] == id && version.is_none_or(|v| row["version"] == v))
+        .context("Package or version unavailable. Check cala agent registry")
+}
+
 fn local_id(name: &str) -> String {
     let slug = name
         .split(|c: char| !c.is_ascii_alphanumeric())
@@ -152,11 +159,11 @@ async fn register_on_host(app: &App, input: Registration) -> Result<String> {
         Registration::Registry { id, version } => {
             let key = format!("acp-{id}");
             ensure!(registry::lookup(&key).is_none(), "Agent already registered");
-            let row = fetch()
-                .await?
-                .into_iter()
-                .find(|r| r["id"] == id && r["version"] == version)
-                .context("Registry changed. Refresh and choose the agent again")?;
+            let row = package(fetch().await?, &id, version.as_deref())?;
+            let version = row["version"]
+                .as_str()
+                .context("Registry entry has no version")?
+                .to_owned();
             let (kind, dist) =
                 distribution(&row, &platform()).context("No compatible package for this host")?;
             let root = app.data.join("agents/acp-packages");
@@ -335,6 +342,18 @@ pub(super) async fn remove(State(app): State<Arc<App>>, Path(id): Path<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latest_uses_the_registry_release_and_pins_never_fall_back() {
+        let rows = vec![
+            json!({"id":"other","version":"3"}),
+            json!({"id":"demo","version":"2"}),
+        ];
+        assert_eq!(package(rows.clone(), "demo", None).unwrap()["version"], "2");
+        assert!(package(rows.clone(), "demo", Some("2")).is_ok());
+        assert!(package(rows.clone(), "demo", Some("1")).is_err());
+        assert!(package(rows, "missing", None).is_err());
+    }
 
     #[test]
     fn registry_matches_the_executor_and_excludes_presets() {

@@ -45,7 +45,7 @@ export function FileAnnotations({active,path,address,onAddToMessage,toolbar,mode
   const [feedback,setFeedback]=useState('');
   const [menu,setMenu]=useState<FileMenuTarget&{passage?:Passage}>();
   const [error,setError]=useState('');
-  const source=mode==='source'||mode==='edit';
+  const source=mode==='source';
 
   useEffect(()=>{
     setSelection(undefined);
@@ -148,7 +148,7 @@ export function FileAnnotations({active,path,address,onAddToMessage,toolbar,mode
         openMenu(rect?.left||box.left,rect?.bottom||box.top,true);
       }}
       onClick={event=>{
-        if(!canAnnotate||!notes.length||mode==='edit'||textSelection.didSelectText(event)||
+        if(!canAnnotate||!notes.length||(source&&!view.current?.state.readOnly)||textSelection.didSelectText(event)||
           (event.target as Element).closest('a,button'))return;
         const id=(event.target as Element).closest<HTMLElement>('[data-file-note]')?.dataset.fileNote;
         const note=notes.find(({passage,id:noteId})=>'range' in passage?

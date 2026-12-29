@@ -23,6 +23,26 @@ fn input(raw: &str) -> Result<String> {
     Ok(text)
 }
 
+fn weekdays(raw: &str) -> Result<Vec<u8>> {
+    match raw {
+        "daily" => Ok((1..=7).collect()),
+        "weekdays" => Ok((1..=5).collect()),
+        "weekends" => Ok(vec![6, 7]),
+        _ => raw
+            .split(',')
+            .map(|part| {
+                part.trim()
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|day| (1..=7).contains(day))
+                    .context(
+                        "Use daily, weekdays, weekends or weekday numbers 1–7 separated by commas",
+                    )
+            })
+            .collect(),
+    }
+}
+
 fn data(raw: &str) -> Result<Value> {
     serde_json::from_str(&input(raw)?).context("Expected JSON or - for stdin")
 }
@@ -39,10 +59,35 @@ pub fn secret(prompt: &str) -> Result<String> {
     Ok(key.trim().to_owned())
 }
 
-fn provider(args: &ArgMatches) -> Result<Value> {
+fn provider(args: &ArgMatches, role: &str) -> Result<Value> {
     let source = args.get_one::<String>("SOURCE").unwrap().as_str();
     let name = args.get_one::<String>("NAME");
     let project = args.get_one::<String>("project");
+    ensure!(
+        project.is_none() || !matches!(role, "bot" | "task" | "worker" | "commander"),
+        "Create a separate provider without --project"
+    );
+    let interactive = matches!(role, "bot" | "task" | "worker" | "commander");
+    if let Some(protocol) = args.get_one::<String>("protocol") {
+        ensure!(
+            source == "custom",
+            "Use provider add custom with --protocol"
+        );
+        let reuse = args.get_one::<String>("reuse-key-from");
+        let base = args.get_one::<String>("base-url");
+        ensure!(
+            base.is_some() || reuse.is_some(),
+            "Specify --base-url or --reuse-key-from"
+        );
+        let mut input = json!({"kind":"api","source":source,"name":name,"protocol":protocol,"base_url":base,"project_id":project});
+        if let Some(id) = reuse {
+            input["reuse_key_from"] = json!(id);
+        } else if !interactive {
+            input["api_key"] = json!(secret("API key: ")?);
+        }
+        return Ok(input);
+    }
+    ensure!(source != "custom", "Specify --protocol for custom APIs");
     if !matches!(source, "openrouter" | "openai" | "anthropic" | "deepseek") {
         ensure!(
             name.is_none() && project.is_none(),
@@ -50,8 +95,11 @@ fn provider(args: &ArgMatches) -> Result<Value> {
         );
         return data(source);
     }
-    let key = secret("API key: ")?;
-    Ok(json!({"kind":"api","source":source,"api_key":key,"name":name,"project_id":project}))
+    let mut input = json!({"kind":"api","source":source,"name":name,"project_id":project});
+    if !interactive {
+        input["api_key"] = json!(secret("API key: ")?);
+    }
+    Ok(input)
 }
 
 pub fn context(scope: &Value) -> Value {
@@ -77,6 +125,54 @@ pub fn context(scope: &Value) -> Value {
         }
     }
     result
+}
+
+fn context_window(value: &str) -> Result<Value> {
+    if value.eq_ignore_ascii_case("auto") {
+        return Ok(Value::Null);
+    }
+    let digits = if let Some(number) = value.strip_suffix(['k', 'K', 'm', 'M']) {
+        let places = if value.ends_with(['m', 'M']) { 6 } else { 3 };
+        let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+        ensure!(
+            !whole.is_empty() && fraction.len() <= places,
+            "Expected a window such as 272k or 1M"
+        );
+        format!("{whole}{fraction:0<places$}")
+    } else {
+        value.to_owned()
+    };
+    let tokens = digits
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 1)
+        .context("Expected a positive token count, 272k, 1M or auto")?;
+    Ok(tokens.into())
+}
+
+#[test]
+fn cli_window_accepts_raw_tokens_or_decimal_units() {
+    assert_eq!(context_window("auto").unwrap(), Value::Null);
+    for (v, digits) in [
+        ("272000", 272000),
+        ("272k", 272000),
+        ("200.504K", 200504),
+        ("200.5k", 200500),
+        ("1M", 1000000),
+        ("1.25m", 1250000),
+    ] {
+        assert_eq!(context_window(v).unwrap(), digits);
+    }
+    for v in [
+        "0",
+        "-1",
+        "1.2345k",
+        "1.0000001M",
+        "random",
+        "9223372036854776k",
+    ] {
+        assert!(context_window(v).is_err(), "{v}");
+    }
 }
 
 pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
@@ -183,8 +279,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "connector install" => body = get("EXTRA").map(data).transpose()?,
         "agent install" => {
-            body =
-                Some(json!({"source":"registry","id":required("ID"),"version":required("VERSION")}))
+            let mut package = json!({"source":"registry","id":required("ID")});
+            if let Some(version) = get("VERSION") {
+                package["version"] = version.into();
+            }
+            body = Some(package);
         }
         "agent register" => {
             body = Some(
@@ -193,7 +292,7 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "provider list" => param("agent", get("agent")),
         "models" | "agent models" => param("provider_id", get("provider")),
-        "provider add" => body = Some(provider(args)?),
+        "provider add" => body = Some(provider(args, ctx["role"].as_str().unwrap_or_default())?),
         "radar concurrency" => body = Some(json!({"concurrency":args.get_one::<u16>("N")})),
         "radar github add" => body = Some(json!({"kind":"github","target":required("REPO")})),
         "radar feishu add" => body = Some(json!({"kind":"feishu","target":get("CHAT")})),
@@ -232,14 +331,19 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     .context("Specify a project ID")?,
             ),
         ),
-        "task list" => param(
-            "topic_id",
-            Some(
-                get("TOPIC")
-                    .or_else(|| ctx["topic_id"].as_str())
-                    .context("Specify a topic ID")?,
-            ),
-        ),
+        "task list" => {
+            if args.get_flag("deleted") {
+                param("deleted", Some("true"));
+            }
+            param(
+                "topic_id",
+                Some(
+                    get("TOPIC")
+                        .or_else(|| ctx["topic_id"].as_str())
+                        .context("Specify a topic ID")?,
+                ),
+            );
+        }
         "task search" => {
             param("q", get("TEXT"));
             param("topic_id", get("topic"));
@@ -255,7 +359,12 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 }),
             );
             param("limit", number("limit").map(|n| n.to_string()).as_deref());
-            param("before", number("before").map(|n| n.to_string()).as_deref());
+            param(
+                "before",
+                args.get_one::<i64>("before")
+                    .map(|n| n.to_string())
+                    .as_deref(),
+            );
         }
         "task wait" => param(
             "start",
@@ -263,11 +372,58 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 .map(|n| n.to_string())
                 .as_deref(),
         ),
-        "task changes" => param("path", get("path")),
+        "task changes" | "topic changes" => {
+            param("path", get("path"));
+            param("scope", get("scope"));
+            if args.get_flag("head") {
+                param("head", Some("true"))
+            }
+        }
+        "task handled" => {
+            body = Some(
+                json!({"current":get("review").is_none(),"review":get("review"),"dismissed":!args.get_flag("undo")}),
+            )
+        }
+        "task account" => {
+            body = Some(
+                json!({"account":get("ACCOUNT"),"auto_switch":args.get_one::<bool>("auto-switch").copied().unwrap_or(false)}),
+            )
+        }
+        "task stop-process" => {
+            body = Some(
+                json!({"pid":args.get_one::<u32>("PID"),"target":required("TARGET"),"tree":args.get_flag("tree"),"force":get("force")}),
+            )
+        }
+        "task file" => {
+            param("path", get("PATH"));
+            param("event", number("event").map(|n| n.to_string()).as_deref());
+        }
+        "topic rename" => body = Some(json!({"title":required("TITLE")})),
+        "topic sources" => {
+            param("offset", number("offset").map(|n| n.to_string()).as_deref());
+            param("target", get("target"));
+        }
+        "topic add-source" => body = Some(json!({"url":required("URL"),"label":get("LABEL")})),
+        "agent set-defaults" => {
+            body = Some(
+                json!({"provider_id":required("PROVIDER"),"model":get("model"),"reasoning_effort":get("effort"),"service_tier":get("service-tier")}),
+            )
+        }
+        "agent executable" => body = Some(json!({"path":required("PATH")})),
+        "agent update" => body = Some(json!({"component":get("component")})),
+        "agent installations" | "agent versions" | "provider accounts" => {
+            if args.get_flag("refresh") {
+                param("refresh", Some("true"))
+            }
+        }
         "task files" => {
             param("path", get("path"));
             if let Some(q) = get("query") {
                 param("mode", Some("name"));
+                param("q", Some(q));
+            }
+            if let Some(q) = get("content") {
+                param("mode", Some("content"));
                 param("q", Some(q));
             }
             param("cursor", get("cursor"));
@@ -332,7 +488,64 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                     .context("Expected a task object")?
                     .insert("child".into(), true.into());
             }
+            if let Some(parent) = get("parent") {
+                task.as_object_mut()
+                    .context("Expected a task object")?
+                    .insert("parent_task_id".into(), parent.into());
+            }
             body = Some(task);
+        }
+        "task delete" if args.get_flag("dry-run") => {
+            return Ok(Request {
+                method: Method::GET,
+                path: format!("{path}?delete_preview=true"),
+                body: None,
+            });
+        }
+        "task delete" if args.get_flag("cascade") => {
+            param("cascade", Some("true"));
+            param("expected", get("expected"));
+        }
+        "task purge" => {
+            body = Some(if args.get_flag("all") {
+                json!({"all":true})
+            } else {
+                json!({"task_id":required("ID")})
+            })
+        }
+        "task retention" => {
+            if let Some(days) = number("days") {
+                return Ok(Request {
+                    method: Method::PATCH,
+                    path,
+                    body: Some(json!({"trash_days":days})),
+                });
+            }
+        }
+        "task config" => {
+            let mut patch = json!({});
+            if let Some(provider) = get("provider") {
+                patch["provider_id"] = provider.into()
+            }
+            for (flag, field) in [
+                ("model", "model"),
+                ("effort", "reasoning_effort"),
+                ("service-tier", "service_tier"),
+            ] {
+                if let Some(value) = get(flag) {
+                    patch[field] = json!((value != "auto").then_some(value));
+                }
+            }
+            if let Some(value) = get("context-window") {
+                patch["context_window"] = context_window(value)?;
+            }
+            if patch != json!({}) {
+                return Ok(Request {
+                    method: Method::PATCH,
+                    path,
+                    body: Some(patch),
+                });
+            }
         }
         "task send" => {
             let mut message = json!({"prompt":input(required("TEXT"))?});
@@ -367,6 +580,15 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
             if name == "race start" {
                 let mut agents = Vec::new();
                 for value in args.get_many::<String>("agent").unwrap() {
+                    if value == "-" || value.trim_start().starts_with('{') {
+                        let entry = data(value)?;
+                        ensure!(
+                            entry["agent"].is_string(),
+                            "Expected an agent in each entry"
+                        );
+                        agents.push(entry);
+                        continue;
+                    }
                     let (kind, model) = value
                         .split_once(':')
                         .map_or((value.as_str(), None), |(k, m)| (k, Some(m)));
@@ -399,8 +621,79 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "changes" => param("after", Some(&number("CURSOR").unwrap_or(0).to_string())),
         "bot capabilities" => param("group", get("GROUP")),
-        "bot schedules" | "bot runs" => {
-            if name == "bot schedules" {
+        "schedule create" | "schedule update" | "schedule pause" | "schedule resume" => {
+            let create = name == "schedule create";
+            let mut draft = if create {
+                json!({"name":required("NAME"),"enabled":!args.get_flag("paused")})
+            } else {
+                let mut patch = json!({"id":required("ID")});
+                if let Some(revision) = number("updated") {
+                    patch["updated"] = revision.into()
+                }
+                patch
+            };
+            if matches!(name, "schedule pause" | "schedule resume") {
+                draft["enabled"] = json!(name == "schedule resume");
+            } else {
+                if !create {
+                    if let Some(title) = get("name") {
+                        draft["name"] = title.into()
+                    }
+                }
+                if let Some(minutes) = number("every") {
+                    draft["rule"] = json!({"every":minutes});
+                } else if let Some(pattern) = get("cron") {
+                    draft["rule"] = json!({"cron":pattern});
+                } else if let Some(local) = get("at") {
+                    draft["rule"] = json!({"at":local});
+                }
+                for key in ["time", "zone"] {
+                    if let Some(value) = get(key) {
+                        draft[key] = value.into()
+                    }
+                }
+                if let Some(prompt) = get("prompt") {
+                    draft["prompt"] = input(prompt)?.into()
+                }
+                if let Some(days) = get("days") {
+                    draft["days"] = json!(weekdays(days)?)
+                }
+                if let Some(task) = get("session") {
+                    draft["task"] = task.into()
+                } else if args.get_flag("independent")
+                    || args.get_flag("global")
+                    || get("project").is_some()
+                {
+                    draft["task"] = Value::Null;
+                } else if create && ctx["role"] != "bot" {
+                    draft["task"] = ctx["task_id"].clone()
+                }
+                if args.get_flag("global") {
+                    draft["project"] = Value::Null
+                } else if let Some(project) = get("project").or_else(|| {
+                    ctx["project_id"]
+                        .as_str()
+                        .filter(|_| create && get("session").is_none())
+                }) {
+                    draft["project"] = project.into()
+                }
+                if create {
+                    if let Some(space) = ctx["space_id"].as_str() {
+                        draft["space"] = space.into()
+                    }
+                }
+            }
+            body = Some(draft);
+        }
+        "schedule list" | "schedule runs" | "bot schedules" | "bot runs" => {
+            if name == "schedule list" {
+                param("topic", get("topic"));
+                let current = ctx["task_id"].as_str().filter(|_| {
+                    ctx["role"] != "bot" && !args.get_flag("all") && get("topic").is_none()
+                });
+                param("task", get("session").or(current));
+            }
+            if matches!(name, "schedule list" | "bot schedules") {
                 param("q", get("query"));
             }
             param("before", number("before").map(|v| v.to_string()).as_deref());
@@ -422,6 +715,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "bot stop" | "bot forward" => body = Some(json!({})),
         "bot wait" => param("until", get("until")),
+        "bot context" => {
+            for key in ["cursor", "scope", "attachment"] {
+                param(key, get(key));
+            }
+        }
         "bot operations" => {
             param(
                 "flow",
@@ -488,6 +786,14 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
     }
     if name == "memory forget" && required("revision").parse::<u64>().is_err() {
         bail!("Expected a numeric revision")
+    }
+    if matches!(name, "task create" | "topic start") {
+        if let Some(value) = get("context-window") {
+            body.as_mut()
+                .and_then(Value::as_object_mut)
+                .context("Expected an object")?
+                .insert("context_window".into(), context_window(value)?);
+        }
     }
     Ok(Request {
         method: Method::from_bytes(method.as_bytes())?,

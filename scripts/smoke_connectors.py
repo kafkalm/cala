@@ -9,12 +9,45 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from smoke_peers import Core, ROOT
+
+
+def source_restart(tmp):
+    core = Core(tmp,'source')
+    for key in ('CALA_EXTENSION_SOURCE_DIR','CALA_CONNECTOR_RELEASE_BASE_URL','CALA_FEISHU_WORKER'):
+        core.env.pop(key,None)
+    installed = tmp/'source/extensions/connectors'
+    installed.mkdir(parents=True)
+    feishu = installed/'feishu-worker.mjs'
+    slack = installed/'slack-worker.mjs'
+    current = ROOT/'connectors/dist'
+    feishu.write_text('// Cala extension 0.1.0\n// previous')
+    try:
+        core.start()
+        assert feishu.read_bytes() == (current/feishu.name).read_bytes()
+        assert not slack.exists()
+        core.stop()
+        same_version = feishu.read_bytes().splitlines()[0]+b'\n// different contents'
+        feishu.write_bytes(same_version)
+        slack.write_text('// old')
+        core.start()
+        assert slack.read_bytes() == (current/slack.name).read_bytes()
+        assert feishu.read_bytes() == same_version
+        core.stop()
+        newer = b'// Cala extension 99.0.0\n'
+        slack.write_bytes(newer)
+        core.start()
+        core.request('/v1/extensions/update',{})
+        assert feishu.read_bytes() == same_version and slack.read_bytes() == newer
+        print('PASS: upgrade installed older and unversioned workers, skip equal or newer versions')
+    finally:
+        core.stop()
 
 
 def exercise(tmp, node):
@@ -94,10 +127,25 @@ def exercise(tmp, node):
         assert not (tmp/'controller/extensions').exists()
         controller.stop()
         core.stop()
+        current = (release/worker.name).read_bytes()
+        previous = b'// Cala extension 0.0.1\n'+current
+        worker.write_bytes(previous)
+        for checksums, expected in [('0'*64+'  feishu-worker.mjs\n',previous),(manifest,current)]:
+            sums.write_text(checksums)
+            downloads.clear()
+            core.start()
+            for _ in range(100):
+                if worker.name in downloads and worker.read_bytes() == expected:
+                    break
+                time.sleep(.05)
+            core.stop()
+            assert downloads == ['SHA256SUMS',worker.name]
+            assert worker.read_bytes() == expected
+            assert saved.read_bytes()==original
         server.shutdown()
         core.start()
         assert core.request(status)=={'feishu':True,'slack':True}
-        print('PASS: clean Core, checksum failure, retry, shared Node, offline restart')
+        print('PASS: clean Core, checksum failure, retry, shared Node, release upgrade, offline restart')
     finally:
         controller.stop()
         core.stop()
@@ -106,4 +154,5 @@ def exercise(tmp, node):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as directory:
+        source_restart(Path(directory))
         exercise(Path(directory),Path(sys.argv[1]).resolve())

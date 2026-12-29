@@ -78,6 +78,6 @@ jobs:
       - name: Test desktop state and interaction rules
         run: |
           bash scripts/desktop/dev.sh test \
-            api::receipts:: api::remote:: attachment:: forms:: race:: settings::system_tools:: \
+            application::display:: api::receipts:: api::remote:: attachment:: forms:: race:: settings::system_tools:: \
             delivery:: requests:: session:: side:: workspace::queries:: workspace::sync:: \
             board::layout:: board::motion:: terminal::tests::keyboard_sequences

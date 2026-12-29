@@ -65,3 +65,13 @@ test('a successful reading resets the streak and a different login never inherit
   roster.update([{...read('codex'),quota:{status:'unsupported',windows:[]}}]);
   assert.deepEqual(roster.current(),[]);
 });
+
+test('settings retain a failed account reading without writing to the sidebar store',()=>{
+  const roster=quotaRoster('');
+  roster.update([read('codex',45)]);
+  assert.deepEqual(summary(roster.update([read('codex',null,101)])),[['Codex',45]]);
+  assert.deepEqual(summary(roster.update()),[['Codex',45]]);
+  assert.equal(storage.has(''),false);
+  assert.deepEqual(roster.update([]),[]);
+  assert.deepEqual(roster.current(),[]);
+});

@@ -45,7 +45,7 @@ export type Snapshot = {
   requests?: (SessionRequestData & { task_id: string; status: string })[];
   unavailable?: { host_id: string; name: string; state: string }[];
   snapshot_at?: number;
-  projects: (TopicProject & { radar_pending?: number })[];
+  projects: (TopicProject & { hostId?: string; radar_pending?: number })[];
   topics: {
     git?: TopicGit;
     source_summary?: SourceSummary;
@@ -67,6 +67,31 @@ export type Snapshot = {
   }[];
   tasks: (ExecutionTask & { file_request?: import('../session/filePanels').FileRequest })[];
 };
+// Only carry forward hosts explicitly reported unavailable. An absent host may
+// have been unpaired, and a successful empty snapshot means real removals.
+export function retainUnavailable(next: Snapshot, previous?: Snapshot): Snapshot {
+  if (!previous || !next.unavailable?.length) return next;
+  const missing = new Map(next.unavailable.map(device => [device.host_id, device]));
+  // Core can already have supplied its own offline copy.
+  for (const project of next.projects) missing.delete(project.hostId ?? '');
+  const projects = previous.projects.filter(p => missing.has(p.hostId ?? ''));
+  if (!projects.length) return next;
+  const hosts = new Map(projects.map(p => [p.id, missing.get(p.hostId ?? '')!]));
+  const topics = previous.topics.filter(t => hosts.has(t.project_id)).map(t => ({
+    ...t, device: { name: hosts.get(t.project_id)!.name, ...t.device, state: 'offline', stale: true },
+  }));
+  const topicIds = new Set(topics.map(t => t.id));
+  const tasks = previous.tasks.filter(t => topicIds.has(t.topic_id));
+  const taskIds = new Set(tasks.map(t => t.id));
+  return {
+    ...next,
+    projects: next.projects.concat(projects),
+    topics: next.topics.concat(topics),
+    tasks: next.tasks.concat(tasks),
+    requests: (next.requests ?? []).concat((previous.requests ?? []).filter(r => taskIds.has(r.task_id))),
+  };
+}
+
 // Apply metrics only to mounted rows. Searches, project totals and pending
 // requests keep using the same structural index between full snapshots.
 export function cardProgress(
@@ -123,8 +148,8 @@ export function indexBoard(snapshot?: Snapshot) {
     count.total++;
     if (item.status === 'working') count.working++;
     if (item.status === 'needs_you') count.attention++;
-    if (item.status === 'done' && item.git && !['merged', 'checking'].includes(item.git.state))
-      count.merge = (count.merge ?? 0) + 1;
+    const unmerged = item.status === 'done' && isUnmerged(item.git);
+    if (unmerged) count.merge = (count.merge ?? 0) + 1;
     for (const task of tasksByTopic.get(item.id) ?? []) {
       if (!isUnread(task)) continue;
       count.unread = (count.unread ?? 0) + 1;
@@ -139,6 +164,7 @@ export function indexBoard(snapshot?: Snapshot) {
       title: item.title,
       project,
       column: boardLane[item.status],
+      unmerged,
       type: 'TOPIC',
       summaryKey: 'spaceQueued',
       timestampKey: 'timestamp5',
@@ -167,7 +193,7 @@ export function indexBoard(snapshot?: Snapshot) {
 }
 type BoardIndex = ReturnType<typeof indexBoard>;
 
-export type ArchiveReceiptCard = BoardCard & { position?: number };
+export type ArchiveReceiptCard = BoardCard & { position?: number; schedules?: number };
 
 export function boardView(
   index: BoardIndex,
@@ -322,7 +348,12 @@ export type TopicGit = {
   target?: string;
   local?: boolean;
   oid?: string;
+  stale?: boolean;
 };
+
+export function isUnmerged(git?: TopicGit) {
+  return git?.state === 'dirty' || git?.state === 'pending' || git?.state === 'unpushed';
+}
 
 // Use the same checkout as Core, even when an older branch finished later.
 export function gitSessions(tasks: ExecutionTask[]) {
@@ -338,9 +369,9 @@ export function latestSession(tasks: ExecutionTask[]) {
     undefined);
 }
 
-// Activity has one destination per session. Keep the full request list for the session and Bot.
+// Deduplicate notifications per session. Git lists track Topics independently of read state.
 export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
-  const queue = mergeQueue(index);
+  const { pending: merges, uncertain, merged, checking } = mergeQueue(index);
   const seen = new Set<string>();
   function claim(id: string) {
     if (seen.has(id)) return false;
@@ -348,13 +379,11 @@ export function activityGroups(index: BoardIndex, requests: PendingTask[]) {
     return true;
   }
   const needsYou = requests.filter(item => claim(item.id));
-  const merges = [...queue.pending, ...queue.uncertain].filter(item => claim(item.taskId));
   const unread = index.unread.filter(item => claim(item.taskId));
-  const merged = queue.merged.filter(item => claim(item.taskId));
-  const count = needsYou.length + merges.length + unread.length;
+  const count = needsYou.length + unread.length;
   return {
-    needsYou, merges, unread, merged, count, checking: queue.checking,
-    empty: !count && !merged.length && !queue.checking,
+    needsYou, unread, merges, uncertain, merged, count, checking,
+    empty: !count && !merges.length && !uncertain.length && !merged.length && !checking,
     hasUnread: (id: string) => !!index.tasksById.get(id)?.unread_event,
   };
 }
@@ -376,8 +405,7 @@ export function mergeQueue(index: BoardIndex) {
     const item = {
       topicId: topic.id,
       taskId: last.id,
-      title: last.title,
-      topic: last.title === topic.title ? undefined : topic.title,
+      title: topic.title,
       git,
       project: index.projectsById.get(topic.project_id)?.name,
       device: topic.device,
@@ -385,9 +413,10 @@ export function mergeQueue(index: BoardIndex) {
     };
     if (git.state === 'unknown') uncertain.push(item);
     else if (git.state === 'merged') merged.push(item);
-    else pending.push(item);
+    else if (isUnmerged(git)) pending.push(item);
   }
   pending.sort((a, b) => b.finished - a.finished);
+  uncertain.sort((a, b) => b.finished - a.finished);
   merged.sort((a, b) => b.finished - a.finished);
   return { pending, uncertain, merged, checking };
 }

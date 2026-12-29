@@ -73,7 +73,7 @@
 .topic-execution:has(.race-fields) {display:contents}
 .topic-execution:has(.race-fields)>:first-child {margin-top:var(--topic-gap,20px)}
 .topic-create-fields>:not(.topic-execution),
-.topic-execution>.execution-options,.race-fields>:is(.race-add,.race-judge) {flex:none}
+.topic-execution>.execution-options,.race-fields>:is(.race-tools,.race-judge) {flex:none}
 /* Below one row plus actions, scroll the fields instead of collapsing the roster. */
 .race-fields {min-height:100px}
 .race-fields:has(.race-teams) {min-height:164px}
@@ -197,7 +197,7 @@
   .race-mark[data-status=completed] .race-check {transition:stroke-dashoffset 200ms 80ms var(--qt-ease),opacity 100ms 80ms}
   .race-panel>[inert] {animation:race-detail-out 110ms ease-out forwards}
   .race-panel[data-moving] .execution-task-link:hover {background:transparent}
-  .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),
+  .race-panel[data-moving]>:not([inert]) :is(.execution-task-meta,.execution-task-head>button:not(.execution-task-link),.session-toggle,
       .execution-attention,.execution-task[data-child],.execution-task-title>.race-badge+span,.race-end) {
     animation:race-detail-in 180ms 145ms ease-out backwards;
   }
@@ -268,3 +268,64 @@ button.race-alert {
 .race-fields:has(.branch-prompt) {min-height:218px}
 .race-fields:has(.is-team .branch-prompt) {min-height:235px}
 .branch-prompt::placeholder {color:var(--text-muted)}
+
+.race-tools,.criteria-selection,.check-filter {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
+}
+.race-tools>.combined-agent {min-width:0;margin:0;max-width:62%}
+.race-tools .race-add {flex:none}
+.race-tools .combined-agent-label {display:none}
+.race-tools .combined-agent-trigger {min-height:34px;background:transparent;border:0;padding:4px 8px}
+.criteria-selection {font-size:var(--type-body);color:var(--text-secondary)}
+.criteria-selection svg {flex:none}
+.criteria-selection strong {color:var(--text-main);font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.combined-agent-panel .criteria-off {width:100%;min-height:34px;text-align:start;padding:6px 12px;color:var(--text-main);background:transparent}
+.race-checks button,.check-summary {
+  display:flex;align-items:center;gap:6px;min-height:34px;padding:4px 8px;background:transparent;
+  font-size:var(--type-body);color:var(--text-secondary);border-radius:8px;
+}
+.race-checks .check-content button {color:var(--accent-ink,var(--action-fill))}
+.check-summary {width:100%;justify-content:space-between;padding:4px 12px;font-size:var(--type-control)}
+.check-filter {font-size:var(--type-control);color:var(--text-secondary)}
+.check-filter select {min-width:0;background:var(--card);border:1px solid var(--seam);border-radius:8px;color:inherit;padding:5px 8px}
+.race-checks {text-align:start;min-width:0;flex:none;max-height:26dvh;overflow:auto;scrollbar-width:thin;font-size:var(--type-body);color:var(--text-main)}
+.comparison-entry>.race-checks {margin:0 12px}
+.race-checks>button {width:100%;text-align:start}
+.race-checks>button svg:last-child {margin-inline-start:auto;flex:none}
+.race-checks>button[aria-expanded=true] svg:last-child {transform:rotate(90deg)}
+.check-content {padding:4px 10px 8px;line-height:1.5;overflow-wrap:anywhere}
+.check-result {border-top:1px solid var(--seam);padding:8px 0;user-select:text}
+.check-result>div {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.check-result p {color:var(--text-secondary);margin-top:4px;white-space:pre-wrap}
+.check-result small {font-size:var(--type-control);color:var(--text-secondary);flex:none}
+.check-result[data-state=passed] small {color:var(--status-green)}
+.check-result:is([data-state=failed],[data-state=review]) small {color:var(--status-amber)}
+@media(hover:hover) {
+  .race-checks button:hover,.check-summary:hover,.combined-agent-panel .criteria-off:hover,.race-tools .combined-agent-trigger:hover {background:var(--selected)}
+}
+.project-editor .race-add.discuss-first {padding:4px 8px;min-height:34px;color:var(--accent-ink,var(--action-fill))}
+.project-editor .discuss-first:disabled {color:var(--text-muted)}
+.workspace-body:has(>.race-discussion)>:not(.race-discussion) {visibility:hidden}
+.race-discussion {font-size:var(--type-body);color:var(--text-main)}
+.race-discussion .chat-message {user-select:text}
+.race-discussion .session-compose {display:flex;align-items:flex-end;gap:6px}
+.race-discussion .session-compose textarea {flex:1;min-width:0;outline:0}
+.race-discussion .session-compose:focus-within {border-color:var(--action-focus)}
+.criteria-loading,.discussion-start,.discussion-open {display:flex;gap:8px;align-items:center}
+.criteria-loading {color:var(--text-secondary)}
+.discussion-retry {background:var(--selected);color:var(--text-main);align-self:flex-start;border-radius:10px;padding:8px 16px}
+.discussion-standards,.discussion-entries {margin:0;padding:0;list-style:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.discussion-standards li {display:flex;gap:12px;align-items:baseline;line-height:1.55}
+.discussion-standards li>span {color:var(--text-secondary);font-variant-numeric:tabular-nums;text-align:center;min-width:20px}
+.discussion-standards p {margin:0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+button.settings-primary.discussion-start {
+  width:100%;min-height:44px;border-radius:10px;justify-content:center;font-weight:550;
+  font-size:var(--type-body);background:var(--action-fill);color:white;
+}
+button.settings-primary.discussion-start:disabled:not([aria-busy=true]) {background:var(--selected);color:var(--text-muted);opacity:1}
+button.discussion-start:enabled:active {filter:brightness(.9)}
+@media (prefers-reduced-motion:no-preference) {
+  .race-discussion .chat-message {transition:opacity 150ms,translate 150ms;@starting-style{opacity:0;translate:0 4px}}
+}
+.race-discussion .chat-assistant>p {background:none;border:none;padding:0}
+.discussion-standards li>div {min-width:0;overflow-wrap:anywhere}

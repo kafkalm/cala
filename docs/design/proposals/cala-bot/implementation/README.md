@@ -15,7 +15,7 @@ flowchart LR
     A <-->|按范围读写| M[(记忆与历史)]
     B <-->|Frontend Tools| A
     A <-->|动作与执行回执| E[发起指令的窗口]
-    A <-->|A2UI 问题与选择| F[桌面或手机]
+    A <-->|问题与选择| F[桌面或手机]
 ```
 
 | 委托 | 执行与核验 |
@@ -51,7 +51,7 @@ flowchart LR
 
 **执行与反馈**　[Core](../../../../../crates/cala-core/src/api/bot/client.rs) 按本轮能力校验参数，保存操作，再唤醒发起窗口。同一窗口的导航依次执行，会话内授权不阻塞其他设置，工具在本轮内拿到实际结果。取消会撤销本轮操作权限。普通操作 30 秒无回执标为中断，交互授权使用该轮剩余时间。重启时清理未完成的窗口操作。重复回执返回首次结果，历史消息和回复中的标记不会执行操作。
 
-**需要用户决定时**　Agent 用 A2UI 表单结束本轮。问题持久化后，另一台配对设备也能回答。首个有效答复恢复原线程，后续操作交给答复窗口。无窗口的调用仍能运行 CLI。
+**需要用户决定时**　Codex、Claude 可以直接提问。所有 Agent 都可用 `cala bot question`。Core 保存问题，桌面和手机复用 SessionRequest。原生提问在同一轮继续。若 Core 已重启，首个有效回答恢复原会话。飞书、Lark 和来自 Task 的委托用文字澄清。
 
 ## 单条对话和并行执行
 
@@ -112,9 +112,9 @@ sequenceDiagram
     L->>C: 新建项目
     C-->>L: 项目 ID
     L-->>A: JSON
-    A-->>B: 回复中的 A2UI 表单
-    B-->>U: 持久问题和 createSurface
-    U->>B: answer
+    A-->>B: 提交问题
+    B-->>U: 问题 ID 和选项
+    U->>B: 提交 SessionReply
     B->>A: 恢复同一线程，传入选中 ID 和标签
     A->>L: 运行 cala topic create
     L->>C: 创建 Topic 草稿
@@ -132,11 +132,11 @@ sequenceDiagram
 ```
 
 - [Agent 适配](../../../../../crates/cala-core/src/api/bot/agent.rs)通过[会话启动器](../../../../../crates/cala-core/src/agent_cli.rs)获得命令路径、当轮身份和内置 Skill。Agent 直接在原生 Shell 运行 `cala --json`。写入用 `--key` 和 `--reason` 关联操作与依据。手机无需安装 CLI。
-- [Express 解析](../../../../../crates/cala-core/src/api/bot/express.rs)处理最终回复中的单个 `<a2ui>` 块。[组件编译](../../../../../crates/cala-core/src/api/bot/surface.rs)按 Cala 目录生成 v1.0 消息。普通回复走 Text。项目和 Agent 来自当前数据，表单复用 SessionRequest。历史中的链接只在点击时定位。
+- [提问与对象引用](../../../../../crates/cala-core/src/api/bot/interaction.rs)从工作区读取项目、Agent 和目标对象。[操作回执](../../../../../crates/cala-core/src/api/bot/jobs.rs)生成入口并按设备和目标合并。
 - [Core 接口](../../../../../crates/cala-core/src/api/bot/mod.rs)在事务内核对问题和选项，只有第一个有效答复能启动续办。取消不续办。已有 Task 的公开问题沿用 Session 回答协议。审批和私密输入留在原会话。
 - [历史](../../../../../crates/cala-core/src/api/bot/history.sql)与本机业务变更同事务记录。包括项目与 Topic 的创建、改名、归档和恢复，Task 的重要状态和公开问答，竞赛结果、跟进与管家会话。迁移到 SQLite v11 时回填已有 Session 事件，忽略私密问答。Mesh 按来源合并各主机的历史。
 - [流式回复](../../../../../crates/cala-core/src/api/bot/stream.rs)通过现有鉴权链路按主机订阅。首段可立即发送，后续约每 40 毫秒合并一次。客户端收到连续更新时追加文字，错过更新时以快照恢复。完成时展示验证过的完整结果。订阅只在会话可见时续接，不涉及系统通知。
-- [桌面入口](../../../../../desktop/src/desktop/bot/CalaBot.tsx)与[手机入口](../../../../../desktop/src/ios/bot/CalaBot.tsx)分别负责布局和导航，共用[会话组件](../../../../../desktop/src/shared/bot/BotSheet.tsx)和[组件渲染](../../../../../desktop/src/shared/bot/Surface.tsx)。导航只在发起指令的活动窗口自动执行。关窗不删除问题，重启不重放中断的写入。
+- [桌面入口](../../../../../desktop/src/desktop/bot/CalaBot.tsx)与[手机入口](../../../../../desktop/src/ios/bot/CalaBot.tsx)分别负责布局和导航，共用[会话组件](../../../../../desktop/src/shared/bot/BotSheet.tsx)和[组件渲染](../../../../../desktop/src/shared/bot/BotMessage.tsx)。导航只在发起指令的活动窗口自动执行。关窗不删除问题，重启不重放中断的写入。
 
 ## 实际接口
 
@@ -146,7 +146,9 @@ sequenceDiagram
 | --- | --- |
 | `POST /v1/bot/send` | 指令、消息 UUID、空间、可选项目、Agent 配置、客户端能力 `client`、历史引用或会话 ID |
 | `GET /v1/workspace/activity` | `tab=chat` 返回消息、任务、活跃项和版本。支持 `flow`、`project`、`q`、`anchor`、`before`、`after`、`limit` |
-| `POST /v1/bot/actions` | v1.0 `action`。按 `surfaceId`、`sourceComponentId` 和 `questionId` 定位，处理 `answer` 或 `cancel` |
+| `POST /v1/bot/actions` | 用 `id` 和 `reply` 回答，或用 `id` 和 `cancel: true` 取消 |
+| `POST /v1/bot/question` | 管家提交一个或多个问题 |
+| `POST /v1/bot/link` | 管家引用已有的项目、Topic、Session 或请求 |
 | `GET /v1/bot/watches` | 查询跟进状态和待答问题数。执行中的窗口操作不计入提醒 |
 | `POST /v1/bot/watches` | 传 `topic` 开始跟进，`enabled:false` 取消，`read:true` 已读。Topic 进入需要处理或完成时写入记录 |
 | `GET /v1/bot/capabilities` | 按 `group` 发现工作区、任务、记忆、设置、连接和 Radar 操作。与执行时校验共用[同一张表](../../../../../crates/cala-core/src/api/bot/capabilities.rs) |
@@ -185,10 +187,10 @@ node scripts/smoke_cala_bot.cjs --voice
 2. 拒绝无效选项，强制重启 Core，验证问题 ID 保持一致。
 3. 手机答复，原线程执行 CLI，较晚的另一次答复不会重复开工。
 4. 在桌面查看原选项和采用结果，跟进 Topic。验证复合表单、取消和导航。
-5. 用 A2UI v1.0 上下行 Schema 和 [Cala 目录](../catalog.json)校验测试产生的消息。
+5. 检查创建 Topic 并启动 Session 后只有一个对应入口，历史回复仍能打开原目标。
 6. 桌面与手机分别改主题，核对设置隔离。打开指定项目的 Radar。验证未安装时的连接入口、首次授权取消后的清理和同轮连接回执。
 7. 在同一轮中创建新项目并立即进入 Radar，再定位已有 Task 的会话，修改后续独立委托的 Agent 设置。
 
 并行测试覆盖同一消息拆分、20 项同时执行、单项停止、跨设备回答、阅读锚点、66 份离线交付补齐、指定文件版本、定时任务、主会话工具优先、两侧草稿和依赖项目 ID 的跳转。工作流测试使用真实 Core 的待审批记录，并验证两个跳转逆序到达、展开进度和单独停止后仍能找到原任务。语音测试用临时音频流和本地转写结果验证录音、静音检测、边缘光、失焦与取消。
 
-**边界**　只支持 Cala 使用的 Express 子集和整轮输出，没有接入官方 SDK 的完整流式编译、动态重排或任意目录协商。尚未使用真实模型账号、飞书扫码、真人语音或物理手机验证。
+**边界**　以上测试使用模拟模型和临时数据，未覆盖真实账号、真人语音和物理手机。

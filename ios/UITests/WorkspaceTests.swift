@@ -154,7 +154,8 @@ final class WorkspaceTests: XCTestCase {
 
     func testFirstConnectionWithCode() async throws {
         continueAfterFailure = false
-        guard ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"] == "http://127.0.0.1:5165" else {
+        guard let origin = ProcessInfo.processInfo.environment["CALA_UI_FIXTURE_ORIGIN"],
+              URL(string: origin)?.host == "127.0.0.1" else {
             throw XCTSkip("Start the isolated Core and local Cala Pair")
         }
         let app = XCUIApplication()
@@ -188,17 +189,29 @@ final class WorkspaceTests: XCTestCase {
         guard input.waitForExistence(timeout: 5) else { return XCTFail(app.debugDescription) }
         XCTAssertFalse(app.buttons["关于 Cala Mesh"].firstMatch.exists)
         XCTAssertTrue(app.buttons["粘贴链接"].firstMatch.isHittable)
+        let scan = app.buttons["扫码配对"].firstMatch
+        XCTAssertTrue(scan.isHittable)
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 3) else {
             capture("Missing keyboard")
             return XCTFail(app.debugDescription)
         }
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY)
+        capture("Scan or enter")
         func enterDigits(_ text: String) {
             for digit in text { keyboard.keys[String(digit)].tap() }
         }
-        enterDigits("078")
+        enterDigits("07")
         capture("Enter code")
+        #if targetEnvironment(simulator)
+        scan.tap()
+        XCTAssertTrue(app.staticTexts["相机不可用，请输入配对码"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertEqual(input.value as? String, "07")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 4))
+        capture("Camera fallback")
+        #endif
+        enterDigits("8")
+        XCTAssertEqual(input.value as? String, "078")
         input.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5)).tap()
         enterDigits("5")
         XCTAssertEqual(input.value as? String, "058")
@@ -669,6 +682,40 @@ final class WorkspaceTests: XCTestCase {
         print("CALA_SCROLL_RETURN label=\(label) before=\(y) after=\(after)")
     }
 
+    func testJumpToLatest() async throws {
+        continueAfterFailure = false
+        let title = "Cala Test Session " + UUID().uuidString.prefix(6)
+        let project = try await fixture("/v1/projects", body: ["name": title, "space_id": "personal"])
+        let started = try await fixture("/v1/topics/start", body: ["project_id": project["id"]!, "title": title, "prompt": "approve"])
+        let task = try XCTUnwrap((started["task"] as? [String: Any])?["id"] as? String)
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        let attention = app.buttons["需要你"].firstMatch
+        if attention.waitForExistence(timeout: 5) { attention.tap() }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        revealRow(row, in: app)
+        row.tap()
+        let allow = app.buttons["允许一次"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 10))
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["Answered approve"].firstMatch.waitForExistence(timeout: 10))
+        for _ in 0..<5 {
+            _ = try await fixture("/v1/tasks/\(task)/reply", body: ["prompt": "设置页的模型连接怎么分组？先给我看设计稿。"])
+            try await Task.sleep(for: .seconds(1))
+        }
+        let web = app.webViews.firstMatch
+        web.swipeDown()
+        let latest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "回到最新")).firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 6))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Latest"
+        shot.lifetime = .keepAlways
+        add(shot)
+        latest.tap()
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 4))
+    }
+
     func testInteractiveSessionReply() async throws {
         continueAfterFailure = false
         let title = "Cala Test Session " + UUID().uuidString.prefix(6)
@@ -701,6 +748,116 @@ final class WorkspaceTests: XCTestCase {
         add(shot)
     }
 
+    func testRaceDiscussion() async throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        app.buttons["项目"].firstMatch.tap()
+        let web = app.webViews.firstMatch
+        let project = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "灵感")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
+        project.tap()
+        app.buttons["新建话题"].firstMatch.tap()
+        let intent = web.textViews["你想做什么？"].firstMatch
+        XCTAssertTrue(intent.waitForExistence(timeout: 10))
+        if (intent.value as? String)?.contains("Export CSV") != true {
+            intent.tap()
+            intent.typeText("Export CSV")
+        }
+        web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "执行方式")).firstMatch.tap()
+        let race = web.switches["竞赛"].firstMatch
+        // WebKit may include the SVG bounds above the switch in its accessibility frame.
+        let toggle = race.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+            .withOffset(CGVector(dx: -20, dy: -12))
+        if race.value as? String == "1" {
+            toggle.tap()
+            XCTAssertTrue(web.buttons["添加 C"].firstMatch.waitForNonExistence(timeout: 3))
+        }
+        toggle.tap()
+        let discuss = web.buttons["先讨论验收"].firstMatch
+        XCTAssertTrue(discuss.waitForExistence(timeout: 8), app.debugDescription)
+        discuss.tap()
+        let question = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "列表有分页")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 12), app.debugDescription)
+        let input = web.textViews["输入消息…"].firstMatch
+        func reply(_ text: String) {
+            input.tap()
+            input.typeText(text)
+            web.buttons["发送"].firstMatch.tap()
+        }
+        func sheet(_ count: Int) -> XCUIElement {
+            web.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "验收标准", String(count))).firstMatch
+        }
+        XCTAssertFalse(sheet(2).exists)
+        reply("All pages")
+        XCTAssertTrue(sheet(2).waitForExistence(timeout: 8), app.debugDescription)
+        reply("Excel")
+        XCTAssertTrue(sheet(3).waitForExistence(timeout: 8), app.debugDescription)
+        func shot(_ name: String) {
+            let screen = XCTAttachment(screenshot: app.screenshot())
+            screen.name = name
+            screen.lifetime = .keepAlways
+            add(screen)
+        }
+        shot("discussion")
+        sheet(3).tap()
+        let start = web.buttons["确认并开赛"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        shot("standards")
+        start.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 12), app.debugDescription)
+    }
+
+    func testProjectHistoryAndChecks() async throws {
+        continueAfterFailure = false
+        let title = "检查导出 " + UUID().uuidString.prefix(6)
+        let entries = (0..<20).map { i in
+            ["agent": ["agent": "codex", "model": i % 2 == 0 ? "fixture-lead" : "fixture-worker"]]
+        }
+        let reviewer = ["agent": "codex", "model": "fixture-lead"]
+        let proposal = try await fixture("/v1/race-criteria", body: [
+            "project_id": "inspiration", "prompt": "fixture-acceptance", "agent": reviewer,
+            "branches": [], "request_id": UUID().uuidString
+        ])
+        let started = try await fixture("/v1/topics/start", body: [
+            "project_id": "inspiration", "title": title, "prompt": "fixture-acceptance",
+            "race": ["kind": "individual", "contestants": entries,
+                     "acceptance": ["agent": reviewer, "base": try XCTUnwrap(proposal["base"] as? String), "criteria": [["title":"筛选范围","description":"核对导出范围"]]]]
+        ])
+        let app = XCUIApplication()
+        try await openWorkspace(app)
+        app.buttons["项目"].firstMatch.tap()
+        let web = app.webViews.firstMatch
+        let project = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "灵感")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8))
+        project.tap()
+        let lane = web.switches.matching(NSPredicate(format: "label MATCHES %@", "需要你 [0-9]+")).firstMatch
+        XCTAssertTrue(lane.waitForExistence(timeout: 6))
+        lane.tap()
+        let summary = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", "通过 10/20")).firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 35), app.debugDescription)
+        app.buttons["新建话题"].firstMatch.tap()
+        let history = app.buttons["已有会话"].firstMatch
+        XCTAssertTrue(history.waitForExistence(timeout: 8), app.debugDescription)
+        history.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let row = web.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Existing sessions"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // WebKit on iOS 18 can include SVG path bounds in the accessibility
+        // rectangle. The bottom edge remains aligned with the list row.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)).withOffset(CGVector(dx: 0, dy: -30)).tap()
+        let check = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "验收 ")).firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 8), app.debugDescription)
+        check.tap()
+        let test = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "核对导出范围")).firstMatch
+        XCTAssertTrue(test.waitForExistence(timeout: 8), app.debugDescription)
+        let race = try XCTUnwrap(started["race"] as? String)
+        _ = try await fixture("/v1/races/" + race + "/adopt", body: ["task_id": "original"])
+    }
+
     func testRaceComparison() async throws {
         continueAfterFailure = false
         let prompt = "设置页的模型连接怎么分组？先给我看设计稿。"
@@ -725,6 +882,7 @@ final class WorkspaceTests: XCTestCase {
         lane.tap()
         let first = web.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A · " + prompt)).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10), app.debugDescription)
+        revealRow(first, in: app)
         first.tap()
         XCTAssertTrue(web.buttons["采用 A 并继续"].firstMatch.waitForExistence(timeout: 6), app.debugDescription)
         let from = web.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.46))

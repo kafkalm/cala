@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, CALA_DATA_DIR=tmp, CALA_TOKEN=str(uuid.uuid4()),
                CALA_LISTEN=f'127.0.0.1:{port}', CALA_CODEX_BIN=str(ROOT/'scripts/fixtures/codex.py'),
+               CALA_RUN_TIMEOUT_SECS='2',  # Legacy setting must not cut off Bot turns.
                CALA_TEST_BOT_THREAD=str(Path(tmp)/'thread'),
                CALA_TEST_BOT_PROCESSES=str(Path(tmp)/'processes'), PI_CODING_AGENT_DIR=str(Path(tmp)/'pi-home'))
 
@@ -146,8 +147,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             request = wait(pending_review)
             assert api('bot/watches')['pending']==1
             assert not any(t['title']=='Reviewed' for t in api('snapshot')['tasks'])
-            action = {'version':'1.0','action':dict(surfaceId=request['id'], sourceComponentId='ask',
-                      name='answer',context=dict(questionId=request['id'],selected=[choice]))}
+            action = dict(id=request['id'],reply=dict(kind='question',answers=[dict(question_id='q1',option_ids=[choice])]))
             assert api('bot/actions',action)==api('bot/actions',action)
             if choice=='approve':
                 # This headless answer must not restore the original device.
@@ -156,6 +156,47 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
                 assert len([t for t in api('snapshot')['tasks'] if t['title']=='Reviewed'])==1
             else:
                 assert not api('bot/operations?flow='+flow)['items']
+        for agent,cancel in [('codex',False),('claude',False),('codex',True)]:
+            flow=send('fixture-native-question',agent=agent,provider_id='native-'+agent)
+            request=wait(pending_review)
+            assert request['data']['interaction']['questions'][0]['text']=='环境？'
+            if cancel:
+                api('bot/actions',dict(id=request['id'],cancel=True))
+                wait(lambda:api('workspace/activity?flow='+flow)['items'][0]['state']=='stopped')
+            else:
+                action=dict(id=request['id'], reply=dict(kind='question',answers=[dict(question_id='q0',option_ids=['o0'])]))
+                assert api('bot/actions',action)==api('bot/actions',action)
+                finished(flow,'same turn answered')
+        flow=send('fixture-native-question',agent='codex',provider_id='native-codex')
+        request=wait(pending_review)
+        process.terminate()
+        process.wait(timeout=8)
+        process=start()
+        assert pending_review()['id']==request['id']
+        action=dict(id=request['id'], reply=dict(kind='question',answers=[dict(question_id='q0',option_ids=['o0'])]))
+        api('bot/actions',action)
+        finished(flow,'resumed after restart')
+        print('PASS: Codex and Claude native questions, same-turn answers, duplicates, cancellation and restart')
+        for name in ('cancel','answer'):
+            flow=send('fixture-private-key',agent='codex',provider_id='native-codex')
+            request=wait(pending_review)
+            form=request['data']['interaction']
+            assert form['questions'][0]['secret'] and 'bot.example' in request['text']
+            action=dict(id=request['id'])
+            if name=='cancel':
+                action['cancel']=True
+                assert api('bot/actions',action)['status']=='cancelled'
+                assert all(p['name']!='Bot Gateway' for p in api('providers')['providers'])
+                continue
+            secret=str(uuid.uuid4())
+            action['reply']=dict(kind='question',answers=[dict(question_id='q0',text=secret)])
+            result=api('bot/actions',action)
+            assert result==api('bot/actions',action)
+            provider=result['answer']['provider_id']
+            finished(flow,'bot provider '+provider)
+            assert (Path(tmp)/'model-keys'/provider).read_text()==secret
+            assert not any(secret.encode() in f.read_bytes() for f in Path(tmp).glob('cala.sqlite*'))
+        print('PASS: private Bot key submission, cancellation, replay and redacted history')
         finished(send('修改设置'), 'settings ok')
         assert api('git/worktrees')['fetch_before_create']
         assert api('projects/inspiration/radar')['auto_start']
@@ -253,6 +294,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             return next(j for j in api('workspace/activity?tab=chat&flow='+flow)['jobs'] if j['id']==flow)
         a=send('fixture-hold')
         wait(lambda: job(a)['progress'])
+        time.sleep(2.4)
         finished(send('fixture-cli'), 'CLI verified')
         assert job(a)['state']=='running' and job(a)['progress']['completed']==6
         send('只列已合入的改动',flow=a)
@@ -311,6 +353,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         saved=api('bot/schedules',dict(id=key,time='10:30',updated=schedule['updated']))
         assert api('bot/schedules/next?days=1,2,3,4,5&zone=Asia/Shanghai&time=10:30')['next']==saved['next']
         api('bot/schedules',dict(id=key,time='13:00',updated=schedule['updated']),status=400)
+        api('bot/agent',dict(selection=dict(agent='codex')),'PUT')
         home=send('fixture-home',home=True)
         wait(lambda: job(home)['state']=='idle')
         thread=api('workspace/activity?flow='+home)['items'][0]['text']
@@ -323,7 +366,8 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         held,done=[j['id'] for j in children]
         wait(lambda: job(held)['progress'])
         finished(done,'CLI verified')
-        assert send('fixture-home-follow',home=True)==home
+        # Opening a project on another computer keeps the same Bot thread.
+        assert send('fixture-home-follow',None,home=True,host=uuid.uuid4().hex)==home
         finished(home,thread)
         assert job(held)['state']=='running' and job(held)['anchor']==anchor
         assert not job(home)['split'] and job(home)['anchor']!=anchor
@@ -332,6 +376,11 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         trace=[line.split() for line in (Path(tmp)/'processes').read_text().splitlines()]
         foreground={pid for pid,f,_ in trace if f==home}
         assert len(foreground)==1 and foreground.isdisjoint(pid for pid,f,_ in trace if f in (held,done))
+        # The resident thread stays open, but its CLI lease ends after every turn.
+        def home_opens():
+            rows=(Path(tmp)/'processes').read_text().splitlines()
+            return [row.split() for row in rows if row.split()[1]==home]
+        assert len(home_opens())==1 and not Path(home_opens()[0][2]).exists()
         # A new unquoted send while the foreground is busy must run on its
         # own thread. Only an explicit correction should steer the original.
         assert send('fixture-hold',home=True)==home
@@ -381,7 +430,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         wait(lambda: job(other)['state']=='stopped')
         assert other not in api(f'bot/updates?after=0&stream={cursor}')['replies']
         assert [i['kind'] for i in api('workspace/activity?flow='+other)['items']]==['user']
-        print('PASS: ephemeral stream, split surface, one durable reply and cancellation cleanup')
+        print('PASS: ephemeral stream, Markdown, one durable reply and cancellation cleanup')
 
         process.terminate()
         process.wait(timeout=8)
@@ -389,10 +438,18 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         # temporary acceptance database is touched, while Core is stopped.
         with sqlite3.connect(Path(tmp)/'cala.sqlite') as db:
             db.execute('UPDATE bot_schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
+        # Hold Codex recovery open. Core must serve the first send immediately,
+        # and that send must join the warmup rather than opening a second copy.
+        hold=Path(tmp)/'processes.hold'
+        hold.touch()
         process=start()
-        assert send('fixture-home',home=True)==home
-        finished(home,thread)
+        wait(lambda: len(home_opens())==2)
+        assert job(home)['state']=='idle'
         assert api('bot/schedules/'+key)['time']=='10:30'
+        assert send('fixture-home',home=True)==home
+        hold.unlink()
+        finished(home,thread)
+        assert len(home_opens())==2
         wait(lambda:len(api('bot/schedules/'+key+'/runs')['items'])==2)
         automatic=api('bot/schedules/'+key+'/runs')['items'][0]
         finished(automatic['id'],'简报已交付')

@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -60,7 +61,7 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.end_headers()
-        self.wfile.write(b'{"data":[],"object":"list","models":[]}')
+        self.wfile.write(json.dumps(dict(data=getattr(self.server, 'catalog', []), object='list', models=[])).encode())
 
     def event(self, event=None, **payload):
         header = ''
@@ -87,6 +88,10 @@ class Model(http.server.BaseHTTPRequestHandler):
         if self.headers.get('Content-Encoding') == 'zstd':
             data = subprocess.check_output(['zstd', '-d', '-q'], input=data)
         body = json.loads(data)
+        if body.get('model') == 'window-fixture' and getattr(self.server, 'reject', False):
+            self.server.rejected.append(str(body))
+            self.send_error(400, 'Compaction unavailable')
+            return
         # The attention review runs separately from ordinary turns and titles.
         review = 'Classify a finished Cala task turn' in str(body)
         action, text = None, '{"state":"clear"}' if review else 'Title'
@@ -118,8 +123,13 @@ class Model(http.server.BaseHTTPRequestHandler):
                 item = dict(id='msg_' + rid, type='message', role='assistant', content=[dict(type='output_text', text=text)])
             for kind in ('added', 'done'):
                 self.event('response.output_item.' + kind, output_index=0, item=item)
+            total = 520
+            if body.get('model') == 'window-fixture':
+                last = body['input'][-1]
+                if last.get('role') == 'user' and last['content'][0].get('text') == 'Measure context':
+                    total = self.server.used
             self.event('response.completed', response=dict(id=rid, status='completed', output=[item],
-                       usage=dict(input_tokens=500, output_tokens=20, total_tokens=520)))
+                       usage=dict(input_tokens=total-20, output_tokens=20, total_tokens=total)))
         elif '/messages' in self.path:
             self.event('message_start', message=dict(type='message', id='msg_' + rid, role='assistant', content=[],
                        model=body['model'], stop_reason=None, usage=dict(input_tokens=500, output_tokens=1)))
@@ -159,7 +169,7 @@ def environment(agent, home, url):
     env[key] = str(Path(binary).absolute())
     (home / 'temp').mkdir()
     env.update(HOME=str(home), TMPDIR=str(home / 'temp'), CALA_LISTEN='127.0.0.1:0', CALA_DATA_DIR=str(home / 'data'),
-               CALA_TOKEN=str(uuid.uuid4()), CALA_RUN_TIMEOUT_SECS='40', NO_PROXY='localhost,127.0.0.1',
+               CALA_TOKEN=str(uuid.uuid4()), NO_PROXY='localhost,127.0.0.1',
                HTTPS_PROXY='http://127.0.0.1:1', HTTP_PROXY='http://127.0.0.1:1',
                XDG_CONFIG_HOME=str(home / '.config'), XDG_CACHE_HOME=str(home / '.cache'),
                XDG_DATA_HOME=str(home / '.local/share'))
@@ -203,6 +213,108 @@ requires_openai_auth=false
     return env
 
 
+def codex_window(api, topic, model):
+    # Exercise the installed app-server's effective window and automatic compact boundary.
+    model.catalog = [dict(id='window-fixture', context_window=1050000, max_input_tokens=922000),
+                     dict(id='window-small', context_window=128000), dict(id='window-unknown')]
+    provider = api('providers', dict(kind='api', source='custom', protocol='openai-responses',
+                   base_url=f'http://127.0.0.1:{model.server_port}/v1', api_key='local-only'))
+
+    def run(path, action, body, expect='completed'):
+        api(path + action, body)
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            result = api(path)
+            if result['status'] != 'running':
+                break
+            time.sleep(.05)
+        if result['status'] != expect:
+            events = api('events?task_id=' + result['id'] + '&tail=true')['events']
+            raise AssertionError((result['status'], [e for e in events if e['kind'] != 'agent.frame'][-3:]))
+        return result['session']
+
+    for used, compact in [(829799, False), (829800, True), (300000, True)]:
+        model.used = used
+        spec = dict(topic_id=topic, title='Window', prompt='Measure context', agent='codex',
+                    provider_id=provider['id'], model='window-fixture')
+        task = api('tasks', spec)
+        route = 'tasks/' + task['id']
+        config = route + '/session/config'
+        session = run(route, '/run', {})
+        usage = session['context_usage']
+        assert (usage['used_tokens'], usage['limit_tokens']) == (used, 922000), usage
+        resize = used == 300000
+        if resize:
+            edit = api(config, dict(context_window=272000), 'PATCH')
+            assert edit['pending'] and edit['selected']['context_window'] == 272000, edit
+            assert not edit['effective'].get('context_window'), edit
+        resumed = run(route, '/reply', dict(prompt='Continue'))
+        assert session['native_session_id'] == resumed['native_session_id']
+        events = api('events?task_id=' + task['id'] + '&tail=true')['events']
+        frames = [e['payload'] for e in events if e['kind'] == 'agent.frame']
+        compacted = any(f['method'] == 'thread/compacted' or
+                        (f['method'] == 'item/completed' and f['params']['item']['type'] == 'contextCompaction')
+                        for f in frames)
+        assert compacted == compact, (used, compacted)
+        if resize:
+            assert resumed['context_usage']['limit_tokens'] == 258400, resumed
+            assert api(config)['effective']['context_limit_tokens'] == 258400
+            try:
+                api(config, dict(model='window-unknown'), 'PATCH')
+            except urllib.error.HTTPError as e:
+                assert e.code == 400 and b'context window' in e.read()
+            else:
+                raise AssertionError('Manual window accepted without a model limit')
+            api(config, dict(model='window-small'), 'PATCH')
+            smaller = run(route, '/reply', dict(prompt='Switch model'))
+            assert smaller['context_usage']['limit_tokens'] == 121600, smaller
+            assert smaller['native_session_id'] == session['native_session_id']
+            assert api(config)['selected']['context_window'] == 272000
+            api(config, dict(model='window-fixture'), 'PATCH')
+            assert run(route, '/reply', dict(prompt='Switch back'))['context_usage']['limit_tokens'] == 258400
+            api(config, dict(context_window=None), 'PATCH')
+            child = api('tasks', dict(spec, parent_task_id=task['id']))
+            assert child['session']['context_window'] == 272000
+            auto = api('tasks', dict(spec, parent_task_id=task['id'], context_window=None))
+            assert not auto['session'].get('context_window')
+            assert not api('tasks', spec)['session'].get('context_window')
+            restored = run(route, '/reply', dict(prompt='Restore'))
+            assert restored['context_usage']['limit_tokens'] == 922000, restored
+            assert restored['native_session_id'] == session['native_session_id']
+            assert api('tasks/' + child['id'])['session']['context_window'] == 272000
+            print('PASS codex · shrink, compact, resume, inherit and restore Auto', flush=True)
+    print('PASS codex · API input budget and automatic compaction', flush=True)
+
+    # A rejected compaction must never send the pending prompt with the old profile.
+    task = api('tasks', spec)
+    route = 'tasks/' + task['id']
+    session = run(route, '/run', {})
+    config = route + '/session/config'
+    api(config, dict(context_window=272000), 'PATCH')
+    time.sleep(2.6)  # Also exercise a cold resize after the idle client retired.
+    model.rejected = []
+    model.reject = True
+    try:
+        failed = run(route, '/reply', dict(prompt='Do not send yet'), expect='failed')
+    finally:
+        model.reject = False
+    assert failed['native_session_id'] == session['native_session_id']
+    assert model.rejected and 'Do not send yet' not in str(model.rejected)
+    api(config, dict(context_window=None), 'PATCH')
+    retry = run(route, '/reply', dict(prompt='Retry with Auto'))
+    assert retry['native_session_id'] == session['native_session_id']
+    assert retry['context_usage']['limit_tokens'] == 922000
+    print('PASS codex · failed compact preserves the native conversation', flush=True)
+
+    # Use the installed client’s own catalog, without an account or external requests.
+    catalog = api('agents/codex/models?provider_id=native-codex')['models']
+    entry = next(m for m in catalog if m.get('context_options', {}).get('raw', 0) > 128000)
+    native = api('tasks', dict(spec, provider_id='native-codex', model=entry['id'], context_window=128000))
+    usage = run('tasks/' + native['id'], '/run', {})['context_usage']
+    assert usage['limit_tokens'] == 128000 * entry['context_options']['percent'] // 100, usage
+    print('PASS codex · native launch override', flush=True)
+
+
 def exercise(agent, home, model):
     model.agent = agent
     threading.Thread(target=model.serve_forever, daemon=True).start()
@@ -210,8 +322,8 @@ def exercise(agent, home, model):
     env['CALA_SESSION_IDLE_SECS'] = '2'
     core = subprocess.Popen([ROOT / 'target/debug/cala-core'], env=env, cwd=home, stderr=subprocess.PIPE, text=True)
 
-    def api(path, body=None):
-        req = urllib.request.Request(base + '/v1/' + path, data=json.dumps(body).encode() if body is not None else None,
+    def api(path, body=None, method=None):
+        req = urllib.request.Request(base + '/v1/' + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                 headers={'Authorization': 'Bearer ' + env['CALA_TOKEN'], 'Content-Type': 'application/json'})
         with urllib.request.urlopen(req, timeout=8) as response:
             return json.load(response)
@@ -332,8 +444,12 @@ def exercise(agent, home, model):
             previous, cli_field = ('light', 'default_worktree') if color == 'dark' else ('dark', 'inspiration_id')
             client = dict(id=str(uuid.uuid4()), settings=dict(theme=dict(current=previous, options=['light','dark','system'])),
                           views=['kanban','radar'], connections=['feishu'], agent_selection=True, reveal=True)
-            result = api('bot/send', dict(id=str(uuid.uuid4()), flow=flow, text=f'Switch Cala to {color} mode.',
+            # Exercise real CLI calls on the resident Codex home across windows.
+            resident = agent == 'codex' and flow is None
+            result = api('bot/send', dict(id=str(uuid.uuid4()), flow=flow, home=resident, text=f'Switch Cala to {color} mode.',
                          agent=agent, provider_id='native-'+agent, client=client, space='personal'))
+            if resident:
+                assert result['flow'] == foreground
             assert not flow or result['flow'] == flow
             flow = result['flow']
             action_id = None
@@ -358,6 +474,9 @@ def exercise(agent, home, model):
             assert any('Cala Skill (bot)' in r and 'call_cli_'+color in r and cli_field in r for r in model.requests), agent
             assert any(action_id in r and 'applied' in r and color in r for r in model.requests), agent
         print(f'PASS {agent} · injected Skill and CLI, tool discovery, receipt, resume on another window', flush=True)
+        if agent == 'codex':
+            model.color = None
+            codex_window(api, topic['id'], model)
     finally:
         core.terminate()
         core.wait(timeout=10)

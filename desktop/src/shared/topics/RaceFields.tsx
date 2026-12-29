@@ -41,8 +41,8 @@ export function ExecutionOptions({kind,racing,busy,existing,change}:ExecutionPro
  </div>
 }
 
-type Props={fork?:boolean;options:AgentOptions;kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
-export function RaceFields({fork,options,kind,entries,update,busy,api,hostId,automatic,judge}:Props){
+type Props={acceptance?:React.ReactNode;fork?:boolean;options:AgentOptions;kind:RaceKind;entries:RaceEntry[];update:(rows:RaceEntry[])=>void;busy:boolean;api:WorkspaceApi;hostId:string;automatic:boolean;judge:(value:boolean)=>void};
+export function RaceFields({acceptance,fork,options,kind,entries,update,busy,api,hostId,automatic,judge}:Props){
  const team=kind==='team',worker=kind==='worker';
  const roster=useRef<HTMLDivElement>(null);
  function addEntry(){
@@ -71,7 +71,7 @@ export function RaceFields({fork,options,kind,entries,update,busy,api,hostId,aut
    onChange={e=>update(entries.map((entry,n)=>n===i?{...entry,prompt:e.target.value}:entry))}/>}
  </div>)}
  </div>
- <button type="button" className="race-add" disabled={busy} onClick={addEntry}><Plus size={16}/>{add}</button>
+ <div className="race-tools"><button type="button" className="race-add" disabled={busy} onClick={addEntry}><Plus size={16}/>{add}</button>{acceptance}</div>
  {worker&&<div className="race-judge"><span>{uiText('raceJudge')}</span><div className="race-segments"><button type="button" disabled={busy} aria-pressed={!automatic} onClick={()=>judge(false)}>{uiText('judgeMe')}</button><button type="button" disabled={busy} aria-pressed={automatic} onClick={()=>judge(true)}>{uiText('judgeCommander')}</button></div></div>}
  </div>
 }

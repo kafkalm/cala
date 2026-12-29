@@ -23,7 +23,7 @@ Example task body:
 
 ## Additional built-in ACP clients
 
-These use the CLI's own login on the executor (`native-<id>`). Install only the clients you use. The presets use the CLI commands below. Cala forwards ACP permission requests and cancellation. The CLI controls its default permission policy, model list and restore support. These clients have no Cala-managed account pool or quota. Cala supplies task instructions through MCP initialization, so clients that ignore server instructions may need `cala skill` for context.
+These use the CLI's own login on the executor (`native-<id>`). Install only the clients you use. The presets use the CLI commands below. Cala forwards ACP permission requests and cancellation. The CLI controls model availability and restore support. These clients have no Cala-managed account pool or quota. Cala supplies task instructions through MCP initialization, so clients that ignore server instructions may need `cala skill` for context.
 
 | ID | CLI | Transport |
 | --- | --- | --- |
@@ -43,6 +43,10 @@ These use the CLI's own login on the executor (`native-<id>`). Install only the 
 | `zcode` | [ZCode community bridge](https://github.com/Liang-HZ/zcode-acp) | `zcode-acp` |
 | `hermes` | [Hermes Agent](https://hermes-agent.nousresearch.com/) | `hermes acp` |
 
+All 15 presets support Ask for approval and Full access. Kimi, Qwen, TRAE, WorkBuddy, Grok and MiniMax also offer Approve for me through their native reviewer. Cala defaults to that mode where available, otherwise Ask, unless you saved a preference.
+
+Kiro, ZCode and Hermes delegate approvals to the client. In Full access, Cala selects the ACP one-time grant for each tool request. Requests without that option still reach you. The other presets use native settings, so local rules and organization policies can still restrict tools.
+
 ZCode needs ZCode Desktop on the executor. Cala checks `/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` or `ZCODE_CJS` and offers to install the community bridge with pipx or uv. For Hermes, finish `hermes setup` on the executor. If you already installed Hermes, run `hermes acp --check` and follow the [ACP dependency instructions](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/acp.md#installation) if needed.
 
 ## Registering an ACP agent
@@ -53,10 +57,12 @@ On desktop, go to **Settings → Agent**. Search available agents and install on
 
 Built-in logos ship with Cala. Agents installed from the ACP directory use its icons. Local commands and entries with unavailable icons use the terminal symbol.
 
-From a terminal on the host, choose either an entry from the [ACP Registry](https://agentclientprotocol.com/get-started/registry) or your own executable. Pass the version displayed by the registry. For local commands, the last argument is one quoted string of arguments, parsed without a shell.
+From a terminal on the host, choose either an entry from the [ACP Registry](https://agentclientprotocol.com/get-started/registry) or your own executable. Omit the version to install the latest registry release. Specify a version to require an exact match. For local commands, the last argument is one quoted string of arguments, parsed without a shell.
 
 ```sh
 cala agent registry
+cala agent install ID
+# To require the version shown in the registry
 cala agent install ID VERSION
 # Alternatively, for an executable that exposes an acp subcommand
 cala agent register "My Agent" /absolute/path/to/my-agent "acp"
@@ -95,6 +101,8 @@ Each Core hosts one [MCP endpoint](../crates/cala-core/src/agent_mcp.rs) on a lo
 Core issues a temporary key to each agent process. The key selects the task or Bot tool catalog and expires when Core releases the agent. Resuming a task in a new process gives it a fresh key. The native conversation ID and Cala session ID can stay the same.
 
 ### Cala Bot
+
+Core restores the most recently used matching idle Codex home in the background on startup. On Unix the last foreground process keeps its thread open between turns. Each turn binds a fresh CLI lease. Background processes still expire after two minutes. Codex Bot startup and resume RPCs have a 60-second timeout. A timeout before submitting the prompt allows one fresh process attempt.
 
 The sending window supplies its capabilities. Core builds [one set of function schemas](../crates/cala-core/src/api/bot/client/tools.rs) for both paths.
 

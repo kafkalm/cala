@@ -94,23 +94,19 @@ pub(super) fn present(db: &Connection, flow: &str) -> Result<bool> {
         Some("es") => ("¿Aplicar el cambio?", "Permitir una vez", "Rechazar"),
         _ => ("Apply this change?", "Allow once", "Decline"),
     };
-    let id = uuid();
-    let source = json!({"component":"Column","children":[
-        {"component":"Text","text":review["target"]},
-        {"component":"Text","text":review["input"].to_string()},
-        {"component":"Question","title":title,"options":[{"id":"approve","label":once},{"id":"decline","label":deny}]}
-    ]});
-    let (data, summary, _) = surface::compile(db, &id, None, &source)?;
-    db.execute(
-        "INSERT INTO bot_items(id,flow,kind,text,data,pending,signature) VALUES(?,?,'ask',?,?,1,?)",
-        params![
-            id,
-            flow,
-            summary,
-            data.to_string(),
-            review["signature"].as_str()
-        ],
-    )?;
+    let data = if let Some(form) = review.get("form") {
+        form.clone()
+    } else if review["provider"].is_object() {
+        json!({"provider":review["provider"],"interaction":{"kind":"question","blocking":true,"questions":[
+            {"id":"q0","text":review["title"],"mode":"text","options":[],"allow_text":true,"secret":true}
+        ]}})
+    } else {
+        json!({"prompt":format!("{}\n\n```json\n{}\n```",review["target"].as_str().unwrap_or_default(),review["input"]),
+            "interaction":{"kind":"question","blocking":true,"questions":[
+            {"id":"q1","text":title,"mode":"single","secret":false,"allow_text":false,"options":[{"id":"approve","label":once},{"id":"decline","label":deny}]}
+        ]}})
+    };
+    interaction::insert(db, flow, &data, review["signature"].as_str())?;
     db.execute(
         "UPDATE bot_flows SET settings=json_remove(settings,'$.review') WHERE id=?",
         [flow],

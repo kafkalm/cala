@@ -52,6 +52,7 @@ type Slots = {
   projectSummary?: (p: SettingsProps['projects'][number]) => React.ReactNode;
   shortcuts?: React.ReactNode;
   appOptions?: React.ReactNode;
+  pairingMark?: React.ComponentProps<typeof DevicesPage>['PairingMark'];
   deviceTools: React.ComponentProps<typeof DevicesPage>['tools'];
 };
 export function SettingsContent({
@@ -62,6 +63,7 @@ export function SettingsContent({
   shortcuts,
   appOptions,
   deviceTools,
+  pairingMark,
   view,
   setView,
   appearance,
@@ -266,7 +268,13 @@ export function SettingsContent({
             onSaved={refresh}
           />
         ) : current === 'DEVICES' ? (
-          <DevicesPage api={api} tools={deviceTools} spaceId={space.id} openProject={openRemoteProject} />
+          <DevicesPage
+            api={api}
+            tools={deviceTools}
+            PairingMark={pairingMark}
+            spaceId={space.id}
+            openProject={openRemoteProject}
+          />
         ) : (
           <ConnectionsPage readOnly={readOnlyConnections} api={api} />
         )}

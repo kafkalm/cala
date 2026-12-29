@@ -2,7 +2,7 @@ import { matches, shortcutLabel, useShortcuts } from '../../shared/shortcuts';
 import { Tooltip } from '@base-ui/react/tooltip';
 import PuffinOutline from '@assets/shared/bot/puffin.inline.svg';
 import {
-  Activity, ChevronLeft, ChevronRight, Clock, Folder, Layers, Maximize2, PanelRight, Search, Settings, X,
+  Activity, CalendarClock, ChevronLeft, ChevronRight, Folder, Layers, Maximize2, PanelRight, Search, Settings, X,
 } from 'lucide-react';
 import { uiText as t } from '../../i18n';
 import { TooltipButton } from '../../ui/TooltipButton';
@@ -15,7 +15,7 @@ import { BotVoice } from './BotVoice';
 const overviewIcons = {
   jobs: <Activity size={17} />,
   files: <Folder size={17} />,
-  schedules: <Clock size={17} />,
+  schedules: <CalendarClock size={17} />,
 };
 
 function BotHeader({

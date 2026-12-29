@@ -10,7 +10,7 @@ import type { SessionTask } from './transcript';
 
 type Usage = SessionTask['session']['context_usage'];
 
-type CompactOperation = { id: string; status: 'running' | 'succeeded' | 'failed'; error: string | null };
+type CompactOperation = { id: string; status: 'running' | 'succeeded' | 'cancelled' | 'failed'; error: string | null };
 type CompactStatus = {
   supported: boolean;
   can_compact: boolean;
@@ -217,6 +217,7 @@ export function ContextWindow({
   id,
   api,
   onCompacted,
+  onOperation,
   sheet = false,
   emptyMeter: EmptyMeter = Circle,
 }: {
@@ -226,6 +227,7 @@ export function ContextWindow({
   id: string;
   api: <T>(op: string, args?: unknown) => Promise<T>;
   onCompacted: () => void;
+  onOperation: (operation?: string) => void;
 }) {
   const [open, setOpen] = useState(false),
     [status, setStatus] = useState<CompactStatus | null>(null),
@@ -236,7 +238,13 @@ export function ContextWindow({
     previous = useRef<string | null>(null);
   const latest = useRef({ api, onCompacted });
   latest.current = { api, onCompacted };
-  const running = sending || status?.operation?.status === 'running';
+  const activeId = status?.operation?.status === 'running' ? status.operation.id : undefined;
+  useEffect(() => {
+    if (!activeId) return;
+    onOperation(activeId);
+    return () => onOperation();
+  }, [activeId, onOperation]);
+  const running = sending || !!activeId;
   const [breakdown, setBreakdown] = useState<Breakdown | null | undefined>();
   const measured = meter?.used_tokens;
   useEffect(() => {
@@ -293,7 +301,20 @@ export function ContextWindow({
     };
   }, [id, open, running]);
   async function compact() {
-    if (sending || !status?.can_compact) return;
+    if (sending || !status) return;
+    if (activeId) {
+      setSending(true);
+      try {
+        await latest.current.api('stop', { id, compactId: activeId });
+        setStatus(await latest.current.api<CompactStatus>('compactStatus', { id }));
+      } catch (e) {
+        setError(String(e));
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    if (!status.can_compact) return;
     setSending(true);
     setError('');
     if (!key.current) {
@@ -328,7 +349,7 @@ export function ContextWindow({
   const label = uiText('contextWindow');
   const format = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString(currentLocale()));
   const reasons = compactReasons();
-  const disabled = running || !status?.can_compact;
+  const disabled = sending || (!activeId && !status?.can_compact);
   const hint = disabled && status?.reason ? reasons[status.reason] || status.reason : undefined;
   const notice =
     error ||
@@ -344,7 +365,7 @@ export function ContextWindow({
       ) : (
         <ArrowRightToLine size={14} aria-hidden="true" />
       )}
-      {running ? reasons.compacting : uiText('compact')}
+      {activeId && !sending ? uiText('chatStop') : running ? reasons.compacting : uiText('compact')}
     </button>
   );
   const loading = !!measured && !running && breakdown === undefined;

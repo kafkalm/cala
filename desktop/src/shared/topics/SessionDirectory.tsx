@@ -10,7 +10,7 @@ import {agentDescription} from './CardExtensions';
 import {entryLabel,taskHeading} from './raceDraft';
 import {raceLabel} from './RaceFields';
 import {statusText} from './RaceRoster';
-import {sessionRank,sessionState,type BoardRace} from './raceBoard';
+import {sessionOrder,compareSessionOrder,sessionState,type BoardRace} from './raceBoard';
 import type {ExecutionTask, OpenTask} from './TopicExecutionCard';
 
 
@@ -33,7 +33,7 @@ export function SessionDirectory(props:Props){
   </>;
 }
 
-function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
+export function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRace[]){
   const parents=new Map(tasks.map(t=>[workspaceRef(t.id).id,t.title]));
   const contestants=new Map<string,{path:string;index?:number}>();
   for(const {race,groups} of races){
@@ -45,12 +45,12 @@ function directoryRows(topic:Props['topic'],tasks:ExecutionTask[],races:BoardRac
   return tasks.map(task=>{
     const race=contestants.get(task.id);
     const parent=task.parent_task_id?parents.get(task.parent_task_id):!task.orchestrate&&task.orchestration_id?parents.get(task.orchestration_id):undefined;
-    const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),task.session.model].filter(Boolean).join(' · ');
-    const name=taskHeading(task,race?.index,topic);
     const agent=agentDescription(task);
+    const context=[race?.path,parent||(!race&&task.orchestrate?uiText('collaborate'):''),agent.modelEffort].filter(Boolean).join(' · ');
+    const name=taskHeading(task,race?.index,topic);
     const text=[name,context,agent.title,task.title].join(' ').toLocaleLowerCase();
-    return {task,name,context,agent,text,state:sessionState(task),rank:sessionRank(task)};
-  }).sort((a,b)=>a.rank-b.rank);
+    return {task,name,context,agent,text,state:sessionState(task),...sessionOrder(task)};
+  }).sort(compareSessionOrder);
 }
 
 function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask,event?:React.MouseEvent)=>void}){

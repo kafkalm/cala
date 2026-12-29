@@ -24,6 +24,37 @@ struct Catalog {
 pub(crate) struct ModelCatalogs(Mutex<hashlink::LinkedHashMap<Key, Catalog>>);
 
 impl ModelCatalogs {
+    // Use the same model metadata as the launcher. Don't spawn a second native
+    // CLI just to size a background prompt when discovery hasn't run yet.
+    pub(crate) async fn context_window(
+        &self,
+        app: &Arc<App>,
+        agent: AgentKind,
+        id: &str,
+        model: Option<&str>,
+    ) -> Option<usize> {
+        let window = |page: &serde_json::Value| {
+            let row = page["models"].as_array()?.iter().find(|row| match model {
+                Some(name) => row["id"] == name,
+                None => row["is_default"] == true,
+            })?;
+            let limit = ["context_window", "max_input_tokens"]
+                .iter()
+                .filter_map(|key| row[*key].as_u64())
+                .min()?;
+            usize::try_from(limit).ok().filter(|n| *n > 0)
+        };
+        if !crate::model_providers::native(id) {
+            return window(&self.get(app, agent, id.to_owned()).await.ok()?.0);
+        }
+        let catalogs = self.0.lock().unwrap();
+        let snapshot = catalogs
+            .get(&(agent.name(), id.to_owned()))?
+            .reader
+            .borrow();
+        window(&snapshot.as_ref()?.as_ref().ok()?.0)
+    }
+
     pub(crate) async fn get(&self, app: &Arc<App>, agent: AgentKind, id: String) -> ApiResult {
         let host = Arc::downgrade(app);
         let connection = id.clone();
@@ -174,6 +205,18 @@ fn prioritize_verified(
 }
 
 async fn discover(app: &App, provider: AgentKind, id: &str) -> ApiResult {
+    let Json(mut catalog) = discover_models(app, provider, id).await?;
+    if provider == AgentKind::Codex {
+        crate::model_providers::codex::describe_windows(
+            &mut catalog,
+            crate::model_providers::native(id),
+        )
+        .await;
+    }
+    Ok(Json(catalog))
+}
+
+async fn discover_models(app: &App, provider: AgentKind, id: &str) -> ApiResult {
     if let Some(s) = crate::subscriptions::pool(id) {
         let catalog = crate::agents::accounts::pool_catalog(app, s).await?;
         return Ok(Json(catalog));

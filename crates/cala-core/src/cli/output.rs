@@ -47,25 +47,31 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             }
         }
         "bot file" => println!("{}", text(data, "text")),
-        "bot schedules" => {
+        "schedule list" | "bot schedules" => {
             for row in rows(data, "items") {
-                println!(
-                    "{}  {}  {} {}  {}",
-                    text(row, "id"),
-                    text(row, "name"),
-                    text(row, "time"),
-                    text(row, "zone"),
-                    if row["enabled"] == true {
-                        "enabled"
-                    } else {
-                        "paused"
-                    }
-                );
+                schedule(row)
             }
         }
-        "bot runs" => {
+        "schedule get" | "schedule create" | "schedule update" | "schedule pause"
+        | "schedule resume" => {
+            schedule(data);
+            if command == "schedule get" {
+                println!("updated {}\n{}", data["updated"], text(data, "prompt"))
+            }
+        }
+        "schedule delete" => println!(
+            "{}",
+            if data["removed"] == true {
+                "Deleted schedule"
+            } else {
+                "Schedule not found"
+            }
+        ),
+        "schedule run" if data["state"].is_null() => println!("Started {}", text(data, "flow")),
+        "schedule run" => run(data),
+        "schedule runs" | "bot runs" => {
             for row in rows(data, "items") {
-                println!("{}  {}  {}", text(row, "id"), row["at"], text(row, "state"));
+                run(row)
             }
         }
         "bot files" => {
@@ -90,6 +96,85 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
                 );
             }
         }
+        "task context" if data.is_null() => println!("No context measurement yet"),
+        "task mark-read" => println!("Marked {} as read", text(data, "task_id")),
+        "task handled" => println!(
+            "{}",
+            if data["dismissed"] == true {
+                "Marked as handled"
+            } else {
+                "Reminder restored"
+            }
+        ),
+        "agent install-log" => println!("{}", text(data, "log")),
+        "task config" => {
+            let window = |config: &Value| {
+                config["context_window"]
+                    .as_u64()
+                    .map(|n| match config["context_limit_tokens"].as_u64() {
+                        Some(limit) => format!("{n} ({limit} usable)"),
+                        None => n.to_string(),
+                    })
+                    .unwrap_or_else(|| "auto".into())
+            };
+            let selected = &data["selected"];
+            println!(
+                "{}  {}",
+                text(selected, "agent"),
+                text(selected, "provider_id")
+            );
+            println!(
+                "Next turn  {}  effort {}  tier {}  window {}",
+                selected["model"].as_str().unwrap_or("auto"),
+                selected["reasoning_effort"].as_str().unwrap_or("auto"),
+                selected["service_tier"].as_str().unwrap_or("auto"),
+                window(selected)
+            );
+            let effective = &data["effective"];
+            if !effective.is_null() {
+                println!(
+                    "Effective  {}  effort {}  tier {}  window {}",
+                    effective["model"].as_str().unwrap_or("unknown"),
+                    effective["reasoning_effort"].as_str().unwrap_or("unknown"),
+                    effective["service_tier"].as_str().unwrap_or("unknown"),
+                    window(effective)
+                );
+            }
+        }
+        "task retention" => println!(
+            "Trash: {} days · {} sessions",
+            data["trash_days"], data["trashed"]
+        ),
+        "task purge" => println!("Queued for permanent deletion: {}", data["queued"]),
+        "task restore" => println!("Restored session {}", text(data, "task_id")),
+        "task delete" if data["sessions"].is_array() => {
+            let sessions = rows(data, "sessions");
+            if data["deleted"] == true {
+                println!("Moved {} sessions to trash", sessions.len());
+            } else {
+                println!(
+                    "Preview: {} sessions · revision {}",
+                    sessions.len(),
+                    text(data, "revision")
+                );
+            }
+            for item in sessions {
+                let kind = if item["fork"] == true {
+                    "Fork"
+                } else {
+                    "Session"
+                };
+                print!("{}  {kind}  {}", text(item, "id"), text(item, "title"));
+                if let Some(blocked) = item["blocked"].as_str() {
+                    print!("  · {blocked}");
+                }
+                println!();
+            }
+        }
+        "task delete" if data["deleted"] == true => {
+            println!("Deleted session {}", text(data, "task_id"))
+        }
+        "task delete" => println!("Deletion preview unavailable on this Core"),
         "task search" => {
             for item in rows(data, "items") {
                 println!(
@@ -161,6 +246,16 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             for item in items {
                 if command == "project list" {
                     println!("{}  {}", text(item, "id"), text(item, "name"));
+                } else if let Some(expiry) = item["purge_at"]
+                    .as_i64()
+                    .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
+                {
+                    println!(
+                        "{}  {}  expires {}",
+                        text(item, "id"),
+                        text(item, "title"),
+                        expiry.format("%Y-%m-%d %H:%M UTC")
+                    );
                 } else {
                     println!(
                         "{}  {}  {}",
@@ -297,12 +392,111 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
     }
     if matches!(
         command,
-        "bot files" | "bot schedules" | "bot runs" | "task search"
+        "bot files"
+            | "bot schedules"
+            | "bot runs"
+            | "schedule list"
+            | "schedule runs"
+            | "task search"
     ) {
         if let Some(cursor) = data["next"].as_i64() {
             println!("Next page: --before {cursor}");
         }
     }
+}
+
+fn instant(ms: &Value, zone: &str) -> String {
+    let Some(time) = ms
+        .as_i64()
+        .and_then(|n| jiff::Timestamp::from_millisecond(n).ok())
+    else {
+        return "-".into();
+    };
+    time.in_tz(zone)
+        .map(|local| local.strftime("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_else(|_| time.to_string())
+}
+
+fn schedule(row: &Value) {
+    let days = rows(row, "days")
+        .iter()
+        .filter_map(Value::as_u64)
+        .collect::<Vec<_>>();
+    let frequency = match days.as_slice() {
+        [1, 2, 3, 4, 5, 6, 7] => "daily".into(),
+        [1, 2, 3, 4, 5] => "weekdays".into(),
+        [6, 7] => "weekends".into(),
+        _ => days
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+    };
+    let rule = &row["rule"];
+    let timing = if let Some(minutes) = rule["every"].as_u64() {
+        format!("every {minutes} min")
+    } else if let Some(pattern) = rule["cron"].as_str() {
+        format!("cron {pattern}")
+    } else if let Some(local) = rule["at"].as_str() {
+        format!("once {local}")
+    } else {
+        format!("{frequency} {}", text(row, "time"))
+    };
+    let zone = text(row, "zone");
+    let mut when = if row["archived"] == true {
+        "archived".to_owned()
+    } else if row["busy"] == true {
+        "running".to_owned()
+    } else if row["enabled"] != true {
+        "paused".to_owned()
+    } else if row["blocked"] == true {
+        match text(row, "blockedReason") {
+            "session" => "session busy",
+            "input" => "waiting for input",
+            "approval" => "waiting for approval",
+            "firstTurn" => "waiting for the first turn",
+            "maintenance" => "session switching or compacting",
+            _ => "needs attention",
+        }
+        .to_owned()
+    } else {
+        format!("next {}", instant(&row["next"], zone))
+    };
+    if row["deferred"] == true {
+        when.push_str(" · one run pending");
+    }
+    println!(
+        "{}  {}  {} {}  {}  {}",
+        text(row, "id"),
+        text(row, "name"),
+        timing,
+        zone,
+        when,
+        if let Some(task) = row["task"].as_str() {
+            format!(
+                "{} · {} ({task})",
+                text(row, "projectName"),
+                text(row, "taskName")
+            )
+        } else {
+            format!("Bot · {}", text(row, "projectName"))
+        }
+    );
+}
+
+fn run(row: &Value) {
+    print!(
+        "{}  {} UTC  {}",
+        text(row, "id"),
+        instant(&row["at"], "UTC"),
+        text(row, "state")
+    );
+    for key in ["result", "file"] {
+        if let Some(id) = row[key].as_str() {
+            print!("  {key} {id}")
+        }
+    }
+    println!();
 }
 
 fn text<'a>(obj: &'a Value, field: &str) -> &'a str {

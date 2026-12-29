@@ -112,6 +112,9 @@ async function exercise() {
     await phone.locator('form input').fill(invitation);
     await phone.locator('.bot-trigger').tap();
     await phone.locator('.bot-linked-task').first().waitFor();
+    const peerMessage = phone.locator('.bot-sheet').getByText('环境', { exact: true });
+    await peerMessage.waitFor();
+    assert.equal(await peerMessage.count(), 1);
     await phone.locator('.bot-linked-task').first().scrollIntoViewIfNeeded();
     await phone.screenshot({ path: path.join(images, 'mesh-task.png') });
     await phone.locator('.bot-compose textarea').fill('手机发起');

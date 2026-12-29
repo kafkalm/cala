@@ -2,6 +2,12 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 
+const MCP_ELICITATION: &str = "mcpServer/elicitation/request";
+
+pub(super) fn is_approval(method: &str) -> bool {
+    method.ends_with("requestApproval") || method == MCP_ELICITATION
+}
+
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -112,6 +118,38 @@ pub(super) fn actions(method: &str, p: &Value) -> Vec<(Value, Value)> {
         items.push((action, response))
     };
     match method {
+        MCP_ELICITATION => {
+            let persist = list(&p["_meta"]["persist"]);
+            push(
+                "Allow once",
+                "accept",
+                json!({"action":"accept","content":null}),
+            );
+            if persist.iter().any(|mode| mode == "session") {
+                push(
+                    "Allow for session",
+                    "acceptForSession",
+                    json!({"action":"accept","content":null,"_meta":{"persist":"session"}}),
+                );
+            }
+            if persist.iter().any(|mode| mode == "always") {
+                push(
+                    "Always allow",
+                    "allow_always",
+                    json!({"action":"accept","content":null,"_meta":{"persist":"always"}}),
+                );
+            }
+            push(
+                "Decline",
+                "decline",
+                json!({"action":"decline","content":null}),
+            );
+            push(
+                "Cancel",
+                "cancel",
+                json!({"action":"cancel","content":null,"_meta":{"codex_approval_cancellation_reason":"user"}}),
+            );
+        }
         "acp/requestApproval" => {
             for option in list(&p["options"]) {
                 if let Some(id) = option["optionId"].as_str() {
@@ -166,11 +204,21 @@ pub(super) fn actions(method: &str, p: &Value) -> Vec<(Value, Value)> {
     items
 }
 pub fn view(method: &str, p: &Value) -> Value {
-    if method.ends_with("requestApproval") {
+    if is_approval(method) {
         let actions = actions(method, p)
             .into_iter()
             .map(|(a, _)| a)
             .collect::<Vec<_>>();
+        // Keep the app-server's turn metadata out of the user-facing approval.
+        let detail;
+        let p = if method == MCP_ELICITATION {
+            let meta = &p["_meta"];
+            detail = json!({"reason":p["message"],"serverName":p["serverName"],
+                "tool_name":meta["tool_name"],"tool_params_display":meta["tool_params_display"]});
+            &detail
+        } else {
+            p
+        };
         return json!({"kind":"approval","detail":p,"actions":actions});
     }
     let items=questions(method,p).iter().enumerate().map(|(i,q)| {
@@ -187,7 +235,7 @@ pub fn view(method: &str, p: &Value) -> Value {
 /// Convert the public reply to the existing validated adapter input.
 pub fn decode(method: &str, p: &Value, reply: &Value) -> Result<Value> {
     let kind = reply.get("kind").context("Missing response kind")?;
-    if method.ends_with("requestApproval") {
+    if is_approval(method) {
         ensure!(kind == "approval", "Incorrect response kind");
         return actions(method, p)
             .into_iter()
@@ -275,7 +323,15 @@ pub(crate) fn validate_answers<'a>(form: &'a Value, reply: &'a Value) -> Result<
     Ok(result)
 }
 
-pub(crate) fn supported(method: &str) -> bool {
+pub(crate) fn supported(method: &str, params: &Value) -> bool {
+    if method == MCP_ELICITATION {
+        // Only Codex tool confirmations, never URL flows or forms requiring input.
+        return params["mode"] == "form"
+            && params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+            && params["requestedSchema"]["properties"]
+                .as_object()
+                .is_some_and(Map::is_empty);
+    }
     matches!(
         method,
         "item/commandExecution/requestApproval"
@@ -294,6 +350,44 @@ mod tests {
     fn approval(method: &str, params: &Value, id: &str) -> Value {
         let decoded = decode(method, params, &json!({"kind":"approval","action_id":id})).unwrap();
         crate::agents::response(method, params, &decoded).unwrap()
+    }
+
+    #[test]
+    fn mcp_tool_approval_only_remembers_offered_scopes() {
+        let method = MCP_ELICITATION;
+        let mut p = json!({"serverName":"cua_repl","mode":"form","message":"Allow Electron?",
+            "requestedSchema":{"type":"object","properties":{}},
+            "_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"get_app_state"}});
+        assert!(supported(method, &p));
+        assert_eq!(view(method, &p)["detail"]["reason"], "Allow Electron?");
+        assert_eq!(
+            approval(method, &p, "accept"),
+            json!({"action":"accept","content":null})
+        );
+        assert_eq!(
+            approval(method, &p, "decline"),
+            json!({"action":"decline","content":null})
+        );
+        assert_eq!(
+            approval(method, &p, "cancel"),
+            json!({"action":"cancel","content":null,
+            "_meta":{"codex_approval_cancellation_reason":"user"}})
+        );
+        for (scope, action) in [("session", "acceptForSession"), ("always", "allow_always")] {
+            let wire = json!({"action":"accept","content":null,"_meta":{"persist":scope}});
+            assert!(decode(method, &p, &json!({"kind":"approval","action_id":action})).is_err());
+            assert!(crate::agents::response(method, &p, &wire).is_err());
+            p["_meta"]["persist"] = json!([scope]);
+            assert_eq!(approval(method, &p, action), wire);
+        }
+        p["mode"] = json!("url");
+        assert!(!supported(method, &p));
+        p["mode"] = json!("form");
+        p["requestedSchema"]["properties"]["name"] = json!({"type":"string"});
+        assert!(!supported(method, &p));
+        p["requestedSchema"]["properties"] = json!({});
+        p["_meta"] = Value::Null;
+        assert!(!supported(method, &p));
     }
 
     #[test]

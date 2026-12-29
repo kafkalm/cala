@@ -26,11 +26,17 @@
   .mobile-stages button {transition:color 180ms ease,scale 160ms var(--qt-spring)}
   .mobile-stages button:active {scale:.95}
 }
+.ios-app .done-filter button {min-height:44px;min-width:44px;padding:8px 12px;border-radius:16px}
 @container board (width < 556px) {
   /* The single visible column already has its title and count in the stage picker. */
-  .ios-app .stage-heading {position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%)}
+  .ios-app .stage-heading:has(.done-filter) {margin:0 0 8px}
+  .ios-app .done-filter {margin-inline-start:0;align-items:center;min-height:44px}
+  .ios-app .done-filter button {position:relative;min-height:32px;padding-block:6px}
+  .ios-app .done-filter button::after {content:"";position:absolute;inset:-7px -1px}
+  .ios-app .done-filter .done-all {display:inline-flex}
+  .ios-app .stage-heading:not(:has(.done-filter)),.ios-app .stage-heading > :not(.done-filter) {position:absolute;width:1px;height:1px;min-height:0;overflow:hidden;clip-path:inset(50%)}
   .ios-app .stage-column {--stage-inset:8px;--stage-radius:22px}
-  .ios-app .stage-cards {padding-top:2px}
+  .ios-app .stage-cards {padding-top:8px;padding-inline:7px;margin:-4px -7px 0}
 }
 .ios-app .stage-grid {
   position:relative;display:grid;grid-template-columns:repeat(3,100%);align-items:stretch;
@@ -100,6 +106,7 @@
 /* Keep whole lanes visible after safe-area and navigation insets. */
 @container board (width >= 556px) {
   .ios-app .stage-column {--stage-inset:4px}
+  .ios-app .stage-cards {padding-inline:4px;margin-inline:-4px}
 }
 @container board (556px <= width < 840px) {
   .ios-app .stage-grid {grid-template-columns:repeat(3,calc((100% - 12px)/2));gap:12px}
@@ -114,7 +121,7 @@
   .execution-add {right:calc(var(--topic-action-size) + 3px)}
 }
 .ios-app .execution-heading {padding:2px var(--card-inset) 2px}
-.ios-app .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px;border-radius:10px;padding:10px 12px}
+.ios-app .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px;border-radius:10px;padding:8px 12px}
 .ios-app .execution-attention {border-radius:10px;padding:10px 12px}
 .ios-app .execution-title {
   min-height:44px;padding:12px calc(2 * var(--topic-action-size) + 4px) 6px 0;
@@ -133,7 +140,8 @@
 .ios-app .card-task-progress+.topic-project {max-width:calc(100% - 152px)}
 .ios-app .execution-heading .card-task-progress+.execution-title {padding-right:156px}
 .ios-app .session-tree {--row-height:44px}
-.ios-app .session-toggle {min-width:44px}
+.ios-app .session-toggle {min-height:44px;padding:10px 14px 10px 10px;gap:8px;font-size:var(--type-body)}
+.ios-app .session-toggle-count {height:22px;padding:0 8px}
 .ios-app .session-git-more {width:44px;height:44px;margin:0;align-items:start;padding-top:8px}
 .ios-app .git-actions button {min-height:44px}
 .ios-app .session-directory-trigger {min-height:44px}
@@ -245,3 +253,8 @@
 .branch-sheet .branch-picker {max-height:54dvh}
 .branch-sheet .branch-search input {font-size:1rem;line-height:var(--leading-title)}
 .branch-sheet button,.ios-app .branch-trigger {min-height:44px}
+.ios-app :is(.race-tools .combined-agent-trigger,.race-tools .discuss-first,.race-checks>button,.criteria-off,.check-filter select) {min-height:44px}
+.ios-app .topic-attach-actions {gap:6px}
+.ios-app .topic-attach-actions .topic-attach-button+.topic-attach-button {margin-inline-start:0}
+.ios-app .project-history .history-fields button,.ios-app .project-history .history-search input {min-height:44px}
+.ios-app .project-history .history-search input,.ios-app .history-copy textarea {font-size:16px}

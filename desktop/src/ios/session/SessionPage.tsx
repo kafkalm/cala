@@ -1,11 +1,12 @@
 import React, { useState, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { Diamond, GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
+import { ChevronDown, Diamond, GitBranch, ChevronLeft, Ellipsis, Folder, Gauge } from 'lucide-react';
 import { rememberPosition, restorePosition, savedPosition } from '../../ui/readingPosition';
 import { workspaceKey } from '../../api/workspaceSnapshot';
 import { useSession, SessionFrame, type SessionProps, type SessionSwipe } from '../../shared/session/SessionFrame';
 import { uiText } from '../../i18n';
 import { MobileRace, mobileInteraction } from './MobileRace';
+import { MobileTopicSessions } from './MobileTopicSessions';
 
 type Props = SessionProps & { navigation: React.ReactNode };
 
@@ -30,9 +31,13 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
   const key = 'reading.' + workspaceKey(props.hostId || '', task.id);
   const [initialPosition] = useState(() => (attentionVisit ? undefined : savedPosition(key)));
   const readingAnchor = useRef(initialPosition);
+  const [topicSheetOpen, setTopicSheetOpen] = useState(false);
+  const topicTrigger = useRef<HTMLButtonElement>(null);
+  const hasMultipleSessions = Boolean(props.related && props.related.tasks.length > 1);
   const interaction = mobileInteraction(props);
   const session = useSession(props, {
     ...interaction,
+    subagentSheet: true,
     initialPosition,
     savePosition(node, stick) {
       readingAnchor.current = rememberPosition(node, key, stick);
@@ -123,24 +128,51 @@ function ChatPage({ navigation, tabs, swipe, ...props }: Props & {
           </Menu.Portal>
         </Menu.Root>
       )}
-      <div className="mobile-session-context">
-        <Folder size={15} />
-        <span title={context}>{context}</span>
-      </div>
+      {hasMultipleSessions ? (
+        <button
+          ref={topicTrigger}
+          type="button"
+          className="mobile-session-context mobile-topic-trigger"
+          aria-haspopup="dialog"
+          aria-label={uiText('switchTopicSession') + ' · ' + context}
+          onClick={() => setTopicSheetOpen(true)}
+        >
+          <Folder size={15} aria-hidden="true" />
+          <span title={context}>{context}</span>
+          <span className="mobile-topic-count">{props.related!.tasks.length}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      ) : (
+        <div className="mobile-session-context">
+          <Folder size={15} />
+          <span title={context}>{context}</span>
+        </div>
+      )}
       {sessionMeta}
     </div>
   );
   return (
-    <SessionFrame
-      session={session}
-      leave={leave}
-      header={<>{header}{tabs}</>}
-      swipe={swipe}
-      initialSplit={58}
-      tools={session.tools(session.hideTools)}
-    >
-      {session.messages(running)}
-      {session.compose({ rows: 1, tabHint: '↹', emptyMeter: Gauge, contextSheet: true })}
-    </SessionFrame>
+    <>
+      <SessionFrame
+        session={session}
+        leave={leave}
+        header={<>{header}{tabs}</>}
+        swipe={swipe}
+        initialSplit={58}
+        tools={session.tools(session.hideTools)}
+      >
+        {session.messages(running)}
+        {session.compose({ rows: 1, tabHint: '↹', emptyMeter: Gauge, contextSheet: true })}
+      </SessionFrame>
+      {topicSheetOpen && props.related && (
+        <MobileTopicSessions
+          topic={props.topic}
+          activeTaskId={task.id}
+          related={props.related}
+          trigger={topicTrigger}
+          close={() => setTopicSheetOpen(false)}
+        />
+      )}
+    </>
   );
 }

@@ -19,9 +19,9 @@ test('every locale has the same keys and interpolation fields', () => {
     for (const key of ['mobileRadar','openRadar','pauseRadar','resumeRadar','addRadarSource','radarScannerConcurrency']) {
       assert.ok(messages[key].includes(messages.radarLabel),locale+' '+key);
     }
-    // A Topic's Task is always labelled Session. The steward's independent
-    // jobs and recurring tasks have no Topic or Session of their own.
-    const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules']);
+    // Task records are labelled Session. Recurring tasks can belong to a session.
+    const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules',
+      'scheduleFind','scheduleNoMatch']);
     for(const [key,value] of Object.entries(messages)){
       if(messages.radarLabel!=='Radar')assert.doesNotMatch(value,/radar/i,locale+' '+key);
       if(!jobLabels.has(key))assert.doesNotMatch(value,/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale+' '+key);
@@ -72,7 +72,7 @@ test('role labels, race actions and round change together without replacing user
 test('UI copy lives in the catalogs, including buttons and accessible labels', () => {
   // Product names, protocol examples, keyboard shortcuts and data identifiers.
   const literals = new Set(['Cala','Cala Bot','⌘K','𝕏','API','API ·','Git','Slack','Whisper Base','cua-driver',
-    'oc_…','r/','https://…','https://github.com/owner/repo.git','https://','http://192.168.1.10:4318','user@host','/home/user/project',
+    'oc_…','C…','/ai','r/','https://…','https://github.com/owner/repo.git','https://','http://192.168.1.10:4318','user@host','/home/user/project',
     'xcode-select --install','tokenMetrics','workMetrics','pending']);
   const errors = [];
   for (const file of fs.readdirSync(path.join(root,'src'),{recursive:true})) {

@@ -1,10 +1,12 @@
 import type { WorkspaceApi } from './workspace';
-import { workspaceKey, workspaceRef } from './workspaceSnapshot';
-import { pairedStorageScope } from './host';
+import { type CoreSnapshot, pairedSnapshot, workspaceKey, workspaceRef } from './workspaceSnapshot';
+import { nativeMobile, pairedStorageScope } from './host';
+import { scopedKey } from './offline';
+import { operations as routes } from '../../workspace-routes.cjs';
 import { uiText } from '../i18n';
 
-type Node = { host_id: string; name: string; available: boolean; via?: string };
-type Directory = Node & { personal: boolean; mesh_id: string; targets: Node[] };
+type Node = { host_id: string; name: string; available: boolean; via?: string; paired?: boolean };
+type Directory = Node & { personal: boolean; phone?: boolean; default_host?: string; targets: Node[] };
 type Args = Record<string, any>;
 type Cursor = Record<string, number>;
 
@@ -14,11 +16,42 @@ let scope = '';
 let expires = 0;
 const contacted = new Set<string>();
 
+// The phone pins the Core that accepts writes. The timeline spans all
+// authorized computers, independently of this choice and the current gateway.
+const botListeners = new Set<() => void>();
+export function subscribeBotHost(listener: () => void) {
+  botListeners.add(listener);
+  return () => { botListeners.delete(listener); };
+}
+export function phoneBotHost() {
+  return nativeMobile?.scope ? localStorage.getItem(scopedKey('bot.host')) || '' : '';
+}
+export function selectBotHost(id: string) {
+  const node = current?.targets.find((t) => t.host_id === id);
+  if (!current?.phone || !node || !nativeMobile?.scope) return;
+  localStorage.setItem(scopedKey('bot.host'), id);
+  localStorage.setItem(scopedKey('bot.name'), node.name || id);
+  for (const notify of botListeners) notify();
+}
+export function botDevices(): Node[] {
+  const nodes = current?.targets ?? [];
+  const id = phoneBotHost();
+  if (!id || nodes.some((t) => t.host_id === id)) return nodes;
+  return [{ host_id: id, name: localStorage.getItem(scopedKey('bot.name')) || id, available: false }, ...nodes];
+}
+
+export function invalidateDirectory() {
+  loading = undefined;
+  expires = 0;
+}
+
 export function meshTarget(host: string) {
   return current?.targets.some((t) => t.host_id === host && t.available) ?? false;
 }
+const computers = (d: Directory) => d.phone ? d.targets : [d, ...d.targets];
+export const defaultHost = () => current?.default_host ?? '';
 export const entryName = () => current?.name;
-export const meshDevices = () => [
+export const meshDevices = () => current?.phone ? current.targets : [
   {host_id: '', name: entryName() || uiText('executionDevice'), available: current?.available !== false},
   ...(current?.targets ?? []),
 ];
@@ -29,8 +62,6 @@ export function ownerOf(ref?: string) {
 const native = (ref: string) => (ownerOf(ref) ? ref.slice(ref.indexOf('~') + 1) : ref);
 export function offlineOwner(ref?: string) {
   const owner = ownerOf(ref);
-  if (owner && owner === current?.host_id && current.available === false)
-    return current.name || uiText('deviceOffline');
   return current?.targets.find((t) => t.host_id === owner && !t.available)?.name;
 }
 
@@ -47,21 +78,23 @@ async function directory(api: WorkspaceApi) {
   }
   if (Date.now() < expires) return current;
   if (!loading) {
-    loading = api<Directory>('mesh')
+    const request = api<Directory>('mesh')
       .then((d) => {
-        if (scope === active) {
+        if (loading === request) {
           current = d;
           expires = Date.now() + 5000;
+          if (d.phone && !phoneBotHost() && d.default_host) selectBotHost(d.default_host);
         }
         return d;
       })
       .catch(() => {
-        expires = Date.now() + 1500;
+        if (loading === request) expires = Date.now() + 1500;
         return current;
       })
       .finally(() => {
-        if (scope === active) loading = undefined;
+        if (loading === request) loading = undefined;
       });
+    loading = request;
   }
   return loading;
 }
@@ -80,10 +113,11 @@ function qualify(row: Args, src: Node, home: string) {
   for (const task of row.tasks ?? []) {
     const executor = task.host || src.host_id;
     task.id = workspaceKey(executor === home ? '' : executor, task.id);
+    if (task.topic) task.topic = workspaceKey(executor === home ? '' : executor, task.topic);
     task.name =
       executor === home ? current?.name : current?.targets.find((t) => t.host_id === executor)?.name;
   }
-  if (row.effect?.action === 'connect') row.hostId = host;
+  if (row.effect?.action === 'connect' || row.effect?.action === 'bot_agent') row.hostId = host;
   if (row.effect?.action === 'reveal' || row.effect?.action === 'navigate') {
     for (const k of ['project', 'topic', 'task']) if (row.effect[k]) row.effect[k] = key(row.effect[k]);
   }
@@ -91,24 +125,43 @@ function qualify(row: Args, src: Node, home: string) {
   if (data) {
     for (const k of ['reference', 'forward', 'schedule']) if (data[k]) data[k] = ref(data[k]);
     if (row.kind === 'file') for (const k of ['id', 'series', 'flow']) if (data[k]) data[k] = ref(data[k]);
-    const surface = data.createSurface;
-    if (surface) {
-      surface.surfaceId = ref(surface.surfaceId);
-      for (const n of surface.components) {
-        const event = n.action?.event;
-        if (event?.name === 'reveal')
-          for (const k of ['projectId', 'topicId', 'taskId'])
-            if (event.context[k]) event.context[k] = key(event.context[k]);
-      }
+    for (const {target, host: executor} of data.links ?? []) {
+      const owner = executor || src.host_id;
+      for (const k of ['projectId', 'topicId', 'taskId'])
+        if (target[k]) target[k] = workspaceKey(owner === home ? '' : owner, target[k]);
     }
   }
   return row;
 }
 
+function qualifyMemory(row: Args, src: Node, home: string) {
+  row.source = src.host_id;
+  row.sourceName = src.name;
+  row.id = src.host_id + '~' + row.revision;
+  if (row.flow) row.flow = src.host_id + '~' + row.flow;
+  if (row.scope === 'project') row.project = workspaceKey(src.host_id === home ? '' : src.host_id, row.owner);
+}
+
+// Apply the same owner IDs to filtered results and merged pages.
+function qualifyPage(op: string, page: Args, source: Node, local: string) {
+  if (op === 'botMemory') {
+    for (const row of page.items) qualifyMemory(row, source, local);
+    return;
+  }
+  for (const rows of [page.items, page.jobs, page.active, page.changes, page.watches]) {
+    if (Array.isArray(rows)) for (const row of rows) qualify(row, source, local);
+  }
+}
+
 function compare(a: Args, b: Args) {
   return a.at - b.at || a.owner.localeCompare(b.owner) || a.seq - b.seq;
 }
-const lists = new Set(['botActivity', 'botFiles', 'botSchedules', 'botClientActions']);
+function accessLost(error: unknown) {
+  const status = (error as {status?:number})?.status;
+  return status === 401 || status === 403 || status === 404;
+}
+
+const lists = new Set(['botActivity', 'botFiles', 'botSchedules', 'botClientActions', 'botJobs', 'botWatches', 'botMemory']);
 const details = new Set([
   'botFile',
   'botSchedule',
@@ -123,33 +176,42 @@ const details = new Set([
 
 async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   const local = d.host_id;
-  const sources = [d, ...d.targets].filter((t) => t.available !== false);
+  const bound = d.phone ? phoneBotHost() : '';
+  const hosts = computers(d);
+  const sources = hosts.filter((t) => t.available !== false);
   const input = { ...args };
-  let target = input.source || '';
+  // The composer captured the binding before awaiting client capabilities.
+  // A quoted Flow can have a different owner.
+  const phoneSend = bound && op === 'botSend';
+  if (phoneSend && input.source && input.source !== bound) throw Error(uiText('botMissing'));
+  if (bound && (op === 'getBotAgent' || op === 'saveBotAgent') && input.hostId && input.hostId !== bound)
+    throw Error(uiText('botMissing'));
+  let target = phoneSend ? '' : input.source || (bound && input.hostId) || '';
   delete input.source;
+  function useOwner(owner: string) {
+    if (target && owner !== target) throw Error(uiText('botMissing'));
+    target = owner;
+  }
   function use(id: string) {
     const owner = ownerOf(id);
-    if (owner) {
-      if (target && owner !== target) throw Error(uiText('botMissing'));
-      target = owner;
-    }
+    if (owner) useOwner(owner);
     return native(id);
   }
-  if (op === 'botAction' && input.action)
-    input.action = { ...input.action, surfaceId: use(input.action.surfaceId) };
+  function useWorkspaceRef(key: string) {
+    if (!input[key]) return;
+    const ref = workspaceRef(input[key]);
+    useOwner(ref.hostId || bound || local);
+    input[key] = ref.id;
+  }
   if (op === 'botRead') input.ids = input.ids.map(use);
-  if (op === 'botWatch' && input.topic) {
-    const ref = workspaceRef(input.topic);
-    target = ref.hostId;
-    input.topic = ref.id;
+  if (op === 'botSchedules' || op === 'botSaveSchedule') {
+    useWorkspaceRef('task');
+    useWorkspaceRef('topic');
   }
-  if (details.has(op) && input.id) input.id = use(input.id);
+  if (op === 'botWatch') useWorkspaceRef('topic');
+  if ((details.has(op) || op === 'botAction') && input.id) input.id = use(input.id);
   for (const k of ['flow', 'reference', 'series', 'anchor']) if (input[k]) input[k] = use(input[k]);
-  if (input.project && op !== 'botSend') {
-    const project = workspaceRef(input.project);
-    input.project = project.id;
-    if (project.hostId) target = project.hostId;
-  }
+  if (op !== 'botSend') useWorkspaceRef('project');
   if (op === 'botSend' && input.flow) {
     // The project's original context stays on the Flow.
     delete input.project;
@@ -157,35 +219,42 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     delete input.host;
   }
   if (op === 'botSend') {
-    if (!input.flow && !target && input.host && !meshTarget(input.host)) throw Error(uiText('deviceOffline'));
-    if (!input.flow && !target && input.host && meshTarget(input.host)) {
+    if (bound) {
+      // The project is context for the selected Core. Only that Core can
+      // resolve a remote project and dispatch work through its own Mesh.
+      if (input.host === bound) delete input.host;
+    } else if (!input.flow && !target && input.host) {
+      if (!meshTarget(input.host)) throw Error(uiText('deviceOffline'));
       target = input.host;
       delete input.host;
     }
-    if (!target) target = d.available === false && !input.project ? sources[0]?.host_id : local;
     if (input.id) input.idempotencyKey = input.id;
   }
   if (target || !lists.has(op)) {
-    const source = sources.find((s) => s.host_id === (target || local));
-    if (!source) throw Error(uiText('connectionFailed'));
+    const write = !!bound && (routes[op](input)[1] ?? 'GET') !== 'GET';
+    const receiver = write ? sources.find((s) => s.host_id === bound) : undefined;
+    if (write && !receiver) throw Error(uiText('deviceOffline'));
+    const source = sources.find((s) => s.host_id === (target || bound || d.default_host || local));
+    if (!source) throw Error(uiText('deviceOffline'));
     const hostId = source.host_id === local ? '' : source.host_id;
     if (hostId && ['botAction', 'botSend'].includes(op)) contacted.add(hostId);
-    const data = await api<Args>(op, { ...input, hostId });
-    if (op === 'botMemory') {
-      for (const row of data.items) {
-        row.source = source.host_id;
-        if (row.flow) row.flow = source.host_id + '~' + row.flow;
-      }
-    }
-    if (op === 'botActivity' || op === 'botRuns') {
-      for (const row of [...data.items, ...(data.jobs ?? []), ...(data.active ?? [])])
-        qualify(row, source, local);
-    } else if (op === 'botFile' || op === 'botSchedule' || op === 'botSaveSchedule')
+    const forwarded = receiver && hostId !== bound;
+    const destination = forwarded ? { hostId: bound, botOwner: hostId } : { hostId };
+    const data = await api<Args>(op, { ...input, ...destination }).catch((error) => {
+      if (forwarded && (error.status === 403 || error.status === 404))
+        throw Object.assign(Error(uiText('botHostUnreachable', { host: receiver.name, owner: source.name })), {
+          status: error.status,
+        });
+      throw error;
+    });
+    if (lists.has(op) || op === 'botRuns') qualifyPage(op, data, source, local);
+    else if (op === 'botFile' || op === 'botSchedule' || op === 'botSaveSchedule')
       qualify(data, source, local);
     return data;
   }
   const cursors: Cursor | undefined = typeof input.before === 'string' ? JSON.parse(input.before) : undefined;
   const next: Cursor = {};
+  const revoked = new Set<string>();
   const pages = await Promise.all(
     sources.map(async (src) => {
       const hostId = src.host_id === local ? '' : src.host_id;
@@ -210,8 +279,10 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
       try {
         page = await api<Args>(op, req);
       } catch (e) {
-        if (!hostId) throw e;
         if (cursors) throw e;
+        const denied = accessLost(e);
+        if (!hostId && (denied || op !== 'botActivity' || sources.length === 1)) throw e;
+        if (denied) revoked.add(src.host_id);
         return;
       }
       // Fill each independent gap before advancing that source's watermark.
@@ -227,23 +298,23 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
         }
       }
       if (page.next) next[src.host_id] = page.next;
-      for (const row of [
-        ...page.items,
-        ...(page.jobs ?? []),
-        ...(Array.isArray(page.active) ? page.active : []),
-        ...(page.changes ?? []),
-      ])
-        qualify(row, src, local);
+      qualifyPage(op, page, src, local);
       return { ...page, owner: src.host_id } as Args;
     }),
   );
   const good = pages.filter((p): p is Args => !!p);
+  if (op === 'botWatches') return {
+    watches: good.flatMap((p) => p.watches),
+    pending: good.reduce((sum, p) => sum + p.pending, 0),
+  };
   const items = good.flatMap((p) => p.items);
   if (op === 'botClientActions') return { items, active: good.some((p) => p.active) };
-  if (op === 'botSchedules') items.sort((a, b) => a.next - b.next);
+  if (op === 'botMemory') items.sort((a, b) => b.updated_at - a.updated_at);
+  else if (op === 'botSchedules') items.sort((a, b) => a.next - b.next);
   else items.sort((a, b) => compare(b, a));
   return {
     items,
+    ...(op === 'botSchedules' ? { archivedCount: good.reduce((n, p) => n + (p.archivedCount || 0), 0) } : {}),
     next: Object.keys(next).length ? JSON.stringify(next) : undefined,
     jobs: good.flatMap((p) => p.jobs ?? []),
     active: good.flatMap((p) => p.active ?? []),
@@ -252,7 +323,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     versions: Object.fromEntries(good.map((p) => [p.owner, p.version])),
     watermarks: Object.fromEntries(good.map((p) => [p.owner, p.watermark])),
     changes: good.flatMap((p) => p.changes ?? []),
-    sources: [local, ...d.targets.map((t) => t.host_id)],
+    sources: hosts.map((t) => t.host_id).filter(id => !revoked.has(id)),
   };
 }
 
@@ -261,20 +332,35 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
     if (op === 'meshGrant' || op === 'pairCode' || op === 'removePeer' || op === 'revokeDevice') expires = 0;
     if (op === 'snapshot' || op === 'spaces') {
       const d = await directory(api);
-      if (!d?.personal || (op === 'snapshot' && d.available !== false)) return api<T>(op, args);
+      if (!d?.phone && (!d?.personal || op === 'snapshot')) return api<T>(op, args);
+      const unavailable: Args[] = [];
+      const input = (args ?? {}) as Args;
+      const focus = input.git_focus && workspaceRef(input.git_focus);
       const parts = await Promise.all(
-        [d, ...d.targets]
-          .filter((t) => t.available !== false)
+        computers(d)
           .map(async (t) => {
             const hostId = t === d ? '' : t.host_id;
+            const offline = { host_id: hostId, name: t.name || t.host_id, state: 'unavailable', available: false, stale: true };
+            if (t.available === false) {
+              unavailable.push(offline);
+              return;
+            }
             try {
-              return await api<any>(op === 'spaces' ? 'spaces' : 'directSnapshot', {
-                ...(args as Args),
+              if (op === 'spaces') return await api('spaces', { hostId, ...(t.via ? { meshRoute: true } : {}) });
+              // A cursor on one computer cannot validate the combined snapshot.
+              const query = { id: input.id, git_focus: focus?.hostId === hostId ? focus.id : undefined };
+              if (t === d || t.paired) {
+                const board = await api<CoreSnapshot>('snapshot', { ...query, hostId, local: true });
+                return pairedSnapshot(board, t, hostId);
+              }
+              return await api<any>('directSnapshot', {
+                ...query,
                 hostId,
                 ...(t.via ? { meshRoute: true } : {}),
               });
             } catch (e) {
               if (!hostId) throw e;
+              if (!accessLost(e)) unavailable.push(offline);
             }
           }),
       );
@@ -284,22 +370,33 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
         const seen = new Set<string>();
         return live.flat().filter((s) => !seen.has(s.id) && seen.add(s.id)) as T;
       }
-      // The native directory is still keyed by the original entry. Each direct
-      // snapshot already uses the board's host-qualified IDs.
       const board: Args = { snapshot_at: Math.max(...live.map((s) => s.snapshot_at)) };
       for (const k of ['projects', 'topics', 'tasks', 'requests', 'devices', 'unavailable'])
         board[k] = live.flatMap((s) => s[k]);
+      board.unavailable.push(...unavailable);
+      board.devices.push(...unavailable);
       return board as T;
     }
-    if (!op.startsWith('bot')) {
+    const agent = nativeMobile && (op === 'getBotAgent' || op === 'saveBotAgent');
+    if (!op.startsWith('bot') && !agent) {
       const host = (args as Args)?.hostId;
       if (host && current?.targets.some((t) => t.host_id === host && t.via))
         return api<T>(op, { ...(args as Args), meshRoute: true });
       return api<T>(op, args);
     }
+    const expected = phoneBotHost();
     const d = await directory(api);
-    if (!d?.personal) {
+    if (nativeMobile && !d?.phone) throw Error(uiText('deviceOffline'));
+    if (expected && expected !== phoneBotHost()) throw Error(uiText('botMissing'));
+    if (!d?.personal && !d?.phone) {
       const input = { ...(args as Args) };
+      if (op==='botSchedules' || op==='botSaveSchedule') {
+        for (const key of ['task','topic','project']) if (input[key]) {
+          const ref=workspaceRef(input[key]);
+          input[key]=ref.id;
+          if(ref.hostId) input.hostId=ref.hostId;
+        }
+      }
       delete input.lastSeen;
       delete input.changes;
       if (input.source || (input.flow && ownerOf(input.flow)) || (input.id && ownerOf(input.id)))

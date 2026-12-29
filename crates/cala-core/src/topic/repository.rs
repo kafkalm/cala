@@ -16,12 +16,22 @@ impl Repository<'_> {
         id: &str,
         archived: bool,
     ) -> Result<Option<serde_json::Value>> {
-        let c = self.0.lock().unwrap();
+        let mut db = self.0.lock().unwrap();
+        let c = db.transaction()?;
+        let was_archived: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM topics WHERE id=? AND archived_at IS NOT NULL)",
+            [id],
+            |r| r.get(0),
+        )?;
         let changed=c.execute("UPDATE topics SET archived_at=CASE WHEN ?2 THEN coalesce(archived_at,CAST(round(unixepoch('subsec')*1000) AS INTEGER)) END WHERE id=?1",params![id,archived])?;
         if changed == 0 {
             return Ok(None);
         }
-        Ok(Some(c.query_row("SELECT status, archived_at FROM topic_states WHERE id=?",[id],|r|Ok(serde_json::json!({"id":id,"status":r.get::<_,String>(0)?,"archived_at":r.get::<_,Option<i64>>(1)?})))?))
+        if was_archived && !archived {
+            crate::api::bot::schedules::restore(&c, id, None)?;
+        }
+        c.commit()?;
+        Ok(Some(db.query_row("SELECT status, archived_at FROM topic_states WHERE id=?",[id],|r|Ok(serde_json::json!({"id":id,"status":r.get::<_,String>(0)?,"archived_at":r.get::<_,Option<i64>>(1)?})))?))
     }
     pub(crate) fn rename(
         &self,
@@ -68,6 +78,7 @@ impl Repository<'_> {
     pub(crate) fn insert(conn: &rusqlite::Connection, input: &NewTopic) -> Result<Topic> {
         let NewTopic {
             base_oid,
+            external: _,
             project_id: project,
             title,
             prompt,
@@ -179,6 +190,16 @@ impl Repository<'_> {
     ) -> Result<(String, serde_json::Value, Work)> {
         let mut topic = Self::insert(tx, input)?;
         let mut task = Self::entry_on(tx, &topic.id, choice, data)?;
+        if let Some(source) = &input.external {
+            let payload = serde_json::json!({
+                "agent":source.agent, "account":source.account, "thread":source.thread,
+                "turn":source.turn, "commit":source.commit, "history":source.history,
+            });
+            tx.execute(
+                "INSERT INTO events(task_id,kind,payload) VALUES (?,'session.fork_source',?)",
+                params![task.id, payload.to_string()],
+            )?;
+        }
         let work = Tasks::claim_on(tx, &task.id, None, false)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());

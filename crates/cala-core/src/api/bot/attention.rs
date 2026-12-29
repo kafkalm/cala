@@ -25,7 +25,7 @@ pub(super) async fn list(
     Query(f): Query<Filter>,
     actor: Option<axum::Extension<crate::api::mesh::Actor>>,
 ) -> ApiResult {
-    let Json(board) = super::super::federation::snapshot(
+    let (_, Json(board)) = super::super::federation::snapshot(
         state,
         axum::extract::Path(f.space),
         Query(Default::default()),

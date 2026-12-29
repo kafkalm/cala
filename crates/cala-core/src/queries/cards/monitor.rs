@@ -84,6 +84,14 @@ fn bucket<'a, T: Default>(items: &'a mut BTreeMap<String, T>, key: &str) -> &'a 
 }
 
 impl WindowSum {
+    fn record(&mut self, agent: &str, model: &str, turns: usize, total: Option<u64>) {
+        self.turns += turns;
+        add(&mut self.known, total);
+        let group = bucket(bucket(&mut self.breakdown, agent), model);
+        group.turns += turns;
+        add(&mut group.total_tokens, total);
+    }
+
     fn breakdown(&self) -> Vec<Value> {
         let mut rows = Vec::new();
         for (agent, models) in &self.breakdown {
@@ -100,7 +108,7 @@ impl WindowSum {
 }
 
 fn window_sums(
-    c: &rusqlite::Connection,
+    c: &rusqlite::Transaction<'_>,
     space: &str,
     project: Option<&str>,
     boundaries: &[i64],
@@ -142,12 +150,12 @@ fn window_sums(
         let sum = &mut sums[index];
         let turns: usize = r.get(3)?;
         let total: Option<u64> = r.get(4)?;
-        sum.turns += turns;
-        add(&mut sum.known, total);
-        let models = bucket(&mut sum.breakdown, r.get_ref(1)?.as_str()?);
-        let group = bucket(models, r.get_ref(2)?.as_str()?);
-        group.turns += turns;
-        add(&mut group.total_tokens, total);
+        sum.record(
+            r.get_ref(1)?.as_str()?,
+            r.get_ref(2)?.as_str()?,
+            turns,
+            total,
+        );
         if activity {
             add(&mut sum.cost, r.get(5)?);
             sum.cache_input += r.get::<_, u64>(6)?;
@@ -163,6 +171,22 @@ fn window_sums(
             group.measured_turns += turns;
             sum.measured_turns += turns;
         }
+    }
+    for live in super::history::live(c, Some(space), project, &zone, activity)? {
+        if !(from..to).contains(&live.day) {
+            continue;
+        }
+        let sum = &mut sums[times.partition_point(|t| *t <= live.day) - 1];
+        sum.record(
+            &live.agent,
+            live.selection.model.as_deref().unwrap_or_default(),
+            1,
+            live.tokens.total_tokens,
+        );
+        let (input, cached) = live.tokens.cache_counts();
+        sum.cache_input += input;
+        sum.cached += cached;
+        add(&mut sum.cost, live.cost.usd);
     }
     Ok((host, sums))
 }
@@ -207,8 +231,16 @@ impl Db {
         calendar_zone: Option<&str>,
         activity: bool,
     ) -> Result<(String, Vec<Value>)> {
-        let (host, sums) = self
-            .read_report(|c| window_sums(c, space, project, boundaries, calendar_zone, activity))?;
+        let (host, sums) = self.read_report(|c| {
+            window_sums(
+                &c.unchecked_transaction()?,
+                space,
+                project,
+                boundaries,
+                calendar_zone,
+                activity,
+            )
+        })?;
         let windows = sums
             .into_iter()
             .zip(boundaries.windows(2))

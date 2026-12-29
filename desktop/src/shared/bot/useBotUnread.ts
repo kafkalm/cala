@@ -1,7 +1,8 @@
+import { displayPaused } from '../spaces/workspacePolling';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { ownerOf } from '../../api/mesh';
 import { workspaceApi as api } from '../../api/workspace';
-import type { Entry } from './Surface';
+import type { Entry } from './BotMessage';
 
 export function useBotUnread(
   list: RefObject<HTMLElement | null>,
@@ -31,7 +32,7 @@ export function useBotUnread(
     // Let scroll restoration and live-tail pinning finish before testing the
     // actual message body. A timestamp or action bar alone isn't a read.
     function check() {
-      if (!document.hidden && document.hasFocus() && root?.clientHeight) {
+      if (!displayPaused() && document.hasFocus() && root?.clientHeight) {
         const viewport = root.getBoundingClientRect();
         const batches = new Map<string, string[]>();
         for (const { id, body } of rows) {

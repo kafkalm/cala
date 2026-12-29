@@ -42,19 +42,6 @@ impl Default for Streams {
     }
 }
 
-// An Express surface can span many provider frames. Only the final, validated
-// surface enters the transcript, including when the opening tag is split.
-fn prose(text: &str) -> &str {
-    const TAG: &str = "<a2ui>";
-    if let Some((prefix, _)) = text.split_once(TAG) {
-        return prefix;
-    }
-    match text.rfind('<') {
-        Some(i) if TAG.starts_with(&text[i..]) => &text[..i],
-        _ => text,
-    }
-}
-
 pub(in crate::api) fn read_kind(path: &str, query: Option<&str>) -> Option<&'static str> {
     match path
         .strip_prefix("/v1/")?
@@ -111,7 +98,6 @@ impl Streams {
     }
 
     pub(super) fn publish(&self, flow: &str, text: &str) {
-        let text = prose(text);
         self.0.send_if_modified(|state| {
             let previous = state.replies.get(flow).map_or("", String::as_str);
             if previous == text {
@@ -154,7 +140,8 @@ pub(super) async fn updates(State(app): State<Arc<App>>, Query(v): Query<Version
         tokio::select! {
             _=jobs.changed()=>{},
             _=drafts.changed(), if v.stream.is_some()=>{},
-            _=shutdown.changed()=>{},
+            // A reconnect can subscribe after shutdown has already started.
+            _=shutdown.wait_for(|stopping| *stopping)=>{},
             _=tokio::time::sleep(Duration::from_secs(6))=>{}
         }
     }
@@ -167,18 +154,9 @@ pub(super) async fn updates(State(app): State<Arc<App>>, Query(v): Query<Version
 
 #[cfg(test)]
 #[test]
-fn never_publish_surface_source_or_partial_tags() {
+fn clearing_a_draft_leaves_other_flows_intact() {
     let streams = Streams::default();
-    for chunk in [
-        "你好<",
-        "你好<a2",
-        "你好<a2ui>root =",
-        "你好<a2ui>root = Column([])</a2ui>",
-    ] {
-        streams.publish("a", chunk);
-    }
-    assert_eq!(streams.0.borrow().revision, 1);
-    assert_eq!(streams.0.borrow().replies["a"], "你好");
+    streams.publish("a", "你好");
     streams.publish("b", "1 < 2");
     streams.publish("a", "");
     assert_eq!(

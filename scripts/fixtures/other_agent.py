@@ -15,7 +15,7 @@ dsh_file = None
 server=None
 agent=os.path.basename(sys.argv[0])
 agy=agent=='agy'
-from acp_clients import CLIENTS
+from acp_clients import CLIENTS, MODES, check_mode, launch_args
 new_acp=agent in ('pi','dsh',*CLIENTS)
 args=sys.argv[1:]
 if args[:2]==['-p','/usage']:
@@ -69,7 +69,8 @@ else:
         assert args[2] == '--patch'
         dsh_file = Path(args[3]).with_name('instructions.txt')
         args = args[:2]
-    if agent in CLIENTS: assert args==CLIENTS[agent]
+    if agent in CLIENTS:
+        assert args==CLIENTS[agent] or any(args==launch_args(agent,m) for m in ('ask_for_approval','approve_for_me','full_access'))
     elif new_acp: assert args == ([] if agent=='pi' else ['--profile','acp'])
     elif agy and '--test-flag' in args:
         assert args==['acp','--test-flag','two words','$HOME'] and os.environ['TEST_LAUNCH_VALUE']=='test private value'
@@ -99,6 +100,9 @@ def acp_config():
     if agent=='traecli':
         options[1]['id']='reasoning_effort'
         options[1].pop('category')
+    if agent in ('kimi','traecli','minimax'):
+        options.append({'id':'permissionMode' if agent=='minimax' else 'mode','type':'select',
+                        'currentValue':selected,'options':[{'value':v,'name':v} for v in MODES[agent]]})
     return options
 
 def reply(req,result):
@@ -121,6 +125,8 @@ def finish(failed=False,cancel=False,text='Completed fixture',context=False):
         send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':text}}}})
         if failed:send({'id':turn,'error':{'code':-32000,'message':'Fixture model failure'}})
         else:send({'id':turn,'result':{'stopReason':'cancelled' if cancel else 'end_turn',**({'usage':{'outputTokens':21,'inputTokens':230}} if context else {})}})
+
+hold_compact=False
 
 def later(turn):
     time.sleep(.25)
@@ -169,19 +175,37 @@ for line in sys.stdin:
             for _ in range(300):
                 send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'already in history'}}}})
         if agy and method=='session/resume':agy_mode='auto'
-        if agent=='qwen':
-            reply(req,{'sessionId':session,'models':{'currentModelId':'fixture-b','availableModels':[{'modelId':k,'name':k} for k in ('fixture-a','fixture-b')]}})
+        meta=req['params'].get('_meta')
+        selected=MODES[agent][-1 if method=='session/resume' else 0] if agent in MODES else None
+        if agent in ('qwen','muse','qoder'):
+            names={'request':'Ask on request','allow':'Allow all'}
+            modes={'currentModeId':selected,'availableModes':[{'id':v,'name':names.get(v,v)} for v in MODES[agent]]}
+            if agent!='qwen':
+                reply(req,{'sessionId':session,'modes':modes,'configOptions':acp_config()})
+                continue
+            reply(req,{'sessionId':session,'modes':modes,'models':{'currentModelId':'fixture-b','availableModels':[{'modelId':k,'name':k} for k in ('fixture-a','fixture-b')]}})
             continue
         reply(req,{'sessionId':session,'configOptions':agy_config() if agy else acp_config() if new_acp else [{'category':'thought_level','type':'select','currentValue':'deep'}]})
         if agy:
-            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[{'name':'compact','description':'Compact context'}]}}})
+            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[
+                {'name':'compact','description':'Compact context'},
+                {'name':'plan','description':'Plan first','input':{'hint':'<task>'}}]}}})
     elif method=='session/set_config_option' and agy:
         assert req['params']['configId']=='mode' and req['params']['sessionId']==session
         agy_mode=req['params']['value']
         assert agy_mode in ('auto','default')
         reply(req,{'configOptions':agy_config()})
+    elif method=='session/set_mode':
+        assert req['params']['sessionId']==session
+        selected=req['params']['modeId']
+        assert selected in MODES[agent]
+        reply(req,{})
     elif method=='session/set_config_option' and new_acp:
         if req['params']['configId']=='model':model=req['params']['value']
+        elif req['params']['configId'] in ('mode','permissionMode'):
+            assert req['params']['configId']==('permissionMode' if agent=='minimax' else 'mode')
+            selected=req['params']['value']
+            assert selected in MODES[agent]
         reply(req,{'configOptions':acp_config()})
     elif method=='session/set_model':
         assert req['params']['sessionId']==session
@@ -201,6 +225,8 @@ for line in sys.stdin:
         if claude and model=='fixture-claude':
             send({'type':'system','subtype':'init','session_id':session,'model':model,'effort':'high'})
             send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','effort':'low'})
+        if agent in CLIENTS and prompt.startswith('fixture-mode-'):
+            check_mode(agent,prompt[len('fixture-mode-'):],args,os.environ,selected,meta)
         if agy and prompt.startswith('fixture-mode-'):
             actual='full_access' if '--dangerously-skip-permissions' in args else 'approve_for_me' if agy_mode=='auto' else 'ask_for_approval'
             assert prompt=='fixture-mode-'+actual
@@ -226,13 +252,18 @@ for line in sys.stdin:
             if limited and (reset is None or reset>time.time()):
                 send({'type':'rate_limit_event','session_id':session,'rate_limit_info':{'status':'rejected','resetsAt':reset,'rateLimitType':'five_hour'}})
                 finish(failed=True,text='Fixture usage limit');continue
-        if prompt=='approve' and '\nCala data: ' in guide:
+        if prompt.startswith('Resume the interrupted task after a Cala host restart.'):
             data=json.loads(guide.split('\nCala data: ',1)[1])
-            if 'recovery' in data:
-                assert data['recovery']['responses'][0]['answer']
-                finish()
-                continue
+            assert data['recovery']['messages']==['approve']
+            assert data['recovery']['responses'][0]['answer']
+            finish()
+            continue
+        if prompt=='hold compact':
+            hold_compact=True
         if prompt=='/compact':
+            if hold_compact:
+                hold_compact=False
+                continue
             assert claude or agy
             if claude:
                 send({'type':'system','subtype':'compact_boundary','session_id':session,'compact_metadata':{'trigger':'manual'}})
@@ -243,7 +274,14 @@ for line in sys.stdin:
             finish(text='Desktop verified')
             continue
         if prompt=='context sample':
+            if claude:
+                send({'type':'system','subtype':'init','session_id':session,'slash_commands':['review','plugin:check']})
+                send({'type':'system','subtype':'init','session_id':session,'parent_tool_use_id':'child','slash_commands':['child-only']})
             finish(context=True)
+            continue
+        if agy and prompt=='/plan check cache':
+            send({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'available_commands_update','availableCommands':[]}}})
+            finish()
             continue
         if guide.startswith('Answer only the side question'):
             assert not server and model=='fixture-lead'
@@ -282,6 +320,14 @@ for line in sys.stdin:
             if trace:=os.getenv('CALA_TEST_BOT_PROCESSES'):
                 with open(trace,'a') as f:
                     print(os.getpid(), data['context']['flow'], Path(os.environ['CALA_CLI_DIR']).resolve(), file=f)
+            if claude and prompt=='fixture-native-question':
+                question=dict(question='环境？',header='环境',multiSelect=False,options=[dict(label='预发布'),dict(label='线上')])
+                send(dict(type='control_request',request_id='choice',request=dict(subtype='can_use_tool',
+                    tool_name='AskUserQuestion',input=dict(questions=[question]),tool_use_id='choice-1')))
+                reply=json.loads(next(sys.stdin))['response']['response']
+                assert reply['updatedInput']['answers']=={'环境？':'预发布'},reply
+                finish(text='same turn answered')
+                continue
             finish(text=with_frontend(session,prompt,data,frontend))
             continue
         if guide.startswith('Triage product feedback'):
@@ -329,7 +375,7 @@ for line in sys.stdin:
                 send({'type':'control_request','request_id':rid,'request':{'subtype':'can_use_tool','tool_name':tool,'input':inp,'tool_use_id':'call-1','permission_suggestions':[suggestion]}})
             else:
                 send({'id':rid,'method':'session/request_permission','params':{'sessionId':session,'toolCall':{'toolCallId':'call-1','title':'Run command','kind':'execute'},'options':[{'optionId':'allow','kind':'allow_once','name':'Allow once'},{'optionId':'deny','kind':'reject_once','name':'Deny'},{'optionId':'always','kind':'allow_always','name':'Always'}]}})
-        elif prompt not in ('hold','slow'):
+        elif prompt != 'hold':
             threading.Thread(target=later,args=(active,),daemon=True).start()
     elif method in ('interrupt','session/cancel'):
         if claude:reply(req,{})

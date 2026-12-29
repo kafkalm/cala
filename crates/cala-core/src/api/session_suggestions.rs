@@ -1,4 +1,6 @@
 use super::*;
+use crate::agents::stdio::Protocol;
+use rusqlite::OptionalExtension;
 use std::{fs, io::Read, path::Path as FsPath};
 
 #[derive(Deserialize)]
@@ -28,8 +30,43 @@ pub(super) async fn skills(State(app): State<Arc<App>>, Path(task): Path<String>
         session.provider_id.as_deref(),
         &session.account,
     );
-    let (root, _, guard) = app.task_directory(&task).await?;
-    discover(root, guard, &session.agent, env).await
+    let mut suggestions = match app.session_directory(&task, true).await? {
+        Some((root, _, guard)) => discover(root, guard, &session.agent, env).await?,
+        None => Json(json!({"headers":[]})),
+    };
+    if let Some(thread) = session
+        .native_session_id
+        .filter(|_| kind.protocol() != Protocol::Codex)
+    {
+        let commands = report(app, move |db| {
+            db.read_session(|c, _| session_commands(c, &task, &thread))
+        })
+        .await?;
+        suggestions.0["commands"] = commands;
+    }
+    Ok(suggestions)
+}
+
+// Each announcement replaces the list, including when the agent withdraws all commands.
+fn session_commands(c: &rusqlite::Connection, task: &str, thread: &str) -> Result<Value> {
+    let raw: Option<String> = c.query_row(
+        "SELECT CASE payload->>'$.method'
+           WHEN 'acp/event' THEN payload->'$.params.event.params.update.availableCommands'
+           WHEN 'claude/event' THEN payload->'$.params.event.slash_commands' END
+         FROM metric_events WHERE task_id=?1 AND kind='agent.frame' AND payload->>'$.params.threadId'=?2 AND (
+           (payload->>'$.method'='acp/event' AND payload->>'$.params.event.method'='session/update'
+            AND payload->>'$.params.event.params.update.sessionUpdate'='available_commands_update') OR
+           (payload->>'$.method'='claude/event' AND payload->>'$.params.event.subtype'='init'
+            AND payload->>'$.params.event.parent_tool_use_id' IS NULL
+            AND json_type(payload,'$.params.event.slash_commands')='array'))
+         ORDER BY id DESC LIMIT 1",
+        [task, thread], |r| r.get(0),
+    ).optional()?.flatten();
+    let commands: Vec<Value> = serde_json::from_str(raw.as_deref().unwrap_or("[]"))?;
+    Ok(Value::Array(commands.iter().filter_map(|cmd| {
+        let name = cmd.as_str().or_else(|| cmd["name"].as_str())?;
+        Some(json!({"name":name,"description":cmd["description"],"hint":cmd["input"]["hint"]}))
+    }).collect()))
 }
 
 #[derive(Deserialize)]

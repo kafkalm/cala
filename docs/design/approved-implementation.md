@@ -1,15 +1,25 @@
 # 已确认设计与当前实现
 
-更新于 2026-12-26。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。Electron 和桌面 Web 共用本地构建产物 `desktop/dist/index.html`。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
+更新于 2026-12-27。已有页面以当前运行界面为准，以下图片用于追溯具体组件的设计决策。GPUI 使用原生窗口。Core 内嵌页面由 `desktop/dist/index.html` 提供。移动端指 iOS App，独立构建 `ios/Resources/index.html`。
 
 | 页面／组件 | 定稿 | 实现 |
 | --- | --- | --- |
+| Topic Full-Screen 模式 | [方案与定稿](proposals/topic-fullscreen/README.md) · [桌面浅色](proposals/topic-fullscreen/desktop-light.jpg) · [桌面深色](proposals/topic-fullscreen/desktop-dark.jpg) · [入口与 iOS](proposals/topic-fullscreen/states-and-ios.jpg) | 进出全屏时保留项目栏的当前状态。中心区左侧展开默认 `240px`（可拖拽 `188–300px`、一键收起）的 Topic 会话侧栏，采用窄栏两行排布并完整呈现子会话树、竞赛组与 `>6` 条自动内联检索筛选；宽屏（`.workspace-body ≥ 1000px`）默认在右侧以「仅目录」模式展开文件树与改动文件（`240–320px`，无空白中栏）使中间会话对称居中，点开文件/终端后展开三栏审阅态，`.workspace-body < 1140px` 开标签或 Bot 时自动临时收起 Topic 栏；会话顶栏用统一工具下拉菜单收放目录与新建终端/浏览器/侧边聊天。看板卡片右上角及菜单提供「全屏打开」入口；iOS 点击会话顶栏 Topic 标题呼出原生底部会话切换面板。 |
+| Unread Topic 卡片 | [桌面浅色](proposals/unread-card/desktop-light.png) · [桌面深色](proposals/unread-card/desktop-dark.png) · [iOS 浅色](proposals/unread-card/ios-light.png) · [iOS 深色](proposals/unread-card/ios-dark.png) | 去掉标题与任务名前置小蓝点及「未读」文字标签，未读与已读标题严格左对齐。已完成列未读卡（及折叠态未读卡）采用轻冷蓝底、四边对称蓝光描边与标题后置 `8px` 光晕蓝珠，已读卡微沉退后；单任务未读块浅蓝底+细蓝描边，多任务未读行加 `2.5px` 左蓝边、加粗标题与后置蓝点。标记已读平滑过渡且零高度/位置抖动。 |
+| 会话回到最新消息 | [桌面端](proposals/session-latest/desktop.png) · [iPhone Duo 模拟器](proposals/session-latest/ios.png) | 向上翻阅超过 48px 时，在输入框上方显示向下箭头。生成时显示呼吸点，有新消息时显示数量。点击直达最新消息并恢复跟随。 |
 | 模型速度 | [确认稿与两端实测](proposals/model-speed/README.md) | 模型列表下方按 Agent 能力显示速度分段。收起后单闪电表示 Fast，前后叠放的双闪电表示 Ultrafast。 |
 | 桌面 Agent 安装 | [可安装列表](proposals/agent-install/available.png) · [本地 Agent 实测](proposals/agent-install/local-agent.png) · [图标浅色](proposals/agent-install/icons-light.png) · [图标深色](proposals/agent-install/icons-dark.png) | 设置 → Agent。搜索和安装都在「可安装」列表内完成。添加本地 Agent 时填写名称和命令，启动参数和环境变量复用已安装 Agent 的「…」表单。 |
+| 设备 → 高级 → 保持电脑唤醒 | [定稿](proposals/workspace-continuity/03-awake.md) · [浅色实拍](proposals/workspace-continuity/implementation/awake-info.png) · [深色实拍](proposals/workspace-continuity/implementation/awake-dark.png) | macOS 本机默认开启。Agent 工作时，或开启外网访问且接通电源时防止自动休眠。点 ⓘ 查看条件，屏幕仍可熄灭。 |
+| 竞赛 → 验收标准 | [定稿](proposals/workspace-continuity/01-race.md) · [桌面](proposals/workspace-continuity/implementation/discussion.png) · [iOS](proposals/workspace-continuity/implementation/ios-light-standards.png) | 默认直接开赛。选「先讨论验收」后，与独立 Agent 多轮定标准，确认才开赛。逐路查看依据，沿用原决定者。 |
+| 会话 → 发送回执 | [定稿](proposals/workspace-continuity/02-delivery.md) | 仅恢复未决回复、插话和排队消息。结果未知时不自动重发，新草稿保留。 |
+| 看板同步 | [定稿](proposals/workspace-continuity/04-board.md) | 完整卡片快照从 16 KiB 起协商 gzip，小响应和进度沿用现有逻辑。 |
+| Cala Bot → 记忆 | [定稿](proposals/workspace-continuity/05-memory.md) | 中英文按正文匹配排序，保留完整键优先级、作用域和原预算。 |
+| 新建话题 → 已有会话 | [定稿](proposals/workspace-continuity/06-sessions.md) · [实拍](proposals/workspace-continuity/implementation/history-sources.png) | 打开已关联会话，回看历史。六个 Agent 的本机项目对话支持预览及从已完成回复新开。 |
 | 桌面终端补全 | [局部设计](proposals/session-tools/terminal-completion.png) | zsh 历史预测用灰字，右方向键接受。候选随光标上下避让，最多显示六行，方向键选择，Tab 或点击补齐，Esc 关闭。 |
 | 桌面看板「新建话题」 | [浅色](proposals/new-topic-button/light.png) · [深色](proposals/new-topic-button/dark.png) | 浅色白底，深色石墨底。两种主题都用 1px 分隔线色描边，悬停时加深对比。加号和文字与「已完成」列标题同色。 |
-| 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 待合入 / 未读」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你／待合入 → 工作中 → 未读」优先级展示单个状态点。「全部项目」保持单行。 |
+| 桌面左侧栏项目卡片 | [浅色与悬停预览](proposals/sidebar-project-cards/light.jpg) · [深色](proposals/sidebar-project-cards/dark.jpg) · [窄栏与边界](proposals/sidebar-project-cards/states.jpg) | 空闲单行，有「需要你 / 工作中 / 未读 / 未合入」时展开第二行语义胶囊；`⋯ / ＋` 仅替换首行总数；悬停活跃项目或窄栏图标弹出实时任务预览；折叠分组聚合状态，窄栏右上角按「需要你 → 未读 → 工作中」优先级展示单个状态点。「全部项目」保持单行。 |
 | 工作树清理与磁盘占用 | [桌面设置](proposals/worktree-cleanup/desktop.png) | 设置 → 设备 → 工作树。收起显示目录数量和总占用，展开按 Topic 汇总，可搜索、归档或撤销。 |
+| 看板子会话卡片 | [桌面深色（收起与展开）](proposals/topic-arena/subsession-card/desktop-dark.jpg) · [桌面浅色与 iOS 深色](proposals/topic-arena/subsession-card/desktop-light-ios.jpg) | 带子会话的任务卡采用上下双区形态：上区保留主会话标题、模型与推理强度、菜单、进展与自身耗时/用量，下区以 1px 细线附着占满卡宽的「子会话」展开条（分支图标、语义进度胶囊与右侧上下箭头，iOS 保持 44pt 触控高度）。展开区递归展示子会话树，尚无子会话时不显示空展开条。 |
 | 看板多会话与竞赛 | [桌面、iOS 与完成态](proposals/topic-arena/card-progress/README.md) | 会话显示两行进展。收起竞赛时跟随最近输出，单独保留待处理请求。采用后继续显示获选会话。 |
 | Cala Bot 桌面右栏 | [浅色初始状态](proposals/cala-bot/05-sidebar/light.png) · [深色任务概览](proposals/cala-bot/05-sidebar/dark.png) | 顶部使用纯色。右栏底色与分隔线延伸到工具栏，收起概览时按钮保持原位。 |
 | 新建项目与 Token 统计 | [桌面](proposals/token-statistics/dashboard/desktop.png) · [iOS](proposals/token-statistics/dashboard/ios.png) · [操作与数据](proposals/token-statistics/design.md) | 桌面选择本地目录或从 URL 克隆。统计页直接展示四项汇总、用量趋势、分布和活跃日历。 |
@@ -17,6 +27,7 @@
 | 桌面侧栏用量 | [额度和 Token 统计](proposals/token-statistics/sidebar-usage.md) | 默认展示最多三个账号，点击额度条查看全部或管理订阅。底部仅保留 Token 统计和设置图标。 |
 | 桌面语音输入 | [模型列表](proposals/voice-input/model-list.md) | Mac 系统语言、四个 Whisper 档位、自动检测及行内安装。 |
 | 本机外网访问 | [桌面入口及实测](proposals/remote-services/README.md) | 设备图下方管理本机的一条 HTTPS 和一条 Relay。两种可共存，验证后立即生效。iPhone 沿用配对流程。 |
+| 桌面扫码配对 | [浅色](proposals/remote-by-default/pair-wave.png) · [深色](proposals/remote-by-default/pair-wave-dark.png) · [单帧识别实验](../../scripts/optical-pair/README.md) | 2026-12-27。有效短码上方显示雾蓝海浪，深色模式提亮粒子。在 4＋4 码格上方展示手机端操作路径「在手机上打开 Cala › 连接电脑 › 扫码配对」。切换模式后图案随新码更新。链接邀请、过期和已配对状态不显示海浪。 |
 | 设备配对 | [初稿](proposals/remote-by-default/pair-concept.png) · [桌面邀请](proposals/remote-by-default/pair-invite.png) · [互控确认](proposals/remote-by-default/pair-confirm.png) · [iOS 邀请](proposals/remote-by-default/pair-ios.png) · [ⓘ 控制方向动图](proposals/remote-by-default/pair-info.gif) | 2026-12-18 更新。新邀请默认选中 Cala Mesh，可切换到单向操控。电脑输码后先核对双方和控制方向。已直接加入 Mesh 的手机可以请原配对电脑生成两种邀请。 |
 | 会话图片生成 | [进度组件](proposals/image-generation/progress.png) | 图片就地展示柔和流光、耗时和不定进度条，加载成功后显图。仅确认组件，外围沿用当前会话。 |
 | 手机会话正文 | [浅色](proposals/session-turns/mobile-chat.png) · [深色](proposals/session-turns/mobile-chat-dark.png) | 手机端用户气泡右对齐，最大宽度为正文区的 76%，上下内边距 8 px，左右 14 px。长按调出[复制菜单](proposals/session-turns/mobile-copy.png)。Agent 正文靠左，无气泡，长按可用[系统选区](proposals/session-turns/mobile-selection.png)，底部常驻整条复制。 |
@@ -26,9 +37,9 @@
 | Session 侧边聊天与消息操作 | [桌面并排、手机切换](proposals/session-side/README.md) | 在已有会话输入 `/side` 或 `/side 问题`。主聊天和侧边聊天独立输入、停止、滚动。手机也可从「⋯」进入。两端消息下方显示本地时间，跨日显示日期。主聊天在最终回复的 Agent 名称旁显示本轮用时，扣除等待审批和答复的时间。 |
 | 手机工作区 | [手机端功能表](../mobile-features.md) | 手机优先处理任务与反馈。会话工具从「⋯」进入，支持审阅和批注。设置里的「高级」收纳设备邀请、连接状态、项目查询和语音。项目与扩展配置保留在桌面。 |
 | 桌面连接器扩展 | [设备和安装管理](proposals/workspace-polish/connector-extensions.png) | 每个服务一张卡，复用 Agent 设备选择。内置连接器随 Cala 发布，设置中隐藏版本和更新入口。右侧垃圾桶悬停和确认框均标明「卸载飞书 / Lark 连接器」或「卸载 Slack 连接器」。保留账号与绑定。 |
-| 手机首次连接 | [首次引导与配对面板](proposals/mobile-pairing/README.md) · [折纸海鹦](proposals/mobile-pairing/bot-origami.png) | 在任意一幕点「连接电脑」，输入或粘贴 8 位码后自动连接。已有配对直接进入工作区。桌面 Setup 保持原样。 |
+| 手机首次连接 | [首次引导与配对面板](proposals/mobile-pairing/README.md) · [折纸海鹦](proposals/mobile-pairing/bot-origami.png) | 在任意一幕点「连接电脑 → 扫码配对」，识别后自动连接。也可输入或粘贴 8 位码。已有配对直接进入工作区。桌面 Setup 保持原样。 |
 | 工作区明暗配色 | [桌面色板](../../desktop/src/desktop/palette.css) · [按钮样式](../../desktop/src/shared/settings/settings.css) · [移动端色板](mobile-palette.md) | 桌面打开页面或表单用中性表面 `settings-button`，主按钮 `settings-primary` 用 13px。底色 / 文字色为浅色 `#DDE9EA / #135F69`、深色 `#22242E / #C2CAF8`。悬停、按下时分别混入 8%、16% 文字色，取消用 `settings-cancel`。选中状态可用主题强调色。手机按移动端语义色渲染。 |
-| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面顶栏默认用单色线框海鹦，打开对话或侧栏后显示彩色海鹦。iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，A2UI 负责提问与确认。 |
+| Cala Bot | [黑羽海鹦](proposals/cala-bot/01-entry/puffin/README.md) · [唤起与双聊](proposals/cala-bot/02-activation/README.md) · [多任务并行](proposals/cala-bot/03-parallel/README.md) · [iOS 实测](proposals/cala-bot/04-ios/README.md) | [当前实现与截图](proposals/cala-bot/implementation/README.md) · 桌面顶栏默认用单色线框海鹦，打开对话或侧栏后显示彩色海鹦。iOS 从底部或侧边操作栏进入。进度在原处更新，结果按到达顺序交付。支持双聊、语音、记忆、历史决策、交付物和定时任务。CLI 操作 Core，客户端执行导航、设置和授权，提问与确认复用会话控件。 |
 | 桌面顶部 ⌘K | [搜索与创建](proposals/desktop-core-flow/04-command-search-create.png) | 精确匹配优先打开；新诉求在当前项目创建 Topic。 |
 | Duo 底部 Go To | [agy 分层面板](proposals/duo-outer-navigation/go-to-input-agy.png) | 搜索胶囊贴近键盘，结果和新建 Topic 在上方独立卡片。 |
 | 连续侧栏／顶栏、Quiet Tide 材质 | [全局](references/quiet-tide-approved.png) | `materials.css`，背景只承托界面；保留原图标和手写 Cala，界面与聊天正文使用系统默认字体，代码与终端保持等宽 |
@@ -38,7 +49,7 @@
 | 扩展安装与预览 | [确认稿](proposals/card-extensions/extension-preview.png) · [桌面实测](proposals/card-extensions/install.png) | 支持 GitHub、ZIP 与本地目录。按行显示效果示例，组合预览随开关与排序变化。 |
 | 桌面扩展列表 | [设计稿](proposals/card-extensions/extension-catalog.png) · [列表](proposals/card-extensions/settings.png) · [筛选](proposals/card-extensions/filters.png) | 桌面按来源分组、名称排序，支持搜索与状态筛选。单独调整卡片展示顺序。手机展示卡片结果与详情，布局由桌面配置。 |
 | 单会话 Topic | [共用标题](proposals/workspace-polish/single-topic.png) · [双端实测](proposals/workspace-polish/README.md) | 只有一个会话且标题与 Topic 相同时，标题可折叠和复制，状态行打开会话，待处理行直达请求。多会话和竞赛保留各自入口。 |
-| 待合入 | [桌面和手机实测](proposals/delivery/README.md) | 按 Topic 共享的 Git 工作目录汇总，执行状态与主干合入状态分别展示。 |
+| 未合入 | [桌面实测](proposals/delivery/unmerged.png) · [交互与 iOS](proposals/delivery/README.md) | 三列总数固定在最右侧。「未合入」紧靠已完成总数左侧，选中时用中性底色。看板、动态和项目栏共用分支图标，按 Topic 统计。 |
 | Session 普通态 | [普通态](references/session-approved.png) · [标题 B 版](proposals/delivery/session-status.png) | 会话侧栏覆盖看板。标题右侧并排显示会话和 Git 状态。标题、Agent 图标与正文距左边 20px，用户气泡距右边 20px。 |
 | 会话正文与输入框 | [确认稿](proposals/workspace-polish/chat-reading.png) · [桌面](proposals/workspace-polish/chat-reading-desktop.png) · [手机](proposals/session-turns/mobile-chat.png) · [字号操作](proposals/workspace-polish/chat-size.mp4) | 「设置 → 通用 → 会话字号」提供 13、14、15、16、17、18、20 px 七档，本机保存。桌面默认 15 px、1.6 倍行高，手机默认 17 px、1.5 倍行高。输入框跟随正文大小，代码保留等宽字体。 |
 | 全局工具 | [内置终端](proposals/session-tools/terminal.png) | 点击桌面顶栏最右侧的工具图标，工具栏展开后占满主区域。首次打开在 Core 用户主目录启动终端，＋ 可添加终端或浏览器。收起、切换项目或 Space 保留标签、选中项、Shell 和网页，关闭标签释放对应实例。 |
@@ -57,10 +68,12 @@
 | User 连接／Device | [定稿](references/user-device-approved.png) | `ConnectionsPage.tsx`、`DevicesPage.tsx`；分组玻璃列表、状态和实际配置操作 |
 | SSH 执行机 | [设备页 SSH 表单](references/device-ssh.png) | 设备 → 配对设备 → SSH；选择主机别名或直接输入地址。 |
 | Space 设置 | [定稿](concepts/space-project-v2.png) | 独立设置页面，名称／图标、全部或部分继承连接；无默认 Agent |
-| 动态与看板指标 | [桌面与 iOS 实测](proposals/monitor-notifications/README.md) | 铃铛汇总当前 Space，按需要你、待合入、未读、已合入分组。每个会话只出现一次，角标只统计前两组。看板指标跟随项目筛选。 |
+| 动态与看板指标 | [桌面与 iOS 实测](proposals/monitor-notifications/README.md) | 铃铛汇总当前 Space，角标只统计需要你和未读的会话。未合入、待核实、已合入按 Topic 独立展示。看板指标跟随项目筛选。 |
 | 分组／表情 | 之前通过的功能设计 | 共用玻璃弹窗／Base UI 浮层，保留拖动和右键分组、表情搜索 |
 
 ## Radar（2026-12-01 确认并实现）
+
+2026-12-29 [飞书与 Lark 选群](proposals/settings-radar/16-feishu-groups.png)。Radar 添加来源与项目绑定共用选群列表。选择机器人后按群名搜索，项目群置顶，多个项目群可一次添加。切换机器人清空选择，刷新保留搜索。
 
 [手动审核设计稿](references/radar-manual-approved.png)：问题与反馈分栏，关键词检索、状态筛选，双列表下滑自动加载；手动／自动执行与运行／暂停独立。手动创建 Topic，自动模式执行新发现，历史待处理项保留。沿用现有 Logo 和全局栏，图中示例数据不充当真实信息。
 
@@ -94,6 +107,8 @@ Radar 验收：Web 预览验证关键词检索、双列表跨页自动加载、�
 - Shared Web and desktop verification: settings navigation, project tabs, Host save; source add, pause, detail and remove. Live Google/IMAP account authorization remains dependent on user credentials and was not performed.
 
 ### Radar 操作语义（2026-12-01）
+
+2026-12-27 改版为两行布局与一体式主从分栏：[桌面浅色与控制浮层](proposals/settings-radar/12-radar-desktop-light.png) · [桌面深色与等待重试](proposals/settings-radar/13-radar-desktop-dark.png) · [来源页](proposals/settings-radar/14-radar-sources.png) · [iOS 端](proposals/settings-radar/15-radar-ios.png)。顶栏合并视图切换（反馈 / 来源）、实时分析胶囊与雷达总控按钮（`运行中` / `已暂停`，开启自动启动时附 `自动` 徽章）；总控浮层内仅保留「雷达运行」和「自动启动 Topic」两枚同色开关，「添加来源」归位至「来源」页工具栏。分析状态与雷达开关状态分离，分析中或等待重试时在胶囊内原地提供「重启 / 重试」，空闲隐藏且不引起页面跳动；反馈列表与详情合为一体式分栏并采用独立反馈卡片。iOS 顶栏保留雷达状态与「⋯」菜单，分析胶囊按需展示在筛选栏上方。
 
 [看板角标](proposals/settings-radar/08-radar-count.png)跟随项目快照显示 Radar 待处理问题数，与未搜索的「待处理」列表一致。零条隐藏，超过 99 条显示 99+，悬停或用读屏软件可获取完整数量。角标与图标共用入口，不改变标题和工具栏位置。
 
@@ -348,3 +363,9 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 ## 2026-12-22 · Agent 设置与图片预览
 
 [确认稿](proposals/agent-models/connections-preview.png)。Agent 使用机器人图标。订阅与 API 分组显示，API 行直接列出地址、适用的 Agent、本机用量和费用。点击铅笔编辑。自定义地址变更时需重新填写密钥。会话图片直接显示在半透明遮罩上，文件名、缩放和关闭按钮放在顶部悬浮工具条中。
+
+## 2026-12-29 · 会话上下文窗口
+
+新建话题与已有会话共用模型选择器。桌面使用新建话题的图标栏、搜索框、默认模型行和横排权限。iOS 保留纵向权限和 44 pt 点按区域。上下文窗口在模型列表及可选的速度控件下方。
+
+默认 Auto 跟随来源。当前模型的原始窗口与 128k、200k、500k、1M 合并，去重后按数值升序排列。例如 272k 排在 200k 后面。预设和自定义值只允许收小。手动选择后同一行显示原始值和可用量。用量环以 Agent 实测为准。压缩阈值由 Codex 管理。详见 [API 说明](../api.md) 和 [CLI 用法](../cli.md)。

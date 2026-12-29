@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use tempfile::TempDir;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Instructions {
     pub guide: String,
     pub data: Value,
@@ -53,7 +53,8 @@ impl Instructions {
         if kind == AgentKind::Codex {
             return Ok(None);
         }
-        let handoff = self.data.get("history").is_some();
+        let has_history =
+            self.data.get("history").is_some() || self.data["recovery"]["messages"].is_array();
         if !self.data.is_null() {
             self.guide
                 .push_str(&format!("\nCala data: {}", self.data.take()));
@@ -64,7 +65,7 @@ impl Instructions {
         let guide = &self.guide;
         match kind {
             // A full transcript can exceed the OS argument size limit.
-            AgentKind::Claude if handoff => {
+            AgentKind::Claude if has_history => {
                 let dir = tempfile::tempdir()?;
                 let file = dir.path().join("instructions.txt");
                 fs::write(&file, guide)?;

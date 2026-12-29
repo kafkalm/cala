@@ -1,4 +1,4 @@
-use super::{tasks::AgentChoice, *};
+use super::{collaboration::TaskPath, tasks::AgentChoice, *};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,7 +49,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(query): Query<ByTopi
 
 pub(super) async fn dispatch_task(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
+    TaskPath(id): TaskPath,
     Json(input): Json<crate::delegation::CreateTask>,
 ) -> ApiResult {
     app.db
@@ -59,9 +59,10 @@ pub(super) async fn dispatch_task(
 }
 pub(super) async fn rework_task(
     State(app): State<Arc<App>>,
-    Path(id): Path<String>,
-    Json(input): Json<crate::delegation::ReworkTask>,
+    TaskPath(id): TaskPath,
+    Json(mut input): Json<crate::delegation::ReworkTask>,
 ) -> ApiResult {
+    input.task_id = super::collaboration::resolve(&app, &input.task_id)?;
     app.db
         .rework_task(&id, &input)
         .map(Json)
@@ -71,6 +72,7 @@ pub(super) async fn assignment(
     State(app): State<Arc<App>>,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult {
+    let id = super::collaboration::resolve(&app, &id)?;
     app.db
         .assignment(&id, &key)
         .map(Json)

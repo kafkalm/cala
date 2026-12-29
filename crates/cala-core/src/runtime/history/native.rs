@@ -61,7 +61,9 @@ struct Block {
     text: Option<String>,
 }
 // Ignore nested tool results, thinking and image data while reading each record.
-fn text<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+pub(crate) fn text<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<String, D::Error> {
     struct Text;
     impl<'de> serde::de::Visitor<'de> for Text {
         type Value = String;
@@ -97,7 +99,8 @@ pub(crate) fn sync(db: &Db, task: &str, thread: &str, path: &Path) -> Result<()>
     let Some(start) = offset else { return Ok(()) };
     let mut file = File::open(path)?;
     let end = file.metadata()?.len();
-    if end <= start {
+    anyhow::ensure!(end >= start, "Native conversation was truncated");
+    if end == start {
         return Ok(());
     }
     file.seek(SeekFrom::Start(start))?;
@@ -170,7 +173,7 @@ mod tests {
         }
         sync(&db, &task.id, "t", &path)?;
         sync(&db, &task.id, "t", &path)?;
-        let history = db.tasks().history(&task.id, 0, 20)?;
+        let history = db.read_history(&task.id, 0, 20, None)?;
         let texts: Vec<_> = history["entries"]
             .as_array()
             .unwrap()

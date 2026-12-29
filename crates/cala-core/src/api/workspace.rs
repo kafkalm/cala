@@ -7,22 +7,42 @@ pub(super) struct SnapshotQuery {
     #[serde(default)]
     projects_only: bool,
     revision: Option<String>,
+    git_focus: Option<String>,
+    git_space: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub(super) struct SessionQuery {
     project_id: Option<String>,
     workdir: Option<String>,
+    #[serde(flatten)]
+    page: super::project_history::Page,
 }
 
 pub(super) async fn project_sessions(
     State(app): State<Arc<App>>,
     Query(query): Query<SessionQuery>,
+    session: Option<axum::Extension<crate::agent_cli::Identity>>,
+    bot: Option<axum::Extension<bot::BotTurn>>,
 ) -> ApiResult {
     if query.project_id.is_some() == query.workdir.is_some() {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
             "Specify a project ID or directory".into(),
+        ));
+    }
+    if query.page.history.is_some() {
+        if session.is_some() || bot.is_some() {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "Open history in Cala".into(),
+            ));
+        }
+        let project = query
+            .project_id
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "Choose a project".into()))?;
+        return Ok(Json(
+            super::project_history::page(&app, project, query.page).await?,
         ));
     }
     Ok(Json(
@@ -44,6 +64,19 @@ async fn project_list(app: Arc<App>, space: Option<String>) -> ApiResult {
     .await?;
     Ok(Json(data))
 }
+pub(super) async fn read_task(
+    State(app): State<Arc<App>>,
+    super::collaboration::TaskPath(id): super::collaboration::TaskPath,
+) -> ApiResult {
+    app.db
+        .0
+        .lock()
+        .unwrap()
+        .execute("UPDATE tasks SET unread_event=NULL WHERE id=?", [&id])
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(json!({"task_id":id,"read":true})))
+}
+
 // A delayed acknowledgement must never clear a newer turn.
 pub(super) async fn mark_read(
     State(app): State<Arc<App>>,
@@ -70,6 +103,9 @@ pub(super) async fn snapshot(
         return project_list(app, None).await;
     }
     if query.active {
+        if let Some(project) = query.git_focus.as_deref() {
+            app.git_focus(query.git_space.as_deref(), project);
+        }
         if let Some(data) = app
             .board_update("", query.revision.as_deref(), None)
             .await?
@@ -273,6 +309,7 @@ pub(super) async fn topic(State(app): State<Arc<App>>, Json(body): Json<StartTop
 #[derive(Deserialize)]
 // The flattened SessionChoice rejects unknown fields after consuming both roles.
 pub(super) struct StartTopic {
+    from_session: Option<super::project_history::Selection>,
     base_branch: Option<String>,
     #[serde(default)]
     auto_title: bool,
@@ -303,7 +340,35 @@ pub(super) async fn start_topic(
     Json(mut body): Json<StartTopic>,
 ) -> ApiResult {
     body.agent.check_session(session.is_some())?;
-    if session.is_some() && body.race.is_some() {
+    if let Some(selection) = body.from_session.take() {
+        if session.is_some()
+            || turn.is_some()
+            || body.race.is_some()
+            || body.base_branch.is_some()
+            || body.topic.orchestrate
+        {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Choose an independent session in Cala".into(),
+            ));
+        }
+        let source =
+            super::project_history::verify(&app, &body.topic.project_id, selection).await?;
+        body.agent.worker = AgentChoice {
+            agent: Some(source.agent.into()),
+            provider_id: Some(source.connection.clone()),
+            // Antigravity's auto mode requires a separately enabled OS sandbox.
+            permission_mode: (source.agent == "agy").then(|| "ask_for_approval".into()),
+            ..Default::default()
+        };
+        body.topic.base_oid = Some(source.commit.clone());
+        body.topic.external = Some(source);
+    }
+    if body
+        .race
+        .as_ref()
+        .is_some_and(|r| session.is_some() || (turn.is_some() && r.acceptance.is_some()))
+    {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
             "Start a Topic race in Cala".into(),
@@ -389,16 +454,18 @@ pub(super) async fn set_archived(
         .topics()
         .set_archived(&id, archive)?
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown Topic".into()))?;
+    super::bot::job_changed(&app);
     if archive {
         app.request_worktree_cleanup();
+        app.compress_sessions.notify_one();
     }
     Ok(Json(result))
 }
 
 #[derive(Deserialize)]
 pub(super) struct Rename {
-    project_id: String,
-    previous: String,
+    project_id: Option<String>,
+    previous: Option<String>,
     title: String,
 }
 pub(super) async fn rename(
@@ -407,10 +474,30 @@ pub(super) async fn rename(
     Json(body): Json<Rename>,
 ) -> ApiResult {
     required(&body.title)?;
+    let (project, previous) = match (body.project_id, body.previous) {
+        (Some(project), Some(previous)) => (project, previous),
+        (None, None) => app
+            .db
+            .0
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT project_id,title FROM topics WHERE id=?",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(anyhow::Error::from)?,
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Specify both project_id and previous".into(),
+            ))
+        }
+    };
     if !app
         .db
         .topics()
-        .rename(&body.project_id, &id, &body.previous, &body.title)?
+        .rename(&project, &id, &previous, &body.title)?
     {
         return Err(ApiError(
             StatusCode::CONFLICT,

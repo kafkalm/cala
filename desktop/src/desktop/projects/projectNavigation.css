@@ -307,8 +307,8 @@
   background:color-mix(in srgb,var(--status-cyan) 11%,transparent);
 }
 .project-pill[data-tone=merge] {
-  color:var(--status-amber);
-  background:color-mix(in srgb,var(--status-amber) 10%,transparent);
+  color:var(--text-secondary);
+  background:var(--selected);
 }
 .project-pill[data-tone=unread] {
   color:#375fa1;
@@ -442,8 +442,7 @@
   height:17px;
   color:var(--text-secondary);
 }
-.project-peek-item[data-kind=attention] .project-peek-icon,
-.project-peek-item[data-kind=merge] .project-peek-icon {color:var(--status-amber)}
+.project-peek-item[data-kind=attention] .project-peek-icon {color:var(--status-amber)}
 .project-peek-item[data-kind=working] .project-peek-icon {color:var(--status-cyan)}
 .project-peek-item .activity-dot {width:6px;height:6px}
 .project-peek-copy {

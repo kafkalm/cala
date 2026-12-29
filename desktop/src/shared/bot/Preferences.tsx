@@ -7,7 +7,8 @@ import { saveAgent, type Controls, type Navigation } from './model';
 import { Choice, End, SearchBox, useList } from './lists';
 
 export function Preferences({ controls: { agent, workspace, nav } }: { controls: Controls }) {
-  const installed = useInstalledAgents(api, workspace.host || '', true);
+  const host = workspace.botHost ?? workspace.host;
+  const installed = useInstalledAgents(api, host || '', true);
   const [saving, setSaving] = useState(false);
   return (
     <section className="bot-settings bot-section">
@@ -16,11 +17,11 @@ export function Preferences({ controls: { agent, workspace, nav } }: { controls:
         value={agent}
         api={api}
         installed={installed}
-        hostId={workspace.host}
+        hostId={host}
         busy={saving}
         onChange={(next) => {
           setSaving(true);
-          void saveAgent(next, workspace.host).catch(nav.error).finally(() => setSaving(false));
+          void saveAgent(next, host).catch(nav.error).finally(() => setSaving(false));
         }}
       />
       <button className="bot-line" onClick={() => nav.open('memory')}>
@@ -32,6 +33,8 @@ export function Preferences({ controls: { agent, workspace, nav } }: { controls:
   );
 }
 type Memory = {
+  id?: string;
+  project?: string;
   revision: number;
   scope: string;
   owner: string;
@@ -41,6 +44,7 @@ type Memory = {
   flow?: string;
   choices?: [string, string][];
   source?: string;
+  sourceName?: string;
 };
 function MemoryItem({ m, owner, nav }: { m: Memory; owner: string; nav: Navigation }) {
   const [draft, set] = useState(m.value);
@@ -65,7 +69,7 @@ function MemoryItem({ m, owner, nav }: { m: Memory; owner: string; nav: Navigati
     <section className="bot-section bot-memory">
       <div className="bot-section-heading">
         <strong>{m.key}</strong>
-        <small>{owner}</small>
+        <small>{owner}{m.sourceName && m.scope !== 'project' && ' · ' + m.sourceName}</small>
       </div>
       {action === 'edit' ? (
         <textarea aria-label={m.key} value={draft} maxLength={600} rows={4} onChange={(e) => set(e.target.value)} />
@@ -117,6 +121,15 @@ export function Memories({ controls: { revision, workspace, nav } }: { controls:
   const [q, set] = useState('');
   const [project, choose] = useState(workspace.host ? '' : workspace.project || '');
   const data = useList<Memory>('botMemory', project ? { q, project } : { q, space: workspace.space }, revision);
+  // Global facts replicate between Cores. Keep distinct values and conflicts
+  // visible, and prefer the selected Core's copy when editing a shared fact.
+  const facts = new Map<string, Memory>();
+  for (const item of data.items) {
+    const key = item.scope === 'global'
+      ? JSON.stringify([item.key, item.kind, item.value, item.choices])
+      : item.id || String(item.revision);
+    if (!facts.has(key) || item.source === workspace.botHost) facts.set(key, item);
+  }
   return (
     <>
       <div className="bot-section-heading">
@@ -129,9 +142,9 @@ export function Memories({ controls: { revision, workspace, nav } }: { controls:
         />
       </div>
       <SearchBox q={q} set={set} placeholder={t('botFindMemory')} />
-      {data.items.map((m) => (
+      {Array.from(facts.values(), (m) => (
         <MemoryItem
-          key={m.revision}
+          key={m.id ?? m.revision}
           m={m}
           nav={nav}
           owner={
@@ -139,7 +152,7 @@ export function Memories({ controls: { revision, workspace, nav } }: { controls:
               ? t('botGlobal')
               : m.scope === 'space'
                 ? t('botSpace')
-                : workspace.projects.find((p) => p.id === m.owner)?.name || m.owner
+                : workspace.projects.find((p) => p.id === (m.project || m.owner))?.name || m.owner
           }
         />
       ))}

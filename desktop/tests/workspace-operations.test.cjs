@@ -83,6 +83,26 @@ test('subscription account operations keep both source and execution device', as
   assert.deepEqual(JSON.parse(calls[4].body), {auto_switch: true});
 });
 
+test('deleting one session targets only its own executor and task', async () => {
+  const {run,calls}=pairedClient();
+  await run('deleteSession',{id:'child'});
+  await run('deleteSession',{hostId:'mini',id:'other'});
+  assert.deepEqual(calls.map(c=>[c.url,c.method]),[
+    ['/v1/tasks/child','DELETE'],['/v1/workspace/v2/hosts/mini/tasks/other','DELETE']
+  ]);
+});
+
+test('cascade confirms the preview revision on the same executor', async () => {
+  const {run,calls}=pairedClient();
+  const ref={id:'parent',hostId:'mini'};
+  await run('previewSessionDelete',ref);
+  await run('deleteSession',{...ref,expected:'revision'});
+  assert.deepEqual(calls.map(c=>[c.url,c.method]),[
+    ['/v1/workspace/v2/hosts/mini/tasks/parent?delete_preview=true','GET'],
+    ['/v1/workspace/v2/hosts/mini/tasks/parent?cascade=true&expected=revision','DELETE']
+  ]);
+});
+
 test('Pi component actions keep the selected host and package', async () => {
   const {run,calls}=pairedClient();
   await run('installAgent',{hostId:'mini',agent:'pi',component:'openma-pi-acp'});
@@ -171,6 +191,10 @@ test('worktree usage and cleanup settings use the selected device', async () => 
   assert.ok(calls[1].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees'));
   assert.equal(calls[1].method,'PATCH');
   assert.deepEqual(JSON.parse(calls[1].body),{cleanup_minutes:0});
+  await run('worktreeUsage',{hostId:'mini',cached:true});
+  await run('worktreeUsage',{hostId:'mini',cached:true,poll:true});
+  assert.ok(calls[2].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees/usage?cached=true'));
+  assert.ok(calls[3].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees/usage?poll=true'));
 });
 
 test('new subscription login stays on the selected device until explicit save',async()=>{
@@ -224,6 +248,8 @@ test('connection management keeps each operation on the selected Core',async()=>
  for(const [op,args] of [
    ['extensions'],['installExtension',{service:'feishu'}],
    ['uninstallExtension',{service:'feishu'}],['connectionCatalog'],['connectionCatalog',{profiles:true}],['startFeishu',{id:'default',draft:true}],
+   ['feishuGroups',{id:'lark',cursor:'a+b/c='}],
+   ['feishuRoute',{id:'lark'}],['saveFeishuRoute',{id:'lark',role:'personal',visibility:'private'}],
    ['stopFeishu',{id:'default',draft:true}],['configureSlack',{id:'a',owner_id:'user'}],
  ])await run(op,{hostId:'linux',...args});
  assert.deepEqual(calls.map(c=>[c.method,c.url]),[
@@ -231,6 +257,8 @@ test('connection management keeps each operation on the selected Core',async()=>
    ['DELETE','/v1/workspace/v2/hosts/linux/extensions/feishu'],
    ['GET','/v1/workspace/v2/hosts/linux/connection-catalog'],['GET','/v1/workspace/v2/hosts/linux/connection-catalog?profiles=true'],
    ['POST','/v1/workspace/v2/hosts/linux/connectors/feishu/setup?draft=default'],
+   ['GET','/v1/workspace/v2/hosts/linux/connectors/feishu/groups?account=lark&cursor=a%2Bb%2Fc%3D'],
+   ['GET','/v1/workspace/v2/hosts/linux/connectors/feishu/route?account=lark'],['POST','/v1/workspace/v2/hosts/linux/connectors/feishu/route?account=lark'],
    ['DELETE','/v1/workspace/v2/hosts/linux/connectors/feishu/setup?draft=default'],['PUT','/v1/workspace/v2/hosts/linux/connectors/slack/setup?account=a'],
  ]);
  assert.deepEqual(JSON.parse(calls.at(-1).body),{owner_id:'user'});
@@ -246,6 +274,15 @@ test('terminal tickets select home or task without creating a session', () => {
   const {terminalTicket} = require('../workspace-routes.cjs').operations;
   assert.deepEqual(terminalTicket({}), ['/v1/terminal','POST',{}]);
   assert.deepEqual(terminalTicket({id:'task'}), ['/v1/tasks/task/terminal','POST',{}]);
+});
+
+test('Git focus travels with conditional and direct board reads only when supplied', () => {
+  const { snapshot, directSnapshot } = require('../workspace-routes.cjs').operations;
+  const args = { id: 'personal', git_focus: 'a/b' };
+  assert.deepEqual(snapshot({ id: 'personal' }), ['/v1/workspace/spaces/personal/snapshot?cards=true']);
+  assert.deepEqual(snapshot({...args, revision:'git-1'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&revision=git-1&git_focus=a%2Fb']);
+  assert.deepEqual(snapshot({...args, progress_key:'live'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&progress_key=live&git_focus=a%2Fb']);
+  assert.deepEqual(directSnapshot(args), ['/v1/mesh/spaces/personal/snapshot?git_focus=a%2Fb']);
 });
 
 test('device project picker scopes the list to its space and executor', async () => {

@@ -3,16 +3,66 @@ const {chromium,_electron,devices}=require('../crates/cala-core/browser/node_mod
 const {spawn}=require('node:child_process');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'cala-real-ui-')),base='http://127.0.0.1:43921',token='cala-real-ui-test-token-0000000000';
 const catalogLog=path.join(dir,'catalog.log');
-const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_TEST_CATALOG_LOG:catalogLog,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
+const core=spawn(path.join(root,'target/debug/cala-core'),[],{cwd:root,env:{...process.env,CALA_LISTEN:'127.0.0.1:43921',CALA_SESSION_IDLE_SECS:'2',CALA_DATA_DIR:path.join(dir,'core'),CALA_TOKEN:token,CALA_TEST_CATALOG_LOG:catalogLog,CALA_CODEX_BIN:path.join(root,'scripts/fixtures/codex.py')},stdio:['ignore','ignore','inherit']});
 async function api(route,body,method=body?'POST':'GET'){const r=await fetch(base+route,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.ok(r.ok,JSON.stringify(data));return data}
+async function checkColdHistory(win, phone, space, topic, first) {
+ const ids=[first.id];
+ for(let i=1;i<20;i++){
+   const task=await api('/v1/tasks',{topic_id:topic.id,title:'History '+i,
+     prompt:'Read docs/plan.md and ![image](docs/sample.png) '+i,agent:'codex'});
+   ids.push(task.id);
+   await api('/v1/tasks/'+task.id+'/run',{});
+ }
+ const snapshot=()=>api('/v1/workspace/spaces/'+space.id+'/snapshot');
+ const rows=async()=>(await snapshot()).tasks.filter(t=>ids.includes(t.id)&&t.status==='completed');
+ for(let i=0;i<200 && (await rows()).length<20;i++)await new Promise(r=>setTimeout(r,100));
+ const tasks=await rows();
+ assert.equal(tasks.length,20);
+ await api('/v1/tasks/read',Object.fromEntries(tasks.filter(t=>t.unread_event).map(t=>[t.id,t.unread_event])));
+ const tree=(await api('/v1/tasks/'+first.id)).worktree;
+ assert.ok(tree && fs.existsSync(tree));
+ const archive='/v1/topics/'+topic.id+'/archive';
+ await api(archive,{});
+ for(let i=0;i<180 && fs.existsSync(tree);i++)await new Promise(r=>setTimeout(r,100));
+ assert.ok(!fs.existsSync(tree),'shared checkout should retire before navigating history');
+ await api(archive,{},'DELETE');
+ const db=new (require('node:sqlite').DatabaseSync)(path.join(dir,'core/cala.sqlite'),{readOnly:true});
+ try{
+   const activity=db.prepare('SELECT worktree_activity_at FROM topics WHERE id=?');
+   const ready=db.prepare("SELECT count(*) AS n FROM events e JOIN tasks t ON e.task_id=t.id WHERE t.topic_id=? AND e.kind='session.ready'");
+   const before=[activity.get(topic.id),ready.get(topic.id)];
+   for(const [surface,device] of [[win,'Electron'],[phone,'iOS']]){
+     const row=surface.locator('[id="topic-'+topic.id+'"]');
+     const title=row.locator('.execution-title');
+     await title.waitFor();
+     if(!await row.locator('.execution-task-link').first().isVisible())await title.click();
+     for(let pass=0;pass<3;pass++){
+       for(const id of ids){
+         await row.locator('.execution-task-link[data-board-task="'+id+'"]').click();
+         const session=surface.locator('.session-page');
+         await session.getByText('Fixture completed',{exact:false}).first().waitFor();
+         await session.locator(surface===phone?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first().click();
+         await session.waitFor({state:'hidden'});
+       }
+       assert.ok(!fs.existsSync(tree));
+       assert.deepEqual([activity.get(topic.id),ready.get(topic.id)],before);
+       console.log('PASS '+device+' 20 cold histories, pass '+(pass+1));
+     }
+   }
+ }finally{db.close()}
+}
 async function checkSessionShortcut(page, link) {
  const mac = await page.evaluate(() => /Mac/.test(navigator.platform));
  const primary = mac ? 'Meta' : 'Control';
  async function check(modifiers, expanded) {
+   const navigation = page.locator('#project-nav .project-toggle');
+   const initial = await navigation.getAttribute('aria-expanded');
    await link.click({ modifiers });
    await page.locator('.session-page[data-expanded="'+expanded+'"]').waitFor();
+   assert.equal(await navigation.getAttribute('aria-expanded'), initial);
    await page.locator('.session-toolbar .session-back').first().click();
    await page.locator('.session-page').waitFor({state:'hidden'});
+   assert.equal(await navigation.getAttribute('aria-expanded'), initial);
  }
  async function choose(label) {
    await page.locator('.sidebar-user-settings').click();
@@ -29,10 +79,10 @@ async function checkSessionShortcut(page, link) {
  assert.equal(await field.count(),0);
  await page.locator('.settings-navigation').getByText('快捷键',{exact:true}).click();
  const rows=page.locator('.shortcut-settings .choice-picker');
- await field.evaluate(el=>el.scrollIntoView({block:'start'}));
+ await field.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
  await field.click();
  const y=(await field.boundingBox()).y;
- assert.equal(await page.locator('.shortcut-group').count(),3);
+ assert.equal(await page.locator('.shortcut-group').count(),4);
  await field.fill('打开设置');
  assert.equal(await rows.count(),1);
  assert.match(await rows.innerText(),/打开设置/);
@@ -115,7 +165,8 @@ async function checkLongPrompt(page,win,project){
  if(!process.env.CALA_APP_HTML){
    const app=await fetch(base+'/app',{headers:{'Accept-Encoding':'gzip'}});
    assert.equal(app.headers.get('content-encoding'),'gzip');
-   assert.deepEqual(Buffer.from(await app.arrayBuffer()),fs.readFileSync(path.join(root,'desktop/dist/index.html')));
+   assert.ok(Buffer.from(await app.arrayBuffer()).equals(fs.readFileSync(path.join(root,'desktop/dist/index.html'))),
+     'Rebuild cala-core after changing desktop/dist/index.html');
    const version=app.headers.get('etag');
    assert.ok(version);
    const cached=await fetch(base+'/app',{headers:{'If-None-Match':version}});
@@ -215,6 +266,7 @@ async function checkLongPrompt(page,win,project){
  await page.locator('.bot-sheet[data-mode=full]').waitFor();
  await page.locator('.sidebar-user-settings').click();
  await page.locator('.bot-sheet').waitFor({state:'hidden'});
+ if(!await page.locator('.settings-navigation').isVisible()) await page.locator('.sidebar-user-settings').click();
  await page.locator('.settings-navigation').getByRole('button',{name:'设备',exact:true}).click();
  await page.getByRole('button',{name:'邀请新设备',exact:true}).waitFor();
  await page.locator('.device-git-row[aria-busy=false]').getByText('Git',{exact:true}).waitFor();
@@ -377,7 +429,54 @@ async function checkLongPrompt(page,win,project){
  assert.equal(await previousTopic(),'topic-'+topic.id);
  await secondReceipt.getByRole('button',{name:'撤销'}).click();
  await secondCard.waitFor();
+ // The Topic above is a draft. Give the shortcut test a real retired session.
+ const idleTask=await api('/v1/tasks',{topic_id:topic.id,title:'空闲会话',prompt:'hello',agent:'codex'});
+ const idleRoute='/v1/tasks/'+idleTask.id;
+ await api(idleRoute+'/run',{});
+ for(let i=0;i<120 && (await api(idleRoute)).status!=='completed';i++)await new Promise(r=>setTimeout(r,50));
+ assert.equal((await api(idleRoute)).status,'completed');
+ for(let i=0;i<120 && (await api(idleRoute+'/session/processes')).processes.length;i++)await new Promise(r=>setTimeout(r,50));
+ assert.equal((await api(idleRoute+'/session/processes')).processes.length,0);
+ if(!await card.locator('details').first().evaluate(el=>el.open))await card.locator('.execution-title > svg').click();
+ if(process.argv.includes('--reclamation')){
+   const thread=(await api(idleRoute)).session.native_session_id;
+   await phone.locator('.cala-mobile-header .agent-picker-trigger').tap();
+   await phone.locator('.choice-menu').getByRole('menuitemradio',{name:space.name}).tap();
+   await phone.locator('.cala-mobile-dock').getByRole('button',{name:'看板',exact:true}).tap();
+   for(const [surface,device] of [[win,'Electron'],[phone,'iOS']]){
+     surface.setDefaultTimeout(10000);
+     const mobile=surface===phone;
+     if(mobile)await phone.locator('.mobile-stages button').last().tap();
+     const row=surface.locator('[id="topic-'+topic.id+'"]');
+     await row.locator('.execution-title').waitFor();
+     const link=row.locator('.execution-task-link').first();
+     if(!await link.isVisible())await row.locator('.execution-title').click();
+     await link.click();
+     const session=surface.locator('.session-page');
+     await session.getByText('Fixture completed',{exact:false}).first().waitFor();
+     assert.equal((await api(idleRoute+'/session/processes')).processes.length,0);
+     const composer=session.locator('textarea').first();
+     await composer.fill('resume from '+device);
+     await session.locator('.chat-send').click();
+     await session.getByText('resume from '+device,{exact:true}).first().waitFor();
+     // The optimistic user bubble precedes the actual process launch.
+     const starts=async()=>(await api('/v1/events?task_id='+idleTask.id)).events.filter(e=>e.kind==='started').length;
+     const expected=mobile?3:2;
+     for(let i=0;i<160 && (await starts()<expected || (await api(idleRoute)).status!=='completed' ||
+         (await api(idleRoute+'/session/processes')).processes.length);i++)await new Promise(r=>setTimeout(r,50));
+     assert.equal(await starts(),expected);
+     assert.equal((await api(idleRoute)).status,'completed');
+     assert.equal((await api(idleRoute)).session.native_session_id,thread);
+     assert.equal((await api(idleRoute+'/session/processes')).processes.length,0);
+     await session.locator(mobile?'.mobile-session-heading > .session-back':'.session-toolbar > .session-back').first().click();
+     console.log('PASS '+device+' history, send, native resume and retirement');
+   }
+   await checkColdHistory(win,phone,space,topic,idleTask);
+   assert.deepEqual(errors,[]);
+   return;
+ }
  await checkSessionShortcut(win,card.locator('.execution-task-link').first());
+ assert.equal((await api(idleRoute+'/session/processes')).processes.length,0,'history navigation restarted the Agent');
  await checkLongPrompt(page,win,project);
  // Text size is a local reading preference, independent of the agent and project.
  const sizePicker=win.locator('.settings-preferences .choice-picker').filter({hasText:'会话字号'}).locator('.agent-picker-trigger');
@@ -634,6 +733,8 @@ async function checkLongPrompt(page,win,project){
    if(route.request().method()==='PATCH'&&++writes===1)return route.abort('failed');
    return route.continue();
  });
+ const controlTrigger=page.locator('.radar-control-trigger');
+ await controlTrigger.click();
  const autoStart=page.locator('.radar-policy [role=switch]');
  await page.locator('.radar-policy-help').hover();
  await page.locator('.radar-policy-hint').waitFor();
@@ -641,7 +742,9 @@ async function checkLongPrompt(page,win,project){
  await autoStart.click();
  await page.locator('.radar-error').getByRole('button',{name:'重试'}).click();
  await page.waitForFunction(()=>!document.querySelector('.radar-error'));
+ if(!(await autoStart.isVisible()))await controlTrigger.click();
  await page.waitForFunction(checked=>document.querySelector('.radar-policy [role=switch]')?.getAttribute('aria-checked')===String(checked),!before.auto_start);
+ await page.keyboard.press('Escape');
  assert.equal((await api(radarPath)).auto_start,!before.auto_start);
  assert.equal(writes,2);
  // Retrying source creation keeps the original target and commits a single row.
