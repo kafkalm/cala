@@ -543,17 +543,21 @@ Read agent installations first. Use null for saved environment values to keep."#
             };
             if matches!(name,"schedule pause"|"schedule resume"){return c}
             let c=c.arg(arg!(--prompt <TEXT> "Instructions or - for stdin").required(create))
-                .arg(arg!(--time <TIME> "Local time, 24-hour clock").required(create))
+                .arg(arg!(--time <TIME> "Local time, 24-hour clock"))
+                .arg(arg!(--every <MINUTES> "Repeat at a fixed interval in minutes").value_parser(value_parser!(u64).range(1..=i32::MAX as u64)))
+                .arg(arg!(--cron <PATTERN> "Five cron fields: minute hour day month weekday"))
+                .arg(arg!(--at <DATETIME> "Run once at local YYYY-MM-DDTHH:MM"))
+                .group(clap::ArgGroup::new("timing").args(["time","every","cron","at"]).required(create))
                 .arg(arg!(--zone <ZONE> "IANA time zone, e.g. Asia/Shanghai"))
-                .arg(arg!(--days <DAYS> "daily, weekdays, weekends or comma-separated weekdays (Mon=1 to Sun=7)"))
+                .arg(arg!(--days <DAYS> "daily, weekdays, weekends or comma-separated weekdays (Mon=1 to Sun=7)").conflicts_with_all(["every","cron","at"]))
                 .arg(arg!(--session <ID> "Run in this session").value_parser(id).conflicts_with_all(["independent","project","global"]))
                 .arg(arg!(--independent "Run independently in Cala Bot"))
                 .arg(project.conflicts_with("global"))
                 .arg(arg!(--global "No project binding"));
             if create {
-                c.after_help("Defaults to the current session, or independent Bot work outside a session. --project and --global imply independent work.\nExample: cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'")
+                c.after_help("Defaults to the current session, or independent Bot work outside a session. --project and --global imply independent work.\nExamples:\n  cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'\n  cala schedule create Check --every 5 --prompt 'Check progress'\n  cala schedule create Review --cron '0 9,17 * * MON-FRI' --prompt 'Review changes'")
             }else{
-                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","zone","days","project","global","session","independent"]).multiple(true).required(true))
+                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","every","cron","at","zone","days","project","global","session","independent"]).multiple(true).required(true))
             }
         },
         "bot schedule"=>c.arg(body).after_help(r#"Example:

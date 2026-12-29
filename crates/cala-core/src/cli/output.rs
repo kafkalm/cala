@@ -421,29 +421,46 @@ fn schedule(row: &Value) {
             .collect::<Vec<_>>()
             .join(","),
     };
-    let zone = text(row, "zone");
-    let when = if row["archived"] == true {
-        "archived".to_owned()
-    } else if row["enabled"] == true && row["blocked"] == true {
-        if row["taskStatus"] == "queued" {
-            "waiting for the first turn".to_owned()
-        } else {
-            "needs attention".to_owned()
-        }
-    } else if row["enabled"] == true {
-        format!("next {}", instant(&row["next"], zone))
+    let rule = &row["rule"];
+    let timing = if let Some(minutes) = rule["every"].as_u64() {
+        format!("every {minutes} min")
+    } else if let Some(pattern) = rule["cron"].as_str() {
+        format!("cron {pattern}")
+    } else if let Some(local) = rule["at"].as_str() {
+        format!("once {local}")
     } else {
-        "paused".to_owned()
+        format!("{frequency} {}", text(row, "time"))
     };
+    let zone = text(row, "zone");
+    let mut when = if row["archived"] == true {
+        "archived".to_owned()
+    } else if row["busy"] == true {
+        "running".to_owned()
+    } else if row["enabled"] != true {
+        "paused".to_owned()
+    } else if row["blocked"] == true {
+        match text(row, "blockedReason") {
+            "session" => "session busy",
+            "input" => "waiting for input",
+            "approval" => "waiting for approval",
+            "firstTurn" => "waiting for the first turn",
+            "maintenance" => "session switching or compacting",
+            _ => "needs attention",
+        }
+        .to_owned()
+    } else {
+        format!("next {}", instant(&row["next"], zone))
+    };
+    if row["deferred"] == true {
+        when.push_str(" · one run pending");
+    }
     println!(
-        "{}  {}  {} {} {}  {}{}  {}",
+        "{}  {}  {} {}  {}  {}",
         text(row, "id"),
         text(row, "name"),
-        frequency,
-        text(row, "time"),
+        timing,
         zone,
         when,
-        if row["busy"] == true { " · busy" } else { "" },
         if let Some(task) = row["task"].as_str() {
             format!(
                 "{} · {} ({task})",

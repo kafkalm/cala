@@ -8,6 +8,7 @@ import {
   ScheduleDetail,
   ScheduleForm,
   ScheduleRows,
+  useScheduleClock,
   type ScheduleControls,
 } from '../../shared/bot/Schedules';
 
@@ -71,6 +72,7 @@ function SchedulePanel({ task, topic, close, label }: Scope & { close: () => voi
     },
     revision,
   );
+  useScheduleClock(list.items, refresh);
   const controls: ScheduleControls = {
     workspace,
     revision,

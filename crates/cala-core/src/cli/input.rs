@@ -589,6 +589,13 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                         draft["name"] = title.into()
                     }
                 }
+                if let Some(minutes) = number("every") {
+                    draft["rule"] = json!({"every":minutes});
+                } else if let Some(pattern) = get("cron") {
+                    draft["rule"] = json!({"cron":pattern});
+                } else if let Some(local) = get("at") {
+                    draft["rule"] = json!({"at":local});
+                }
                 for key in ["time", "zone"] {
                     if let Some(value) = get(key) {
                         draft[key] = value.into()

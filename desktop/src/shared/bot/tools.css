@@ -408,7 +408,9 @@
 .schedule-bound-target svg{color:var(--text-secondary);flex:none}
 .schedule-bound-target span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .schedule-time-row{gap:8px}
-.schedule-time-row input[type=time]{flex:1;font-variant-numeric:tabular-nums}
+.schedule-time-row input{flex:1;font-variant-numeric:tabular-nums}
+.schedule-time-row input:is([type=datetime-local],[type=text]){flex:3}
+.schedule-time-row>span{flex:none;font-size:var(--type-body);color:var(--text-secondary)}
 .schedule-next-preview{
   display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;
   background:var(--schedule-surface);font-size:var(--type-meta);

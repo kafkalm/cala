@@ -419,6 +419,16 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert 'paused' in run('schedule','get',key)
         run('schedule','update',key,fail=True)
         run('schedule','update',key,'--days','0,5',fail=True)
+        fixed=cli('schedule','update',key,'--every','7')
+        assert fixed['rule']=={'every':7} and 'every 7 min' in run('schedule','get',key)
+        assert cli('schedule','resume',key)['enabled']
+        assert cli('schedule','update',key,'--name','Renamed')['rule']=={'every':7}
+        run('schedule','update',key,'--days','weekdays',fail=True)
+        run('schedule','update',key,'--at','2000-01-01T09:00',fail=True)
+        run('schedule','update',key,'--cron','invalid',fail=True)
+        assert cli('schedule','update',key,'--cron','0 9,18 * * MON-FRI')['rule']=={'cron':'0 9,18 * * MON-FRI'}
+        daily=cli('schedule','update',key,'--time','16:30')
+        assert daily['rule'] is None and daily['days']==list(range(1,8))
         assert cli('schedule','delete',key)['removed']
         print('PASS: file contents, Topic changes, account pinning and scheduled jobs')
         first=cli('topic','start','inspiration','Keep Topic','--prompt','hello','--wait','--timeout','8')

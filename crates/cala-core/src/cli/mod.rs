@@ -373,6 +373,40 @@ mod tests {
     }
 
     #[test]
+    fn schedule_selects_one_rule() {
+        let create = |options: &[&str]| {
+            let mut args = vec!["schedule", "create", "watch", "--prompt", "check"];
+            args.extend_from_slice(options);
+            parse(&args, json!({}))
+        };
+        for invalid in [
+            &[][..],
+            &["--every", "0"],
+            &["--time", "10:00", "--every", "5"],
+            &["--cron", "0 8 * * *", "--days", "daily"],
+        ] {
+            assert!(create(invalid).is_err());
+        }
+        for (args, expected) in [
+            (["--every", "5"], json!({"every":5})),
+            (["--cron", "0 8 * * *"], json!({"cron":"0 8 * * *"})),
+            (
+                ["--at", "2028-10-02T10:00"],
+                json!({"at":"2028-10-02T10:00"}),
+            ),
+        ] {
+            assert_eq!(create(&args).unwrap().body.unwrap()["rule"], expected);
+            assert_eq!(
+                parse(&["schedule", "update", "job", args[0], args[1]], json!({}))
+                    .unwrap()
+                    .body
+                    .unwrap(),
+                json!({"id":"job","rule":expected})
+            );
+        }
+    }
+
+    #[test]
     fn schedule_edits_leave_unrelated_fields_alone() {
         let ctx = json!({"project_id":"current","space_id":"personal"});
         let patch = |args: &[&str]| parse(args, ctx.clone()).unwrap().body.unwrap();

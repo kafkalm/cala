@@ -454,13 +454,25 @@ for line in sys.stdin:
             assert cli('schedule','delete',key)['removed']
             assert cli('schedule','runs',key)['items'][0]['id']==run['flow']
             bound=cli('schedule','create','Release','--time','09:30','--prompt','fixture-scheduled-turn','--paused')
-            assert bound['task']==ctx['task_id'] and bound['busy']
+            assert bound['task']==ctx['task_id'] and not bound['busy'] and bound['blockedReason']=='session'
             assert cli('schedule','list')['items']==[bound]
             cli('schedule','run',bound['id'],reject=True)
             complete(turn,text='session schedule verified')
             continue
+        if prompt=='fixture-scheduled-chat':
+            bound=cli('schedule','list')['items'][0]
+            assert bound['busy'] and not bound['blocked']
+            assert '403' in cli('schedule','update',bound['id'],'--every','1',reject=True)
+            continue
+        if prompt=='把巡查改成每 10 分钟':
+            bound=cli('schedule','list')['items'][0]
+            assert not bound['busy'] and bound['blockedReason']=='session'
+            assert cli('schedule','update',bound['id'],'--every','10')['rule']=={'every':10}
+            complete(turn,text='巡查已改为每 10 分钟')
+            continue
         if prompt=='fixture-scheduled-turn':
             bound=cli('schedule','list')['items'][0]
+            assert bound['busy'] and not bound['blocked']
             assert bound['task']==cli('context')['task_id']
             cli('schedule','resume',bound['id'],reject=True)
             complete(turn,text='scheduled turn completed')
@@ -778,6 +790,12 @@ for line in sys.stdin:
             complete(turn, text='Burst complete')
             continue
         respond(req, {'turnId':turn})
+        if prompt == 'fixture-scheduled-chat':
+            assert params['input'][0]['text']=='report progress'
+            bound=cli('schedule','list')['items'][0]
+            assert '403' in cli('schedule','pause',bound['id'],reject=True)
+            complete(turn,text='自动巡查完成')
+            continue
         if prompt == 'fixture-recovery':
             # Only the first accepted steer reached the native transcript.
             if params['input'][0]['text'] == 'frontend allowed':

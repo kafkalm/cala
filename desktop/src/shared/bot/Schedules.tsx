@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Switch } from '@base-ui/react/switch';
 import {
   Archive,
@@ -29,6 +29,7 @@ type ScheduleNav = Pick<Navigation, 'inspect' | 'refresh' | 'jump' | 'latest' | 
 export type ScheduleControls = Pick<Controls, 'workspace' | 'revision' | 'agent'> & { nav: ScheduleNav };
 const week = [1, 2, 3, 4, 5, 6, 7];
 const weekdays = week.slice(0, 5);
+const weekends = week.slice(5);
 // Keep a retry bound to the original commit when the reply was lost.
 function useScheduleWrite() {
   const attempt = useRef<{ key: string; body: string }>(undefined);
@@ -45,13 +46,23 @@ function useScheduleWrite() {
 }
 const weekday = (day: number) =>
   new Date(2026, 5, day).toLocaleDateString(currentLocale(), { weekday: 'short' });
-function frequency(days: number[]) {
-  const key = days.join(',');
-  return key === week.join(',')
-    ? t('botEveryDay')
-    : key === weekdays.join(',')
-      ? t('botWeekdays')
-      : days.map(weekday).join(' · ');
+function repeatPreset(days: number[]) {
+  if (days.join() === week.join()) return 'daily';
+  if (days.join() === weekdays.join()) return 'work';
+  if (days.join() === weekends.join()) return 'weekends';
+  return 'custom';
+}
+
+function frequency({ rule, days, time }: Schedule) {
+  if (rule) {
+    if ('every' in rule) return t('botEveryMinutes', { count: rule.every });
+    if ('at' in rule) return rule.at.replace('T', ' ');
+    return rule.cron;
+  }
+  const labels = { daily: 'botEveryDay', work: 'botWeekdays', weekends: 'botWeekends' } as const;
+  const preset = repeatPreset(days);
+  const label = preset === 'custom' ? days.map(weekday).join(' · ') : t(labels[preset]);
+  return label + ' ' + time;
 }
 
 function Toggle({ item, nav }: { item: Schedule; nav: ScheduleNav }) {
@@ -102,8 +113,39 @@ export function NewSchedule({ nav }: { nav: ScheduleNav }) {
   );
 }
 
-export function scheduleBlock(item: Schedule) {
-  return item.blocked ? t(item.taskStatus === 'queued' ? 'sessionHasNotStarted' : 'needsYou') : '';
+const blockLabels = {
+  approval: 'needsApproval',
+  input: 'pendingInput',
+  session: 'scheduleSessionBusy',
+  firstTurn: 'sessionHasNotStarted',
+  attention: 'needsYou',
+  maintenance: 'scheduleMaintenance',
+} as const;
+
+export function scheduleState(item: Schedule) {
+  if (item.archived) return t('scheduleArchive');
+  if (!item.busy && !item.enabled) return t('botPaused');
+  const reason = item.busy ? t('botWorking')
+    : item.blockedReason ? t(blockLabels[item.blockedReason])
+    : item.blocked ? t(item.taskStatus === 'queued' ? 'sessionHasNotStarted' : 'needsYou') : '';
+  return item.deferred ? [reason, t('scheduleDeferred')].filter(Boolean).join(' · ') : reason;
+}
+
+// No event arrives when a deadline passes during an ongoing conversation.
+export function useScheduleClock(items: Schedule[], refresh: () => void) {
+  const callback = useRef(refresh);
+  callback.current = refresh;
+  useEffect(() => {
+    let delay = Infinity;
+    for (const item of items) {
+      if (item.archived) continue;
+      if (item.busy || item.deferred || (item.enabled && item.blocked)) delay = Math.min(delay, 5000);
+      else if (item.enabled) delay = Math.min(delay, Math.max(1000, item.next - Date.now() + 100));
+    }
+    if (!Number.isFinite(delay)) return;
+    const timer = setTimeout(() => callback.current(), Math.min(delay, 2_147_483_647));
+    return () => clearTimeout(timer);
+  }, [items]);
 }
 
 export function ScheduleRows({
@@ -118,13 +160,10 @@ export function ScheduleRows({
   return items.map((item) => {
     const paused = !item.enabled && !item.archived;
     const blocked = item.enabled && !item.archived && Boolean(item.blocked);
-    const timing = item.busy
-      ? t('botWorking')
-      : item.enabled && !item.archived && !scoped
-        ? scheduleBlock(item) || stamp(item.next, item.zone)
-        : blocked
-          ? scheduleBlock(item) + ' · ' + frequency(item.days) + ' ' + item.time
-          : frequency(item.days) + ' ' + item.time;
+    const state = scheduleState(item);
+    const timing = item.busy || item.deferred ? state
+      : item.enabled && !item.archived && !scoped ? state || stamp(item.next, item.zone)
+      : blocked ? state + ' · ' + frequency(item) : frequency(item);
     return (
       <div
         key={item.id}
@@ -190,6 +229,7 @@ export function Schedules({ controls: { nav, revision } }: { controls: Controls 
   const [showArchive, setArchive] = useState(false);
   const expanded = !!q || showArchive;
   const list = useList<Schedule>('botSchedules', { archived: 'false', ...(q ? { q } : {}) }, revision);
+  useScheduleClock(list.items, nav.refresh);
   return (
     <>
       <CollectionHeader nav={nav} title={t('botSchedules')} action={<NewSchedule nav={nav} />}>
@@ -279,7 +319,6 @@ export function ScheduleDetail({
   const history = useList<Run>('botRuns', { id }, revision);
   useEffect(() => {
     let active = true;
-    ask(false);
     void api<Schedule>('botSchedule', { id }).then(
       (r) => {
         if (active) {
@@ -383,22 +422,9 @@ export function ScheduleDetail({
     );
   }
 
-  const statusTone = item.archived
-    ? 'muted'
-    : !item.enabled
-      ? 'muted'
-      : item.busy
-        ? 'running'
-        : item.blocked
-          ? 'warn'
-          : 'active';
-  const statusCopy = item.archived
-    ? t('scheduleArchive')
-    : !item.enabled
-      ? t('botPaused')
-      : item.busy
-        ? t('botWorking')
-        : scheduleBlock(item) || t('botNext') + ' · ' + stamp(item.next, item.zone);
+  const statusTone = item.busy ? 'running' : item.archived || !item.enabled ? 'muted'
+    : item.blocked || item.deferred ? 'warn' : 'active';
+  const statusCopy = scheduleState(item) || t('botNext') + ' · ' + stamp(item.next, item.zone);
 
   return (
     <div className="schedule-detail-shell">
@@ -429,7 +455,7 @@ export function ScheduleDetail({
               {t('botWhen')}
             </span>
             <span className="schedule-spec-value">
-              <strong>{frequency(item.days)} {item.time}</strong>
+              <strong>{frequency(item)}</strong>
               <small>{item.zone}</small>
             </span>
           </div>
@@ -476,7 +502,7 @@ export function ScheduleDetail({
               className="bot-primary"
               onClick={() => void run()}
               disabled={busy || item.busy || item.blocked}
-              title={scheduleBlock(item) || undefined}
+              title={item.blocked || item.busy ? scheduleState(item) : undefined}
             >
               {busy ? <LoaderCircle className="spin" size={14} /> : <Play size={14} />}
               {item.busy ? t('botWorking') : t('botRun')}
@@ -597,7 +623,7 @@ export function ScheduleForm({
   const [project, choose] = useState(
     item ? item.project || '' : selected?.project || (!workspace.host && workspace.project) || '',
   );
-  const [days, pick] = useState(item?.days || weekdays),
+  const [days, pick] = useState(item?.days.length ? item.days : weekdays),
     [time, setTime] = useState(item?.time || '09:00');
   const [zone, setZone] = useState(item?.zone || timeZone());
   const [next, setNext] = useState(0),
@@ -607,16 +633,31 @@ export function ScheduleForm({
     ...new Set([zone, timeZone(), 'UTC', ...(Intl.supportedValuesOf?.('timeZone') || [])]),
   ]);
   const dayList = days.join(',');
-  const preset = dayList === week.join(',') ? 'daily' : dayList === weekdays.join(',') ? 'work' : 'custom';
-  const [custom, show] = useState(preset === 'custom');
+  const rule = item?.rule;
+  const [preset, setPreset] = useState(() => rule ? Object.keys(rule)[0] : repeatPreset(days));
+  const [minutes, setMinutes] = useState(String(rule && 'every' in rule ? rule.every : 5));
+  const [cron, setCron] = useState(rule && 'cron' in rule ? rule.cron : '');
+  const [at, setAt] = useState(rule && 'at' in rule ? rule.at : '');
+  const timing = useMemo(() => {
+    if (preset === 'every') return { every: Number(minutes) };
+    if (preset === 'cron') return { cron: cron.trim() };
+    if (preset === 'at') return { at };
+    return null;
+  }, [preset, minutes, cron, at]);
   useEffect(() => {
     let active = true;
     setNext(0);
     fail('');
-    if (!dayList || !time || !zone) return;
+    const fields = timing || { days: dayList, time };
+    if (!zone || !Object.values(fields).every(Boolean)) return;
+    if (timing?.every && (!Number.isInteger(timing.every) || timing.every < 1)) return;
+    if (timing?.every && item?.enabled && rule && 'every' in rule && timing.every === rule.every) {
+      setNext(item.next);
+      return;
+    }
     const timer = setTimeout(
       () =>
-        void api<{ next: number }>('botNext', { days: dayList, time, zone }).then(
+        void api<{ next: number }>('botNext', { ...fields, zone }).then(
           (r) => {
             if (active) setNext(r.next);
           },
@@ -630,7 +671,7 @@ export function ScheduleForm({
       active = false;
       clearTimeout(timer);
     };
-  }, [dayList, time, zone]);
+  }, [timing, dayList, time, zone, item, rule]);
   async function save() {
     wait(true);
     fail('');
@@ -644,8 +685,7 @@ export function ScheduleForm({
         project: follow ? undefined : project || null,
         name,
         prompt,
-        time,
-        days,
+        ...(timing ? { rule: timing } : { time, days }),
         zone,
       });
       workspace.scheduleChanged?.();
@@ -693,7 +733,7 @@ export function ScheduleForm({
                     type="button"
                     key={String(value)}
                     aria-pressed={follow === value}
-                    disabled={!!item?.busy && follow !== value}
+                    disabled={follow !== value && (item?.busy || item?.blockedReason === 'approval' || item?.blockedReason === 'input')}
                     onClick={() => setFollow(value)}
                   >
                     {t(value ? 'scheduleFollow' : 'scheduleIndependent')}
@@ -746,26 +786,41 @@ export function ScheduleForm({
           <div className="bot-links schedule-time-row">
             <Choice
               label={t('botRepeat')}
-              value={custom ? 'custom' : preset}
+              value={preset}
               onChange={(s) => {
-                show(s === 'custom');
-                if (s !== 'custom') pick(s === 'daily' ? week : weekdays);
+                setPreset(s);
+                if (s === 'daily') pick(week);
+                if (s === 'work') pick(weekdays);
+                if (s === 'weekends') pick(weekends);
               }}
               items={[
                 ['work', t('botWeekdays')],
                 ['daily', t('botEveryDay')],
+                ['weekends', t('botWeekends')],
                 ['custom', t('botCustom')],
+                ['every', t('botInterval')],
+                ['at', t('botOnce')],
+                ['cron', t('botCron')],
               ]}
             />
-            <input
-              type="time"
-              aria-label={t('botWhen')}
-              required
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-            />
+            {preset === 'every' ? (
+              <>
+                <input type="number" inputMode="numeric" aria-label={t('botMinutes')} min={1} required
+                  value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+                <span>{t('botMinutes')}</span>
+              </>
+            ) : preset === 'cron' ? (
+              <input type="text" aria-label={t('botCron')} required spellCheck={false} autoCapitalize="none"
+                value={cron} onChange={(e) => setCron(e.target.value)} />
+            ) : preset === 'at' ? (
+              <input type="datetime-local" aria-label={t('botWhen')} required
+                value={at} onChange={(e) => setAt(e.target.value)} />
+            ) : (
+              <input type="time" aria-label={t('botWhen')} required
+                value={time} onChange={(e) => setTime(e.target.value)} />
+            )}
           </div>
-          {custom && (
+          {preset === 'custom' && (
             <div className="bot-days">
               {week.map((d) => (
                 <button

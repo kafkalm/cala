@@ -468,10 +468,10 @@ async fn auth(
         if req.method() != axum::http::Method::GET
             && req.uri().path().starts_with("/v1/bot/schedules")
         {
-            let scheduled=app.db.0.lock().unwrap().query_row(
-                "SELECT EXISTS(SELECT 1 FROM schedule_turns WHERE start=(SELECT id FROM metric_events WHERE task_id=? AND kind='started' ORDER BY id DESC LIMIT 1))",
-                [&identity.task],|r|r.get::<_,bool>(0)).unwrap_or(true);
-            if scheduled {
+            if !matches!(
+                bot::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
+                Ok(None)
+            ) {
                 return ApiError(
                     StatusCode::FORBIDDEN,
                     "Manage schedules from an interactive request".into(),

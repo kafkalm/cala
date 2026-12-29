@@ -950,8 +950,8 @@ export function useSession(
       if (action === 'queue') {
         enqueue();
       } else {
-        const turn = action === 'steer'
-          ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session.active_turn_id
+        const session = action === 'steer'
+          ? (await api<Pick<SessionTask, 'session'>>('getTask', { id: task.id, metrics: true })).session
           : undefined;
         if (!samePairing()) return;
         async function write(op: 'reply' | 'steer', expected_turn_id?: string) {
@@ -966,7 +966,8 @@ export function useSession(
           });
           if (!accepted(result, task.id, expected_turn_id)) throw Error(uiText('deliveryUnknown'));
         }
-        await sendTurn(turn, {
+        await sendTurn(session?.active_turn_id, {
+          scheduled: !!session?.active_schedule,
           steer: expected_turn_id => write('steer', expected_turn_id),
           reply: () => write('reply'),
           enqueue,

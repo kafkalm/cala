@@ -84,11 +84,12 @@ async function panel(p) {
     });
     await win.reload();
     await win.locator('.bot-trigger').waitFor();
-    const scenario = ['parallel', 'voice', 'workflow', 'unread'].find((name) => process.argv.includes('--' + name));
+    const scenario = ['parallel', 'voice', 'workflow', 'unread', 'schedules'].find((name) => process.argv.includes('--' + name));
     if (scenario) {
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
       await require('./fixtures/bot_' + scenario + '.cjs')({
         win,
+        dir,
         app,
         api,
         shot,

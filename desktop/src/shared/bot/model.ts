@@ -80,12 +80,15 @@ export type Schedule = {
   archived?:boolean;
   taskStatus?: string;
   blocked?: boolean;
+  blockedReason?: 'approval' | 'input' | 'session' | 'attention' | 'firstTurn' | 'maintenance';
+  deferred?: boolean;
   id: string;
   name: string;
   prompt: string;
   project?: string;
   space?: string;
   projectName?: string;
+  rule?: { every: number } | { cron: string } | { at: string } | null;
   days: number[];
   time: string;
   zone: string;

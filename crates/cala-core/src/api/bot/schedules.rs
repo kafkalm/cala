@@ -9,6 +9,13 @@ fn now() -> i64 {
     Timestamp::now().as_millisecond()
 }
 
+// Advance from the planned tick, so late polling and sleep never shift the cadence.
+fn interval_next(minutes: i32, anchor: i64, after: i64) -> Result<i64> {
+    ensure!(minutes > 0, "Use a positive number of minutes");
+    let period = i64::from(minutes) * 60_000;
+    Ok(after + period - (after - anchor).rem_euclid(period))
+}
+
 fn next(zone: &str, time: &str, days: &[u8], after: i64) -> Result<i64> {
     let zone = TimeZone::get(zone)?;
     let (hour, minute) = time.split_once(':').context("Use HH:MM")?;
@@ -47,27 +54,100 @@ fn next(zone: &str, time: &str, days: &[u8], after: i64) -> Result<i64> {
     bail!("No next run")
 }
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Rule {
+    Every(i32),
+    Cron(String),
+    At(String),
+}
+
+// A missing rule is the original weekly schedule.
+fn occurrence(
+    rule: Option<&Rule>,
+    zone: &str,
+    time: &str,
+    days: &[u8],
+    after: i64,
+    anchor: i64,
+) -> Result<i64> {
+    let Some(rule) = rule else {
+        return next(zone, time, days, after);
+    };
+    let zone = TimeZone::get(zone)?;
+    match rule {
+        Rule::Every(n) => interval_next(*n, anchor, after),
+        Rule::Cron(pattern) => {
+            ensure!(
+                pattern.split_whitespace().count() == 5,
+                "Expected five cron fields"
+            );
+            let cron = pattern.parse::<croner::Cron>()?;
+            let from = Timestamp::from_millisecond(after)?.to_zoned(zone);
+            Ok(cron
+                .find_next_occurrence(&from, false)?
+                .timestamp()
+                .as_millisecond())
+        }
+        Rule::At(local) => {
+            let date = jiff::civil::DateTime::strptime("%Y-%m-%dT%H:%M", local)?;
+            Ok(date.to_zoned(zone)?.timestamp().as_millisecond())
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(super) struct Preview {
     zone: String,
-    time: String,
-    days: String,
+    time: Option<String>,
+    days: Option<String>,
+    every: Option<i32>,
+    cron: Option<String>,
+    at: Option<String>,
+}
+
+impl Preview {
+    fn due(self, stamp: i64) -> Result<i64> {
+        let rule = match (
+            self.every,
+            self.cron,
+            self.at,
+            self.time.as_ref(),
+            self.days.as_ref(),
+        ) {
+            (Some(n), None, None, None, None) => Some(Rule::Every(n)),
+            (None, Some(s), None, None, None) => Some(Rule::Cron(s)),
+            (None, None, Some(s), None, None) => Some(Rule::At(s)),
+            (None, None, None, Some(_), Some(_)) => None,
+            _ => bail!("Choose one schedule"),
+        };
+        let days = self
+            .days
+            .iter()
+            .flat_map(|s| s.split(','))
+            .map(str::parse)
+            .collect::<Result<Vec<u8>, _>>()?;
+        let due = occurrence(
+            rule.as_ref(),
+            &self.zone,
+            self.time.as_deref().unwrap_or_default(),
+            &days,
+            stamp,
+            stamp,
+        )?;
+        ensure!(due > stamp, "Choose a future date and time");
+        Ok(due)
+    }
 }
 pub(super) async fn preview(Query(f): Query<Preview>) -> ApiResult {
-    let days = f
-        .days
-        .split(',')
-        .map(|s| s.parse::<u8>())
-        .collect::<Result<Vec<_>, _>>()
-        .context("Use weekday numbers")?;
-    Ok(Json(json!({"next":next(&f.zone,&f.time,&days,now())?})))
+    Ok(Json(json!({"next":f.due(now())?})))
 }
 
 // Only a transition back to a visible, unarchived session resets the clock.
 // Both recovery paths run this in the same transaction as the restore.
 pub(crate) fn restore(db: &Connection, topic: &str, task: Option<&str>) -> Result<()> {
     let mut stmt = db.prepare(
-        "SELECT s.id,s.zone,s.time,s.days FROM bot_schedules s
+        "SELECT s.id,s.zone,s.time,s.days,s.rule FROM bot_schedules s
         JOIN visible_tasks t ON t.id=s.task JOIN topics o ON o.id=t.topic_id
         WHERE o.id=?1 AND o.archived_at IS NULL AND (?2 IS NULL OR t.id=?2) AND s.enabled",
     )?;
@@ -77,45 +157,77 @@ pub(crate) fn restore(db: &Connection, topic: &str, task: Option<&str>) -> Resul
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })?;
     let stamp = now();
     for row in rows {
-        let (id, zone, time, days) = row?;
-        let due = next(
+        let (id, zone, time, days, rule) = row?;
+        let rule = rule.as_deref().map(serde_json::from_str).transpose()?;
+        let due = occurrence(
+            rule.as_ref(),
             &zone,
             &time,
             &serde_json::from_str::<Vec<u8>>(&days)?,
             stamp,
+            stamp,
         )?;
         db.execute(
-            "UPDATE bot_schedules SET next_at=? WHERE id=?",
-            params![due, id],
+            "UPDATE bot_schedules SET next_at=?,enabled=? WHERE id=?",
+            params![due, due > stamp, id],
         )?;
     }
     Ok(())
 }
 
+// A steer belongs to the same logical turn, including after native restarts.
+pub(crate) fn turn_schedule(db: &Connection, task: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT schedule FROM schedule_turns WHERE start=(SELECT id FROM metric_events
+         WHERE task_id=? AND kind='started' ORDER BY id DESC LIMIT 1)",
+        [task],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 const INFO:&str="SELECT s.id,s.name,s.prompt,s.zone,s.time,s.days,s.enabled,s.next_at,
     s.updated_at,json_extract(s.settings,'$.project'),p.name,json_extract(s.settings,'$.space'),
-    EXISTS(SELECT 1 FROM bot_flows f WHERE f.schedule=s.id AND state IN ('running','waiting','stopping'))
-    OR coalesce(t.status IN ('running','waiting_for_approval','needs_input'),0),
+    EXISTS(SELECT 1 FROM bot_flows f WHERE f.schedule=s.id AND state IN ('running','stopping'))
+    OR coalesce(t.status='running' AND run.schedule=s.id,0),
     s.task,t.title,t.topic_id,o.archived_at IS NOT NULL,t.status,
-    coalesce(t.status='queued' OR ((t.status IN ('failed','interrupted') OR t.reply_review->>'$.kind'='reply')
-        AND NOT coalesce(t.reply_review->>'$.dismissed',0)),0)
+    CASE WHEN t.status='waiting_for_approval' THEN 'approval'
+         WHEN t.status='needs_input' OR EXISTS (SELECT 1 FROM bot_flows f WHERE f.schedule=s.id AND state='waiting') THEN 'input'
+         WHEN t.status='running' AND run.schedule IS NOT s.id THEN 'session'
+         WHEN t.status='queued' THEN 'firstTurn'
+         WHEN (t.status IN ('failed','interrupted') OR t.reply_review->>'$.kind'='reply')
+              AND NOT coalesce(t.reply_review->>'$.dismissed',0) THEN 'attention'
+         WHEN t.id IS NOT NULL AND (EXISTS (SELECT 1 FROM session_switches WHERE task_id=t.id AND state='pending')
+              OR (SELECT payload->>'$.status' FROM events WHERE task_id=t.id AND kind='session.compact' ORDER BY id DESC LIMIT 1)='running') THEN 'maintenance'
+    END,s.rule
     FROM bot_schedules s LEFT JOIN projects p ON p.id=json_extract(s.settings,'$.project')
-    LEFT JOIN visible_tasks t ON t.id=s.task LEFT JOIN topics o ON o.id=t.topic_id";
+    LEFT JOIN visible_tasks t ON t.id=s.task LEFT JOIN topics o ON o.id=t.topic_id
+    LEFT JOIN schedule_turns run ON run.start=CASE WHEN t.status='running' THEN
+        (SELECT id FROM metric_events WHERE task_id=t.id AND kind='started' ORDER BY id DESC LIMIT 1) END";
 
 fn info(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let s = |i| r.get::<_, Option<String>>(i);
-    let days: Vec<u8> = serde_json::from_str(&r.get::<_, String>(5)?).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
-    })?;
+    let parse = |i: usize| -> rusqlite::Result<Value> {
+        serde_json::from_str(s(i)?.as_deref().unwrap_or("null")).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+        })
+    };
+    let enabled = r.get::<_, bool>(6)?;
+    let next = r.get::<_, i64>(7)?;
+    let archived = r.get::<_, bool>(16)?;
+    let reason = s(18)?;
     Ok(
-        json!({"id":s(0)?,"name":s(1)?,"prompt":s(2)?,"zone":s(3)?,"time":s(4)?,"days":days,
-        "enabled":r.get::<_,bool>(6)?,"next":r.get::<_,i64>(7)?,"updated":r.get::<_,i64>(8)?,
+        json!({"id":s(0)?,"name":s(1)?,"prompt":s(2)?,"zone":s(3)?,"time":s(4)?,"days":parse(5)?,
+        "enabled":enabled,"next":next,"updated":r.get::<_,i64>(8)?,
         "project":s(9)?,"projectName":s(10)?,"space":s(11)?,"busy":r.get::<_,bool>(12)?,
-        "task":s(13)?,"taskName":s(14)?,"topic":s(15)?,"archived":r.get::<_,bool>(16)?,"taskStatus":s(17)?,"blocked":r.get::<_,bool>(18)?}),
+        "task":s(13)?,"taskName":s(14)?,"topic":s(15)?,"archived":archived,"taskStatus":s(17)?,
+        "blocked":reason.is_some(),"blockedReason":reason,"deferred":enabled && !archived && next<=now(),
+        "rule":parse(19)?}),
     )
 }
 
@@ -233,6 +345,28 @@ fn upsert(
             settings,
         )
     };
+    let same_clock = draft["enabled"] == true
+        && draft["next"].is_i64()
+        && ["rule", "time", "days", "zone", "task"]
+            .iter()
+            .all(|key| input.get(*key).is_none_or(|v| *v == draft[*key]));
+    if let Some(rule) = input.get("rule").filter(|r| !r.is_null()) {
+        ensure!(
+            input.get("time").is_none() && input.get("days").is_none(),
+            "Choose one schedule"
+        );
+        draft["rule"] = rule.clone();
+        draft["time"] = "".into();
+        draft["days"] = json!([]);
+    } else if input.get("time").is_some() && !draft["rule"].is_null() {
+        draft["days"] = json!([1, 2, 3, 4, 5, 6, 7]);
+        draft["rule"] = Value::Null;
+    } else {
+        ensure!(
+            draft["rule"].is_null() || input.get("days").is_none(),
+            "Choose a time before setting weekdays"
+        );
+    }
     for key in ["name", "prompt", "days", "time", "zone", "enabled"] {
         if let Some(v) = input.get(key) {
             draft[key] = v.clone();
@@ -254,7 +388,9 @@ fn upsert(
             Value::Null
         };
         ensure!(
-            draft["busy"] != true || draft["task"] == target,
+            draft["task"] == target
+                || (draft["busy"] != true
+                    && !matches!(draft["blockedReason"].as_str(), Some("approval" | "input"))),
             "Cannot move an active schedule"
         );
         draft["task"] = target;
@@ -270,14 +406,22 @@ fn upsert(
     let prompt = value("prompt")?;
     ensure!(name.chars().count() <= 120, "Choose a shorter name");
     super::super::required(prompt)?;
-    let time = value("time")?;
+    let rule: Option<Rule> = serde_json::from_value(draft["rule"].clone())?;
+    let time = if rule.is_some() { "" } else { value("time")? };
     let zone = value("zone")?;
     let enabled = draft["enabled"].as_bool().context("Expected enabled")?;
     let mut days: Vec<u8> = serde_json::from_value(draft["days"].clone())?;
     days.sort_unstable();
     days.dedup();
     let stamp = now();
-    let due = next(zone, time, &days, stamp)?;
+    // Editing the prompt must not move a pending deadline past a busy session.
+    let due = if same_clock {
+        draft["next"].as_i64().unwrap()
+    } else {
+        let due = occurrence(rule.as_ref(), zone, time, &days, stamp, stamp)?;
+        ensure!(due > stamp, "Choose a future date and time");
+        due
+    };
     settings["zone"] = zone.into();
     if let Some(v) = input.get("space") {
         settings["space"] = v.clone();
@@ -302,11 +446,12 @@ fn upsert(
         )?;
         settings["space"] = space.into();
     }
-    tx.execute("INSERT INTO bot_schedules(id,name,prompt,zone,time,days,settings,enabled,next_at,updated_at,task)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+    tx.execute("INSERT INTO bot_schedules(id,name,prompt,zone,time,days,settings,enabled,next_at,updated_at,task,rule)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        rule=excluded.rule,
         task=excluded.task,name=excluded.name,prompt=excluded.prompt,zone=excluded.zone,time=excluded.time,days=excluded.days,
         settings=excluded.settings,enabled=excluded.enabled,next_at=excluded.next_at,updated_at=max(bot_schedules.updated_at+1,excluded.updated_at)",
-        params![id,name,prompt,zone,time,serde_json::to_string(&days)?,settings.to_string(),enabled,due,stamp,draft["task"].as_str()])?;
+        params![id,name,prompt,zone,time,serde_json::to_string(&days)?,settings.to_string(),enabled,due,stamp,draft["task"].as_str(),rule.as_ref().map(serde_json::to_string).transpose()?])?;
     if let Some(Extension(actor)) = actor {
         tx.execute(
             "INSERT OR IGNORE INTO mesh_schedules VALUES(?,?,?)",
@@ -374,53 +519,49 @@ fn launch(
         ensure!(due.is_some(), "Restore the Topic first");
         return Ok(None);
     }
-    if let Some(stamp) = due {
-        if item["enabled"] != true || item["next"].as_i64().unwrap() > stamp {
-            return Ok(None);
-        }
-        let next_at = next(
-            item["zone"].as_str().unwrap(),
-            item["time"].as_str().unwrap(),
-            &serde_json::from_value::<Vec<u8>>(item["days"].clone())?,
-            stamp,
-        )?;
-        tx.execute(
-            "UPDATE bot_schedules SET next_at=? WHERE id=?",
-            params![next_at, id],
-        )?;
-    }
-    // Never accumulate missed runs or start a second copy during approval.
-    if item["busy"] == true {
-        ensure!(due.is_some(), "A run is still active");
-        tx.commit()?;
+    // Keep the original deadline while occupied. It represents one pending run,
+    // regardless of how many periods elapse. The claim and clock advance commit together.
+    if item["busy"] == true || item["blocked"] == true {
+        ensure!(
+            due.is_some(),
+            "Cannot start schedule: {}",
+            item["blockedReason"].as_str().unwrap_or("already running")
+        );
         return Ok(None);
     }
-    if let Some(task) = item["task"].as_str() {
-        // Do not displace a draft or a turn that still needs a human decision.
-        if item["blocked"] == true {
-            ensure!(
-                due.is_some(),
-                "Complete the first turn or resolve the pending issue first"
-            );
-            tx.commit()?;
+    if let Some(stamp) = due {
+        let planned = item["next"].as_i64().unwrap();
+        if item["enabled"] != true || planned > stamp {
             return Ok(None);
         }
-        // Keep the next tick even when a concurrent switch or compaction prevents a claim.
-        tx.execute_batch("SAVEPOINT scheduled_claim")?;
-        let work = match crate::task::repository::Repository::claim_on(
+        let rule: Option<Rule> = serde_json::from_value(item["rule"].clone())?;
+        if matches!(rule, Some(Rule::At(_))) {
+            tx.execute(
+                "UPDATE bot_schedules SET enabled=0,updated_at=max(updated_at+1,?) WHERE id=?",
+                params![stamp, id],
+            )?;
+        } else {
+            let next_at = occurrence(
+                rule.as_ref(),
+                item["zone"].as_str().unwrap(),
+                item["time"].as_str().unwrap(),
+                &serde_json::from_value::<Vec<u8>>(item["days"].clone())?,
+                stamp,
+                planned,
+            )?;
+            tx.execute(
+                "UPDATE bot_schedules SET next_at=? WHERE id=?",
+                params![next_at, id],
+            )?;
+        }
+    }
+    if let Some(task) = item["task"].as_str() {
+        let work = crate::task::repository::Repository::claim_on(
             &tx,
             task,
             item["prompt"].as_str(),
             false,
-        ) {
-            Ok(work) => work,
-            Err(e) if due.is_some() => {
-                tx.execute_batch("ROLLBACK TO scheduled_claim")?;
-                tx.commit()?;
-                return Err(e);
-            }
-            Err(e) => return Err(e),
-        };
+        )?;
         let start = tx.last_insert_rowid();
         tx.execute(
             "UPDATE events SET payload=json_set(payload,'$.schedule',?,'$.schedule_name',?) WHERE id=?",
@@ -565,6 +706,55 @@ mod tests {
         t.parse::<Timestamp>().unwrap().as_millisecond()
     }
     #[test]
+    fn intervals_keep_their_phase_across_hours_and_missed_ticks() -> Result<()> {
+        let anchor = ts("2026-03-06T14:56:00Z");
+        assert_eq!(
+            interval_next(7, anchor, anchor + 3500)?,
+            ts("2026-03-06T15:03:00Z")
+        );
+        assert_eq!(
+            interval_next(7, anchor, ts("2026-03-06T15:17:00Z"))?,
+            ts("2026-03-06T15:24:00Z")
+        );
+        assert_eq!(
+            interval_next(90, anchor, anchor)?,
+            ts("2026-03-06T16:26:00Z")
+        );
+        assert!(interval_next(0, anchor, anchor).is_err());
+        assert!(interval_next(-1, anchor, anchor).is_err());
+        Ok(())
+    }
+    #[test]
+    fn calendar_rules_use_the_selected_zone() -> Result<()> {
+        let stamp = ts("2026-03-06T09:56:03Z"); // Friday 17:56 in Shanghai.
+        let due = |rule| occurrence(Some(&rule), "Asia/Shanghai", "", &[], stamp, stamp);
+        for (pattern, expected) in [
+            ("*/5 9-17 * * MON-FRI", "2026-03-09T01:00:00Z"),
+            ("0 9,18 * * *", "2026-03-06T10:00:00Z"),
+            ("0 0 1 * *", "2026-03-31T16:00:00Z"),
+            ("0 0 L * *", "2026-03-30T16:00:00Z"),
+            ("0 9 * * 0,6", "2026-03-07T01:00:00Z"),
+            ("0 0 1 1 *", "2026-12-31T16:00:00Z"),
+        ] {
+            assert_eq!(due(Rule::Cron(pattern.into()))?, ts(expected), "{pattern}");
+        }
+        for bad in [
+            "* * *",
+            "0 * * * * *",
+            "60 * * * *",
+            "*/0 * * * *",
+            "0 8 30 2 *",
+        ] {
+            assert!(due(Rule::Cron(bad.into())).is_err(), "{bad}");
+        }
+        assert_eq!(
+            due(Rule::At("2026-03-07T09:30".into()))?,
+            ts("2026-03-07T01:30:00Z")
+        );
+        assert!(due(Rule::At("2026-02-30T09:30".into())).is_err());
+        Ok(())
+    }
+    #[test]
     fn weekly_civil_time_and_clock_changes() -> Result<()> {
         let zone = "America/New_York";
         assert_eq!(
@@ -609,6 +799,14 @@ mod tests {
                 conn.execute("INSERT INTO bot_schedules(id,name,prompt,zone,time,days,settings,enabled,next_at,updated_at,task)
                     VALUES(?,'brief','report','UTC','10:00','[1]','{}',1,1,1,?)",params![id, task.id])?;
             }
+            conn.execute(
+                "UPDATE bot_schedules SET rule=json_object('every',5),next_at=? WHERE id='a'",
+                [stamp - 601_000],
+            )?;
+            conn.execute(
+                "UPDATE bot_schedules SET rule=json_object('at','2026-02-10T10:00') WHERE id='b'",
+                [],
+            )?;
             let page = page(
                 &conn,
                 Page {
@@ -622,17 +820,63 @@ mod tests {
                 [&task.id],
             )?;
             assert!(launch(&mut conn, "a", Some(stamp), None)?.is_none());
-            assert_eq!(due(&conn, stamp)?, vec!["b"]);
+            assert_eq!(lookup(&conn, "a")?["blockedReason"], "attention");
+            assert_eq!(lookup(&conn, "a")?["next"], stamp - 601_000);
             conn.execute("UPDATE tasks SET reply_review=NULL WHERE id=?", [&task.id])?;
             let Some(Launch::Session { work, .. }) = launch(&mut conn, "b", Some(stamp), None)?
             else {
                 panic!()
             };
+            assert_eq!(lookup(&conn, "b")?["enabled"], false);
             assert_eq!(work.1, "report");
             assert_eq!(work.3.as_deref(), Some("original"));
-            conn.execute("UPDATE bot_schedules SET next_at=1 WHERE id='a'", [])?;
+            assert_eq!(turn_schedule(&conn, &task.id)?.as_deref(), Some("b"));
+            assert_eq!(lookup(&conn, "b")?["busy"], true);
+            let other = lookup(&conn, "a")?;
+            assert_eq!(other["busy"], false);
+            assert_eq!(other["blockedReason"], "session");
+            assert_eq!(other["deferred"], true);
             assert!(launch(&mut conn, "a", Some(stamp), None)?.is_none());
-            assert!(due(&conn, stamp)?.is_empty());
+            assert_eq!(due(&conn, stamp)?, vec!["a"]);
+        }
+        db.tasks().finish(&task.id, "completed", json!({}))?;
+        db.tasks()
+            .claim(&task.id, Some("ordinary conversation"), false)?;
+        {
+            let mut conn = db.0.lock().unwrap();
+            assert_eq!(turn_schedule(&conn, &task.id)?, None);
+            for (state, reason) in [
+                ("running", "session"),
+                ("waiting_for_approval", "approval"),
+                ("needs_input", "input"),
+                ("running", "session"),
+            ] {
+                conn.execute(
+                    "UPDATE tasks SET status=? WHERE id=?",
+                    params![state, task.id],
+                )?;
+                let item = lookup(&conn, "a")?;
+                assert_eq!(item["busy"], false);
+                assert_eq!(item["blockedReason"], reason);
+                assert!(launch(&mut conn, "a", None, None).is_err());
+                assert!(launch(&mut conn, "a", Some(stamp), None)?.is_none());
+                assert_eq!(lookup(&conn, "a")?["next"], stamp - 601_000);
+            }
+        }
+        db.tasks().finish(&task.id, "completed", json!({}))?;
+        {
+            let mut conn = db.0.lock().unwrap();
+            assert!(launch(&mut conn, "a", Some(stamp), None)?.is_some());
+            assert_eq!(lookup(&conn, "a")?["next"], stamp + 299_000);
+            assert!(launch(&mut conn, "a", Some(stamp), None)?.is_none());
+            assert_eq!(
+                history(&conn, "a", Page::default())?["items"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            assert_eq!(lookup(&conn, "a")?["busy"], true);
         }
         db.tasks().finish(&task.id, "completed", json!({}))?;
         db.tasks().delete_session(&task.id)?;
@@ -666,7 +910,7 @@ mod tests {
         .into_inner()
         .unwrap();
         db.execute(
-            "INSERT INTO bot_schedules VALUES('a','brief','report','UTC','10:00','[1]','{}',1,1,1,NULL)",
+            "INSERT INTO bot_schedules VALUES('a','brief','report','UTC','10:00','[1]','{}',1,1,1,NULL,NULL)",
             [],
         )?;
         let stamp = ts("2026-03-06T14:30:00Z");

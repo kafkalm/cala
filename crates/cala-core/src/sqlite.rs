@@ -81,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 23, "Unsupported Cala database schema");
+        ensure!(version <= 24, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -341,6 +341,12 @@ impl Db {
         }
         if version < 23 {
             tx.execute_batch(include_str!("sqlite/bot_messages.sql"))?;
+        }
+        if version < 24 {
+            if !tx.column_exists(None, "bot_schedules", "rule")? {
+                tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN rule TEXT;")?;
+            }
+            tx.execute_batch("PRAGMA user_version=24;")?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

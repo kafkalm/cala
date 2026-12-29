@@ -285,6 +285,11 @@ fn add_metrics(
     } else {
         (None, None)
     };
+    if session["active_turn_id"].is_string() {
+        if let Some(id) = crate::api::bot::schedules::turn_schedule(c, id)? {
+            session["active_schedule"] = id.into();
+        }
+    }
     session["output_tokens_per_second"] = json!(sample.and_then(|s| s.rate()));
     session["output_rate"] = json!(sample);
     session["model_api_usage"] = json!(sample

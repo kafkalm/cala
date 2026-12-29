@@ -19,7 +19,7 @@ import {
 } from './model';
 import { DeviceLabel, JobStep, StateIcon } from './Jobs';
 import { Deliveries, FileCard, FileDetail } from './Deliveries';
-import { NewSchedule, ScheduleDetail, ScheduleForm, Schedules, scheduleBlock } from './Schedules';
+import { NewSchedule, ScheduleDetail, ScheduleForm, Schedules, scheduleState, useScheduleClock } from './Schedules';
 import { ActivityEntry, Recent, SearchRecords } from './History';
 import { Memories, Preferences } from './Preferences';
 import { Choice, CollectionHeader, End, LoadMore, SearchBox, useList } from './lists';
@@ -220,6 +220,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
   const rows = activity(controls);
   const files = useList<Delivery>('botFiles', { limit: 3 }, revision);
   const plans = useList<Schedule>('botSchedules', {archived:'false'}, revision);
+  useScheduleClock(plans.items, nav.refresh);
   const shown = useOverviewRows(rows.length, plans.items.length, !!shortcuts);
   return (
     <div className="bot-pulse" ref={shown.overview}>
@@ -276,7 +277,7 @@ function Pulse({ controls, shortcuts }: Pick<Props, 'controls' | 'shortcuts'>) {
               <CalendarClock size={16} />
               <span>{item.name}</span>
               <small>
-                {item.busy ? t('botWorking') : item.enabled ? scheduleBlock(item) || stamp(item.next, item.zone) : t('botPaused')}
+                {scheduleState(item) || stamp(item.next, item.zone)}
               </small>
             </button>
           ))}
