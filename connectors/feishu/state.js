@@ -22,7 +22,11 @@ export function openState(path) {
     active(){
       return db.prepare("SELECT id FROM commands WHERE phase IN ('received','running') ORDER BY rowid").all().map(r=>this.command(r.id));
     },
+    addFiles(id,files){
+      db.prepare("UPDATE commands SET body=json_patch(body,?) WHERE id=? AND phase='running'").run(JSON.stringify({files}),id);
+    },
     advance(id,phase,fields={}){
+      if(phase!=='running')fields={...fields,files:null};
       db.prepare("UPDATE commands SET phase=?,body=json_patch(body,?),history=json_insert(history,'$[#]',json_object('phase',?,'at',?)) WHERE id=?")
         .run(phase,JSON.stringify(fields),phase,Date.now(),id);
     },

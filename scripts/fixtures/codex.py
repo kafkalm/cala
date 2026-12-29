@@ -163,6 +163,9 @@ for line in sys.stdin:
             if shell['CALA_ROLE']=='bot' and (trace:=os.getenv('CALA_TEST_BOT_PROCESSES')):
                 with open(trace,'a') as f:
                     print(os.getpid(),shell['CALA_FLOW_ID'],shell['CALA_CLI_DIR'],file=f)
+                if method == 'thread/resume':
+                    while Path(trace+'.hold').exists():
+                        time.sleep(.02)
         assert params['sandbox'] in ('read-only','workspace-write','danger-full-access')
         assert params['approvalPolicy'] == ('never' if params['sandbox']=='danger-full-access' else 'on-request')
         assert params['approvalsReviewer'] in ('user','auto_review')
@@ -577,8 +580,22 @@ for line in sys.stdin:
                     time.sleep(1.4)
                     complete(turn, text='正在整理结果。<a2ui>root = Text("完成")</a2ui>')
                 continue
+            if prompt == 'fixture-chat-history':
+                page=cli('bot','context')
+                earlier=cli('bot','context','--cursor',page['next'])
+                ambient=cli('bot','context','--scope','ambient')
+                attachment=ambient['items'][0]['attachments'][0]['id']
+                log=cli('bot','context','--attachment',attachment)
+                assert open(log['path']).read()==log['text']=='failure 42',log
+                complete(turn,text=json.dumps(page['items']+earlier['items']+ambient['items']))
+                continue
+            if prompt == 'fixture-context':
+                complete(turn,text=json.dumps(dict(thread=thread,feishu=data['context'].get('feishu'),
+                    history=data.get('recent',[])+data.get('background',[]))))
+                continue
             if prompt in ('fixture-home', 'fixture-home-follow'):
                 assert data['context']['home']
+                assert cli('context').get('project_id') == data['context'].get('project')
                 if prompt == 'fixture-home-follow':
                     assert 'recent' not in data
                     assert any(b['text']=='CLI verified' for b in data['background'])

@@ -1,6 +1,88 @@
 // A connector targets a user item, not the latest response on a reusable home.
 use super::*;
 use axum::extract::Path;
+use tokio::sync::oneshot;
+
+// Piggyback on the connector's existing per-command poll. Only the worker
+// knows the chat and its credentials. History never enters the Bot timeline.
+pub(crate) struct ContextRead {
+    request: String,
+    page: Page,
+    reply: oneshot::Sender<Value>,
+}
+pub(crate) type ContextReads = std::sync::Mutex<std::collections::HashMap<String, ContextRead>>;
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(super) struct Page {
+    cursor: Option<String>,
+    scope: Option<String>,
+    attachment: Option<String>,
+}
+
+pub(super) async fn context(
+    State(app): State<Arc<App>>,
+    axum::Extension(bot): axum::Extension<BotTurn>,
+    Query(page): Query<Page>,
+) -> ApiResult {
+    // A delegate keeps its original anchor even when the home has moved on.
+    let request: String = app
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT coalesce(json_extract(first.data,'$.anchor'),
+            (SELECT id FROM bot_items WHERE flow=f.id AND kind='user' ORDER BY seq DESC LIMIT 1))
+         FROM bot_flows f JOIN bot_items first ON first.id=f.id
+         WHERE f.id=? AND json_extract(f.settings,'$.feishu.conversation') IS NOT NULL",
+            [&bot.flow],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(anyhow::Error::from)?
+        .context("This turn has no connected chat")?;
+    if page.scope.as_deref().is_some_and(|s| s != "ambient")
+        || (page.attachment.is_some() && (page.scope.is_some() || page.cursor.is_some()))
+    {
+        return Err(anyhow::anyhow!("Invalid chat context options").into());
+    }
+    let timeout = if page.attachment.is_some() { 36 } else { 18 };
+    let read = uuid();
+    let (reply, rx) = oneshot::channel();
+    app.bot_context_reads.lock().unwrap().insert(
+        read.clone(),
+        ContextRead {
+            request,
+            page,
+            reply,
+        },
+    );
+    let result = tokio::time::timeout(std::time::Duration::from_secs(timeout), rx).await;
+    app.bot_context_reads.lock().unwrap().remove(&read);
+    let mut page = result
+        .context("Chat history request timed out")?
+        .context("Connector disconnected")?;
+    if let Some(file) = page.get("file") {
+        let file: crate::attachments::Attachment =
+            serde_json::from_value(file.clone()).context("Invalid attachment")?;
+        let path = file.path(&app.data)?;
+        if path.is_file() {
+            page["path"] = json!(path);
+        }
+    }
+    Ok(Json(page))
+}
+
+pub(super) async fn complete(
+    State(app): State<Arc<App>>,
+    Path(read): Path<String>,
+    Json(page): Json<Value>,
+) -> ApiResult {
+    if let Some(call) = app.bot_context_reads.lock().unwrap().remove(&read) {
+        let _ = call.reply.send(page);
+    }
+    Ok(Json(json!({})))
+}
 
 struct Part {
     flow: String,
@@ -60,7 +142,16 @@ fn outcome(db: &Connection, id: &str) -> Result<Value> {
 }
 
 pub(super) async fn result(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    Ok(Json(outcome(&app.db.0.lock().unwrap(), &id)?))
+    let mut result = outcome(&app.db.0.lock().unwrap(), &id)?;
+    if result["pending"] == true {
+        let mut reads = app.bot_context_reads.lock().unwrap();
+        reads.retain(|_, call| !call.reply.is_closed());
+        if let Some((read, call)) = reads.iter().find(|(_, call)| call.request == id) {
+            result["context"] = json!(call.page);
+            result["context"]["read"] = json!(read);
+        }
+    }
+    Ok(Json(result))
 }
 
 pub(super) async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {

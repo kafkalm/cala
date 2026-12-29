@@ -107,7 +107,10 @@ impl Agent {
             self.send(json!({"method":"initialized"})).await?;
             self.initialized = true;
         }
-        if self.kind == super::AgentKind::Claude && self.sessions_opened > 0 {
+        if self.sessions_opened > 0
+            && (self.kind == super::AgentKind::Claude
+                || (self.kind == super::AgentKind::Codex && self.binding.is_some()))
+        {
             return Ok(json!({"thread":{"id":self.thread}}));
         }
         self.sessions_opened += 1;

@@ -367,8 +367,12 @@ def exercise(agent, home, model):
             previous, cli_field = ('light', 'default_worktree') if color == 'dark' else ('dark', 'inspiration_id')
             client = dict(id=str(uuid.uuid4()), settings=dict(theme=dict(current=previous, options=['light','dark','system'])),
                           views=['kanban','radar'], connections=['feishu'], agent_selection=True, reveal=True)
-            result = api('bot/send', dict(id=str(uuid.uuid4()), flow=flow, text=f'Switch Cala to {color} mode.',
+            # Exercise real CLI calls on the resident Codex home across windows.
+            resident = agent == 'codex' and flow is None
+            result = api('bot/send', dict(id=str(uuid.uuid4()), flow=flow, home=resident, text=f'Switch Cala to {color} mode.',
                          agent=agent, provider_id='native-'+agent, client=client, space='personal'))
+            if resident:
+                assert result['flow'] == foreground
             assert not flow or result['flow'] == flow
             flow = result['flow']
             action_id = None

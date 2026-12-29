@@ -299,9 +299,13 @@ pub(super) fn mark(db: &Connection, id: &str, state: &str) -> Result<()> {
 pub(super) fn recent(
     db: &Connection,
     flow: &str,
-    space: Option<&str>,
+    settings: &Value,
     resumed: bool,
 ) -> Result<Value> {
+    let conversation = settings["feishu"]["conversation"].as_str();
+    if !settings["feishu"].is_null() && conversation.is_none() {
+        return Ok(json!([]));
+    }
     let first: i64 = db.query_row("SELECT seq FROM bot_items WHERE id=?", [flow], |r| r.get(0))?;
     let (after, before) = if resumed {
         let previous = db.query_row(
@@ -316,8 +320,11 @@ pub(super) fn recent(
         FROM bot_items b JOIN bot_flows f ON f.id=b.flow JOIN bot_items first ON first.id=b.flow
         WHERE b.flow!=?1 AND b.seq>?3 AND b.seq<?4
         AND (b.kind IN ('user','show','file') OR (f.parent=?1 AND b.kind IN ('ask','error')))
-        AND json_extract(f.settings,'$.space') IS ?2 ORDER BY b.seq DESC LIMIT 10")?;
-    let mut items=stmt.query_map(params![flow,space,after,before],|r|Ok(json!({
+        AND json_extract(f.settings,'$.space') IS ?2
+        AND CASE WHEN ?5 IS NULL THEN json_type(f.settings,'$.feishu') IS NULL
+                 ELSE json_extract(f.settings,'$.feishu.conversation')=?5 END
+        ORDER BY b.seq DESC LIMIT 10")?;
+    let mut items=stmt.query_map(params![flow,settings["space"].as_str(),after,before,conversation],|r|Ok(json!({
         "flow":r.get::<_,String>(0)?, "kind":r.get::<_,String>(1)?, "text":r.get::<_,String>(2)?,
         "job":r.get::<_,String>(3)?, "state":r.get::<_,String>(4)?
     })))?.collect::<rusqlite::Result<Vec<_>>>()?;

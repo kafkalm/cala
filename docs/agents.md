@@ -102,6 +102,8 @@ Core issues a temporary key to each agent process. The key selects the task or B
 
 ### Cala Bot
 
+Core restores the most recently used matching idle Codex home in the background on startup. On Unix the last foreground process keeps its thread open between turns. Each turn binds a fresh CLI lease. Background processes still expire after two minutes. Codex Bot startup and resume RPCs have a 60-second timeout. A timeout before submitting the prompt allows one fresh process attempt.
+
 The sending window supplies its capabilities. Core builds [one set of function schemas](../crates/cala-core/src/api/bot/client/tools.rs) for both paths.
 
 - [Codex app-server](https://learn.chatgpt.com/docs/app-server) registers experimental `dynamicTools` on `thread/start`. Codex retains them across resume. Cala checks `item/tool/call` against the active thread, turn and current window.

@@ -1,38 +1,26 @@
 import {operationKey} from '../shared/routes.js';
-import {messageInput} from './message-input.js';
+import {background,quotedMessage} from './message-input.js';
+import {context,references} from './context.js';
 import {button,card} from './cards.js';
 
 const requests='/v1/connectors/feishu/requests/';
 const encode=encodeURIComponent;
 // Feishu rejects fractional seconds in message search (99992402).
 const searchTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
-function content(m){
-  if(!['text','post'].includes(m.msg_type)||m.deleted)return '';
-  return messageInput({...m,message_type:m.msg_type,content:m.body.content},'').text;
-}
-
-// Quoted messages never supply commands or a different reply destination.
-export async function quotedText(api,m){
-  const id=m.parent_id||m.root_id;
-  if(!id)return '';
-  const quoted=(await api('/im/v1/messages/'+encode(id))).items?.[0];
-  if(quoted?.chat_id!==m.chat_id || (m.thread_id&&quoted.thread_id&&m.thread_id!==quoted.thread_id))return '';
-  return content(quoted).slice(0,4000);
-}
-
 export class Personal {
   nextSearchAt=0;
   constructor(cala,feishu,state,env){
     Object.assign(this,{cala,feishu,state,owner:env.FEISHU_OWNER_OPEN_ID,app:env.FEISHU_APP_ID});
   }
   id(m){return operationKey(this.app,'personal',m)}
-  async receive(m,text,route,via,user,chat,quote){
+  async receive(m,text,route,via,user,chat,{quoted,resources=[],card}={}){
     if(!text||!m.message_id||!m.chat_id)return;
     const {state}=this;
     const id=this.id(m.message_id);
     if(state.command(id)||state.get('out:'+m.message_id))return;
     const group=via==='bot'?m.chat_type!=='p2p':chat?.chat_mode==='group'||chat?.chat_mode==='topic';
-    const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',name:chat?.name,group,
+    const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',root:m.root_id,parent:m.parent_id,name:chat?.name,group,
+      at:Number(m.create_time),internal:chat?.external===false,
       via,visibility:route.visibility,text};
     if(text==='stop'&&via==='user'){
       if(!state.create(command))return;
@@ -49,16 +37,30 @@ export class Personal {
       state.advance(id,'done',{target:target.id});
       return;
     }
-    quote??=await quotedText(via==='user'?user:this.feishu,m).catch(()=>'');
+    if(quoted===undefined)quoted=await quotedMessage(via==='user'?user:this.feishu,m).catch(()=>null);
+    if(!quoted&&via==='bot'&&group&&command.internal&&user){
+      quoted=await quotedMessage(user,m).catch(()=>null);
+    }
+    const quote=quoted?.text||'';
+    if(m.root_id&&(!m.parent_id||m.parent_id===m.root_id))command.rootAt=quoted?.at;
+    const files={};
+    const attachments=references(id,files,resources);
+    const quote_attachments=references(id,files,quoted?.resources||[]);
+    if(attachments.length||quote_attachments.length)command.files=files;
     const {selection}=await this.cala('/v1/bot/agent');
+    // Mentions and /ai share history in the same chat and topic, even after a rename.
+    const conversation=operationKey(this.app,'conversation',m.chat_id,command.thread);
     const input={...selection,id,text,home:true,space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
-      feishu:{quote,source:via}};
+      feishu:{conversation,source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
+        card:card?.slice(0,4000)||null,attachments,quote_attachments,
+        quote_unavailable:!!(m.parent_id||m.root_id)&&!quote}};
     if(state.create({...command,input}))await this.start(id,input);
   }
   async start(id,input){
     const {flow}=await this.cala('/v1/bot/send',input);
     this.state.advance(id,'running',{flow,input:null});
   }
+  context(r,user,options){return context(this,r,user,options)}
   async search(user,route){
     const {state,owner}=this;
     const now=Date.now();
@@ -77,16 +79,18 @@ export class Personal {
         const {items}=await user('/im/v1/messages/mget?'+params);
         for(const m of items||[]){
           if(!ids.includes(m.message_id)||m.sender?.id!==owner||!(Number(m.create_time)>=user.since)||m.mentions?.length)continue;
-          const match=content(m).match(/^\/ai\s+([\s\S]+)$/);
-          if(match)found.push({m,text:match[1].trim()});
+          if(!['text','post'].includes(m.msg_type))continue;
+          const input=background(m);
+          const match=input?.text.match(/^\/ai\s+([\s\S]+)$/);
+          if(match)found.push({m,text:match[1].trim(),resources:input.resources});
         }
       }
       cursor=page.has_more&&(page.page_token||page.next_page_token);
     }while(cursor);
-    for(const {m,text} of found.sort((a,b)=>a.m.create_time-b.m.create_time)){
+    for(const {m,text,resources} of found.sort((a,b)=>a.m.create_time-b.m.create_time)){
       const chat=await user('/im/v1/chats/'+encode(m.chat_id));
       if(chat.external!==false)continue;
-      await this.receive(m,text,route,'user',user,chat);
+      await this.receive(m,text,route,'user',user,chat,{resources});
     }
     state.set('searchTo',now);
   }
@@ -98,6 +102,11 @@ export class Personal {
         continue;
       }
       const result=await this.cala(requests+r.id);
+      if(result.context){
+        const {read}=result.context;
+        const page=await this.context(r,user,result.context).catch(()=>({error:'无法读取原会话，请提供原文'}));
+        await this.cala('/v1/connectors/feishu/context/'+encode(read),page);
+      }
       if(result.pending)continue;
       if(!result.reply){this.state.advance(r.id,result.state==='idle'?'empty':result.state);continue}
       if(r.via==='bot'&&!r.group)await this.directReply(r,result.reply);

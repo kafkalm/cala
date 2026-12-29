@@ -76,6 +76,7 @@ pub struct App {
     bot_updates: tokio::sync::Notify,
     bot_processes: agents::BotProcessPool,
     bot_home_processes: agents::BotProcessPool,
+    bot_context_reads: api::bot::ContextReads,
     bot_streams: api::bot::Streams,
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
@@ -180,6 +181,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(pricing::run(app.clone()));
     tokio::spawn(api::mesh_memory::run(app.clone()));
     tokio::spawn(api::bot::schedules::run(app.clone()));
+    tokio::spawn(api::bot::warm(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {

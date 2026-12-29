@@ -154,7 +154,9 @@ export function userAuth(data,env,feishu,register=registerApp) {
         await exchange({grant_type:'refresh_token',refresh_token:current.refresh});
       }
       if(!current||current.expires<=Date.now())return;
-      return Object.assign(feishu.user.bind(null,current.access),{canSend:current.canSend,since:current.since});
+      const access=current.access;
+      return Object.assign(feishu.user.bind(null,access),{canSend:current.canSend,since:current.since,
+        resource:item=>feishu.resource(item,access)});
     }catch(err){
       if((err instanceof TypeError||err.name==='TimeoutError')&&(device||current))return;
       if(device)failed(err.message);

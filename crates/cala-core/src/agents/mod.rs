@@ -272,12 +272,15 @@ impl Agent {
                     .unwrap_or_default(),
                 data: Value::Null,
             };
-            shell_config = key.split(&instructions.data)?;
+            shell_config = key.split(&instructions.data);
             if let Some(config) = &codex_model {
                 key.data = config.clone();
             }
             env = key.env.clone();
             if let Some(mut cached) = pool.take(&key, &thread, api_model.as_ref()).await? {
+                if kind == AgentKind::Codex && cached.binding.is_none() {
+                    key.codex_path(&mut shell_config)?;
+                }
                 #[cfg(unix)]
                 if let Some(dir) = &cached.binding {
                     idle::bind(dir, &shell_config)?;
@@ -305,10 +308,20 @@ impl Agent {
                 return Ok(cached);
             }
             #[cfg(unix)]
-            if kind != AgentKind::Codex {
+            if kind != AgentKind::Codex || pool.resident {
                 let dir = tempfile::tempdir()?;
-                env.push(("CALA_CLI_DIR".into(), idle::bind(&dir, &shell_config)?));
+                let link = idle::bind(&dir, &shell_config)?;
+                if kind == AgentKind::Codex {
+                    // Project and window may change while the thread stays open.
+                    // The CLI reads the current scope through the per-turn link.
+                    shell_config = json!({"CALA_CLI_DIR":link, "CALA_ROLE":"bot", "CALA_FLOW_ID":shell_config["CALA_FLOW_ID"]});
+                } else {
+                    env.push(("CALA_CLI_DIR".into(), link));
+                }
                 binding = Some(dir);
+            }
+            if kind == AgentKind::Codex {
+                key.codex_path(&mut shell_config)?;
             }
             launch = Some(key);
         }
@@ -405,6 +418,14 @@ impl Agent {
                 self.turn = result["turn"]["id"].as_str().map(str::to_owned);
                 self.rerouted_model = None;
                 return Ok(result);
+            }
+            if self.launch.is_some()
+                && matches!(method, "initialize" | "thread/start" | "thread/resume")
+            {
+                return self
+                    .rpc
+                    .request_with_timeout(method, params, std::time::Duration::from_secs(60))
+                    .await;
             }
             return self.rpc.request(method, params).await;
         }

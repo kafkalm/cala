@@ -333,6 +333,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         saved=api('bot/schedules',dict(id=key,time='10:30',updated=schedule['updated']))
         assert api('bot/schedules/next?days=1,2,3,4,5&zone=Asia/Shanghai&time=10:30')['next']==saved['next']
         api('bot/schedules',dict(id=key,time='13:00',updated=schedule['updated']),status=400)
+        api('bot/agent',dict(selection=dict(agent='codex')),'PUT')
         home=send('fixture-home',home=True)
         wait(lambda: job(home)['state']=='idle')
         thread=api('workspace/activity?flow='+home)['items'][0]['text']
@@ -346,7 +347,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         wait(lambda: job(held)['progress'])
         finished(done,'CLI verified')
         # Opening a project on another computer keeps the same Bot thread.
-        assert send('fixture-home-follow',home=True,host=uuid.uuid4().hex)==home
+        assert send('fixture-home-follow',None,home=True,host=uuid.uuid4().hex)==home
         finished(home,thread)
         assert job(held)['state']=='running' and job(held)['anchor']==anchor
         assert not job(home)['split'] and job(home)['anchor']!=anchor
@@ -355,6 +356,11 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         trace=[line.split() for line in (Path(tmp)/'processes').read_text().splitlines()]
         foreground={pid for pid,f,_ in trace if f==home}
         assert len(foreground)==1 and foreground.isdisjoint(pid for pid,f,_ in trace if f in (held,done))
+        # The resident thread stays open, but its CLI lease ends after every turn.
+        def home_opens():
+            rows=(Path(tmp)/'processes').read_text().splitlines()
+            return [row.split() for row in rows if row.split()[1]==home]
+        assert len(home_opens())==1 and not Path(home_opens()[0][2]).exists()
         # A new unquoted send while the foreground is busy must run on its
         # own thread. Only an explicit correction should steer the original.
         assert send('fixture-hold',home=True)==home
@@ -412,10 +418,18 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         # temporary acceptance database is touched, while Core is stopped.
         with sqlite3.connect(Path(tmp)/'cala.sqlite') as db:
             db.execute('UPDATE bot_schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
+        # Hold Codex recovery open. Core must serve the first send immediately,
+        # and that send must join the warmup rather than opening a second copy.
+        hold=Path(tmp)/'processes.hold'
+        hold.touch()
         process=start()
-        assert send('fixture-home',home=True)==home
-        finished(home,thread)
+        wait(lambda: len(home_opens())==2)
+        assert job(home)['state']=='idle'
         assert api('bot/schedules/'+key)['time']=='10:30'
+        assert send('fixture-home',home=True)==home
+        hold.unlink()
+        finished(home,thread)
+        assert len(home_opens())==2
         wait(lambda:len(api('bot/schedules/'+key+'/runs')['items'])==2)
         automatic=api('bot/schedules/'+key+'/runs')['items'][0]
         finished(automatic['id'],'简报已交付')

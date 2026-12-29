@@ -1,4 +1,4 @@
-import {messageInput} from './message-input.js';
+import {messageInput,detail,background} from './message-input.js';
 import * as Lark from '@larksuiteoapi/node-sdk';
 export function events(env,owner,profile,state,route=()=>({role:'personal'})){
 const dispatcher=new Lark.EventDispatcher({});
@@ -22,7 +22,7 @@ dispatcher.register({
     const {role,project_ids}=route();
     const personal=role==='personal'&&e.sender?.sender_id?.open_id===owner;
     if(m?.chat_type==='p2p'){
-      if(personal && ['text','post'].includes(m.message_type))enqueue('message',e);
+      if(personal && ['text','post','image','file','interactive','audio','media'].includes(m.message_type))enqueue('message',e);
       return;
     }
     if(!personal){
@@ -59,12 +59,20 @@ export async function dispatch(kind,e,{route,snap,profile,project,personal,user,
     return;
   }
   const m=e.message,sender=e.sender.sender_id.open_id;
-  const {text,resources}=messageInput(m,profile.id);
   const home=route.role==='personal'&&sender===personal.owner;
-  async function receive(quote){
+  if(home&&m.chat_type==='p2p'&&!['text','post'].includes(m.message_type)){
+    const card=m.message_type==='interactive';
+    const full=card&&background(await detail(personal.feishu,m.message_id).catch(()=>null));
+    const input=full?.text?full:background(m);
+    if(input?.text)await personal.receive(m,card?'查看这张消息卡片':'查看这个附件',route,'bot',user,null,
+      {resources:input.resources,card:card?input.text:undefined});
+    return;
+  }
+  const {text,resources}=messageInput(m,profile.id);
+  async function receive(quoted){
     const info=m.chat_type==='group'?await personal.feishu('/im/v1/chats/'+encodeURIComponent(m.chat_id)).catch(()=>null):null;
     if(info?.name)chats.remember(m.chat_id,info.name);
-    await personal.receive(m,text.replace(/^\/ai\s+/,'').trim(),route,'bot',user,info,quote);
+    await personal.receive(m,text.replace(/^\/ai\s+/,'').trim(),route,'bot',user,info,{quoted,resources});
   }
   if(home&&(m.chat_type==='p2p'||/^\/ai\s+/.test(text)))return receive();
   await project.input(route,snap,m,text,resources,sender,home?receive:undefined);

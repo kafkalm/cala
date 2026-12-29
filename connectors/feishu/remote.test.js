@@ -342,8 +342,10 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   const incoming={message_id:'mention',chat_id:'group'};
   await bot.receive(incoming,'fixture-home',await cala(account),'bot');
   const next=state.command(bot.id(incoming.message_id));
-  assert.equal(next.flow,first.flow);
-  assert.equal((await until(next.id,r=>!r.pending)).reply,firstResult.reply);
+  assert.notEqual(next.flow,first.flow);
+  const groupResult=await until(next.id,r=>!r.pending);
+  assert.equal(groupResult.state,'idle');
+  assert.notEqual(groupResult.reply,firstResult.reply);
   await cala(account,{role:'personal',visibility:'private'});
   await bot.poll(await cala(account));
   assert.equal(state.command(next.id).phase,'private');
@@ -353,14 +355,40 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   const dm={message_id:'dm',chat_id:'owner-chat',chat_type:'p2p'};
   await bot.receive(dm,'fixture-home',await cala(account),'bot');
   const direct=await until(bot.id(dm.message_id),r=>!r.pending);
+  assert.equal(direct.state,'idle');
+  assert.notEqual(direct.reply,groupResult.reply);
+  assert.notEqual(direct.reply,firstResult.reply);
   await bot.poll(await cala(account));
   assert.equal(previews[1].path,'/im/v1/messages?receive_id_type=open_id');
   assert.equal(previews[1].body.receive_id,'owner');
   assert.deepEqual(JSON.parse(previews[1].body.content),{text:direct.reply});
-  const hold=await send('fixture-stream-stop',{feishu:{source:'user'}});
-  assert.equal(hold.flow,first.flow);
+  const fromChat=async(chat_id,thread_id,via='user',extra={})=>{
+    const message_id=crypto.randomUUID();
+    const user=async()=>({items:[{chat_id,thread_id,msg_type:'text',body:{content:JSON.stringify({text:'订单 B'})}}]});
+    await bot.receive({chat_id,message_id,thread_id,...extra},'fixture-context',await cala(account),via,user,
+      {name:'Team',chat_mode:'group'});
+    const result=await until(bot.id(message_id),r=>!r.pending);
+    assert.equal(result.state,'idle');
+    return JSON.parse(result.reply);
+  };
+  const other=await fromChat('other','', 'user',{parent_id:'original'});
+  assert.equal(other.feishu.quote,'订单 B');
+  assert.equal(other.feishu.name,'Team');
+  assert.deepEqual(other.history,[]);
+  const same=await fromChat('group','');
+  assert.equal(same.thread,groupResult.reply);
+  assert.deepEqual(same.history,[]);
+  const topic=await fromChat('group','topic-a');
+  const secondTopic=await fromChat('group','topic-b');
+  assert.equal(new Set([firstResult.reply,direct.reply,same.thread,other.thread,topic.thread,secondTopic.thread]).size,6);
+  assert.equal((await fromChat('group','topic-a','bot')).thread,topic.thread);
+  const desktop=await send('fixture-context');
+  assert.equal(desktop.flow,first.flow);
+  assert.deepEqual(JSON.parse((await until(desktop.id,r=>!r.pending)).reply).history,[]);
+  const hold=await send('fixture-stream-stop',{feishu:same.feishu});
+  assert.equal(hold.flow,next.flow);
   assert.deepEqual((await cala(requests+first.id,undefined,'DELETE')).stopped,[]);
-  const concurrent=await send('fixture-stream',{feishu:{source:'bot'}});
+  const concurrent=await send('fixture-stream',{feishu:same.feishu});
   assert.notEqual(concurrent.flow,hold.flow);
   assert.deepEqual((await cala(requests+hold.id,undefined,'DELETE')).stopped,[hold.flow]);
   assert.equal((await until(concurrent.id,r=>!r.pending)).state,'idle');
@@ -368,6 +396,49 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   await cala(account,{role:'project',project_ids:['inspiration']});
   assert.deepEqual((await cala(account)).project_ids,['inspiration']);
   await cala(endpoint+id,{role:'personal'});
+});
+
+test('Bot CLI reads a topic, earlier group cards and a selected attachment',async t=>{
+  const {cala}=await start(t);
+  const state=openState(':memory:'),seen=[];
+  const bot=new Personal(cala,async()=>({message_id:'reply'}),state,{FEISHU_APP_ID:'app',FEISHU_OWNER_OPEN_ID:'owner'});
+  const route={role:'personal',visibility:'private'};
+  const source={message_id:'request',chat_id:'group',thread_id:'topic',root_id:'start',create_time:'5100'};
+  const message=(text,time,extra={})=>({...source,message_id:text,msg_type:'text',sender:{id:'owner'},
+    create_time:String(time),body:{content:JSON.stringify({text})},...extra});
+  const user=async path=>{
+    const url=new URL(path,'https://test.invalid');
+    if(url.pathname.endsWith('/start'))return {items:[message('start',900)]};
+    seen.push(Object.fromEntries(url.searchParams));
+    if(url.searchParams.get('container_id_type')==='chat'){
+      const group=(id,at,msg_type,body)=>message(id,at,{thread_id:'',root_id:'',msg_type,body:{content:JSON.stringify(body)}});
+      return {items:[group('late',901,'text',{text:'after root'}),message('hidden',880),
+        group('alert',850,'interactive',{title:'Warning',elements:[[{tag:'text',text:'slow query'}]]}),
+        group('log',800,'file',{file_name:'trace.log',file_key:'key'})]};
+    }
+    if(seen.length===2)return {items:[message('start',900)]};
+    return {items:[message('later',5200),message('other chat',4900,{chat_id:'other'}),
+      message('other topic',4300,{thread_id:'else'}),message('deleted',4150,{deleted:true}),
+      message('second',4100),message('first',2000)],has_more:true,page_token:'old+page'};
+  };
+  user.resource=async resource=>{
+    assert.deepEqual(resource,{type:'file',message:'log',key:'key',name:'trace.log'});
+    return Buffer.from('failure 42');
+  };
+  await bot.receive(source,'fixture-chat-history',route,'user',user,{external:false,chat_mode:'topic'});
+  const id=bot.id(source.message_id);
+  for(let i=0;i<250&&state.command(id).phase==='running';i++){
+    await bot.poll(route,user);
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.equal(state.command(id).phase,'private');
+  assert.equal(seen.length,3);
+  assert.ok(seen.slice(0,2).every(p=>p.container_id_type==='thread'&&p.container_id==='topic'));
+  assert.equal(seen[1].page_token,'old+page');
+  assert.equal(seen[2].container_id,'group');
+  assert.equal(seen[2].end_time,'1');
+  assert.equal(state.command(id).files,undefined);
+  assert.deepEqual(JSON.parse(state.command(id).reply).map(i=>i.text),['first','second','start','trace.log','Warning\nslow query']);
 });
 
 test('project bot starts a real task once and only updates that chat card',async t=>{

@@ -657,6 +657,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         }
         "bot stop" | "bot forward" => body = Some(json!({})),
         "bot wait" => param("until", get("until")),
+        "bot context" => {
+            for key in ["cursor", "scope", "attachment"] {
+                param(key, get(key));
+            }
+        }
         "bot operations" => {
             param(
                 "flow",

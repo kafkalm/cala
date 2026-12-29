@@ -378,10 +378,24 @@ impl Rpc {
         }
     }
     pub async fn request(&mut self, method: &str, params: Value) -> Result<Value> {
-        let rx = self.begin(method, params).await?;
-        let response = tokio::time::timeout(Duration::from_secs(30), self.events.during(rx))
+        self.request_with_timeout(method, params, Duration::from_secs(30))
             .await
-            .context("Agent RPC timed out; delivery is uncertain")?
+    }
+    pub(super) async fn request_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let rx = self.begin(method, params).await?;
+        let response = tokio::time::timeout(timeout, self.events.during(rx))
+            .await
+            .with_context(|| {
+                format!(
+                    "Agent RPC {method} timed out after {}s, delivery is uncertain",
+                    timeout.as_secs()
+                )
+            })?
             .context("Agent connection lost")?;
         Self::result(response)
     }

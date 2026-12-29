@@ -1,4 +1,5 @@
 pub(super) mod agent;
+pub(crate) use agent::warm;
 mod attention;
 pub(super) use attention::public_question;
 mod capabilities;
@@ -14,6 +15,7 @@ mod express;
 mod history;
 mod jobs;
 mod requests;
+pub(crate) use requests::ContextReads;
 mod wait;
 pub(super) use jobs::changed as job_changed;
 mod files;
@@ -38,6 +40,11 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/v1/bot/send", post(send))
+        .route("/v1/bot/context", get(requests::context))
+        .route(
+            "/v1/connectors/feishu/context/{read}",
+            post(requests::complete),
+        )
         .route(
             "/v1/connectors/feishu/requests/{id}",
             get(requests::result).delete(requests::stop),
@@ -314,7 +321,9 @@ fn begin_job(
     actor: Option<&super::mesh::Actor>,
 ) -> Result<String> {
     let settings = agent_settings(tx, b)?;
-    let home = b["home"] == true;
+    let conversation = b["feishu"]["conversation"].as_str();
+    // Older workers have no chat identifier. Keep their requests independent.
+    let home = b["home"] == true && (b["feishu"].is_null() || conversation.is_some());
     let mut scope = None;
     if home {
         // A Mesh grant belongs to the original caller, including while its
@@ -322,9 +331,8 @@ fn begin_job(
         let key = json!([
             actor.map(|a| (&a.device, &a.subject)),
             settings["space"],
-            // The receiving Core owns the conversation. A remote project's
-            // host only supplies turn context. Keep the local key compatible.
-            null,
+            // Desktop and phone keep their shared null key across project hosts.
+            conversation,
             settings["agent"],
             settings["provider_id"],
             settings["model"],
@@ -333,7 +341,8 @@ fn begin_job(
         .to_string();
         let current = tx
             .query_row(
-                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?",
+                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?
+                 AND (json_type(settings,'$.feishu') IS NULL OR json_extract(settings,'$.feishu.conversation') IS NOT NULL)",
                 [&key],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )

@@ -53,6 +53,7 @@ flowchart LR
 | 查项目记忆 | `cala memory list --project PROJECT` |
 | 查询 Bot 可用操作 | `cala bot capabilities` → `cala bot capabilities settings` |
 | 查看并行进度 | `cala bot jobs` |
+| 在飞书或 Lark 的 Bot 任务中回看原聊天 | `cala bot context`，用 `--cursor NEXT` 继续往前翻，用 `--scope ambient` 查看话题开始前的同群消息，用 `--attachment ID` 读取列出的附件 |
 | 等上个委托创建项目 | `cala --json bot wait FLOW --until project` |
 | 交付物与版本 | `cala bot files`、`cala bot files --series ID`、`cala bot file ID` |
 | 定时任务和运行记录 | `cala schedule list`、`cala schedule runs ID` |

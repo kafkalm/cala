@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use tempfile::TempDir;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Instructions {
     pub guide: String,
     pub data: Value,

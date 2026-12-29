@@ -81,6 +81,7 @@ pub const ROUTES: &[Route] = &[
     ("bot ask", "POST", "/v1/bot/ask", "Ask Cala Bot to help from this task"),
     ("bot attention", "GET", "/v1/bot/attention", "Review tasks that need attention"),
     ("bot jobs", "GET", "/v1/bot/jobs", "List unfinished Bot jobs"),
+    ("bot context", "GET", "/v1/bot/context", "Read earlier messages in the originating chat or topic"),
     ("bot wait", "GET", "/v1/bot/jobs/{flow}/wait", "Wait for a verified result from an earlier Bot job"),
     ("schedule list", "GET", "/v1/bot/schedules", "List schedules for this session, a Topic or all sessions"),
     ("schedule get", "GET", "/v1/bot/schedules/{schedule}", "Show the prompt, timing and next run"),
@@ -205,7 +206,12 @@ pub fn visible(role: &str, name: &str, method: &str, path: &str) -> bool {
         }
         _ => !matches!(
             name,
-            "bot delegate" | "bot deliver" | "bot forward" | "bot progress" | "bot ask"
+            "bot delegate"
+                | "bot deliver"
+                | "bot forward"
+                | "bot progress"
+                | "bot ask"
+                | "bot context"
         ),
     }
 }
@@ -511,6 +517,10 @@ Read agent installations first. Use null for saved environment values to keep."#
             c.arg(arg!([GROUP] "workspace, tasks, settings, connections, radar or memory"))
         }
         "bot operations" => c.arg(arg!([FLOW]).value_parser(id)).arg(before),
+        "bot context" => c
+            .arg(arg!(--cursor <CURSOR> "Read the previous page using next"))
+            .arg(arg!(--scope <SCOPE> "Read the group before this topic started").value_parser(["ambient"]))
+            .arg(arg!(--attachment <ID> "Read one attachment from this request").conflicts_with_all(["cursor", "scope"])),
         "bot attention" => c.arg(space).arg(project),
         "schedule list"=>c.arg(query).arg(before).arg(limit)
             .arg(arg!(--session <ID>).value_parser(id).conflicts_with_all(["topic","all"]))

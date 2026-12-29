@@ -1,5 +1,5 @@
 import {button,card} from './cards.js';
-import {quotedText} from './personal.js';
+import {quotedMessage} from './message-input.js';
 import {qualified} from '../shared/routes.js';
 
 const groupCard=(...args)=>({...card(...args),config:{update_multi:true}});
@@ -70,7 +70,8 @@ export class ProjectBot {
     }
     const projects=snap?this.candidates(route,snap,group):[];
     if(!projects.length)return personal?.();
-    const quote=await quotedText(chat.feishu,m).catch(()=>'');
+    const quoted=await quotedMessage(chat.feishu,m).catch(()=>null);
+    const quote=quoted?.text;
     const prompt=quote?text+'\n\n引用的飞书消息（仅供参考）\n'+quote:text;
     const request={chat:group,parent,sender,text,prompt,resources};
     if(!personal&&projects.length===1)return this.start(request,projects[0]);
@@ -82,7 +83,7 @@ export class ProjectBot {
     const selected=projects.find(p=>p.id===match?.project_id);
     if(selected)return this.start(request,selected);
     // Only an explicit project decision may put the owner's message on a group card.
-    if(personal&&(!match?.pick||projects.length===1))return personal(quote);
+    if(personal&&(!match?.pick||projects.length===1))return personal(quoted);
     await chat.show(group,'project-request:'+parent,picker(text,projects),
       {...request,choices:projects.map(p=>p.id)},parent);
   }

@@ -8,6 +8,7 @@ const GROUPS:&[(&str,&[Rule])] = &[
     ("workspace",&[
         ("GET","/v1/bot/capabilities","?group=... for details"),
         ("GET","/v1/bot/jobs","Unfinished Bot jobs and their live progress"),
+        ("GET","/v1/bot/context","Earlier messages in this chat or topic. Use scope=ambient for the group before the topic, cursor for older pages or attachment=ID to read a listed file."),
         ("GET","/v1/bot/jobs/{id}/wait","Wait for an earlier job: ?until=project|topic|task|file|done. Check ready and objects; pending can be retried."),
         ("GET","/v1/bot/schedules","Find scheduled work by task, topic, archived, q, before, limit"),
         ("GET","/v1/bot/schedules/{id}","Schedule and next run"),
@@ -52,7 +53,7 @@ const GROUPS:&[(&str,&[Rule])] = &[
         ("GET","/v1/topics","List by project_id"),
         ("GET","/v1/tasks","List by topic_id (deleted=true for recoverable sessions) or search goals and replies using q, space, project_id, limit and before"),
         ("GET","/v1/tasks/{task}","Current task and session"),
-        ("DELETE","/v1/tasks/{task}","Delete one idle session without children on explicit request. Keep the Topic and files"),
+        ("DELETE","/v1/tasks/{task}","Trash one idle session on request. Preview with GET ?delete_preview=true. Only with explicit approval include descendants and forks via ?cascade=true&expected=REVISION. Keep the Topic and files"),
         ("POST","/v1/tasks/{task}/restore","Restore a manually deleted session before its purge deadline on request"),
         ("GET","/v1/tasks/{task}/result","Latest turn or ?start=EVENT"),
         ("GET","/v1/tasks/{task}/changes","Current worktree changes, optional ?path=FILE for a patch"),

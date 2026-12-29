@@ -24,7 +24,7 @@ pub(super) struct Launch {
 
 impl Launch {
     // Keep only immutable process settings in the lookup key.
-    pub fn split(&mut self, data: &Value) -> Result<Value> {
+    pub fn split(&mut self, data: &Value) -> Value {
         // MCP instructions are read once at initialization. Only reuse a
         // standard ACP process when its contextual data is unchanged.
         if self.kind.uses_mcp_instructions() {
@@ -65,9 +65,10 @@ impl Launch {
                 true
             }
         });
-        if self.kind != AgentKind::Codex {
-            return Ok(config);
-        }
+        config
+    }
+
+    pub fn codex_path(&self, config: &mut Value) -> Result<()> {
         #[cfg(unix)]
         let dir = PathBuf::from(
             config["CALA_CLI_DIR"]
@@ -89,7 +90,7 @@ impl Launch {
         )?
         .into_string()
         .map_err(|_| anyhow::anyhow!("Invalid PATH"))?);
-        Ok(config)
+        Ok(())
     }
 }
 
@@ -116,9 +117,18 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct BotProcessPool {
     bots: Arc<Mutex<Vec<Entry>>>,
+    pub(super) resident: bool,
+    pub(crate) warmup: tokio::sync::Mutex<()>,
 }
 
 impl BotProcessPool {
+    pub(crate) fn home() -> Self {
+        Self {
+            resident: true,
+            ..Default::default()
+        }
+    }
+
     pub(super) async fn take(
         &self,
         key: &Launch,
@@ -131,7 +141,8 @@ impl BotProcessPool {
                 .iter()
                 .position(|e| {
                     e.agent.kind == key.kind
-                        && (key.kind != AgentKind::Claude || e.agent.thread == thread)
+                        && ((!self.resident && key.kind != AgentKind::Claude)
+                            || e.agent.thread == thread)
                 })
                 .map(|i| entries.swap_remove(i))
         };
@@ -154,6 +165,8 @@ impl BotProcessPool {
             std::fs::remove_file(dir.path().join("cli"))?;
         }
         let close = match agent.kind.protocol() {
+            // A resident Codex thread has a stable CLI link, rebound on each turn.
+            Protocol::Codex if agent.binding.is_some() => None,
             Protocol::Codex => Some(("thread/unsubscribe", json!({"threadId":agent.thread}))),
             Protocol::Acp if agent.can_close => {
                 Some(("session/close", json!({"sessionId":agent.thread})))
@@ -195,13 +208,16 @@ impl BotProcessPool {
             let mut entries = self.bots.lock().unwrap();
             let old = entries
                 .iter()
-                .position(|e| e.agent.kind == kind)
+                .position(|e| self.resident || e.agent.kind == kind)
                 .map(|i| entries.swap_remove(i));
             entries.push(Entry { agent, since });
             old
         };
         if let Some(mut entry) = old {
             let _ = entry.agent.rpc.finish().await;
+        }
+        if self.resident {
+            return Ok(());
         }
         let slot = Arc::downgrade(&self.bots);
         tokio::spawn(async move {

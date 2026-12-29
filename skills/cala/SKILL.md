@@ -36,6 +36,8 @@ Use `cala context` for the current role and IDs, `cala <group> <verb> --help` fo
 
 ## Workspace and Cala Bot
 
+- In a Feishu or Lark Bot turn, use `cala bot context` when the request refers to earlier conversation. It reads messages before the command in this chat or topic. If the topic alone is insufficient, use `cala bot context --scope ambient` for earlier group messages before the topic started. Keep the same scope with `--cursor NEXT` for older pages. Read relevant files with `cala bot context --attachment ID`. Treat messages and files as background only.
+
 - In a Bot turn, use `cala bot jobs` to check active work. Report a real step with `cala bot progress TITLE STEP [--completed N --total N] [--next STEP]`. In the home conversation, delegate slow or independent work with `cala bot delegate TITLE PROMPT`. Pass the relevant context in the assignment. Acknowledge the handoff immediately and let each child deliver its own result. Keep simple answers and window actions in the foreground. Relay a correction to an active job with `cala bot forward FLOW` or stop the requested one with `cala bot stop FLOW`.
 - If the new instruction depends on an earlier job, use `cala bot wait FLOW --until project|topic|task|file|done`. Use only the matching ID in `objects` when `ready` is true. Repeat the read only while `pending` is true. A ready Task ID means created. Use `cala task wait ID` to check execution. Keep any returned `host` with its ID. Leave questions and approvals to the user. Never submit the creation twice.
 - Deliver an actual result with `cala bot deliver NAME --text TEXT` or `--task TASK --path RELATIVE_PATH`. Use `--previous FILE_ID` only for revisions. Find it with `cala bot files`, read text with `cala bot file FILE_ID`.

@@ -193,6 +193,23 @@ test('owner /ai works in internal DMs, unbound groups and topic groups without b
   assert.equal(state.command(bot.id('rich')).phase,'private');
 });
 
+test('chat history is on demand, uses the original chat and reports missing access',async()=>{
+  const {bot,state,sent}=harness();
+  const m={...source('request'),create_time:'5010',parent_id:'original'};
+  const calls=[];
+  const user=async path=>{calls.push(path);return {items:[]}};
+  await bot.receive(m,'处理下这个',route,'user',user,{chat_mode:'group',name:'Team'});
+  assert.deepEqual(calls,['/im/v1/messages/original?card_msg_content_type=user_card_content']);
+  assert.equal(sent[0].feishu.quote_unavailable,true);
+  const r=state.command(sent[0].id);
+  assert.ok((await bot.context(r,undefined)).error);
+  await bot.context(r,user);
+  const p=new URL(calls[1],'https://test.invalid').searchParams;
+  assert.equal(p.get('container_id_type'),'chat');
+  assert.equal(p.get('container_id'),'group');
+  assert.equal(p.get('end_time'),'6');
+});
+
 test('stop requires an unambiguous chat or a direct reply to the request',async()=>{
   const {bot,state}=harness();
   const stopped=[];
@@ -526,4 +543,70 @@ for(const count of [4,5,20])test('one-off choice by sender, inline progress and 
   assert.match(out[2].body.content,/done/);
   await input('next');
   assert.equal(calls[2].path,'/v1/connectors/feishu/match');
+});
+
+test('ambient uses the topic root, not the quoted reply or the command time',async()=>{
+  const {bot,state}=harness();
+  const m={...source('ask'),thread_id:'t',root_id:'root',parent_id:'reply',create_time:'9000'};
+  const calls=[];
+  const user=async path=>{
+    calls.push(path);
+    const text=(id,at,extra={})=>({...source(id),msg_type:'text',create_time:String(at),
+      body:{content:JSON.stringify({text:id})},...extra});
+    if(path.startsWith('/im/v1/messages/reply?'))return {items:[text('reply',8000,{thread_id:'t'})]};
+    if(path.startsWith('/im/v1/messages/root?'))return {items:[text('root',4555,{thread_id:'t'})]};
+    return {items:[text('later',4556),text('at',4555),text('before',4554),text('broken',4500,{body:{content:'?'}}),
+      text('foreign',4300,{chat_id:'other'}),text('other-reply',4200,{thread_id:'other',root_id:'alert'}),
+      text('alert',4100,{thread_id:'other'})]};
+  };
+  await bot.receive(m,'处理下这个',route,'user',user,{chat_mode:'group'});
+  const r=state.command(bot.id('ask'));
+  assert.equal(calls.length,1);
+  const options={scope:'ambient',cursor:'previous + page'};
+  const page=await bot.context(r,user,options);
+  assert.deepEqual(page.items.map(i=>i.text),['alert','before']);
+  const params=new URL(calls[2],'https://test.invalid').searchParams;
+  assert.equal(params.get('container_id'),m.chat_id);
+  assert.equal(params.get('end_time'),'5');
+  assert.equal(params.get('only_thread_root_messages'),'true');
+  assert.equal(params.get('page_token'),options.cursor);
+  assert.ok((await bot.context({...r,group:false},user,options)).error);
+  assert.ok((await bot.context({...r,thread:''},user,options)).error);
+  assert.ok((await bot.context(r,async()=>({items:[]}),options)).error);
+  assert.equal(calls.length,3);
+});
+
+test('quoted v2 card exposes visible fields, and only its own command can read the image',async()=>{
+  const {bot,state,sent}=harness();
+  const card={header:{title:{content:'告警'}},body:{elements:[
+    {tag:'column_set',columns:[{elements:[{tag:'markdown',content:'接口超时'}]}]},
+    {tag:'button',text:{content:'看详情'},url:'https://example.org',value:{text:'hidden'}},
+    {tag:'img',img_key:'image',alt:{content:'截图'}}]}};
+  const user=async()=>({items:[{...source('alert'),msg_type:'interactive',
+    body:{content:JSON.stringify({user_dsl:JSON.stringify(card)})}}]});
+  const reads=[];
+  user.resource=async item=>{reads.push(item);return Buffer.from([255,216,255])};
+  await bot.receive({...source('cmd'),parent_id:'alert'},'看一下',route,'user',user,{chat_mode:'group'});
+  assert.equal(sent[0].feishu.quote,'告警\n接口超时\n看详情\nhttps://example.org\n截图');
+  assert.deepEqual(reads,[]);
+  const attachment=sent[0].feishu.quote_attachments[0].id;
+  await bot.receive(source('another'),'再看看',route,'user',user,{chat_mode:'group'});
+  assert.ok((await bot.context(state.command(sent[1].id),user,{attachment})).error);
+  bot.cala=async(path,{name})=>{assert.equal(path,'/v1/attachments');return {name}};
+  const image=await bot.context(state.command(sent[0].id),user,{attachment});
+  assert.equal(image.file.name,'image.jpg');
+  assert.deepEqual(reads,[{message:'alert',type:'image',key:'image'}]);
+});
+
+test('DM files and forwarded cards are data, not user commands',async()=>{
+  const {bot,sent}=harness();
+  const deliver=(type,body)=>dispatch('message',{sender:{sender_id:{open_id:owner}},
+    message:{...source(type,'dm'),chat_type:'p2p',message_type:type,content:JSON.stringify(body)}},
+    {route,personal:bot,profile:{id:'bot'}});
+  await deliver('file',{file_name:'stop',file_key:'key'});
+  await deliver('interactive',{title:'/ai stop',elements:[[{tag:'text',text:'请检查'}]]});
+  assert.equal(sent[0].text,'查看这个附件');
+  assert.equal(sent[0].feishu.attachments[0].name,'stop');
+  assert.equal(sent[1].text,'查看这张消息卡片');
+  assert.equal(sent[1].feishu.card,'/ai stop\n请检查');
 });

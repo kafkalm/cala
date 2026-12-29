@@ -39,10 +39,10 @@ export function clients(env, data) {
     return result.data ?? result;
   };
   feishu.brand=lark?'lark':'feishu';
-  feishu.resource=async ({message,key,type})=>{
-    await authorize();
+  feishu.resource=async ({message,key,type},access)=>{
+    if(!access)await authorize();
     const path='/im/v1/messages/'+encodeURIComponent(message)+'/resources/'+encodeURIComponent(key)+'?type='+type;
-    const response=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+    const response=await fetch(base+path,{headers:{Authorization:'Bearer '+(access||token)},redirect:'error',signal:AbortSignal.timeout(20000)});
     if(!response.ok)throw Error('无法下载附件，请检查资源读取权限');
     const chunks=[];let size=0;
     for await(const chunk of response.body){

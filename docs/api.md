@@ -231,6 +231,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | Method | Route | Purpose |
 | --- | --- | --- |
 | POST | `/v1/bot/send` | Send a message with UUID `id`, `text`, optional `home: true` or explicit `flow`, workspace context and optional `client`. Reusing the same ID and payload returns the existing flow. |
+| GET | `/v1/bot/context` | A live Feishu or Lark Bot turn can read earlier messages in its originating chat or topic. Use `scope=ambient` for group messages before the topic began. Keep the scope when paging with `cursor`. Pass `attachment=ID` alone to fetch one file listed for this request. |
 | GET, PUT | `/v1/bot/agent` | Read or save the Core's Bot `{selection}` containing `agent` and optional `provider_id`, `model` and `reasoning_effort`. An unset selection reads as null. Use `initialize: true` to import a local preference only when unset. |
 | GET | `/v1/workspace/activity?tab=chat` | Read one timeline across jobs. Order by `seq`. Page with `before` or `after`, or load an `anchor` entry by ID. The live page includes `active`, `jobs` and `version`. Use `track` for earlier active job IDs. |
 | GET | `/v1/bot/updates?after=N&stream=S` | Wait up to six seconds for a job change, assistant text or workspace read. Omit `stream` for job changes only. Each Core owns its own cursors. |
@@ -715,7 +716,9 @@ When the owner mentions the personal Bot in a group, the worker uses the same ca
 
 When a tenant member mentions a project Bot, only projects bound to that group on that Bot are candidates. An unbound group uses all available projects on the Bot. A single candidate starts immediately. With several candidates the worker asks the selected Agent to match the request and quoted context. On uncertainty only the sender may pick from the card (up to four buttons, otherwise a dropdown). Selection updates that card in place and never changes bindings. Replies to a task card continue its task in the original group.
 
-Workers read `GET /v1/connectors/feishu/requests/{id}` with the user message UUID returned by Bot send. DELETE stops only work belonging to that request. A reused home can have a different active request by then.
+Workers include a stable `feishu.conversation` for each app, chat and thread. This scopes both the Bot thread and the recent messages supplied to the Agent. Desktop and iOS keep their own shared home.
+
+Workers read `GET /v1/connectors/feishu/requests/{id}` with the user message UUID returned by Bot send. A pending result may include `context` with a read ID and cursor. The worker resolves the chat from its original command and posts the page to `/v1/connectors/feishu/context/{read}`. DELETE on the request stops only work belonging to that request.
 
 ### Email channel
 
