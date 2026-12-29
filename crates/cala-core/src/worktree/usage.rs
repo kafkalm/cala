@@ -282,6 +282,27 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, MetadataExt};
 
+    // FSEvents can publish checkout creation after the first measurement.
+    // Wait for a later event outside both trees before starting the cache's
+    // own watcher. It must still see every write during and after the scan.
+    #[cfg(target_os = "macos")]
+    fn wait_for_setup_events(dir: &Path) -> Result<()> {
+        use notify::{RecursiveMode, Watcher};
+        let dir = dir.canonicalize()?;
+        let marker = dir.join("setup-complete");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut watcher = notify::recommended_watcher(tx)?;
+        watcher.watch(&dir, RecursiveMode::NonRecursive)?;
+        fs::write(&marker, [])?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let event = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))??;
+            if event.paths.contains(&marker) {
+                return Ok(());
+            }
+        }
+    }
+
     #[test]
     fn only_changed_checkouts_are_remeasured() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -297,6 +318,8 @@ mod tests {
             fs::write(path.join("src/deep/file"), "before")?;
             ids.push(id);
         }
+        #[cfg(target_os = "macos")]
+        wait_for_setup_events(&root)?;
         let scanned = |cache: &mut DiskCache, cached| -> Result<usize> {
             let entries = Mutex::new(0);
             cache.usage(&db, &root, cached, |_, n| {
@@ -317,6 +340,7 @@ mod tests {
         #[cfg(target_os = "macos")]
         {
             let modified = tree.metadata()?.modified()?;
+            assert!(cache.watch.unchanged(&tree));
             fs::write(tree.join("src/deep/file"), [1; 8192])?;
             assert_eq!(modified, tree.metadata()?.modified()?);
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -333,6 +357,7 @@ mod tests {
             m.measured -= RESCAN_COOLDOWN;
         }
         assert_eq!(scanned(&mut cache, true)?, 5);
+        assert!(cache.trees[&tree].measured >= measured);
         assert_eq!(scanned(&mut cache, true)?, 0);
         assert_eq!(scanned(&mut cache, false)?, 10);
         Ok(())
