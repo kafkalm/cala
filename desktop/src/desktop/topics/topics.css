@@ -6,7 +6,6 @@
 .card-extension-row[data-zone=below_title] button.extension-expand {padding-inline:8px}
 
 /* Model IDs sit lower than labels that include the agent name. */
-.session-agent>span:last-child,
 .session-model-control .combined-agent-trigger>span:has(>.agent-trigger-model) {translate:0 -1px}
 
 .combined-agent-trigger>span:has(>.agent-trigger-model),

@@ -48,8 +48,7 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
 }) {
   const {anchor, whole} = selection;
   const isolated = session.race_state === 'candidate' || (session.fork_from && session.parent_task_id);
-  const [view, setView] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dialog, setDialog] = useState<'changes' | 'delete'>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const focusTarget = busy === 'delete'
@@ -73,7 +72,24 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
     close();
     await refresh();
   }
-  if (view) return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
+  if (dialog === 'changes') return <GitChanges api={api} topic={whole} id={whole ? session.topic_id : session.id} close={close}/>;
+  if (dialog === 'delete') return <Modal className="project-editor project-sheet session-delete-dialog"
+    aria-label={t('deleteSession') + ' · ' + name} finalFocus={() => focusTarget ?? anchor} onClose={() => { if (!busy) close() }}>
+    <header className="project-sheet-heading"><h1>{t('deleteSession')}</h1></header>
+    <div className="project-fields">
+      <p>{name}</p>
+      {!!session.schedule_count && <small>{t('botSchedules')} · {session.schedule_count}</small>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+    <footer>
+      <button type="button" disabled={!!busy} onClick={close}>{t('cancelEdit')}</button>
+      <button type="button" className="settings-button settings-destructive" disabled={!!busy || !canDelete}
+        onClick={() => void perform('delete', () => api('deleteSession', workspaceRef(session.id)))}>
+        {busy && <LoaderCircle className="spin" size={15}/>}
+        {t('confirmDelete')}
+      </button>
+    </footer>
+  </Modal>;
   function command(Icon: typeof GitMerge, label: string, merge = false) {
     return <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
       disabled={!!busy || !enabled} onClick={() => void perform(label, () => api('reply', {
@@ -100,7 +116,7 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
           {!whole&&<Menu.Item nativeButton render={<button type="button"/>} disabled={!!busy || !onFork} onClick={onFork}><GitFork size={15}/>Fork</Menu.Item>}
           {whole && running > 0 && <p role="status">{t('gitRunning',{count:running})}</p>}
           {(whole || isolated) && <Menu.Item nativeButton render={<button type="button"/>} closeOnClick={false}
-            disabled={!!busy} onClick={() => setView(true)}><FileDiff size={15}/>{t(whole ? 'gitViewChanges' : 'gitViewWorkspaceChanges')}</Menu.Item>}
+            disabled={!!busy} onClick={() => setDialog('changes')}><FileDiff size={15}/>{t(whole ? 'gitViewChanges' : 'gitViewWorkspaceChanges')}</Menu.Item>}
           {git && git.state !== 'merged' && <>
             <Menu.Separator/>
             {dirty && command(GitCommitHorizontal,t('gitCommit'))}
@@ -110,13 +126,8 @@ export function GitActions({canDelete,onFork,session,selection, name, git, runni
           {canDelete && <>
             <Menu.Separator/>
             <Menu.Item nativeButton render={<button type="button"/>} className="session-delete" closeOnClick={false}
-              disabled={!!busy} onClick={() => {
-                if (!confirmDelete) return setConfirmDelete(true);
-                void perform('delete', () => api('deleteSession', workspaceRef(session.id)));
-              }}>
-              {busy === 'delete' ? <LoaderCircle className="spin" size={15}/> : <Trash2 size={15}/>}
-              {t(confirmDelete ? 'confirmDelete' : 'deleteSession')}
-              {confirmDelete && !!session.schedule_count && <small>{t('botSchedules')} · {session.schedule_count}</small>}
+              aria-haspopup="dialog" disabled={!!busy} onClick={() => { setError(''); setDialog('delete') }}>
+              <Trash2 size={15}/>{t('deleteSession')}
             </Menu.Item>
           </>}
           {error && <p role="alert">{error}</p>}

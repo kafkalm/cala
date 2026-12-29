@@ -434,6 +434,7 @@
 .execution-direct-head {
   display:flex;
   align-items:center;
+  min-height:var(--leading-body);
   justify-content:space-between;
   gap:8px;
   min-inline-size:0;
@@ -497,6 +498,7 @@
   grid-area:1/2;z-index:1;align-self:start;display:grid;place-items:center;
   width:30px;height:28px;margin:2px 4px 0 0;color:var(--text-secondary);border-radius:7px;
 }
+.execution-task-link[data-direct]:not([data-has-preview])+.session-git-more {align-self:center;align-items:center;margin-top:0;padding-top:0}
 .session-git-more:is(:hover,:focus-visible) {background:var(--selected);color:var(--text-main)}
 .execution-task-head:has(.session-git-more) .execution-direct-head {padding-inline-end:32px}
 .agent-picker-menu.git-actions {width:max-content;max-width:min(320px,calc(100vw - 24px))}
@@ -509,6 +511,9 @@
 .git-actions button {overflow-wrap:anywhere}
 .git-actions button svg {flex:none}
 .git-actions button[aria-disabled=true] {opacity:.45;cursor:default;background:transparent}
+.session-delete-dialog .project-fields {padding-top:12px;font-size:var(--type-title);overflow-wrap:anywhere}
+.session-delete-dialog small {display:block;margin-top:8px;color:var(--text-secondary);font-size:var(--type-body)}
+.session-delete-dialog footer {flex-wrap:wrap}
 .project-editor.project-sheet.git-changes {display:flex;flex-direction:column;width:min(740px,calc(100vw - 24px));height:min(640px,80dvh);overflow:hidden}
 .git-changes .project-sheet-heading {padding:16px;justify-content:space-between}
 .git-changes .project-sheet-heading h1 {font-size:var(--type-section);line-height:var(--leading-section)}
