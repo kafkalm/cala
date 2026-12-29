@@ -214,6 +214,13 @@ test('user OAuth must match owner and app; no credentials in status; disconnect 
   const status=async()=>JSON.parse(await readFile(join(dir,'feishu-user-status.json'),'utf8'));
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     assert.equal(options.body.get('client_id'),'app');
+    if(url.endsWith('/device_authorization')){
+      assert.equal(options.headers.Authorization,'Basic '+Buffer.from('app:fixture').toString('base64'));
+      assert.equal(options.body.has('client_secret'),false);
+    }else{
+      assert.equal(options.headers.Authorization,undefined);
+      assert.equal(options.body.get('client_secret'),'fixture');
+    }
     return Response.json(url.endsWith('/device_authorization')?
       {device_code:'fixture-code',verification_uri_complete:'https://example.org',expires_in:300}:
       {access_token:'fixture-access',expires_in:7200,refresh_token:'fixture-refresh',scope:'im:message im:message.send_as_user'});
@@ -355,6 +362,8 @@ test('managed Lark explicitly upgrades only missing permissions of the same app,
   };
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     assert.equal(url,'https://accounts.larksuite.com/oauth/v1/device_authorization');
+    assert.equal(options.body.has('client_secret'),false);
+    assert.ok(options.headers.Authorization.startsWith('Basic '));
     scopes=options.body.get('scope');
     return Response.json({device_code:'fixture',verification_uri_complete:'https://example.org',expires_in:120});
   });

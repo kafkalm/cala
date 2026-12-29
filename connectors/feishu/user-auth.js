@@ -37,9 +37,11 @@ export function userAuth(data,env,feishu,register=registerApp) {
   function report(phase,more={}){atomic(status,{grant,phase,...more})}
   async function oauth(path,body) {
     const headers={'Content-Type':'application/x-www-form-urlencoded'};
+    const form=new URLSearchParams({client_id,...body});
     if(path==='/oauth/v1/device_authorization')
       headers.Authorization='Basic '+Buffer.from(client_id+':'+client_secret).toString('base64');
-    const res=await fetch(accounts+path,{method:'POST',body:new URLSearchParams({client_id,client_secret,...body}),
+    else form.set('client_secret',client_secret);
+    const res=await fetch(accounts+path,{method:'POST',body:form,
       headers,signal:AbortSignal.timeout(12000),redirect:'error'});
     return res.json();
   }
