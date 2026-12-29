@@ -232,6 +232,11 @@ impl Cala {
                 a.form_for(Kind::Session, &key, w, cx)
             }
         })
+        .aria_label(format!(
+            "{} · {}",
+            tr("modelLabel"),
+            first(model, agent_name(agent))
+        ))
         .h(px(32.))
         .gap(px(if wide { 8. } else { 4. }))
         .px(px(8.))
@@ -274,53 +279,8 @@ impl Cala {
 }
 
 impl Cala {
-    pub(crate) fn config_permissions(
-        &self,
-        permissions: &[String],
-        current: &str,
-        retry: Option<Stateful<Div>>,
-        cx: &Cx,
-    ) -> Div {
+    pub(crate) fn config_footer(&self, mut panel: Div, cx: &Cx) -> Div {
         let c = self.colors;
-        let mut panel = col().gap(px(8.)).flex_none();
-        if retry.is_some() || !permissions.is_empty() {
-            let mut rows = col().border_t_1().border_color(c.seam).gap(px(2.)).child(
-                label(tr("permissions"), 11., c.sub)
-                    .px(px(10.))
-                    .line_height(px(40.))
-                    .h(px(32.)),
-            );
-            for (i, permission) in permissions.iter().enumerate() {
-                let mode = permission.clone();
-                let selected = mode == current;
-                let tone = if mode == "full_access" {
-                    c.red
-                } else if selected {
-                    c.text
-                } else {
-                    c.sub
-                };
-                rows = rows.child(
-                    action(("config-access", i), cx, move |a, w, cx| {
-                        a.form.cascade = None;
-                        a.form.choices[0]["permission_mode"] = json!(mode);
-                        a.apply_configuration(None, w, cx)
-                    })
-                    .aria_label(forms::permission_text(permission))
-                    .aria_selected(selected)
-                    .h(px(36.))
-                    .px(px(10.))
-                    .gap(px(10.))
-                    .rounded(px(6.))
-                    .when(selected, |v| v.bg(c.selected))
-                    .hover(move |s| s.bg(c.selected))
-                    .child(icon(shield(permission), 16., tone))
-                    .child(label(forms::permission_text(permission), 12., tone).flex_1())
-                    .when(selected, |v| v.child(icon("check", 16., c.text))),
-                );
-            }
-            panel = panel.child(rows.children(retry))
-        }
         if let Some(ch) = self
             .chat
             .as_ref()
@@ -334,10 +294,12 @@ impl Cala {
                         a.apply_configuration(Some(!on), w, cx)
                     }
                 })
+                .flex_none()
                 .gap(px(5.))
                 .border_t_1()
                 .border_color(c.seam)
-                .pt(px(8.))
+                .pt(px(10.))
+                .pb(px(2.))
                 .h(px(37.))
                 .px(px(10.))
                 .child(label(tr("accountFallback"), 12., c.text).flex_1())

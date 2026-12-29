@@ -557,9 +557,11 @@ impl Cala {
         };
         self.form.highlighted = Some(index);
         if self.form.dropdown.is_some() || self.form.cascade.is_some() {
+            let header = self.form.cascade.is_some()
+                || (index > 0 && self.form.dropdown == Some(Pick::WindowSize));
             self.form
                 .detail_scroll
-                .scroll_to_item(index + usize::from(self.form.cascade.is_some()))
+                .scroll_to_item(index + usize::from(header))
         } else {
             self.form.picker_scroll.scroll_to_item(index)
         }
@@ -612,28 +614,26 @@ impl Cala {
     }
     fn selected_model(&self, slot: usize) -> &str {
         let id = self.form.choices[slot].s("model");
-        if self.form.kind == Kind::Session && matches!(id, "" | "default") {
-            let shown = self
-                .chat
-                .as_ref()
-                .map_or("", |ch| ch.config.shown().s("model"));
-            first(shown, self.catalog_info("").s("id"))
+        if self.form.kind == Kind::Session && id == "default" {
+            ""
         } else {
             id
         }
     }
     fn model_max_height(&self, w: &Window) -> Pixels {
+        if self.form.kind == Kind::Session {
+            // Only the list shrinks inside the session popup. Use its measured
+            // viewport when centering the selection in a short window.
+            let height = self.form.picker_scroll.bounds().size.height;
+            return if height > px(0.) { height } else { px(216.) };
+        }
         let mut height = w.viewport_size().height;
         if let Some(Pick::Agent(slot)) = self.form.picker
             && self.has_window_control(slot)
         {
             height -= px(41.);
         }
-        if self.form.kind == Kind::Session {
-            (height - px(440.)).max(px(36.))
-        } else {
-            (height - px(330.)).clamp(px(56.), px(238.))
-        }
+        (height - px(330.)).clamp(px(56.), px(238.))
     }
     pub(crate) fn center_model(&self, slot: usize, w: &Window, cx: &App) {
         if !self.form.term(cx).is_empty() {
@@ -641,28 +641,30 @@ impl Cala {
         }
         let id = self.selected_model(slot);
         let rows = self.data("models")["models"].items();
-        let session = self.form.kind == Kind::Session;
         let ix = rows
             .iter()
-            .filter(|m| !session || m.s("id") != "default")
+            .filter(|m| self.form.kind != Kind::Session || m.s("id") != "default")
             .position(|m| m.s("id") == id);
         let height = self
             .model_max_height(w)
             .min(px((rows.len() + 1).clamp(3, 6) as f32 * 36.));
         let start = ix.map_or(0, |i| {
-            (i + usize::from(!session)).saturating_sub((f32::from(height) / 72.) as usize)
+            (i + 1).saturating_sub((f32::from(height) / 72.) as usize)
         });
         self.form
             .picker_scroll
             .set_offset(point(px(0.), px(-36. * start as f32)))
     }
-    fn model_placeholder(&self, slot: usize) -> &'static str {
+    fn accepts_model_id(&self, slot: usize) -> bool {
         let accounts = self.data("agent-providers");
         let preferred = account_id(&self.form.choices[slot], accounts);
-        if accounts["providers"].items().iter().any(|p| {
+        accounts["providers"].items().iter().any(|p| {
             p.s("source") == "custom"
                 && (self.form.kind == Kind::DefaultModel || p.s("id") == preferred)
-        }) {
+        })
+    }
+    fn model_placeholder(&self, slot: usize) -> &'static str {
+        if self.accepts_model_id(slot) {
             "customModelSearch"
         } else {
             "searchModelsPlaceholder"
@@ -773,12 +775,14 @@ impl Cala {
             })
             .unwrap_or(&Value::Null)
     }
-    fn model_options(&self, slot: usize, cx: &App) -> Vec<ModelRow> {
+    // Search Enter accepts an exact custom-provider hit or the manual ID,
+    // independently of the first substring match in display order.
+    fn model_options(&self, slot: usize, cx: &App) -> (Vec<ModelRow>, Option<usize>) {
         let term = self.form.term(cx);
         let query = term.to_lowercase();
         let matches = |s: &str| s.to_lowercase().contains(&query);
         let mut rows = vec![];
-        if self.form.kind != Kind::Session && matches(&tr("default")) {
+        if matches(&tr("default")) {
             rows.push(ModelRow {
                 id: String::new(),
                 name: tr("default"),
@@ -797,7 +801,7 @@ impl Cala {
                     .items()
                     .iter()
                     .any(|m| m["offers"].items().len() > 1));
-        let mut exact = rows.iter().any(|r| r.name == term);
+        let mut exact = rows.iter().position(|r| r.name == term);
         for m in data["models"].items() {
             if self.form.kind == Kind::Session && m.s("id") == "default" {
                 continue;
@@ -808,7 +812,9 @@ impl Cala {
             if !names.clone().any(matches) {
                 continue;
             }
-            exact |= names.into_iter().any(|s| s == term);
+            if exact.is_none() && names.into_iter().any(|s| s == term) {
+                exact = Some(rows.len());
+            }
             let levels = labels(m["reasoning_efforts"].items());
             let detail = if show_sources {
                 let level = choice.s("reasoning_effort");
@@ -836,7 +842,7 @@ impl Cala {
                 detail,
             })
         }
-        if !term.is_empty() && !exact {
+        if !term.is_empty() && exact.is_none() {
             let current = account_id(choice, self.data("agent-providers"));
             for account in accounts
                 .iter()
@@ -855,7 +861,8 @@ impl Cala {
                 });
             }
         }
-        rows
+        let submit = exact.or_else(|| rows.iter().position(|r| r.provider.is_some()));
+        (rows, submit)
     }
     fn pick_model_row(
         &mut self,
@@ -972,16 +979,12 @@ impl Cala {
                 OptionRow::new(
                     &value,
                     if value.is_empty() {
-                        tr(if self.form.kind == Kind::Session {
-                            "automaticEffort"
-                        } else {
-                            "default"
-                        })
+                        tr("default")
                     } else {
                         effort(&value)
                     },
                     "",
-                    choice.s("model") == id && choice.s("reasoning_effort") == value,
+                    self.selected_model(slot) == id && choice.s("reasoning_effort") == value,
                 )
             })
             .collect()
@@ -1111,7 +1114,17 @@ impl Cala {
                 return false;
             }
             self.form.submenu_timer = None;
-            let rows = self.model_options(slot, cx);
+            let (rows, submit) = self.model_options(slot, cx);
+            if key == "enter" && self.form.highlighted.is_none() && self.form.kind == Kind::Session
+            {
+                if self.accepts_model_id(slot)
+                    && !self.form.term(cx).is_empty()
+                    && let Some(row) = submit.and_then(|i| rows.get(i))
+                {
+                    self.pick_model_row(slot, &row.id, row.provider.as_deref(), w, cx);
+                }
+                return true;
+            }
             if key == "enter"
                 && self.form.highlighted.is_none()
                 && rows.iter().filter(|r| r.provider.is_some()).count() > 1
@@ -1149,7 +1162,20 @@ impl Cala {
             return None;
         }
         let c = self.colors;
+        let layer = |place: Anchored, menu: Stateful<Div>| {
+            click_area("close-detail", cx, Self::collapse_detail)
+                .absolute()
+                .inset_0()
+                .cursor_default()
+                .occlude()
+                .child(place.child(menu))
+        };
+        if f.dropdown == Some(Pick::WindowSize) {
+            let (place, menu) = self.window_menu(slot, w, cx);
+            return Some(layer(place, menu));
+        }
         let compact = matches!(f.kind, Kind::Session | Kind::EditProject);
+        let account = f.kind == Kind::Session && f.dropdown == Some(Pick::Provider);
         let drop = f.dropdown.clone().unwrap_or(Pick::Provider);
         let mut place = f.place(drop.clone(), false);
         let width = if let Some(id) = &f.cascade {
@@ -1173,13 +1199,8 @@ impl Cala {
             f.targets
                 .borrow()
                 .get(&drop)
-                .map(|b| f32::from(b.size.width))
+                .map(|b| f32::from(b.size.width) + if account { 2. } else { 0. })
                 .unwrap_or(322.)
-        };
-        let width = if drop == Pick::WindowSize {
-            width.max(224.)
-        } else {
-            width
         };
         let mut sub = popup("options-detail", width, c)
             .max_w(px(width))
@@ -1188,8 +1209,10 @@ impl Cala {
             .track_scroll(&f.detail_scroll)
             .p(px(5.))
             .gap(px(1.));
-        if compact {
-            sub = sub.p(px(6.)).gap_0()
+        if account {
+            sub = sub.p(px(4.)).gap_0().rounded(px(10.))
+        } else if compact {
+            sub = sub.p(px(6.)).gap_0().rounded(px(12.))
         }
         if f.dropdown.is_none() {
             sub = sub.child(
@@ -1209,20 +1232,23 @@ impl Cala {
                     a.choose_detail(slot, &row.id, w, cx)
                 })
                 .aria_label(row.name.clone())
+                .aria_selected(row.selected)
                 .flex_none()
                 .h(px(36.))
                 .rounded(px(7.))
                 .px(px(10.))
                 .gap(px(6.))
                 .hover(move |v| v.bg(c.selected))
-                .when(row.selected || f.highlighted == Some(i), |v| v.bg(c.weak))
-                .when(compact, |v| v.px(px(8.)))
+                .when(row.selected || f.highlighted == Some(i), |v| {
+                    v.bg(if account { c.selected } else { c.weak })
+                })
+                .when(compact && !account, |v| v.px(px(8.)))
+                .when(account, |v| v.h(px(38.)).rounded(px(6.)).gap(px(10.)))
                 .child(label(row.name, if compact { 12. } else { 13. }, c.text).flex_1())
-                .when(row.selected, |v| v.child(icon("check", 15., c.accent))),
+                .when(row.selected, |v| {
+                    v.child(icon("check", 15., if account { c.text } else { c.accent }))
+                }),
             );
-        }
-        if drop == Pick::WindowSize {
-            sub = sub.children(self.custom_window(slot, cx))
         }
         if let Some(key) = &f.cascade {
             let key = key.clone();
@@ -1241,14 +1267,7 @@ impl Cala {
                     .child(place.child(sub)),
             );
         }
-        Some(
-            click_area("close-detail", cx, Self::collapse_detail)
-                .absolute()
-                .inset_0()
-                .cursor_default()
-                .occlude()
-                .child(place.child(sub)),
-        )
+        Some(layer(place, sub))
     }
 }
 
@@ -1271,6 +1290,7 @@ impl Cala {
                     if a.busy {
                         return;
                     }
+                    a.form.cascade = None;
                     a.form.choices[slot]["permission_mode"] = if val.is_empty() {
                         Value::Null
                     } else {
@@ -1283,7 +1303,7 @@ impl Cala {
                 .h_full()
                 .flex_1()
                 .justify_center()
-                .rounded(px(9.))
+                .rounded(px(10.))
                 .border_1()
                 .border_color(transparent_black())
                 .hover(move |v| v.bg(c.selected))
@@ -1312,10 +1332,11 @@ impl Cala {
         let mut tabs = row()
             .id("agent-tabs")
             .flex_none()
-            .h(px(if session { 62. } else { 49. }))
+            .h(px(49.))
             .overflow_x_scroll()
             .track_scroll(&f.agent_strip)
-            .when(!session, |v| v.border_b_1().border_color(c.seam));
+            .border_b_1()
+            .border_color(c.seam);
         for (i, row) in agents["agents"]
             .items()
             .iter()
@@ -1323,11 +1344,7 @@ impl Cala {
             .enumerate()
         {
             let id = row.s("id").to_string();
-            let name = if session && id == "claude" {
-                "Claude".into()
-            } else {
-                first(row.s("name"), agent_name(&id)).to_owned()
-            };
+            let name = first(row.s("name"), agent_name(&id)).to_owned();
             let active = id == choice.s("agent");
             let select = id.clone();
 
@@ -1340,24 +1357,16 @@ impl Cala {
                 .aria_label(name.clone())
                 .relative()
                 .flex_1()
-                .min_w(px(if session { 76. } else { 44. }))
+                .aria_selected(active)
+                .min_w(px(44.))
                 .h_full()
                 .justify_center()
-                .when(i > 0 && !session, |v| {
+                .when(i > 0, |v| {
                     v.child(divider(c).absolute().left_0().h(px(22.)))
                 })
                 .hover(move |v| v.bg(c.weak))
                 .child(agent_mark(&id, 23., c))
-                .when(session, |v| {
-                    v.flex_col()
-                        .gap(px(6.))
-                        .border_1()
-                        .border_color(transparent_black())
-                        .rounded(px(8.))
-                        .when(active, |v| v.bg(c.selected).border_color(c.seam))
-                        .child(label(name.clone(), 10., c.text))
-                })
-                .when(active && !session, |v| {
+                .when(active, |v| {
                     v.child(
                         div()
                             .absolute()
@@ -1445,8 +1454,11 @@ impl Cala {
                 )
                 .aria_label(format!("{} · {}", tr("modelAccount"), account.name))
                 .relative()
-                .h(px(if session { 36. } else { 39. }))
-                .when(session, |v| v.px(px(9.)).text_size(px(12.)))
+                .h(px(39.))
+                .rounded(px(10.))
+                .when(f.dropdown == Some(Pick::Provider), |v| {
+                    v.border_color(c.focus())
+                })
                 .child(f.target_view(Pick::Provider)),
             );
         }
@@ -1454,27 +1466,19 @@ impl Cala {
             let focused = field.focus_handle(cx).is_focused(w);
             body = body.child(
                 row()
-                    .h(px(if session { 36. } else { 39. }))
+                    .h(px(39.))
                     .flex_none()
                     .border_1()
-                    .border_color(if session {
-                        transparent_black()
-                    } else if focused {
-                        c.focus()
-                    } else {
-                        c.seam
-                    })
-                    .when(session && focused, |v| v.bg(c.selected))
-                    .when(!session && focused, |v| {
-                        v.bg(c.card).shadow(c.focus_ring(2., 0.12))
-                    })
-                    .rounded(px(if session { 6. } else { 10. }))
+                    .border_color(if focused { c.focus() } else { c.seam })
+                    .when(focused, |v| v.bg(c.card).shadow(c.focus_ring(2., 0.12)))
+                    .rounded(px(10.))
                     .gap(px(10.))
-                    .px(px(if session { 9. } else { 12. }))
-                    .child(icon("search", if session { 16. } else { 17. }, c.text))
+                    .px(px(12.))
+                    .child(icon("search", 17., c.text))
                     .child(
                         Input::new(field)
-                            .cleanable(true)
+                            .aria_label(tr("searchModels"))
+                            .cleanable(!session)
                             .p_0()
                             .text_size(px(13.))
                             .appearance(false)
@@ -1489,9 +1493,9 @@ impl Cala {
             .overflow_y_scroll()
             .track_scroll(&f.picker_scroll)
             .h(px(size as f32 * 36.))
-            .max_h(self.model_max_height(w))
-            .flex_none();
-        let rows = self.model_options(slot, cx);
+            .when(session, |v| v.min_h(px(36.)).flex_shrink(1.))
+            .when(!session, |v| v.max_h(self.model_max_height(w)).flex_none());
+        let (rows, _) = self.model_options(slot, cx);
         let catalog = self.data("models");
         let loading = catalog.is_null() || catalog.s("status") == "loading";
         if rows.is_empty() && !loading && catalog.s("error").is_empty() {
@@ -1525,12 +1529,11 @@ impl Cala {
                 .aria_label(title)
                 .aria_selected(selected)
                 .relative()
-                .rounded(px(7.))
+                .rounded(px(8.))
                 .flex_none()
                 .h(px(36.))
                 .px(px(12.))
-                .gap(px(8.))
-                .when(session, |v| v.px(px(10.)))
+                .gap(px(12.))
                 .hover(move |v| v.bg(c.selected))
                 .on_hover(cx.listener(move |a, over: &bool, w, cx| {
                     a.hover_effort(expanded.then(|| hover.clone()), *over, w, cx)
@@ -1541,13 +1544,13 @@ impl Cala {
                         || f.cascade.is_none() && f.highlighted == Some(i),
                     |v| {
                         v.bg(if session {
-                            c.selected
+                            c.focus().opacity(0.16)
                         } else {
                             c.info.opacity(0.14)
                         })
                     },
                 )
-                .child(label(m.name, if session { 12. } else { 13. }, c.text).flex_1())
+                .child(label(m.name, 13., c.text).flex_1())
                 .when(!m.detail.is_empty(), |v| {
                     v.child(label(m.detail, 11., c.sub).max_w(relative(0.48)))
                 })
@@ -1555,15 +1558,8 @@ impl Cala {
                     v.child(f.target_view(target))
                         .when(selected, |v| {
                             v.child(label(
-                                effort(first(
-                                    choice.s("reasoning_effort"),
-                                    if session {
-                                        "automaticEffort"
-                                    } else {
-                                        "default"
-                                    },
-                                )),
-                                12.,
+                                effort(first(choice.s("reasoning_effort"), "default")),
+                                11.,
                                 c.sub,
                             ))
                         })
@@ -1636,7 +1632,7 @@ impl Cala {
             .child(icon("refresh-cw", 15., c.sub))
             .child(label(tr("reloadAccessOptions"), 12., c.sub));
             return if session {
-                body.child(self.config_permissions(&[], "", Some(retry), cx))
+                self.config_footer(body.child(retry), cx)
             } else {
                 body.child(retry)
             };
@@ -1651,15 +1647,16 @@ impl Cala {
             choice.s("permission_mode"),
             agent["defaults"].s("permission_mode"),
         );
-        if session {
-            return body.child(self.config_permissions(&permissions, access, None, cx));
-        }
         if !matches!(f.kind, Kind::Project | Kind::EditProject | Kind::BotAgent)
             && !permissions.is_empty()
         {
             body = body.child(self.permission_strip(slot, &permissions, access, cx));
         }
-        body
+        if session {
+            self.config_footer(body, cx)
+        } else {
+            body
+        }
     }
     fn catalog_popup(&self, slot: usize, w: &Window, cx: &Cx) -> Stateful<Div> {
         let width = self
@@ -1671,7 +1668,9 @@ impl Cala {
             .unwrap_or(490.);
         let width = match self.form.kind {
             Kind::Session => self.chat.as_ref().map_or(436., |ch| {
-                (f32::from(ch.config.bounds.get().size.width) + 2.).clamp(300., 480.)
+                (f32::from(ch.config.bounds.get().size.width) + 2.)
+                    .min(480.)
+                    .min(f32::from(w.viewport_size().width) - 24.)
             }),
             Kind::DefaultModel => 340.,
             Kind::EditProject => f32::from(self.popup.trigger.size.width) + 2.,
@@ -1684,9 +1683,12 @@ impl Cala {
             .p(px(12.))
             .when(self.form.kind != Kind::Session, |v| v.py(px(12.5)))
             .when(self.form.kind == Kind::Session, |v| {
-                v.pb(px(12.))
-                    .rounded(px(14.))
-                    .max_h(w.viewport_size().height - px(24.))
+                let top = self
+                    .chat
+                    .as_ref()
+                    .map_or(w.viewport_size().height, |ch| ch.config.bounds.get().top());
+                v.rounded(px(20.))
+                    .max_h((top - px(20.)).max(px(120.)))
                     .overflow_y_scroll()
             })
             .child(self.catalog_body(slot, w, cx))

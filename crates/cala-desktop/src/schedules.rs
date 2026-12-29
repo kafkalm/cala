@@ -26,6 +26,12 @@ impl Cala {
         count: i64,
         cx: &Cx,
     ) -> Stateful<Div> {
+        let active = self
+            .assistant
+            .schedules
+            .scope
+            .as_ref()
+            .is_some_and(|s| s.topic == topic && s.id == id);
         let id = id.to_owned();
         let c = self.colors;
         trigger(format!("calendar-{topic}-{id}"), cx, move |a, w, cx| {
@@ -51,6 +57,7 @@ impl Cala {
             a.open_bot_pane(Pane::Schedules, w, cx);
         })
         .tool_label(tr("botSchedules"))
+        .when(active, |v| v.bg(c.text.opacity(0.08)))
         .h(px(if topic { 24. } else { 28. }))
         .px(px(6.))
         .gap(px(4.))
@@ -101,27 +108,25 @@ impl Cala {
     pub(crate) fn schedule_layer(&self, w: &Window, cx: &Cx) -> Option<Stateful<Div>> {
         let scope = self.assistant.schedules.scope.as_ref()?;
         let c = self.colors;
-        let mut contents = col()
-            .id(format!("schedule-body-{}", self.assistant.nav.stack.len()))
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(16.))
-            .gap(px(8.));
-        if !self.assistant.nav.stack.is_empty() {
-            contents = contents.child(
-                row().child(
-                    action("schedule-parent", cx, Self::schedule_back)
-                        .h(px(28.))
-                        .gap(px(4.))
-                        .child(icon("chevron-left", 15., c.sub))
-                        .child(strong(tr("back"), 13., c.sub)),
-                ),
-            );
-        }
         let page = match self.assistant.nav.stack.last() {
-            Some(Detail::Plan(id)) => self.bot_plan_detail(id, cx),
-            Some(Detail::Edit(_)) => self.bot_plan_edit(w, cx),
-            _ => self.bot_plans(w, cx),
+            Some(Detail::Plan(id)) => col()
+                .id("schedule-detail")
+                .overflow_y_scroll()
+                .p(px(16.))
+                .gap(px(8.))
+                .child(
+                    row().flex_none().child(
+                        action("schedule-parent", cx, Self::schedule_back)
+                            .h(px(28.))
+                            .gap(px(4.))
+                            .child(icon("chevron-left", 15., c.sub))
+                            .child(strong(tr("back"), 13., c.sub)),
+                    ),
+                )
+                .child(self.bot_plan_detail(id, cx).flex_none().w_full())
+                .into_any_element(),
+            Some(Detail::Edit(_)) => self.bot_plan_edit(w, cx).into_any_element(),
+            _ => self.bot_plans(w, cx).into_any_element(),
         };
         let panel = col()
             .w(px(388.).min(w.viewport_size().width - px(24.)))
@@ -136,7 +141,7 @@ impl Cala {
             .when(!self.assistant.error.is_empty(), |v| {
                 v.child(label(self.assistant.error.clone(), 13., c.red).p(px(12.)))
             })
-            .child(contents.child(page.flex_none().w_full()))
+            .child(page)
             .focus_trap("schedule-popup", &self.panel_focus);
         Some(
             div()

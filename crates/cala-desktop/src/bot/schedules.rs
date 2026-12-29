@@ -295,7 +295,7 @@ impl Cala {
         name.update(cx, |field, cx| field.focus(w, cx));
         let prompt = cx.new(|cx| {
             TextareaState::new(w, cx)
-                .auto_grow(4, 8)
+                .rows(5)
                 .default_value(item.s("prompt").to_owned())
         });
         let time = cx.new(|cx| {
@@ -628,10 +628,14 @@ impl Cala {
         let scope = self.assistant.schedules.scope.as_ref();
         let header = if scope.is_some() {
             row()
-                .h(px(34.))
+                .flex_none()
+                .h(px(55.))
+                .pl(px(16.))
+                .pr(px(14.))
+                .border_b_1()
+                .border_color(c.line)
                 .gap(px(8.))
-                .mb(px(8.))
-                .child(strong(tr("botSchedules"), 17., c.text))
+                .child(label(tr("botSchedules"), 15., c.text).font_weight(FontWeight::MEDIUM))
                 .when(!plans.is_empty(), |v| {
                     v.child(label(plans.len().to_string(), 12., c.sub))
                 })
@@ -640,12 +644,14 @@ impl Cala {
                     tool("new-schedule", "plus", c, cx, |a, w, cx| {
                         a.inspect_bot(Detail::Edit(Value::Null), w, cx)
                     })
+                    .size(px(30.))
+                    .rounded(px(8.))
                     .tool_label(tr("botNewSchedule")),
                 )
         } else {
             self.collection_title(Pane::Schedules, cx)
         };
-        let mut body = col().child(header);
+        let mut body = col();
         let archived = self
             .assistant
             .collections
@@ -766,17 +772,33 @@ impl Cala {
             }
         }
         if empty && term.is_empty() {
-            body = body.child(row().child(bot_button(
-                "create-plan",
-                "plus",
-                "botNewSchedule",
-                true,
-                c,
-                cx,
-                |a, w, cx| a.inspect_bot(Detail::Edit(Value::Null), w, cx),
-            )))
+            body = body.when(scope.is_none(), |v| v.mt(px(8.))).child(
+                row().when(scope.is_some(), |v| v.mt(px(4.))).child(
+                    bot_button(
+                        "create-plan",
+                        "plus",
+                        "botNewSchedule",
+                        true,
+                        c,
+                        cx,
+                        |a, w, cx| a.inspect_bot(Detail::Edit(Value::Null), w, cx),
+                    )
+                    .gap(px(6.))
+                    .when(scope.is_some(), |v| v.w_full()),
+                ),
+            )
         }
-        body
+        let page = col().child(header);
+        if scope.is_some() {
+            page.child(
+                col()
+                    .id("schedule-list")
+                    .overflow_y_scroll()
+                    .child(body.flex_none().px(px(16.)).pt(px(8.)).pb(px(14.))),
+            )
+        } else {
+            page.child(body)
+        }
     }
     fn schedule_row(&self, plan: &Value, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
@@ -1154,22 +1176,43 @@ impl Cala {
         } else {
             "botEditSchedule"
         };
-        let cap = |id| label(tr(id), 13., c.sub).line_height(px(20.)).mb(px(8.));
+        let scoped = s.scope.is_some();
+        let nav = &self.assistant.nav;
+        let sheet = scoped || !nav.side;
+        let (height, radius, font) = if scoped {
+            (36., 9., 13.)
+        } else {
+            (37., 10., 14.)
+        };
+        let surface = if scoped || !sheet || c.dark {
+            c.text.opacity(if c.dark && !scoped { 0.05 } else { 0.04 })
+        } else {
+            c.card
+        };
+        let cap = |id| {
+            label(tr(id), 12., c.sub)
+                .line_height(px(18.))
+                .font_weight(FontWeight::MEDIUM)
+        };
         let field = |input: &Entity<InputState>| {
             row()
-                .h(px(37.))
+                .h(px(height))
                 .bg(c.card)
-                .rounded(px(10.))
+                .rounded(px(radius))
                 .border_1()
-                .border_color(if input.focus_handle(cx).is_focused(w) {
-                    c.info
-                } else {
-                    c.seam
+                .border_color(c.seam)
+                .when(input.focus_handle(cx).is_focused(w), |v| {
+                    v.border_color(c.focus()).shadow(c.focus_ring(2., 0.14))
                 })
                 .child(
-                    div()
-                        .flex_1()
-                        .child(Input::new(input).appearance(false).bordered(false)),
+                    div().min_w_0().flex_1().child(
+                        Input::new(input)
+                            .appearance(false)
+                            .bordered(false)
+                            .text_size(px(font))
+                            .line_height(px(font * 1.5))
+                            .text_color(c.text),
+                    ),
                 )
         };
         let select = |choice: Stateful<Div>| {
@@ -1177,8 +1220,8 @@ impl Cala {
                 .bg(c.card)
                 .border_1()
                 .border_color(c.seam)
-                .rounded(px(10.))
-                .h(px(37.))
+                .rounded(px(radius))
+                .h(px(height))
                 .px(px(10.))
                 .justify_between()
                 .max_w_full()
@@ -1187,7 +1230,11 @@ impl Cala {
         let repeat = edit.repeat.as_str();
         let locked =
             edit.item.yes("busy") || matches!(edit.item.s("blockedReason"), "approval" | "input");
-        let mut modes = row().gap(px(4.)).p(px(3.)).rounded(px(10.)).bg(c.selected);
+        let mut modes = row()
+            .gap(px(3.))
+            .p(px(3.))
+            .rounded(px(10.))
+            .bg(c.text.opacity(0.08));
         for (follow, key) in [(true, "scheduleFollow"), (false, "scheduleIndependent")] {
             let selected = edit.follow == follow;
             modes = modes.child(
@@ -1202,21 +1249,17 @@ impl Cala {
                 })
                 .h(px(30.))
                 .flex_1()
-                .rounded(px(8.))
+                .rounded(px(7.))
                 .justify_center()
                 .when(selected, |v| v.bg(c.card).shadow_sm())
                 .when(!selected && locked, |v| v.opacity(0.48).tab_stop(false))
-                .child(strong(
-                    tr(key),
-                    12.,
-                    if selected { c.text } else { c.sub },
-                )),
+                .child(
+                    label(tr(key), 12., if selected { c.text } else { c.sub })
+                        .font_weight(FontWeight::MEDIUM),
+                ),
             );
         }
-        let mut target = col()
-            .gap(px(8.))
-            .child(label(tr("scheduleMode"), 13., c.sub))
-            .child(modes);
+        let mut target = col().gap(px(6.)).child(cap("scheduleMode")).child(modes);
         if edit.follow && edit.bound {
             let name = first(
                 edit.item.s("taskName"),
@@ -1225,8 +1268,13 @@ impl Cala {
             target = target.child(
                 row()
                     .gap(px(8.))
-                    .h(px(32.))
-                    .child(icon("message-square", 15., c.sub))
+                    .h(px(36.))
+                    .px(px(10.))
+                    .bg(surface)
+                    .rounded(px(9.))
+                    .border_1()
+                    .border_color(c.line)
+                    .child(icon("message-square", 14., c.sub))
                     .child(label(name.to_owned(), 13., c.text)),
             )
         } else {
@@ -1243,33 +1291,37 @@ impl Cala {
             };
             target = target.child(select(self.bot_choice(Filter::Schedule, items, value, cx)))
         }
+        // Both controls reserve 10px of padding and a 1px border per side
+        // before sharing the remaining width with the CSS flex factors.
         let clock = match repeat {
-            "every" => row()
-                .gap(px(6.))
-                .child(field(&edit.minutes).w(px(68.)))
-                .child(label(tr("botMinutes"), 12., c.sub)),
-            "cron" => field(&edit.cron).flex_1(),
-            "at" => field(&edit.at).w(px(176.)),
+            "every" => field(&edit.minutes),
+            "cron" => field(&edit.cron),
+            "at" => field(&edit.at),
             _ => field(&edit.time)
-                .w(px(134.))
                 .pr(px(12.))
                 .child(icon("clock", 13., c.text)),
-        };
+        }
+        .flex_basis(px(22.))
+        .flex_grow(if matches!(repeat, "cron" | "at") {
+            3.
+        } else {
+            1.
+        });
         let mut timing = col()
-            .gap(px(8.))
+            .gap(px(6.))
             .child(
-                row()
-                    .h(px(30.))
-                    .child(label(tr("botWhen"), 13., c.sub))
-                    .child(spacer())
-                    .child(
-                        self.bot_choice(Filter::Zone, edit.zones.clone(), &edit.zone, cx)
-                            .bg(transparent_black()),
-                    ),
+                row().child(cap("botWhen")).child(spacer()).child(
+                    self.bot_choice(Filter::Zone, edit.zones.clone(), &edit.zone, cx)
+                        .h(px(if scoped { 36. } else { 26. }))
+                        .px(px(6.))
+                        .max_w(relative(0.65))
+                        .rounded(px(if scoped { 9. } else { 6. }))
+                        .bg(transparent_black()),
+                ),
             )
             .child(
                 row()
-                    .gap(px(12.))
+                    .gap(px(8.))
                     .child(
                         select(self.bot_choice(
                             Filter::Days,
@@ -1285,12 +1337,16 @@ impl Cala {
                             repeat,
                             cx,
                         ))
-                        .flex_1(),
+                        .flex_basis(px(22.))
+                        .flex_grow(1.45),
                     )
-                    .child(clock),
+                    .child(clock)
+                    .when(repeat == "every", |v| {
+                        v.child(label(tr("botMinutes"), 13., c.sub).flex_none())
+                    }),
             );
         if repeat == "custom" {
-            let mut days = row().gap(px(4.));
+            let mut days = row().mt(px(2.)).gap(px(4.));
             for day in 1..=7u8 {
                 let selected = edit.days.contains(&day);
                 days = days.child(
@@ -1307,16 +1363,18 @@ impl Cala {
                     })
                     .flex_1()
                     .justify_center()
-                    .h(px(33.))
-                    .bg(if selected { tint(c) } else { c.card })
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(if selected { c.info } else { c.seam })
-                    .child(strong(
-                        weekday(day, &self.prefs.locale),
-                        12.,
-                        if selected { c.accent } else { c.text },
-                    )),
+                    .h(px(30.))
+                    .bg(if selected { c.accent } else { surface })
+                    .rounded(px(8.))
+                    .when(!selected, |v| v.hover(move |v| v.bg(c.selected)))
+                    .child(
+                        label(
+                            weekday(day, &self.prefs.locale),
+                            12.,
+                            if selected { c.ink } else { c.sub },
+                        )
+                        .when(selected, |v| v.font_weight(FontWeight::SEMIBOLD)),
+                    ),
                 )
             }
             timing = timing.child(days);
@@ -1325,40 +1383,85 @@ impl Cala {
             .next
             .map(|at| in_zone(at, &edit.zone))
             .unwrap_or_else(|| "—".into());
-        col()
-            .gap(px(12.))
-            .child(strong(tr(key), 17., c.text).line_height(px(24.)))
-            .child(col().child(cap("botName")).child(field(&edit.name)))
-            .child(target)
-            .child(timing)
-            .child(
-                row()
-                    .gap(px(10.))
-                    .h(px(22.))
-                    .child(icon("calendar-clock", 16., c.sub))
-                    .child(label(format!("{} · {}", tr("botNext"), when), 13., c.sub)),
-            )
-            .when(!s.preview_error.is_empty(), |v| {
-                v.child(label(s.preview_error.clone(), 13., c.red))
+        timing = timing.child(
+            row()
+                .h(px(28.5))
+                .px(px(10.))
+                .rounded(px(8.))
+                .bg(surface)
+                .gap(px(6.))
+                .child(icon("calendar-clock", 13., c.muted))
+                .child(
+                    label(format!("{} · {}", tr("botNext"), when), 11., c.sub)
+                        .line_height(px(16.5)),
+                ),
+        );
+        let prompt = col()
+            .h(px(if scoped { 100. } else { 130.5 }))
+            .rounded(px(10.))
+            .bg(c.card)
+            .border_1()
+            .border_color(c.seam)
+            .when(edit.prompt.focus_handle(cx).is_focused(w), |v| {
+                if scoped {
+                    v.shadow(c.focus_outline())
+                } else {
+                    v.border_color(c.focus()).shadow(c.focus_ring(2., 0.14))
+                }
+            })
+            .p(px(2.))
+            .textarea(&edit.prompt, |area| {
+                area.appearance(false)
+                    .bordered(false)
+                    .text_size(px(font))
+                    .line_height(px(font * 1.55))
+                    .text_color(c.text)
+                    .h(relative(1.))
+            });
+        let form = col()
+            .flex_none()
+            .gap(px(8.))
+            .when(sheet, |v| v.px(px(16.)).pt(px(16.)).pb(px(20.)))
+            .when(!sheet, |v| {
+                v.child(strong(tr(key), 17., c.text).line_height(px(24.)))
             })
             .child(
-                col().child(cap("botPrompt")).child(
-                    col()
-                        .min_h(px(100.))
-                        .rounded(px(10.))
-                        .bg(c.card)
-                        .border_1()
-                        .border_color(if edit.prompt.focus_handle(cx).is_focused(w) {
-                            c.info
-                        } else {
-                            c.seam
-                        })
-                        .textarea(&edit.prompt, |area| area.appearance(false).bordered(false)),
-                ),
+                col()
+                    .gap(px(6.))
+                    .child(cap("botName"))
+                    .child(field(&edit.name)),
             )
+            .child(target)
+            .child(timing)
+            .child(col().gap(px(6.)).child(cap("botPrompt")).child(prompt));
+        let footer = col()
+            .flex_none()
+            .gap(px(8.))
+            .pt(px(12.))
+            .when(sheet, |v| {
+                v.px(px(16.)).pb(px(14.)).border_t_1().border_color(c.line)
+            })
+            .when(!s.preview_error.is_empty(), |v| {
+                let message = if s.preview_error.starts_with("HTTP ") {
+                    s.preview_error.replacen(" · ", ": ", 1)
+                } else {
+                    s.preview_error.clone()
+                };
+                v.child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(17.4))
+                        .text_color(c.red)
+                        .px(px(10.))
+                        .py(px(8.))
+                        .rounded(px(8.))
+                        .bg(c.red.opacity(0.1))
+                        .child(message),
+                )
+            })
             .child(
                 row()
-                    .gap(px(12.))
+                    .gap(px(8.))
                     .child(
                         bot_button(
                             "cancel-plan",
@@ -1369,13 +1472,15 @@ impl Cala {
                             cx,
                             Self::schedule_back,
                         )
+                        .bg(c.control_surface())
+                        .when(s.pending, |v| v.tab_stop(false).opacity(0.48))
                         .flex_1(),
                     )
                     .child(
                         bot_button(
                             "save-plan",
                             if s.pending { "loader-circle" } else { "" },
-                            if !self.assistant.error.is_empty() {
+                            if !s.preview_error.is_empty() || !self.assistant.error.is_empty() {
                                 "retry"
                             } else {
                                 "save"
@@ -1390,9 +1495,61 @@ impl Cala {
                             },
                         )
                         .flex_1()
-                        .when(!valid, |v| v.tab_stop(false).opacity(0.52)),
+                        .border_1()
+                        .border_color(transparent_black())
+                        .gap(px(6.))
+                        .when(!valid, |v| v.tab_stop(false).opacity(0.48)),
                     ),
+            );
+        if !sheet {
+            return col().child(form).child(footer);
+        }
+        let back = if nav.stack.len() > 1 {
+            "back"
+        } else if nav.pane == Pane::Pulse {
+            "overview"
+        } else {
+            "botSchedules"
+        };
+        let bar = row()
+            .relative()
+            .h(px(45.))
+            .flex_none()
+            .border_b_1()
+            .border_color(c.line)
+            .justify_center()
+            .child(
+                label(tr(key), 13., c.text)
+                    .line_height(px(18.2))
+                    .font_weight(FontWeight::MEDIUM)
+                    .max_w(relative(0.48)),
             )
+            .child(
+                action("schedule-parent", cx, Self::schedule_back)
+                    .absolute()
+                    .left(px(10.))
+                    .top(px(7.))
+                    .h(px(30.))
+                    .pl(px(4.))
+                    .pr(px(8.))
+                    .gap(px(4.))
+                    .rounded(px(8.))
+                    .max_w(relative(0.52))
+                    .hover(move |v| v.bg(c.selected))
+                    .child(icon("chevron-left", 16., c.sub))
+                    .child(cap(back)),
+            );
+        col()
+            .when(!scoped, |v| v.size_full())
+            .child(bar)
+            .child(
+                col()
+                    .id("schedule-form")
+                    .overflow_y_scroll()
+                    .when(!scoped, |v| v.flex_1())
+                    .child(form),
+            )
+            .child(footer)
     }
 }
 

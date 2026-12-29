@@ -75,15 +75,7 @@ impl Cala {
     pub(super) fn window_rows(&self, slot: usize) -> Vec<OptionRow> {
         let n = self.form.choices[slot].n("context_window");
         let cap = self.capacity_for(slot);
-        let mut rows = vec![OptionRow::new(
-            "",
-            cap.filter(|v| v.auto > 0).map_or_else(
-                || "Auto".to_owned(),
-                |v| format!("Auto  ·  {}", amount(v.auto)),
-            ),
-            "",
-            n == 0,
-        )];
+        let mut rows = vec![OptionRow::new("", "Auto", "", n == 0)];
         if let Some(cap) = cap {
             rows.extend(
                 cap.presets()
@@ -106,7 +98,8 @@ impl Cala {
         }
         let n = self.form.choices[slot].n("context_window");
         let cap = self.capacity_for(slot);
-        let mut name = if n > 0 { amount(n) } else { "Auto".into() };
+        let name = if n > 0 { amount(n) } else { "Auto".into() };
+        let mut detail = String::new();
         if let Some(limit) = cap.filter(|v| v.auto > 0) {
             let usable = if n > 0 && n < limit.raw {
                 n * limit.percent / 100
@@ -114,26 +107,27 @@ impl Cala {
                 limit.auto
             };
             if usable != n {
-                name.push_str(" · ");
-                name.push_str(&if n == 0 {
+                detail = if n == 0 {
                     amount(usable)
                 } else {
                     tr("usableWindow").replace("{tokens}", &amount(usable))
-                });
+                };
             }
         }
+        let title = if detail.is_empty() {
+            name.clone()
+        } else {
+            format!("{name} · {detail}")
+        };
         let c = self.colors;
         Some(
             row()
                 .flex_none()
                 .pt(px(6.))
-                .pl(px(10.))
                 .border_t_1()
                 .border_color(c.seam)
-                .gap(px(8.))
-                .child(label(tr("contextWindow"), 12., c.sub))
                 .child(
-                    option_line("context-window", None, name, c, cx, move |a, w, cx| {
+                    action("context-window", cx, move |a, w, cx| {
                         a.form.detail_trigger = w.focused(cx).map(|h| h.downgrade());
                         a.form.cascade = None;
                         a.form.highlighted = None;
@@ -168,8 +162,22 @@ impl Cala {
                         }
                         cx.notify()
                     })
+                    .aria_label(title)
                     .h(px(34.))
                     .flex_1()
+                    .px(px(10.))
+                    .gap(px(6.))
+                    .rounded(px(8.))
+                    .hover(move |v| v.bg(c.selected))
+                    .when(self.form.dropdown == Some(Pick::WindowSize), |v| {
+                        v.bg(c.selected)
+                    })
+                    .child(label(tr("contextWindow"), 12., c.sub).flex_1())
+                    .child(label(name, 12., c.text))
+                    .when(!detail.is_empty(), |v| {
+                        v.child(label(format!("· {detail}"), 12., c.sub))
+                    })
+                    .child(icon("chevrons-up-down", 15., c.sub))
                     .relative()
                     .child(self.form.target_view(Pick::WindowSize)),
                 ),
@@ -199,7 +207,78 @@ impl Cala {
         self.collapse_detail(w, cx);
         self.commit_agent_choice(slot, false, w, cx)
     }
-    pub(super) fn custom_window(&self, slot: usize, cx: &Cx) -> Option<Div> {
+    pub(super) fn window_menu(
+        &self,
+        slot: usize,
+        w: &Window,
+        cx: &Cx,
+    ) -> (Anchored, Stateful<Div>) {
+        let f = &self.form;
+        let c = self.colors;
+        let bounds = f
+            .targets
+            .borrow()
+            .get(&Pick::WindowSize)
+            .copied()
+            .unwrap_or_default();
+        let rows = self.window_rows(slot);
+        let custom = self.custom_window(slot, w, cx);
+        let height = px(12.
+            + 36. * rows.len() as f32
+            + if rows.len() > 1 { 9. } else { 0. }
+            + if custom.is_some() { 45. } else { 0. });
+        let above = bounds.top() - px(17.);
+        let below = w.viewport_size().height - bounds.bottom() - px(17.);
+        let (from, to, offset, available) = if above >= height || above >= below {
+            (Anchor::TopRight, Anchor::BottomRight, -5., above)
+        } else {
+            (Anchor::BottomRight, Anchor::TopRight, 5., below)
+        };
+        let place = anchored()
+            .attach(bounds, from)
+            .anchor(to)
+            .offset(point(px(0.), px(offset)))
+            .snap_to_window_with_margin(px(12.));
+        let mut menu = popup("options-detail", 238., c)
+            .max_w(w.viewport_size().width - px(24.))
+            .max_h(available)
+            .overflow_y_scroll()
+            .track_scroll(&f.detail_scroll)
+            .p(px(5.))
+            .gap_0()
+            .rounded(px(14.));
+        let rule = || div().h(px(1.)).flex_none().my(px(4.)).mx(px(6.)).bg(c.seam);
+        let auto = self.capacity_for(slot).filter(|v| v.auto > 0);
+        for (i, row) in rows.into_iter().enumerate() {
+            if i == 1 {
+                menu = menu.child(rule());
+            }
+            menu = menu.child(
+                action(("option-detail", i), cx, move |a, w, cx| {
+                    a.choose_detail(slot, &row.id, w, cx)
+                })
+                .aria_label(row.name.clone())
+                .aria_selected(row.selected)
+                .flex_none()
+                .h(px(36.))
+                .px(px(10.))
+                .gap(px(10.))
+                .rounded(px(8.))
+                .hover(move |v| v.bg(c.selected))
+                .when(f.highlighted == Some(i), |v| v.bg(c.selected))
+                .child(label(row.name, 12., c.text).flex_1())
+                .when_some(auto.filter(|_| i == 0), |v, cap| {
+                    v.child(label(amount(cap.auto), 12., c.sub))
+                })
+                .child(icon("check", 15., c.focus()).opacity(if row.selected { 1. } else { 0. })),
+            );
+        }
+        if let Some(input) = custom {
+            menu = menu.child(rule()).child(input);
+        }
+        (place, menu)
+    }
+    fn custom_window(&self, slot: usize, w: &Window, cx: &Cx) -> Option<Div> {
         let field = self.form.fields.get("window")?;
         let cap = self.capacity_for(slot)?;
         let value = field.read(cx).value();
@@ -207,31 +286,45 @@ impl Cala {
         let c = self.colors;
         Some(
             row()
-                .gap(px(5.))
-                .pt(px(6.))
+                .gap(px(6.))
+                .pl(px(10.))
+                .h(px(36.))
                 .flex_none()
-                .border_t_1()
-                .border_color(c.seam)
-                .child(label(tr("customRange"), 12., c.sub))
+                .child(label(tr("customRange"), 12., c.sub).flex_1())
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .rounded(px(6.))
-                        .when(!value.is_empty() && n.is_none(), |v| {
-                            v.border_1().border_color(c.red)
+                    row()
+                        .w(px(77.))
+                        .h(px(30.))
+                        .px(px(7.))
+                        .rounded(px(7.))
+                        .bg(c.card)
+                        .border_1()
+                        .border_color(c.seam)
+                        .when(field.focus_handle(cx).is_focused(w), |v| {
+                            v.border_2().border_color(c.focus())
                         })
-                        .child(Input::new(field).text_center().h(px(30.))),
+                        .when(!value.is_empty() && n.is_none(), |v| v.border_color(c.red))
+                        .child(
+                            Input::new(field)
+                                .aria_label(tr("customRange"))
+                                .appearance(false)
+                                .bordered(false)
+                                .p_0()
+                                .text_center()
+                                .text_size(px(12.))
+                                .flex_1(),
+                        ),
                 )
                 .child(label("k", 12., c.sub))
                 .child(
-                    tool(
+                    tool_sized(
                         "apply-window",
                         if n == Some(self.form.choices[slot].n("context_window")) {
                             "check"
                         } else {
                             "corner-down-left"
                         },
+                        15.,
                         c,
                         cx,
                         move |a, w, cx| {
@@ -240,6 +333,8 @@ impl Cala {
                             }
                         },
                     )
+                    .size(px(36.))
+                    .rounded(px(8.))
                     .tool_label(tr("applyRange"))
                     .when(n.is_none(), |v| v.cursor_default().opacity(0.4)),
                 ),

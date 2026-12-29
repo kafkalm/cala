@@ -391,6 +391,16 @@ impl Cala {
         let c = self.colors;
         let items = items.into();
         let field = matches!(which, Filter::Schedule | Filter::Days);
+        let zone = which == Filter::Zone;
+        let font = if (zone || field) && self.schedule_open() {
+            13.
+        } else if zone {
+            11.
+        } else if field {
+            14.
+        } else {
+            12.
+        };
         let pos = items.iter().position(|(id, _)| id == value).unwrap_or(0);
         let text = items
             .get(pos)
@@ -444,23 +454,11 @@ impl Cala {
         .when(field, |v| v.bg(c.selected))
         .rounded(px(10.))
         .hover(move |s| s.bg(c.seam))
-        .child(label(
-            text,
-            if field { 14. } else { 12. },
-            if field || matches!(which, Filter::Zone) {
-                c.text
-            } else {
-                c.sub
-            },
-        ))
+        .child(label(text, font, if field { c.text } else { c.sub }))
         .child(icon(
             "chevron-down",
-            if field { 14. } else { 12. },
-            if field || matches!(which, Filter::Zone) {
-                c.text
-            } else {
-                c.sub
-            },
+            if field || zone { 14. } else { 12. },
+            if field { c.text } else { c.sub },
         ))
     }
     pub(super) fn select_bot_choice(&mut self, i: usize, w: &mut Window, cx: &mut Cx) {

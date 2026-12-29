@@ -139,6 +139,9 @@ impl Cala {
         let c = self.colors;
         let b = &self.assistant;
         let detail = b.nav.stack.last();
+        if !b.nav.side && matches!(detail, Some(Detail::Edit(_))) {
+            return self.bot_plan_edit(w, cx);
+        }
         let mut scroll = col()
             .id(format!("bot-panel-{p:?}-{}", b.nav.stack.len()))
             .size_full()
