@@ -5,19 +5,20 @@ import type {Space,WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
 import React,{useEffect,useRef,useState} from 'react';
 import {Button} from '@base-ui/react/button';
-import {ToggleGroup} from '@base-ui/react/toggle-group';
-import {Toggle} from '@base-ui/react/toggle';
+import {FeishuGroupPicker} from './FeishuGroupPicker';
+import type {Radar} from './radarData';
 import {ExternalLink,LoaderCircle,Mail,RefreshCw} from 'lucide-react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 
-export function RadarSourceForm({api,hostId,project,kind,saved,space,projectAccount,onBusy}:{api:WorkspaceApi;hostId:string;project:string;kind:string;saved:()=>void;space:Space;projectAccount?:string;onBusy:(value:boolean)=>void}){
+export function RadarSourceForm({api,hostId,project,kind,saved,space,radar,onBusy}:{api:WorkspaceApi;hostId:string;project:string;kind:string;saved:()=>void;space:Space;radar?:Radar;onBusy:(value:boolean)=>void}){
 
- const [target,setTarget]=useState(''),[account,setAccount]=useState(''),[accounts,setAccounts]=useState<string[]>([]),[folders,setFolders]=useState<{value:string;label:string}[]>([]),[address,setAddress]=useState(''),[password,setPassword]=useState(''),[discovery,setDiscovery]=useState<{host?:string;port?:number;supported?:boolean;auth?:string}>(),[hostname,setHostname]=useState(''),[port,setPort]=useState(993),[busy,setBusy]=useState(false),[loadingAccounts,setLoadingAccounts]=useState(false),[loadingFolders,setLoadingFolders]=useState(false),[error,setError]=useState(''),[readError,setReadError]=useState(''),[operation,setOperation]=useState<'connect'|'save'>('connect'),[saveFailed,setSaveFailed]=useState(false),[sample,setSample]=useState<string|null|undefined>(),[revision,setRevision]=useState(0),[connecting,setConnecting]=useState(false),[group,setGroup]=useState('project');
+ const [target,setTarget]=useState(''),[account,setAccount]=useState(''),[accounts,setAccounts]=useState<string[]>([]),[folders,setFolders]=useState<{value:string;label:string}[]>([]),[address,setAddress]=useState(''),[password,setPassword]=useState(''),[discovery,setDiscovery]=useState<{host?:string;port?:number;supported?:boolean;auth?:string}>(),[hostname,setHostname]=useState(''),[port,setPort]=useState(993),[busy,setBusy]=useState(false),[loadingAccounts,setLoadingAccounts]=useState(false),[loadingFolders,setLoadingFolders]=useState(false),[error,setError]=useState(''),[readError,setReadError]=useState(''),[operation,setOperation]=useState<'connect'|'save'>('connect'),[saveFailed,setSaveFailed]=useState(false),[sample,setSample]=useState<string|null|undefined>(),[revision,setRevision]=useState(0),[connecting,setConnecting]=useState(false);
  const gmail=kind==='gmail'||kind==='x-mail',mail=gmail||kind==='email';
  const [feishuAccounts,setFeishuAccounts]=useState<Account[]>();
- const {choices,connection,hasProjectGroup}=radarConnections(feishuAccounts,space,account,projectAccount);
- const useProjectGroup=kind==='feishu'&&hasProjectGroup&&group==='project';
- const missingConnection=kind==='feishu'&&!connection;
+ const {choices,connection,hasProjectGroup}=radarConnections(feishuAccounts,space,account,radar?.project_group_account);
+ const projectGroups=radar?.project_groups??[];
+ const useProjectGroup=kind==='feishu'&&hasProjectGroup&&target==='all';
+ const missingConnection=kind==='feishu'&&(!connection||!target);
  const sourceAccount=kind==='feishu'?(useProjectGroup?undefined:connection?.id):account;
  const ref=useRef(api);ref.current=api;
  useEffect(()=>{if(kind!=='feishu')return;let active=true;void ref.current<{feishu:Account[]}>('connectionCatalog',{hostId}).then(({feishu})=>{if(active)setFeishuAccounts(feishu)}).catch(e=>{if(active)setReadError(String(e))});return()=>{active=false}},[kind,hostId,revision]);
@@ -43,12 +44,14 @@ export function RadarSourceForm({api,hostId,project,kind,saved,space,projectAcco
   {connecting&&accounts.length>0&&<Button type="button" className="radar-text-button" disabled={busy} onClick={()=>setConnecting(false)}>{uiText('useConnectedAccount')}</Button>}
   {!connecting&&account&&(kind==='x-mail'?<div className="radar-x-setup"><a href="https://x.com/settings/email_notifications" target="_blank" rel="noreferrer">{uiText('xEmailNotifications')}<ExternalLink size={15}/></a><label><input type="checkbox" name="notifications" required/>{uiText('xMailboxNotifications')}</label>{sample!==undefined&&(sample?<a className="radar-sample-link" href={sample} target="_blank" rel="noreferrer">{uiText('viewOriginalSample')}<ExternalLink size={15}/></a>:<span role="status">{uiText('waitingForTheFirstNotification')}</span>)}</div>:folders.length>0&&<ChoicePicker label={gmail?uiText('label'):uiText('folder')} value={target} onChange={setTarget} items={folders}/>)}
  </>:kind==='feishu'?<>
-  {!connection?!readError&&<span className="radar-source-loading" role="status">{uiText(feishuAccounts?'noConnectionEnabledInThisSpace':'loading')}</span>:<>
-  <ToggleGroup className="radar-group-choice" value={[useProjectGroup?'project':'other']} onValueChange={values=>{if(values.length)setGroup(values[0] as string)}} aria-label={uiText('group')}><Toggle value="project" disabled={!hasProjectGroup}>{uiText('projectGroup')}</Toggle><Toggle value="other">{uiText('otherGroup')}</Toggle></ToggleGroup>
-  {!useProjectGroup&&<>
-   <ChoicePicker label={uiText('connection')} value={connection.id} onChange={setAccount} items={choices.map(accountChoice)} disabled={choices.length===1}/>
-   <label className="settings-field">{uiText('chatID')}<input name="target" value={target} required placeholder="oc_…" onChange={e=>setTarget(e.target.value)} autoCapitalize="none" spellCheck={false}/></label></>}
-  </>}
+  {!connection?!readError&&<span className="radar-source-loading" role="status">{uiText(feishuAccounts?'noConnectionEnabledInThisSpace':'loading')}</span>:
+  <FeishuGroupPicker key={connection.id} api={api} hostId={hostId} account={connection.id}
+    value={target} onChange={group=>setTarget(group?.target??'')} disabled={busy}
+    pinned={projectGroups.filter(g=>g.account===connection.id).map(g=>g.target)}
+    allProjects={hasProjectGroup&&projectGroups.length!==1}
+    connection={<ChoicePicker hideLabel label={uiText('connection')} value={connection.id}
+      onChange={id=>{setTarget('');setAccount(id);setError('');setSaveFailed(false)}}
+      items={choices.map(accountChoice)} disabled={busy||choices.length===1}/>}/>}
  </>:<label className="settings-field">{kind==='github'?uiText('repository'):kind==='reddit'?uiText('subredditLabel'):kind==='x'?uiText('searchExpression'):uiText('sourceName')}<div className="radar-target-input">{kind==='reddit'&&<span>r/</span>}<input name="target" value={target} required onChange={e=>setTarget(e.target.value)} placeholder={kind==='github'?'owner/repository':kind==='reddit'?'your_community':kind==='x'?'"Cala" -is:retweet':uiText('productFeedback')} autoCapitalize="none" spellCheck={false}/></div></label>}
  {error&&<div className="radar-error" role="alert">{error}</div>}
  {readError&&<div className="radar-error" role="alert">{readError}{!busy&&<Button type="button" className="radar-text-button" onClick={()=>{setReadError('');setRevision(n=>n+1)}}><RefreshCw size={14}/>{uiText('retry')}</Button>}</div>}

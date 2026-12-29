@@ -188,6 +188,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/spaces/{id}/archive",get(workspace::archive))
         .route("/v1/spaces/{id}/monitor", get(workspace::monitor))
         .route("/v1/device/info", get(device_info::get))
+        .route("/v1/connectors/feishu/groups", get(feishu::groups))
         .route(
             "/v1/connectors/feishu/route",
             get(feishu::route).post(feishu::save_route),

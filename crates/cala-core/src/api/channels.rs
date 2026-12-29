@@ -16,7 +16,7 @@ pub(super) async fn remote(State(app): State<Arc<App>>, Query(f): Query<Filter>)
         let rows=q.query_map(params![f.host,f.project,f.platform,f.account],|r|Ok(json!({"host":r.get::<_,String>(0)?,"project_id":r.get::<_,String>(1)?,"space_id":r.get::<_,String>(2)?,"platform":r.get::<_,String>(3)?,"account":r.get::<_,String>(4)?,"target":r.get::<_,String>(5)?,"kind":"chat"}))).map_err(anyhow::Error::from)?.collect::<rusqlite::Result<Vec<_>>>().map_err(anyhow::Error::from)?;
         rows
     };
-    super::feishu::name_chats(&app.data, &mut rows);
+    super::feishu::describe_chats(&app.data, &mut rows);
     Ok(Json(Value::Array(rows)))
 }
 #[derive(Deserialize)]
@@ -367,7 +367,7 @@ pub(super) async fn registered(State(app): State<Arc<App>>, Query(f): Query<Filt
         rows
     };
     if f.names == Some(true) {
-        super::feishu::name_chats(&app.data, &mut rows);
+        super::feishu::describe_chats(&app.data, &mut rows);
         return Ok(Json(Value::Array(rows)));
     }
     // Radar and earlier peers consume the original triples.
@@ -445,8 +445,10 @@ pub(super) async fn external(State(app): State<Arc<App>>, Query(f): Query<Filter
                 }
             });
             if let Some(group) = found {
-                if let Some(name) = group["name"].as_str() {
-                    row["name"] = json!(name);
+                for field in ["name", "avatar"] {
+                    if let Some(value) = group.get(field) {
+                        row[field] = value.clone();
+                    }
                 }
             } else if f.host.is_none() {
                 db.execute("DELETE FROM external_channels WHERE platform='feishu' AND project_id=? AND owner=? AND account=? AND target=?",

@@ -10,7 +10,7 @@ export function radarConnections(accounts:Account[]|undefined,space:Pick<Space,'
 
 export type Finding={id:string;cursor:number;title:string;status:string;topic_id?:string;topic_title?:string;evidence_count:number;source_count:number;source_kinds:string[];latest_at?:number;start_error?:string};
 export type Evidence={cursor:number;text:string;url?:string;source_kind:string;target:string;external_id:string;received_at?:number};
-export type Radar={analysis_pending:number;analysis_id?:string;analysis_elapsed_ms?:number;project_group_account?:string;running:boolean;auto_start:boolean;sources:{id:string;kind:string;target:string;account:string;enabled:boolean;error?:string}[];analysis_errors:{source_id:string;error:string}[]};
+export type Radar={analysis_pending:number;analysis_id?:string;analysis_elapsed_ms?:number;project_group_account?:string;project_groups?:{target:string;account:string}[];running:boolean;auto_start:boolean;sources:{id:string;kind:string;target:string;name?:string;avatar?:string;account:string;enabled:boolean;error?:string}[];analysis_errors:{source_id:string;error:string}[]};
 export function useDebounced(value:string){const [settled,setSettled]=useState(value);useEffect(()=>{const timer=setTimeout(()=>setSettled(value.trim()),300);return()=>clearTimeout(timer)},[value]);return settled}
 // One in-flight page per query. Switching query discards late IPC responses.
 export function useRadarPages<T extends {cursor:number}>(api:WorkspaceApi,op:string,args:object,field:'findings'|'evidence',revision=0){

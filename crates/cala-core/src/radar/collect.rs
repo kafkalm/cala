@@ -279,45 +279,20 @@ async fn read_group(
     since: i64,
     window: &Window,
 ) -> Result<(Vec<Item>, Option<String>)> {
-    let dir = crate::connectors::feishu::Worker::directory(&app.data, account);
-    ensure!(
-        !dir.join("feishu.disabled").exists(),
-        "Feishu account is disabled"
-    );
-    let file = dir.join("feishu-account.json");
-    let credentials: Value = if file.exists() {
-        serde_json::from_slice(&std::fs::read(file)?)?
-    } else if account == "default" {
-        json!({"FEISHU_APP_ID":std::env::var("FEISHU_APP_ID").context("Connect Feishu first")?,"FEISHU_APP_SECRET":std::env::var("FEISHU_APP_SECRET")?})
-    } else {
-        anyhow::bail!("Connect Feishu account first")
-    };
-    let origin = if crate::connectors::feishu::brand(account) == "lark" {
-        "https://open.larksuite.com"
-    } else {
-        "https://open.feishu.cn"
-    };
-    let token:Value=c.post(format!("{origin}/open-apis/auth/v3/tenant_access_token/internal")).json(&json!({"app_id":string(&credentials,"FEISHU_APP_ID")?,"app_secret":string(&credentials,"FEISHU_APP_SECRET")?})).send().await?.error_for_status()?.json().await?;
-    let mut url = url::Url::parse(&format!("{origin}/open-apis/im/v1/messages"))?;
-    url.query_pairs_mut().extend_pairs([
+    let start = since.to_string();
+    let end = window.end.to_string();
+    let mut query = vec![
         ("container_id_type", "chat"),
         ("container_id", target),
         ("sort_type", "ByCreateTimeAsc"),
         ("page_size", "50"),
-        ("start_time", &since.to_string()),
-        ("end_time", &window.end.to_string()),
-    ]);
+        ("start_time", &start),
+        ("end_time", &end),
+    ];
     if let Some(page) = &window.page {
-        url.query_pairs_mut().append_pair("page_token", page);
+        query.push(("page_token", page));
     }
-    let data: Value = c
-        .get(url)
-        .bearer_auth(string(&token, "tenant_access_token")?)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    let data = crate::connectors::feishu::im_get(&app.data, c, account, "messages", &query).await?;
     feishu_page(&data)
 }
 

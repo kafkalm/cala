@@ -148,18 +148,17 @@ async fn show(
             snapshot["analysis_elapsed_ms"] = json!(batch.started.elapsed().as_millis());
         }
     }
-    if let Some((_, account)) = project_group(&conn, &p)? {
+    let groups = bound_groups(&conn, &p, None)?;
+    drop(conn);
+    if let Some((_, account)) = groups.first() {
         snapshot["project_group_account"] = json!(account);
     }
+    snapshot["project_groups"] = groups
+        .into_iter()
+        .map(|(target, account)| json!({"target":target,"account":account}))
+        .collect();
+    super::feishu::describe_chats(&app.data, snapshot["sources"].as_array_mut().unwrap());
     Ok(Json(snapshot))
-}
-
-fn project_group(conn: &rusqlite::Connection, project: &str) -> Result<Option<(String, String)>> {
-    use rusqlite::OptionalExtension;
-    Ok(conn.query_row(
-        "SELECT b.target,a.account FROM feishu_bindings b JOIN feishu_binding_accounts a ON a.kind=b.kind AND a.target=b.target WHERE b.project_id=? AND b.kind='chat'",
-        [project], |r| Ok((r.get(0)?, r.get(1)?)),
-    ).optional()?)
 }
 
 async fn findings(

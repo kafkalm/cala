@@ -1,6 +1,7 @@
 import {Mail,Webhook,MessageCircle,Link2} from 'lucide-react';
 import Gmail from '@assets/shared/integrations/gmail.inline.svg';
 import GitHub from '@assets/shared/integrations/github.inline.svg';
+import {FeishuGroupAvatar} from './FeishuGroupPicker';
 import {ConnectionIcon} from '../settings/ConnectionIcon';
 
 function SourceMark({kind}:{kind:string}){
@@ -18,6 +19,7 @@ function SourceMark({kind}:{kind:string}){
   }
 }
 
-export function SourceIcon({kind}:{kind:string}){
+export function SourceIcon({kind,avatar}:{kind:string;avatar?:string}){
+  if(kind==='feishu'&&avatar)return <FeishuGroupAvatar avatar={avatar}/>;
   return <span className={'radar-source-icon '+kind} aria-hidden="true"><SourceMark kind={kind}/></span>;
 }

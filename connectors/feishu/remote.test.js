@@ -138,13 +138,16 @@ test('a task created on the execution host publishes to a selected connection on
   const more={host:'',project:second.id,space:space.id,platform:'feishu',account:connection,target:'oc_fixture'};
   await executor.cala('/v1/connector-channels',more);
   await executor.cala('/v1/connector-channels',{...more,target:'oc_other'});
-  const names=chatProfiles(folder,async path=>({name:'群 '+path.split('/').at(-1)}));
+  const names=chatProfiles(folder,async path=>({name:'群 '+path.split('/').at(-1),avatar:'https://example.org'+path}));
   const refresh=async()=>names.refresh(await owner.cala('/v1/connectors/feishu/bindings?account='+account));
   await refresh();
   for(const query of ['?project='+second.id,'?host='+ownerId+'&account='+account+'&project='+second.id]){
     const rows=await executor.cala('/v1/external-channels'+query);
     assert.equal(rows.length,2);
-    for(const row of rows)assert.equal(row.name,'群 '+row.target);
+    for(const row of rows){
+      assert.equal(row.name,'群 '+row.target);
+      assert.equal(row.avatar,'https://example.org/im/v1/chats/'+row.target);
+    }
   }
   const route=await owner.cala(endpoint);
   assert.ok(route.project_ids.includes(second.id));
@@ -503,6 +506,12 @@ test('catalog, workspace, Channels and Radar share per-account route membership'
   assert.deepEqual(new Set(detail.project_ids),new Set(['inspiration',other.id]));
   assert.deepEqual(detail.projects.find(p=>p.id==='inspiration'),{id:'inspiration',name:'Inspiration',icon:null,space:'Personal',groups:['oc_a','oc_b']});
   const radar='/v1/projects/inspiration/radar/';
+  const snapshot=()=>cala('/v1/projects/inspiration/radar');
+  assert.equal((await snapshot()).project_group_account,account);
+  await cala('/v1/spaces/personal',{connections:{feishu:['default']}},'PATCH');
+  assert.equal((await snapshot()).project_group_account,'default');
+  assert.deepEqual((await snapshot()).project_groups,[{account:'default',target:'oc_a'}]);
+  await cala('/v1/spaces/personal',{connections:{feishu:null}},'PATCH');
   const add=body=>cala(radar+'sources',{kind:'feishu',...body});
   const first=await add({account});
   assert.equal(first.ids.length,2);
@@ -510,6 +519,7 @@ test('catalog, workspace, Channels and Radar share per-account route membership'
   assert.deepEqual(await add({account}),first);
   assert.equal((await add({})).ids.length,3);
   assert.equal((await cala(radar+'channels/feishu')).sources.length,3);
+  assert.deepEqual((await snapshot()).sources.filter(s=>s.name).map(s=>s.name),['产品群']);
   await bind('oc_a',{action:'remove'});
   assert.equal((await cala('/v1/connectors/feishu/bindings')).bindings.length,3);
   await cala(endpoint,{role:'project',project_ids:['inspiration']});
@@ -570,10 +580,10 @@ test('chat names refresh in the background once per group, survive restart and r
   const pending=chats.refresh(config);
   assert.equal(chats.refresh(config),pending);
   assert.deepEqual(calls,['/im/v1/chats/oc_a','/im/v1/chats/oc_b','/im/v1/chats/oc_fail']);
-  slow.resolve({name:'Remote'});
+  slow.resolve({name:'Remote',avatar:'https://example.org/avatar'});
   await pending;
   const cache=async()=>JSON.parse(await readFile(file,'utf8'));
-  assert.deepEqual(await cache(),{oc_a:{name:'设计群',updated_at:now},oc_b:{name:'Remote',updated_at:now}});
+  assert.deepEqual(await cache(),{oc_a:{name:'设计群',updated_at:now},oc_b:{name:'Remote',avatar:'https://example.org/avatar',updated_at:now}});
   t.mock.timers.tick(interval-1);
   await chats.refresh(config);
   assert.equal(calls.length,3);
@@ -585,7 +595,7 @@ test('chat names refresh in the background once per group, survive restart and r
   t.mock.timers.tick(1);
   await restarted.refresh(known);
   assert.equal(calls.length,5);
-  assert.deepEqual(await cache(),{oc_a:{name:'新版',updated_at:now+interval},oc_b:{name:'Remote',updated_at:now}});
+  assert.deepEqual(await cache(),{oc_a:{name:'新版',updated_at:now+interval},oc_b:{name:'Remote',avatar:'https://example.org/avatar',updated_at:now}});
   await restarted.remember('oc_b','新群名');
-  assert.deepEqual((await cache()).oc_b,{name:'新群名',updated_at:now+interval});
+  assert.deepEqual((await cache()).oc_b,{name:'新群名',avatar:'https://example.org/avatar',updated_at:now+interval});
 });

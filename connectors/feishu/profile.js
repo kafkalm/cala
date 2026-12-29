@@ -66,10 +66,13 @@ export function chatProfiles(data,feishu){
     writing=writing.then(()=>saveProfile(file,cache));
     return writing;
   }
-  function remember(id,name){
-    if(!name?.trim())return;
-    cache[id]={name:name.trim(),updated_at:Date.now()};
-    return save();
+  function record(id,name,avatar){
+    if(!name?.trim())return false;
+    cache[id]={name:name.trim(),avatar:avatar||cache[id]?.avatar,updated_at:Date.now()};
+    return true;
+  }
+  function remember(id,name,avatar){
+    if(record(id,name,avatar))return save();
   }
   async function update(ids){
     // Keep a slow or inaccessible group out of the main polling loop.
@@ -79,11 +82,7 @@ export function chatProfiles(data,feishu){
         attempts.set(id,Date.now());
         try{
           const info=await feishu('/im/v1/chats/'+encodeURIComponent(id));
-          const name=info?.name?.trim();
-          if(name){
-            cache[id]={name,updated_at:Date.now()};
-            changed=true;
-          }
+          if(record(id,info?.name,info?.avatar))changed=true;
         }catch{/* Keep the previous name and retry after the cooldown. */}
       }));
       if(changed)await save();

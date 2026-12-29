@@ -12,6 +12,54 @@ pub(crate) fn brand(account: &str) -> &'static str {
         "feishu"
     }
 }
+
+pub(crate) async fn im_get(
+    data: &std::path::Path,
+    c: &reqwest::Client,
+    account: &str,
+    resource: &str,
+    query: &[(&str, &str)],
+) -> Result<serde_json::Value> {
+    use anyhow::Context;
+    use serde_json::{json, Value};
+    let dir = Worker::directory(data, account);
+    ensure!(
+        !dir.join("feishu.disabled").exists(),
+        "Feishu account is disabled"
+    );
+    let file = dir.join("feishu-account.json");
+    let credentials: Value = if file.exists() {
+        serde_json::from_slice(&std::fs::read(file)?)?
+    } else if account == "default" {
+        json!({"FEISHU_APP_ID":std::env::var("FEISHU_APP_ID").context("Connect Feishu first")?,"FEISHU_APP_SECRET":std::env::var("FEISHU_APP_SECRET")?})
+    } else {
+        anyhow::bail!("Connect Feishu account first")
+    };
+    let origin = if brand(account) == "lark" {
+        "https://open.larksuite.com"
+    } else {
+        "https://open.feishu.cn"
+    };
+    let token: Value = c.post(format!("{origin}/open-apis/auth/v3/tenant_access_token/internal"))
+        .json(&json!({
+            "app_id":credentials["FEISHU_APP_ID"].as_str().context("Missing FEISHU_APP_ID")?,
+            "app_secret":credentials["FEISHU_APP_SECRET"].as_str().context("Missing FEISHU_APP_SECRET")?
+        }))
+        .send().await?.error_for_status()?.json().await?;
+    let bearer = token["tenant_access_token"]
+        .as_str()
+        .context("Feishu authentication failed")?;
+    let mut url = url::Url::parse(&format!("{origin}/open-apis/im/v1/{resource}"))?;
+    url.query_pairs_mut().extend_pairs(query);
+    Ok(c.get(url)
+        .bearer_auth(bearer)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?)
+}
+
 pub(crate) fn draft_account(id: &str) -> Result<String> {
     if matches!(id, "default" | "lark") {
         return Ok(id.to_owned());

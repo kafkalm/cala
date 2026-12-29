@@ -188,6 +188,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
             parts.as_slice(),
             ["extensions" | "tasks" | "topics"]
                 | ["connectors", "installations"]
+                | ["connectors", "feishu", "groups"]
                 | ["connectors", "feishu" | "slack", "setup"]
                 | ["git"
                     | "snapshot"

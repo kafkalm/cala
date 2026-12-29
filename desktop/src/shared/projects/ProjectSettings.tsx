@@ -21,7 +21,7 @@ import {AgentPicker,useInstalledAgents,type AgentSelection} from '../topics/Agen
 
 export type SettingsProject=ProjectSummary & {cardContext?:import('./ExtensionPreview').PreviewContext};
 type Platform='feishu'|'slack';
-type Binding={project_id:string;account:string;kind:string;target:string;name?:string|null;platform?:Platform};
+type Binding=FeishuChatBinding & {platform?:Platform};
 type Destination={account:string;target:string};
 const choice=(agent='codex',model?:string|null,provider?:string|null):AgentSelection=>({agent,provider_id:provider||undefined,model:model||undefined});
 

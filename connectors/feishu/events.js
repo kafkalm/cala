@@ -71,7 +71,7 @@ export async function dispatch(kind,e,{route,snap,profile,project,personal,user,
   const {text,resources}=messageInput(m,profile.id);
   async function receive(quoted){
     const info=m.chat_type==='group'?await personal.feishu('/im/v1/chats/'+encodeURIComponent(m.chat_id)).catch(()=>null):null;
-    if(info?.name)chats.remember(m.chat_id,info.name);
+    if(info?.name)chats.remember(m.chat_id,info.name,info.avatar);
     await personal.receive(m,text.replace(/^\/ai\s+/,'').trim(),route,'bot',user,info,{quoted,resources});
   }
   if(home&&(m.chat_type==='p2p'||/^\/ai\s+/.test(text)))return receive();

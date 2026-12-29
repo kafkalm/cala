@@ -471,6 +471,7 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         Method::GET => matches!(
             p.as_slice(),
             ["agents" | "provider-presets" | "connection-catalog"]
+                | ["connectors", "feishu", "groups"]
                 | ["providers", "usage"]
                 | ["agents", "installations"]
                 | ["agents", _, "models" | "defaults"]

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Link2, LoaderCircle, Plus } from 'lucide-react';
+import { ChevronDown, LoaderCircle, Plus } from 'lucide-react';
 import { Menu } from '@base-ui/react/menu';
+import type { FeishuGroup } from './feishuGroups';
+import { FeishuGroupAvatar, FeishuGroupPicker } from './FeishuGroupPicker';
 import { uiText } from '../../i18n';
 import { accountApi, type Account } from '../../api/accounts';
 import { workspaceError } from '../../api/workspace';
@@ -13,6 +15,7 @@ export type FeishuChatBinding = {
   kind: string;
   target: string;
   name?: string | null;
+  avatar?: string | null;
 };
 
 type Props = {
@@ -43,7 +46,7 @@ export function FeishuProjectChannels({
   const [routes, setRoutes] = useState<Record<string, FeishuRouteSummary>>({});
   const [localBindings, setLocalBindings] = useState<FeishuChatBinding[]>(bindings);
   const [addingGroupFor, setAddingGroupFor] = useState<string | null>(null);
-  const [chatInput, setChatInput] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState<FeishuGroup>();
   const [confirmRemoveFor, setConfirmRemoveFor] = useState<string | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [busyKey, setBusyKey] = useState('');
@@ -93,12 +96,12 @@ export function FeishuProjectChannels({
   );
 
   const groupsByBot = useMemo(() => {
-    const map: Record<string, { target: string; name?: string | null }[]> = {};
+    const map: Record<string, FeishuChatBinding[]> = {};
     for (const b of localBindings) {
       if (b.kind !== 'chat' || !b.target) continue;
       const list = map[b.account] ?? [];
       if (!list.some((item) => item.target === b.target)) {
-        list.push({ target: b.target, name: b.name });
+        list.push(b);
       }
       map[b.account] = list;
     }
@@ -187,18 +190,18 @@ export function FeishuProjectChannels({
   }
 
   async function handleBindGroup(acc: Account) {
-    const target = chatInput.trim();
-    if (!target || busyKey || disabled) return;
+    if (!selectedGroup || busyKey || disabled) return;
+    const { target, name, avatar } = selectedGroup;
     if ((groupsByBot[acc.id] ?? []).some((item) => item.target === target)) {
       setAddingGroupFor(null);
-      setChatInput('');
+      setSelectedGroup(undefined);
       return;
     }
     setBusyKey('bind:' + acc.id);
     setError('');
     const prevBindings = localBindings;
     const current = routeFor(acc);
-    setLocalBindings((prev) => [...prev, { project_id: projectId, account: acc.id, kind: 'chat', target }]);
+    setLocalBindings((prev) => [...prev, { project_id: projectId, account: acc.id, kind: 'chat', target, name, avatar }]);
     if (!current.project_ids.includes(projectId)) {
       setRoutes((prev) => ({
         ...prev,
@@ -216,7 +219,7 @@ export function FeishuProjectChannels({
         action: 'add',
       });
       setAddingGroupFor(null);
-      setChatInput('');
+      setSelectedGroup(undefined);
       onRefresh();
     } catch (e) {
       setLocalBindings(prevBindings);
@@ -319,6 +322,7 @@ export function FeishuProjectChannels({
             const hiddenCount = groups.length - visibleGroups.length;
             const askingRemove = confirmRemoveFor === acc.id;
             const addingHere = addingGroupFor === acc.id;
+            const { ownerHostId, accountId } = splitAccount(acc.id);
             const rowBusy = busyKey.includes(acc.id);
 
             return (
@@ -349,10 +353,10 @@ export function FeishuProjectChannels({
                         setError('');
                         if (addingHere) {
                           setAddingGroupFor(null);
-                          setChatInput('');
+                          setSelectedGroup(undefined);
                         } else {
                           setAddingGroupFor(acc.id);
-                          setChatInput('');
+                          setSelectedGroup(undefined);
                         }
                       }}
                     >
@@ -405,24 +409,15 @@ export function FeishuProjectChannels({
 
                 {groups.length > 0 && (
                   <div className="feishu-channel-groups">
-                    {visibleGroups.map(({ target, name }) => {
+                    {visibleGroups.map(({ target, name, avatar }) => {
                       const unbinding = busyKey === `unbind:${acc.id}:${target}`;
                       return (
                         <div className="feishu-channel-group-row" key={target}>
                           <span className="feishu-channel-group-id">
-                            <Link2 size={14} aria-hidden="true" />
-                            {name ? (
-                              <>
-                                <span className="feishu-channel-group-name" title={name}>
-                                  {name}
-                                </span>
-                                <code className="feishu-channel-group-code" title={target}>
-                                  {target}
-                                </code>
-                              </>
-                            ) : (
-                              <code title={target}>{target}</code>
-                            )}
+                            <FeishuGroupAvatar avatar={avatar} />
+                            <span className="feishu-channel-group-name" title={name || target}>
+                              {name || target}
+                            </span>
                           </span>
                           <button
                             type="button"
@@ -455,32 +450,24 @@ export function FeishuProjectChannels({
                       if (e.key === 'Escape') {
                         e.stopPropagation();
                         setAddingGroupFor(null);
-                        setChatInput('');
-                      } else if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        void handleBindGroup(acc);
+                        setSelectedGroup(undefined);
                       }
                     }}
                   >
-                    <input
-                      autoFocus
-                      type="text"
-                      className="feishu-bind-input"
-                      placeholder="oc_…"
-                      aria-label={uiText('chatID')}
-                      maxLength={128}
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
+                    <FeishuGroupPicker
+                      key={acc.id}
+                      api={accountApi}
+                      hostId={ownerHostId}
+                      account={accountId}
+                      excluded={groups.map(group => group.target)}
+                      value={selectedGroup?.target ?? ''}
+                      onChange={setSelectedGroup}
                       disabled={busy}
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
                     />
                     <button
                       type="button"
                       className="settings-button settings-primary"
-                      disabled={busy || !chatInput.trim()}
+                      disabled={busy || !selectedGroup}
                       onClick={() => void handleBindGroup(acc)}
                     >
                       {busyKey === 'bind:' + acc.id && <LoaderCircle size={13} className="status-spin" />}
@@ -492,7 +479,7 @@ export function FeishuProjectChannels({
                       disabled={busy}
                       onClick={() => {
                         setAddingGroupFor(null);
-                        setChatInput('');
+                        setSelectedGroup(undefined);
                       }}
                     >
                       {uiText('cancelEdit')}

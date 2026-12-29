@@ -7,27 +7,114 @@ pub(super) struct Filter {
     radar: bool,
     account: Option<String>,
     draft: Option<String>,
+    cursor: Option<String>,
 }
-fn chat_cache(data: &std::path::Path, account: &str) -> Value {
-    let path = Worker::directory(data, account).join("feishu-chats.json");
+
+fn group_page(response: &Value) -> Result<Value> {
+    use anyhow::ensure;
+    ensure!(
+        response["code"] == 0,
+        "Feishu group list unavailable (code {})",
+        response["code"]
+    );
+    let data = &response["data"];
+    let groups: Vec<_> = data["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["chat_status"] == "normal" && row["chat_mode"] != "p2p")
+        .filter_map(|row| {
+            let target = row["chat_id"].as_str()?;
+            let avatar = row["avatar"]
+                .as_str()
+                .filter(|url| url.starts_with("https://"));
+            let name = row["name"].as_str().unwrap_or_default().trim();
+            Some(json!({"target":target, "name":name, "avatar":avatar}))
+        })
+        .collect();
+    let cursor = (data["has_more"] == true)
+        .then(|| data["page_token"].as_str())
+        .flatten();
+    Ok(json!({"groups":groups,"cursor":cursor}))
+}
+
+pub(super) async fn groups(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
+    let cursor = filter.cursor.clone();
+    let account = selected(&app, filter)?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(anyhow::Error::from)?;
+    let mut query = vec![("page_size", "100"), ("sort_type", "ByActiveTimeDesc")];
+    if let Some(cursor) = cursor.as_deref() {
+        query.push(("page_token", cursor));
+    }
+    let response =
+        crate::connectors::feishu::im_get(&app.data, &client, &account, "chats", &query).await?;
+    let page = group_page(&response)?;
+    // The worker owns feishu-chats.json and refreshes bound groups only.
+    // The picker also covers newly selected and Radar-only groups.
+    let dir = Worker::directory(&app.data, &account);
+    let path = dir.join("feishu-directory.json");
+    let mut directory = read_chats(&path);
+    let mut changed = false;
+    for row in page["groups"].as_array().unwrap() {
+        let id = row["target"].as_str().unwrap();
+        let profile = json!({"name":row["name"], "avatar":row["avatar"]});
+        if directory.get(id) != Some(&profile) {
+            directory.insert(id.to_owned(), profile);
+            changed = true;
+        }
+    }
+    if changed {
+        if let Ok(file) = tempfile::NamedTempFile::new_in(dir) {
+            if serde_json::to_writer(&file, &directory).is_ok() {
+                let _ = file.persist(path);
+            }
+        }
+    }
+    Ok(Json(page))
+}
+
+fn read_chats(path: &std::path::Path) -> serde_json::Map<String, Value> {
     std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
+fn chat_cache(data: &std::path::Path, account: &str) -> Value {
+    let dir = Worker::directory(data, account);
+    let mut chats = Value::Object(read_chats(&dir.join("feishu-directory.json")));
+    for (id, row) in read_chats(&dir.join("feishu-chats.json")) {
+        if chats[&id].is_string() {
+            chats[&id] = json!({"name":chats[&id]});
+        }
+        for field in ["name", "avatar"] {
+            if let Some(text) = row[field].as_str().filter(|v| !v.trim().is_empty()) {
+                chats[&id][field] = json!(text);
+            }
+        }
+    }
+    chats
+}
+
 fn chat_name<'a>(cache: &'a Value, target: &str) -> Option<&'a str> {
-    cache[target]["name"]
+    let chat = &cache[target];
+    chat["name"]
         .as_str()
+        .or_else(|| chat.as_str())
         .map(str::trim)
         .filter(|name| !name.is_empty())
 }
 
-// Read at most one file per account, regardless of how many projects share a group.
-pub(super) fn name_chats(data: &std::path::Path, rows: &mut [Value]) {
+// Read each group cache once per account, regardless of how many projects share a group.
+pub(super) fn describe_chats(data: &std::path::Path, rows: &mut [Value]) {
     let mut caches = std::collections::HashMap::new();
     for row in rows {
-        if row["kind"] != "chat" || (!row["platform"].is_null() && row["platform"] != "feishu") {
+        if (row["kind"] != "chat" && row["kind"] != "feishu")
+            || (!row["platform"].is_null() && row["platform"] != "feishu")
+        {
             continue;
         }
         let (Some(account), Some(target)) = (row["account"].as_str(), row["target"].as_str())
@@ -37,8 +124,14 @@ pub(super) fn name_chats(data: &std::path::Path, rows: &mut [Value]) {
         let cache = caches
             .entry(account.to_owned())
             .or_insert_with(|| chat_cache(data, account));
+        let avatar = cache[target]["avatar"]
+            .as_str()
+            .filter(|s| s.starts_with("https://"));
         if let Some(name) = chat_name(cache, target) {
             row["name"] = json!(name);
+        }
+        if let Some(avatar) = avatar {
+            row["avatar"] = json!(avatar);
         }
     }
 }
@@ -61,7 +154,7 @@ fn group_names(data: &std::path::Path, account: &str, projects: &[Value]) -> Val
 
 pub(super) async fn list(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> ApiResult {
     let mut result = json!({"bindings":app.db.feishu_bindings(filter.account.as_deref())?});
-    name_chats(&app.data, result["bindings"].as_array_mut().unwrap());
+    describe_chats(&app.data, result["bindings"].as_array_mut().unwrap());
     if let Some(account) = filter.account.as_deref() {
         let db = app.db.0.lock().unwrap();
         result["route"] = routing(&db, account)?;
@@ -494,6 +587,25 @@ mod tests {
     use crate::sqlite::Db;
 
     #[test]
+    fn joined_group_page_keeps_active_groups_and_pagination() -> Result<()> {
+        let response = json!({"code":0,"data":{"has_more":true,"page_token":"more","items":[
+          {"chat_id":"oc_one","name":" 项目群 ","chat_status":"normal","chat_mode":"topic","avatar":"https://example.org/a"},
+          {"chat_id":"oc_two","name":"项目群","chat_status":"normal","chat_mode":"group"},
+          {"chat_id":"oc_dm","chat_status":"normal","chat_mode":"p2p"},
+          {"chat_id":"oc_old","chat_status":"dissolved_save"}
+        ]}});
+        assert_eq!(
+            group_page(&response)?,
+            json!({"cursor":"more","groups":[
+              {"target":"oc_one","name":"项目群","avatar":"https://example.org/a"},
+              {"target":"oc_two","name":"项目群","avatar":null}
+            ]})
+        );
+        assert!(group_page(&json!({"code":99991672})).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn feishu_chat_names_are_scoped_to_bound_targets_and_accounts() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let data = dir.path();
@@ -506,6 +618,14 @@ mod tests {
         std::fs::write(&file, b"{")?;
         assert_eq!(group_names(data, "default", &projects), json!({}));
         std::fs::write(&file,json!({"oc_a":{"name":"设计","updated_at":1},"oc_old":{"name":"已解绑"},"oc_blank":{"name":" "}}).to_string())?;
+        std::fs::write(
+            data.join("feishu-directory.json"),
+            json!({"oc_radar":{"name":"反馈群","avatar":"https://example.org/radar"},"oc_a":{"name":"旧名","avatar":"https://example.org/design"}}).to_string(),
+        )?;
+        let mut sources = vec![json!({"kind":"feishu","account":"default","target":"oc_radar"})];
+        describe_chats(data, &mut sources);
+        assert_eq!(sources[0]["name"], "反馈群");
+        assert_eq!(sources[0]["avatar"], "https://example.org/radar");
         let lark = Worker::directory(data, "lark");
         std::fs::create_dir_all(&lark)?;
         std::fs::write(
@@ -523,8 +643,10 @@ mod tests {
             json!({"kind":"chat","platform":"slack","account":"default","target":"oc_a"}),
             json!({"kind":"chat","account":"lark","target":"oc_unknown"}),
         ];
-        name_chats(data, &mut rows);
+        describe_chats(data, &mut rows);
         assert_eq!(rows[0]["name"], "设计");
+        assert_eq!(rows[0]["avatar"], "https://example.org/design");
+        assert!(rows[1..].iter().all(|row| row.get("avatar").is_none()));
         assert_eq!(rows[1]["name"], "Studio");
         assert!(rows[2..].iter().all(|r| r.get("name").is_none()));
         Ok(())
