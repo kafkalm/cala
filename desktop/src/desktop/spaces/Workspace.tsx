@@ -1,5 +1,3 @@
-import { FeishuMenuDialog } from '../../shared/settings/ConnectDialog';
-import { workspaceApi } from '../../api/workspace';
 import { WorkspaceEditor } from './WorkspaceEditor';
 import { dictate } from '../session/dictation';
 import { clickMatches, matches } from '../../shared/shortcuts';
@@ -8,7 +6,6 @@ import { useState, useLayoutEffect, useEffect, useEffectEvent } from 'react';
 import { Tooltip } from '@base-ui/react/tooltip';
 import { Settings2 } from 'lucide-react';
 import { useWorkspaceRoute } from '../../shared/spaces/useWorkspaceRoute';
-import { ResourceMonitor } from '../monitor/ResourceMonitor';
 import { ProjectNavigation } from '../projects/ProjectNavigation';
 import { WorkspaceNotifications } from '../monitor/WorkspaceNotifications';
 import { WorkspaceMonitor } from '../monitor/WorkspaceMonitor';
@@ -95,7 +92,6 @@ function DesktopSpace(
     addProject,
     activity,
     openMerge,
-    openResourceSession,
     openPending,
     filteredCards,
     projectSettings,
@@ -116,16 +112,6 @@ function DesktopSpace(
   useEffect(() => {
     if (bot === 'side' && toolsTask && toolsTask !== activeTask) setBot(undefined);
   }, [toolsTask, activeTask]);
-  const [menuAccount, setMenuAccount] = useState('');
-  useEffect(() => {
-    const connect = (event: Event) => {
-      const lark = (event as CustomEvent).detail === 'lark';
-      const current = space.feishu_account || 'default';
-      setMenuAccount(current.startsWith('lark') === lark ? current : lark ? 'lark' : 'default');
-    };
-    window.addEventListener('cala-connect-current', connect);
-    return () => window.removeEventListener('cala-connect-current', connect);
-  }, [space.feishu_account]);
   useLayoutEffect(showWorkspace, [scope, activeTask]);
   const inSession = Boolean(selectedTask && view === 'KANBAN');
   const obscured = tools.open || botMode === 'full';
@@ -162,15 +148,6 @@ function DesktopSpace(
       setGoTo(false);
       setVoice((n) => n + 1);
     }
-    // Electron delivers global and webview shortcuts outside the DOM keydown path.
-    function nativeShortcut(action: 'bot' | 'close') {
-      const search = document.querySelector('#shortcut-search:read-only:focus');
-      if (search) search.dispatchEvent(new CustomEvent('shortcut', { detail: action }));
-      else if (action === 'bot') speak();
-      else closeCurrent();
-    }
-    const close = () => nativeShortcut('close');
-    const unregister = window.calaBotShortcut?.(() => nativeShortcut('bot'));
     const shortcut = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       if (matches('close', e)) {
@@ -211,12 +188,9 @@ function DesktopSpace(
         ?.focus({ preventScroll: true });
       setGoTo(true);
     };
-    window.addEventListener('cala-close-current', close);
     window.addEventListener('keydown', shortcut);
     return () => {
-      window.removeEventListener('cala-close-current', close);
       window.removeEventListener('keydown', shortcut);
-      unregister?.();
     };
   }, [editor, creatingSpace]);
 
@@ -260,11 +234,7 @@ function DesktopSpace(
           }}
         />
       )}
-      {menuAccount && (
-        <FeishuMenuDialog api={workspaceApi} account={menuAccount} close={() => setMenuAccount('')} />
-      )}
       <ProjectNavigation
-        resources={'calaBrowser' in window && <ResourceMonitor openSession={openResourceSession} />}
         createTopic={(id) => goToProps.create('', id)}
         spaceNavigation={
           <div className="space-switcher">

@@ -71,8 +71,7 @@ async function images(d) {
   await show('del','delete');
   await show('sixel');
   await show('files','iip');
-  // Sample both 120ms frames independently of the screenshot phase,
-  // using the same Xterm layer as desktop/tests/terminal-images.electron.cjs.
+  // Sample both 120 ms frames on the Xterm image layer independently of screenshots.
   const colors=await page.evaluate(async()=>{
     const samples=new Set();
     for(let i=0;i<32;i++){

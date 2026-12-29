@@ -2,7 +2,7 @@
 
 [交付说明](../../docs/desktop-gpui/README.md) · [交互测试列表](check.cjs) · [验收区域](ui_scenes.py) · [统计口径](screen_metrics.py)
 
-以下命令从仓库根目录运行。GPUI 使用独立的 Cargo 工作区和锁文件，Core 的构建和发布流程不依赖图形工具链。指定同一个 `target` 目录供打包脚本取用。构建两个客户端需要 Rust、Node、npm 和各平台工具链，报告还需要 Python 3、NumPy、Pillow 和 LittleCMS。第一次构建会下载锁文件内的依赖。脚本将测试数据写到 `.cala/qa`，每次启用临时用户目录、独立工作区、随机端口上的真实 Core。不要向脚本提供生产凭据。图形脚本串行使用独立桌面，窗口会自动关闭。
+以下命令从仓库根目录运行。GPUI 使用独立的 Cargo 工作区和锁文件，Core 的构建和发布流程不依赖图形工具链。指定同一个 `target` 目录供打包脚本取用。构建客户端需要 Rust、Node、npm 和各平台工具链，报告还需要 Python 3、NumPy、Pillow 和 LittleCMS。第一次构建会下载锁文件内的依赖。脚本将测试数据写到 `.cala/qa`，每次启用临时用户目录、独立工作区、随机端口上的真实 Core。不要向脚本提供生产凭据。图形脚本串行使用独立桌面，窗口会自动关闭。
 
 ## 日常开发
 
@@ -24,7 +24,7 @@ bash scripts/desktop/dev.sh ui creation/fork
 bash scripts/desktop/dev.sh diff creation/fork
 ```
 
-`ui` 为每个指定场景启动隔离 Core，结果写入 `.cala/qa/native/`。也可用 `CALA_TEST_OUTPUT` 指定父目录。已有构建可直接执行 `node scripts/desktop/check.cjs --native 组名/用例名`。日常命令默认 debug，`PROFILE=release` 使用发布版。Linux 的可选用例按驱动能力过滤，图像对照见 [Linux 验收](#linux-验收)。
+`ui` 为每个指定场景启动隔离 Core，结果写入 `.cala/qa/native/`。也可用 `CALA_TEST_OUTPUT` 指定父目录。已有构建可直接执行 `node scripts/desktop/check.cjs 组名/用例名`。日常命令默认 debug，`PROFILE=release` 使用发布版。Linux 的可选用例按驱动能力过滤，图像对照见 [Linux 验收](#linux-验收)。
 
 macOS 的 `diff` 读取同一目录中已通过的原生用例，核对存档的 Electron 参照图像素哈希，按既有整窗和目标区域门槛打分。结果在 `$CALA_TEST_OUTPUT/native/comparison.json`，默认目录为 `.cala/qa/native/`。单独列出没有参照的截图。纯交互用例没有视觉分数，Core 不一致时结果只供本地诊断。
 
@@ -32,11 +32,11 @@ macOS 的 `diff` 读取同一目录中已通过的原生用例，核对存档的
 
 ## 构建
 
-以任务开始时的 Electron 桌面端 `68b9ac734ad91ca63d1e658dd47d71c31edd945e` 为参照。先确认 `git rev-parse HEAD`。同一工作树构建的 Core 供两端共用。
+日常构建只需要当前分支。仅在重新采集 Electron 基线时，才需要下面的独立检出。
 
 GPUI 用 [gpui-cargo.sh](gpui-cargo.sh) 构建。脚本核对 `Cargo.lock` 中的校验和，在本工作树 `target/` 下解包 `gpui-base 1.1.0` 并应用[文字布局补丁](editor-precision.patch)，通过 Cargo 路径覆盖生效。它保留自动增长输入框的半像素行高，调整 macOS 插入光标和中文字体选择，补偿 Markdown 连续段落累积的行高舍入误差，并按可见文字高度绘制搜索背景。脚本不改 Cargo 公共缓存内的源码。安装包带上游 Apache 许可证及变更补丁。直接运行普通 Cargo 会用到原版编辑器，无法重现草稿的排版测试。macOS 构建脚本通过工作区编译器包装脚本恢复 Rust 工具链动态库搜索路径，避免发布版本剥离符号时找不到 LLVM。
 
-先执行 `npm ci --prefix desktop` 和 `npm ci --prefix crates/cala-core/browser`。原生应用构建时读取翻译、图标、表情和 Mermaid 资源。Core 会嵌入桌面 HTML。连接器使用仓库内已有的产物。
+先执行 `npm ci --ignore-scripts --prefix desktop` 和 `npm ci --prefix crates/cala-core/browser`。原生应用构建时读取翻译、图标、表情和 Mermaid 资源。Core 会嵌入桌面 HTML。连接器使用仓库内已有的产物。
 
 ```sh
 npm --prefix desktop run build:desktop
@@ -49,16 +49,30 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 - Linux 需要系统 C/C++ 工具链、Clang、CMake、pkg-config、ALSA、OpenSSL、fontconfig、X11/XCB、xkbcommon、Wayland 和 Vulkan 开发包。嵌入预览需要 WebKitGTK 4.1、GTK 3、Poppler GLib、JSON-GLib 和 XComposite。运行 `sh scripts/desktop/package-linux.sh` 会检查动态库。测试机安装了 Noto CJK、Noto Color Emoji 和 DejaVu 字体。
 - 用 `node scripts/desktop/bootstrap.cjs` 验证发布包在空数据目录自行启动 Core、调用 CLI、重开复用和清理。Mac 与 Linux 均可用 `CALA_TEST_DESKTOP_BIN` 指向解压后的桌面可执行文件，后者优先于 `CALA_X11_TEST_BIN`。额外设置 `CALA_CHROMIUM_BIN` 指向本机 Chrome 或 Chromium，可验证 Core 驱动本地页面填表、点击和截图。
 
+## 重新采集历史参照
+
+下方双端比对使用任务起点 `68b9ac734ad91ca63d1e658dd47d71c31edd945e` 的 Core、桌面和锁文件。当前分支已移除 Electron。只在需要新参照时，准备独立工作树，将 GPUI 和测试脚本放入其中。
+
+```sh
+git worktree add --detach ../cala-electron-reference electron-before-gpui
+git archive HEAD crates/cala-desktop scripts/desktop scripts/fixtures scripts/readme scripts/smoke_bot_native.py | tar -x -C ../cala-electron-reference
+cd ../cala-electron-reference
+npm ci --prefix desktop
+npm ci --prefix crates/cala-core/browser
+```
+
+按上节命令构建两端共用的 Core 和 GPUI，再按平台执行比对。保留基线校验，避免将当前的 Core、页面或依赖与旧版本混用。普通增量测试直接在开发工作树运行 `dev.sh ui`，可用 `dev.sh diff` 复用归档图片。
+
 ## Mac 增量验收
 
-日常改动按受影响的流程选案例，失败后只复查对应条目。已有采集目录中的其他结果和每次失败记录会保留。先运行 `node scripts/desktop/check.cjs --list` 查看案例名。只改 GPUI 时可复用同一参照提交和环境的 Electron 截图。
+日常改动按受影响的流程选案例，失败后只复查对应条目。已有采集目录中的其他结果和每次失败记录会保留。先运行 `node scripts/desktop/check.cjs --compare --list` 查看案例名。只改 GPUI 时可复用同一参照提交和环境的 Electron 截图。
 
 例如改动长标题和定时任务的时区选择后，已构建发布版的工作树可直接运行以下两组。
 
 ```sh
 export PROFILE=release CALA_TEST_SCROLLBARS=Always CALA_TEST_BASELINE=68b9ac73
 export CALA_TEST_OUTPUT="$PWD/.cala/qa/mac-68-release"
-CALA_TEST_AX=1 node scripts/desktop/check.cjs topic/titleTip bot/zone
+CALA_TEST_AX=1 node scripts/desktop/check.cjs --compare topic/titleTip bot/zone
 ```
 
 只有改动影响长会话时，才需要相应的内存和补页测量。以下命令用不同的目录保存增量采样。万事件用例只测一轮，保留 20 次开关和 60 秒静置。
@@ -123,7 +137,7 @@ bash scripts/desktop/gpui-cargo.sh build --release --locked --manifest-path crat
 export PROFILE=release CALA_TEST_SCROLLBARS=Always CALA_TEST_BASELINE=68b9ac73
 export CALA_TEST_OUTPUT="$PWD/.cala/qa/acceptance"
 node scripts/desktop/references.cjs
-CALA_TEST_AX=1 node scripts/desktop/check.cjs
+CALA_TEST_AX=1 node scripts/desktop/check.cjs --compare
 bash scripts/desktop/bench.sh
 cp .cala/qa/benchmarks/chat/{performance.json,baseline.json,electron-long.png,native-long.png} "$CALA_TEST_OUTPUT/"
 python3 -B scripts/desktop/ui-report.py --input "$CALA_TEST_OUTPUT"
@@ -136,7 +150,7 @@ python3 -B scripts/desktop/package-reports.py
 
 [基线校验](baseline.cjs)默认固定任务起点 `68b9ac73`，逐项核对桌面、Core、资源和锁文件。Linux 与 Mac 需使用同一 Git 提交。报告比较两边的源码树和 Electron 版本，并按平台单独验证可执行文件。采集前后校验 Core、Electron 运行库和页面包的 SHA‑256。重新测其他提交时显式设置 `CALA_TEST_BASELINE`，并使用新的输出目录。两份报告都从采集记录读取提交号，跨版本混用会中止生成。
 
-`references.cjs` 用 Playwright 操作 Electron。`check.cjs` 驱动 GPUI 的 `examples/capture.rs`，使用和正式应用相同的窗口、视图和网络代码。两者都支持 `--list`，可传入条目名，例如 `node scripts/desktop/check.cjs creation/draft creation/files`。单组补跑会保留前一次状态，生成报告前核对同批构建哈希。桌面端按自身缩放绘制，测试 Mac 需要 2× 屏幕和 1440 × 868 内容区。窗口不可见时无法验证显示回调节奏，报告将明确记录。采集不要与编译、其他性能测试或用户的日常操作并行。
+`references.cjs` 用 Playwright 操作 Electron。`check.cjs` 驱动 GPUI 的 `examples/capture.rs`，使用和正式应用相同的窗口、视图和网络代码。两者都支持 `--list`，可传入条目名，例如 `node scripts/desktop/check.cjs --compare creation/draft creation/files`。单组补跑会保留前一次状态，生成报告前核对同批构建哈希。桌面端按自身缩放绘制，测试 Mac 需要 2× 屏幕和 1440 × 868 内容区。窗口不可见时无法验证显示回调节奏，报告将明确记录。采集不要与编译、其他性能测试或用户的日常操作并行。
 
 [键盘和辅助功能用例](preferences-test.cjs)直接调用测试窗口的 AppKit 辅助功能树，验证按钮操作、开关状态、Tab 顺序和对话框及会话关闭后的焦点。语言测试反复切换七种语言，覆盖矮窗口中的菜单滚动、首尾回绕及重启持久化。无需操作系统全局辅助权限，不能代替 VoiceOver 实机走查。
 
@@ -154,8 +168,8 @@ python3 -B scripts/desktop/package-reports.py
 
 ### 复查交互
 
-- `CALA_TEST_AX=1 node scripts/desktop/check.cjs bubble history/default history/reduced history/retry` 复查字号、自动换行、手动换行、滚动距离、重开位置和 503 重试。Electron 对应 `longHistory`、`longReduced`。对原版追加 `CALA_TRACE_WHEEL=1` 会记录每次滚动的输入和 scrollTop。
-- `node scripts/desktop/references.cjs agentUnavailable installInfo` 和 `CALA_TEST_AX=1 node scripts/desktop/check.cjs agents/unavailable install-info` 验证临时 ACP 命令移走后的操作，以及安装说明的悬停、固定、关闭、批量命令。仅移动测试目录里的符号链接，不运行安装命令。
+- `CALA_TEST_AX=1 node scripts/desktop/check.cjs --compare bubble history/default history/reduced history/retry` 复查字号、自动换行、手动换行、滚动距离、重开位置和 503 重试。Electron 对应 `longHistory`、`longReduced`。对原版追加 `CALA_TRACE_WHEEL=1` 会记录每次滚动的输入和 scrollTop。
+- `node scripts/desktop/references.cjs agentUnavailable installInfo` 和 `CALA_TEST_AX=1 node scripts/desktop/check.cjs --compare agents/unavailable install-info` 验证临时 ACP 命令移走后的操作，以及安装说明的悬停、固定、关闭、批量命令。仅移动测试目录里的符号链接，不运行安装命令。
 - Mac 的 Electron 组合输入通过 Chromium 输入接口，GPUI 通过 AppKit。两端各测 100 轮后发送一条消息。GPUI 另比对标记文本范围和实际下划线。该项不覆盖系统候选框。
 
 ## Linux 验收

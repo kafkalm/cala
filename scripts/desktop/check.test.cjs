@@ -26,7 +26,7 @@ test('daily checks run explicit GPUI cases and keep their own output directory',
   assert.equal(daily.env.CALA_TEST_AX,'1');
   assert.equal(daily.target,path.resolve(__dirname,'../../.cala/qa/native'));
   const input={CALA_TEST_OUTPUT:daily.target,PROFILE:'release',CALA_TEST_AX:'0'};
-  const comparison=plan(['creation'],input,'darwin');
+  const comparison=plan(['--compare','creation'],input,'darwin');
   const override=plan(['--native','board'],input,'darwin');
   assert.equal(override.target,path.join(comparison.target,'native'));
   assert.equal(override.env.CALA_TEST_OUTPUT,override.target);
@@ -34,7 +34,10 @@ test('daily checks run explicit GPUI cases and keep their own output directory',
   assert.equal(override.env.CALA_TEST_AX,'0');
   assert.equal(comparison.env.NATIVE_ONLY,undefined);
   assert.ok(comparison.selected.includes('creation/fork'));
-  assert.equal(plan([],{}).profile,'release');
+  assert.equal(plan(['--compare'],{}).profile,'release');
+  assert.deepEqual(plan(cases,{},'darwin'),daily);
+  assert.throws(()=>plan([],{}),/explicit cases/);
+  assert.throws(()=>plan(['--native','--compare','side'],{}),/mutually exclusive/);
 });
 
 test('native checks reject implicit suites, invalid cases and reference workflows',()=>{
@@ -44,7 +47,7 @@ test('native checks reject implicit suites, invalid cases and reference workflow
   for(const key of ['REFERENCE','REFERENCE_ONLY','CALA_TEST_BASELINE']){
     assert.throws(()=>plan(['--native','side'],{[key]:'1'}),/Electron/);
   }
-  const {env}=plan(['board'],{REFERENCE:'1',REFERENCE_ONLY:'1',NATIVE_ONLY:'1'});
+  const {env}=plan(['--compare','board'],{REFERENCE:'1',REFERENCE_ONLY:'1',NATIVE_ONLY:'1'});
   for(const key of ['REFERENCE','REFERENCE_ONLY','NATIVE_ONLY'])assert.equal(env[key],undefined);
 });
 
@@ -65,7 +68,7 @@ test('Linux rejects AppKit and screenshot cases before launch without filtering 
     assert.throws(()=>plan(['--native','--list',id],{},'linux'),/macOS/);
   }
   assert.deepEqual(plan(['--native',...cases],{},'darwin').selected,cases);
-  assert.deepEqual(plan(cases,{},'linux').selected,cases);
+  assert.deepEqual(plan(['--compare',...cases],{},'linux').selected,cases);
 });
 
 test('list selected cases without loading the formal baseline or either app',()=>{

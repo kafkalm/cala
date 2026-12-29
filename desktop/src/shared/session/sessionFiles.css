@@ -77,7 +77,6 @@
 .session-explorer[hidden] {display:none}
 .explorer-divider {position:absolute;z-index:2;inset:0 auto 0 -6px;width:11px;touch-action:none;cursor:col-resize;user-select:none}
 :is(.session-divider,.explorer-divider):is(:hover,:active,:focus-visible)::after {content:'';position:absolute;inset:0 auto 0 calc(50% - 1.5px);width:3px;background:var(--action-focus)}
-.session-tool-layout:has(:is(.explorer-divider,.changes-divider):active) webview {pointer-events:none}
 .files-heading,.files-root {display:flex;align-items:center;gap:6px}
 .files-heading {justify-content:space-between}
 .files-heading .files-icon {margin-inline-start:auto}

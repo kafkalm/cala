@@ -4,7 +4,6 @@ import { Minimize2 } from 'lucide-react';
 import { workspaceApi } from '../../api/workspace';
 import { uiText } from '../../i18n';
 import { ToolTabList, NewToolMenu } from '../../shared/session/SessionTools';
-import { SessionBrowser } from '../../shared/session/SessionBrowser';
 import type { Appearance } from '../../useAppearance';
 import { terminalLayoutKey } from '../../shared/session/terminalLayout';
 import { SessionTerminal } from '../session/SessionTerminal';
@@ -131,13 +130,6 @@ export function GlobalTools({
                   active={selected}
                   scheme={appearance.terminalTheme}
                   dark={appearance.darkMode}
-                />
-              ) : 'calaBrowser' in window ? (
-                <SessionBrowser
-                  api={workspaceApi}
-                  appearance={appearance}
-                  onTitle={onTitle}
-                  active={selected}
                 />
               ) : (
                 <WebBrowser appearance={appearance} onTitle={onTitle} active={selected} />

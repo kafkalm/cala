@@ -2,9 +2,6 @@ import {useEffect, useSyncExternalStore} from 'react';
 import {currentLocale, selectLocale, supportsLocale, uiText, type Locale} from './catalog.cjs';
 export {currentLocale, uiText, type Locale, type MessageKey} from './catalog.cjs';
 
-declare global {
-  interface Window { calaLocale?: (locale: Locale) => void }
-}
 const storageKey = 'cala.workspace.locale';
 
 function savedLocale(): Locale | undefined {
@@ -43,7 +40,6 @@ export function useLanguage() {
   useEffect(() => {
     document.documentElement.lang = locale;
     document.title = 'Cala · ' + uiText('workspaceTitle');
-    window.calaLocale?.(locale);
   }, [locale]);
   return {locale, selectedLocale, setLocale, t: uiText};
 }

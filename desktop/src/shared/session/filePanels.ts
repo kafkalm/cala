@@ -56,7 +56,6 @@ export function skipFile(panel: FilePanel, path: string) {
   }
 }
 
-// The Electron bridge and paired HTTP client format the same 404 differently.
 export function missingFile(message: string) {
   return message === 'HTTP 404: File not found' || message === 'HTTP 404 · File not found';
 }

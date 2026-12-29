@@ -104,6 +104,6 @@
 
 - [工作区 UI 回归](../../scripts/smoke_workspace_ui.cjs)使用隔离 Core、Electron、Chromium 和 iOS 的包内页面。协作测试使用本地 fixture Agent，覆盖看板 → 指挥任务 → 子任务 → 指挥任务 → 看板。
 - [Agent 回归](../../scripts/smoke_agents.py)、[Radar 回归](../../scripts/smoke_radar.py)、[跨设备及 CLI](../../scripts/smoke_peers.py)、[授权撤销](../../scripts/smoke_unpair.py)、[安装与默认值](../../scripts/smoke_agent_settings.py)均使用隔离数据。[会话配置](../../scripts/smoke_session_fallback.cjs)覆盖 Chromium 与 Electron。
-- Slack、飞书与桌面 Node 测试共 32 项通过。[移动缓存回归](../../desktop/tests/mobile-cache.electron.cjs)覆盖断线恢复、旧数据及多会话。
+- Slack、飞书与桌面 Node 测试共 32 项通过。[移动缓存回归](../../desktop/tests/mobile-cache.browser.cjs)覆盖断线恢复、旧数据及多会话。
 - iPhone 16、iOS 18.3 模拟器通过 [testFloatingGoToWithKeyboard](../../ios/UITests/WorkspaceTests.swift)。展开桌面端和手机分别验收，Setup 只在桌面出现。
 - 代码核对表示已沿实际入口追踪状态、事件和返回路径。真实第三方账号、系统授权、物理麦克风和辅助技术仍需在对应环境验收。

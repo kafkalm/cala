@@ -1,12 +1,12 @@
 # 测试与正式版 / Beta 兼容
 
-## 当前状态（2026-12-21）
+## 当前状态
 
 当前是开发运行方式，尚未实现独立的 Stable/Beta 安装包、更新通道或能力协商。
 
 - Core 默认目录 `~/.cala`、端口 `4318`；可用 `CALA_DATA_DIR`、`CALA_LISTEN` 覆盖。
-- Electron 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
-- Electron 尚未按通道隔离 `userData`。只改 Core 目录不能算完整隔离。
+- GPUI 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
+- GPUI 的草稿与界面偏好保存在 `CALA_DATA_DIR/desktop.json`。用 `bash scripts/desktop/dev.sh ui 组名/用例名` 可自动隔离数据、用户目录和端口。
 - iOS 目前只有 `now.cala.mobile` 一个 Bundle ID；没有独立 Beta Target。
 - 当前 SQLite schema 为 v15。首次升级会在事务内回填日用量和每个会话的统计进度。旧二进制不能直接接管已升级的数据库。
 - Peer protocol 为 2；它不是逐功能的能力表。新界面访问旧 Core 的新接口可能收到 404，目前不能承诺新旧任意混用。
@@ -15,7 +15,7 @@
 
 [性能回归与复测步骤](performance-review.md) 包含万级会话、归档、审批、并行会话和统计查询。
 
-1. **桌面与 Web** 共用 `npm --prefix desktop run build` 的产物。先构建前端，再构建 Core，连接隔离工作区验证 `/app` 与 Electron。
+1. **桌面与 Web**　[GPUI 增量测试](../scripts/desktop/README.md#日常开发)按平台选用例。Core 内嵌的 `/app` 由 `npm --prefix desktop run build:desktop` 生成，重新编译 Core 后验证配对与读写。
 2. **验证业务**：先构建 Core，再运行仓库 smoke 脚本。这些脚本使用临时数据、临时端口和 fixture Agent，不接管日常数据。见下方命令。
 3. **人工验收**：独立测试项目和测试群，走创建 Topic → 执行/审批 → 重启恢复；再测统计分组、来源跳转、跨设备读取、断线恢复和 Worktree 回收。飞书/Slack 的真实外链必须在已登录客户端里确认最终落点。
 4. **手机**：按 `ios/README.md` 使用专用模拟器和测试 Host；界面共享不代表原生配对、外链或键盘已自动通过。
@@ -36,7 +36,7 @@ python3 scripts/smoke_agents.py
 python3 scripts/smoke_peers.py
 python3 scripts/smoke_ports.py
 python3 scripts/smoke_radar.py
-node scripts/smoke_workspace_ui.cjs
+bash scripts/desktop/dev.sh ui side
 npm test --prefix connectors/feishu
 npm test --prefix connectors/slack
 ```
@@ -50,14 +50,14 @@ npm test --prefix connectors/slack
 | App 名称 | Cala | Cala Beta |
 | Core 数据 | `~/.cala` | `~/.cala-beta` |
 | 本机端口 | 4318 | 4319 |
-| Electron profile | 正式独立目录 | Beta 独立目录 |
+| GPUI 草稿与偏好 | `~/.cala/desktop.json` | `~/.cala-beta/desktop.json` |
 | iOS Bundle ID / 配对凭据 | `now.cala.mobile` | `now.cala.mobile.beta` |
 | 项目与群聊 | 日常项目 / 正式群 | 测试仓库 / 测试群 |
 | 更新源 | stable | beta，用户主动加入 |
 
 两套 Core 各有自己的 Host 身份、token、连接器、附件和 Worktree。不要复制正式库后直接联网运行 Beta：副本还包含原来的配对、执行队列与项目绝对路径。升级演练需要禁止执行与连接器启动，或使用专门的 fixture 数据。
 
-Electron profile 应在 ready 前设置，参见 [Electron app 文档](https://www.electronjs.org/docs/latest/api/app/)。iOS 两个安装身份还应隔离钥匙串命名空间；Beta 重新配对，不自动沿用正式凭据。
+iOS 两个安装身份还应隔离钥匙串命名空间；Beta 重新配对，不自动沿用正式凭据。
 
 ## 新旧兼容规则与测试矩阵
 

@@ -1577,7 +1577,7 @@ export function useSession(
         }
         visible={visible && expanded && toolsOpen}
         changeVersion={task.status + ':' + revision.edit}
-        commandVersion={revision.command} editVersion={revision.edit}
+        commandVersion={revision.command}
         onAnnotate={
           inactive
             ? undefined

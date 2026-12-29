@@ -17,17 +17,17 @@ on:
       - 'desktop/build.mjs'
       - 'desktop/asset-build.cjs'
       - 'desktop/AppleSpeech.swift'
-      - 'desktop/computer-use.cjs'
       - 'desktop/emoji-data.cjs'
       - 'desktop/src/i18n/**'
       - 'desktop/src/shared/session/mermaidRuntime.ts'
       - 'desktop/src/shared/session/terminalThemes.ts'
       - 'desktop/src/shared/session/visualization.css'
-      - 'desktop/feishu-menu.cjs'
+      - 'desktop/src/api/host.ts'
       - 'desktop/remote-operation.cjs'
       - 'desktop/workspace-routes.cjs'
       - 'desktop/tests/i18n.test.cjs'
       - 'desktop/tests/workspace-operations.test.cjs'
+      - 'desktop/tests/paired-host.test.cjs'
   pull_request:
     paths: *sources
 
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install desktop assets without downloading Electron
+      - name: Install shared desktop assets
         run: npm ci --ignore-scripts --prefix desktop
       - name: Check the daily runner and side chat request limits
         run: |
@@ -55,7 +55,7 @@ jobs:
           for file in scripts/desktop/{creation,drafts,race,remote,side,preferences,agents,connectors}-test.cjs; do
             node --check "$file"
           done
-          node --test scripts/desktop/check.test.cjs
+          node --test scripts/desktop/check.test.cjs desktop/tests/paired-host.test.cjs
           node --test --test-name-pattern='side request|side questions|every locale' \
             desktop/tests/workspace-operations.test.cjs desktop/tests/i18n.test.cjs
       - name: Install Linux build dependencies
@@ -78,6 +78,6 @@ jobs:
       - name: Test desktop state and interaction rules
         run: |
           bash scripts/desktop/dev.sh test \
-            api::receipts:: api::remote:: attachment:: forms:: race:: configuration:: \
+            api::receipts:: api::remote:: attachment:: forms:: race:: settings::system_tools:: \
             delivery:: requests:: session:: side:: workspace::queries:: workspace::sync:: \
             board::layout:: board::motion:: terminal::tests::keyboard_sequences

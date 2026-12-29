@@ -1,6 +1,5 @@
 import {speedLabel} from '../topics/ModelSpeed';
 import {WorkingTime} from '../WorkingTime';
-import { clickMatches, shortcutLabel, useShortcuts } from '../shortcuts';
 import {flushSync} from 'react-dom';
 import {workspaceError} from '../../api/workspace';
 import {missingFile} from './filePanels';
@@ -18,7 +17,6 @@ import {Visualization} from './Visualization';
 import {frontmatter} from './frontmatter';
 import {Collapsible} from '@base-ui/react/collapsible';
 import {ContextMenu} from '@base-ui/react/context-menu';
-import {Popover} from '@base-ui/react/popover';
 import {Tooltip} from '@base-ui/react/tooltip';
 import {marked,Renderer} from 'marked';
 import DOMPurify from 'dompurify';
@@ -27,42 +25,6 @@ import {activitySummary,type ChatEntry,type FilePatch,type SessionArtifact} from
 export type FileContent={mime:string;text?:string;src?:string};
 export type ContentProps={fileExists?:(path:string)=>Promise<boolean>;renderChildren?:(ids:string[])=>React.ReactNode;retryImage?:()=>Promise<void>;readOnlyFiles?:boolean;externalLinks?:boolean;holdToCopy?:boolean;documentPath?:string;open:(artifact:SessionArtifact,onError?:(message:string)=>void)=>void;imageEvent?:number|null;loadFile:(path:string,event?:number)=>Promise<FileContent>};
 const escape=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
-function LinkActions({link,open,close,keep,leave}:{
-  link:HTMLAnchorElement;open:ContentProps['open'];close:()=>void;keep:()=>void;leave:()=>void;
-}){
-  const {external} = useShortcuts();
-  const [copy,setCopy]=useState<'copyLink'|'copied'|'copyFailed'>('copyLink');
-  useEffect(()=>{
-    if(copy==='copyLink')return;
-    const timer=setTimeout(()=>setCopy('copyLink'),1800);
-    return()=>clearTimeout(timer);
-  },[copy]);
-  async function copyUrl(){
-    try{await copyText(link.href);setCopy('copied')}catch{setCopy('copyFailed')}
-  }
-  return <Popover.Root open onOpenChange={visible=>{if(!visible)close()}}>
-    <Popover.Portal container={document.querySelector('.workspace-app')}>
-      <Popover.Positioner className="base-positioner link-actions-positioner" anchor={link} align="start" collisionPadding={10}
-        onPointerEnter={keep} onPointerLeave={leave}>
-        <Popover.Popup className="agent-picker-menu base-popup link-actions" initialFocus={false} finalFocus={false} aria-label={link.href}>
-          <div className="link-url">
-            <span>{link.href}</span>
-            <button type="button" title={uiText(copy)} aria-label={uiText(copy)} onClick={copyUrl}>
-              {copy==='copied'?<Check size={15}/>:copy==='copyFailed'?<X size={15}/>:<Copy size={15}/>}
-            </button>
-          </div>
-          <button type="button" onClick={()=>{close();open({kind:'browser',name:link.host,src:link.href})}}>
-            <Globe size={15}/>{uiText('calaBrowser')}<kbd>{uiText('click')}</kbd>
-          </button>
-          <button type="button" onClick={()=>{window.open(link.href,'_blank','noopener,noreferrer');close()}}>
-            <ExternalLink size={15}/>{uiText('systemBrowser')}{external&&<><kbd>{shortcutLabel(external)}</kbd><kbd>{uiText('click')}</kbd></>}
-          </button>
-        </Popover.Popup>
-      </Popover.Positioner>
-    </Popover.Portal>
-  </Popover.Root>;
-}
-
 function MarkdownProse({text,...props}:ContentProps&{text:string}){
   const container=useRef<HTMLDivElement>(null);
   const html=useMemo(()=>{
@@ -78,13 +40,11 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     if(container.current && props.fileExists && props.imageEvent!==null)
       return linkChatPaths(container.current,props.fileExists);
   },[html,props.fileExists,props.imageEvent]);
-  const hasSessionBrowser='calaBrowser' in window&&!props.externalLinks;
   const [anchor,setAnchor]=useState<HTMLAnchorElement|null>(null);
   const timer=useRef<number>(undefined);
   const keep=()=>window.clearTimeout(timer.current);
   const close=()=>{keep();setAnchor(null)};
   const leave=()=>{keep();timer.current=window.setTimeout(close,180)};
-  const interactive=(link:HTMLAnchorElement)=>hasSessionBrowser&&/^https?:\/\//i.test(link.getAttribute('href')!);
   useEffect(()=>{setAnchor(null);return keep},[html]);
   useEffect(()=>{
     let active=true;
@@ -116,8 +76,7 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
       if(!link||e.pointerType!=='mouse'||e.buttons)return;
       keep();
       if(link===anchor)return;
-      if(interactive(link))timer.current=window.setTimeout(()=>setAnchor(link),240);
-      else setAnchor(link);
+      setAnchor(link);
     }}
     onPointerOut={e=>{if((e.target as Element).closest('a[href]'))leave()}}
     onFocus={e=>{keep();setAnchor(e.target.closest('a[href]:focus-visible'))}}
@@ -130,18 +89,11 @@ function MarkdownProse({text,...props}:ContentProps&{text:string}){
     const link=target.closest<HTMLAnchorElement>('a[href]');
     if(!link)return;
     const href=link.getAttribute('href')!;
-    if(/^https?:\/\//i.test(href)){
-      if(hasSessionBrowser){
-        e.preventDefault();
-        if(clickMatches('external',e))window.open(link.href,'_blank','noopener,noreferrer');
-        else props.open({kind:'browser',name:link.host,src:link.href});
-      }
-      return;
-    }
+    if(/^https?:\/\//i.test(href))return;
     const file=fileLink(href,props.documentPath);
     if(file){e.preventDefault();props.open({kind:'file',...file,imageEvent:props.imageEvent??undefined})}
   }} dangerouslySetInnerHTML={html}/>
-  {anchor&&interactive(anchor)?<LinkActions key={anchor.href} link={anchor} open={props.open} close={close} keep={keep} leave={leave}/>:anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
+  {anchor&&<Tooltip.Root open disableHoverablePopup onOpenChange={open=>{if(!open)setAnchor(null)}}>
     <Tooltip.Portal container={document.querySelector('.workspace-app')}>
       <Tooltip.Positioner className="base-positioner link-positioner" anchor={anchor} align="start" sideOffset={7} collisionPadding={10}>
         <Tooltip.Popup className="base-popup link-address">{anchor.getAttribute('href')}</Tooltip.Popup>
@@ -363,13 +315,12 @@ export function SessionReceipt({entry,live=false}:{entry:ChatEntry;live?:boolean
   </div>;
 }
 
-function BrowserEntry({entry,open,externalLinks}:{externalLinks?:boolean;entry:ChatEntry;open:ContentProps['open']}){
+function BrowserEntry({entry}:{entry:ChatEntry}){
   const name=entry.title||entry.text;
   const label=<><Globe size={16}/><span>{name}</span></>;
-  if(externalLinks||!('calaBrowser' in window))return /^https?:\/\//i.test(entry.text)
+  return /^https?:\/\//i.test(entry.text)
     ?<a className="session-file" href={entry.text} target="_blank" rel="noreferrer">{label}<ExternalLink size={14}/></a>
     :<span className="session-file">{label}</span>;
-  return <button className="session-file" onClick={()=>open({kind:'browser',name,src:entry.text})}>{label}<Maximize2 size={14}/></button>;
 }
 
 function TurnExecution({execution,children,earlierBefore,loadEarlier,...props}:ContentProps&{earlierBefore?:number;loadEarlier?:()=>void;execution:NonNullable<ChatEntry['execution']>;children:React.ReactNode}){
@@ -530,7 +481,7 @@ export const SessionTranscript = React.memo(function SessionTranscript({entries,
     observer.observe(node);
     return ()=>observer.disconnect();
   },[count,moreLocal,earlierBefore,loadEarlier]);
-  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry externalLinks={props.externalLinks} entry={entry} open={props.open}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
+  return <>{(moreLocal||earlierBefore!=null)&&<div ref={sentinel} aria-hidden="true" style={{position:'absolute',width:1,height:1}}/>}{groups.slice(-count).map(entry=><div className="session-entry-anchor" style={{display:'contents'}} data-reading-event={(Array.isArray(entry)?entry[0]:entry).sourceEvent} data-reading-id={(Array.isArray(entry)?entry[0]:entry).id} key={(Array.isArray(entry)?entry[0]:entry).id}>{Array.isArray(entry)?<ActivityGroup key={entry[0].id} entries={entry} working={working}/>:entry.kind==='context'?<div className="session-change">{entry.text}</div>:entry.kind==='change'?<ConfigurationChange change={entry.change!}/>:entry.kind==='plan'?<div className="session-plan" key={entry.id}><div>{entry.steps?.filter(s=>s.status==='completed').length} / {entry.steps?.length}</div><ol>{entry.steps?.map((s,i)=><li data-status={s.status} key={i}>{s.status==='completed'?<Check size={14}/>:working&&s.status==='in_progress'?<LoaderCircle className="status-spin" size={14}/>:<span className="plan-dot"/>}{s.step}</li>)}</ol></div>:entry.kind==='children'?props.renderChildren?.(entry.children!):entry.kind==='image'?entry.generated?<GeneratedImage key={entry.id} entry={entry} {...props} retryImage={(entry.sourceEvent??0)>(lastUser?.sourceEvent??0)?props.retryImage:undefined}/>:<ImageContent key={entry.id} entry={entry} {...props}/>:entry.kind==='browser'?<BrowserEntry entry={entry}/>:entry.kind==='file'?<FileEntry key={entry.id} entry={entry} open={props.open}/>:entry.kind==='receipt'?<SessionReceipt key={entry.id} entry={entry}/>:<>
     {entry.attachments?.some(file=>isPicture(file.name))&&<div className="chat-pictures">
       {entry.attachments.filter(file=>isPicture(file.name)).map(({path,name},index)=>
         <AttachmentImage key={path+index} path={path} name={name} loadFile={props.loadFile} open={props.open}/>)}

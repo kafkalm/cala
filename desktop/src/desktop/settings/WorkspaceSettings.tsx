@@ -1,59 +1,14 @@
 import { ShortcutSettings } from './ShortcutSettings';
-import lightDockIcon from '@assets/desktop/cala-macos-light.svg';
-import darkDockIcon from '@assets/desktop/cala-macos.svg';
 import { VoiceModels } from './VoiceModels';
-import { dockIcon, filePicker, type DockIconMode } from '../../api/host';
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { X, Keyboard, SlidersHorizontal, Link2, Monitor, Bot, Layers, FolderOpen } from 'lucide-react';
 import { uiText } from '../../i18n';
-import { ChoicePicker } from '../../ui/ChoicePicker';
 import { SettingsContent, settingsPage, type SettingsProps } from '../../shared/settings/SettingsContent';
 import { ExtensionViews } from '../../shared/projects/CardExtensionSettings';
 import { ExtensionCatalog } from './ExtensionCatalog';
-import { InstallCardExtension } from './InstallCardExtension';
 import { DeviceTools } from './DeviceTools';
 
-const extensionViews = { Layout: ExtensionCatalog, Install: filePicker && InstallCardExtension };
-
-function DockIconSetting() {
-  const [mode, setMode] = useState<DockIconMode>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    dockIcon?.().then(setMode, () => setFailed(true));
-  }, []);
-  if (!dockIcon) return null;
-
-  async function select(value: DockIconMode) {
-    try {
-      setMode(await dockIcon!(value));
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }
-  return (
-    <>
-      <ChoicePicker
-        label={uiText('dockIcon')}
-        value={mode}
-        onChange={select}
-        items={(['light', 'dark'] as const).map((value) => ({
-          value,
-          label: value === 'light' ? uiText('light') : uiText('dark'),
-          icon: (
-            <img
-              src={value === 'light' ? lightDockIcon : darkDockIcon}
-              alt=""
-              width="28"
-              height="28"
-            />
-          ),
-        }))}
-      />
-      {failed && <span role="alert">{uiText('couldNotUpdateTheDockIconTry')}</span>}
-    </>
-  );
-}
+const extensionViews = { Layout: ExtensionCatalog };
 
 export function WorkspaceSettings(props: SettingsProps) {
   const { view, setView, back } = props;
@@ -98,7 +53,7 @@ export function WorkspaceSettings(props: SettingsProps) {
         ))}
       </nav>
       <ExtensionViews value={extensionViews}>
-        <SettingsContent {...props} voiceModels={VoiceModels} appOptions={<DockIconSetting />} shortcuts={<ShortcutSettings />} deviceTools={DeviceTools} />
+        <SettingsContent {...props} voiceModels={VoiceModels} shortcuts={<ShortcutSettings />} deviceTools={DeviceTools} />
       </ExtensionViews>
     </section>
   );

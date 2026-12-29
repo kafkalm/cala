@@ -5,7 +5,6 @@ import {SubmitButton} from '../../ui/SubmitButton';
 import {useEffect,useState} from 'react';
 import {ChoicePicker} from '../../ui/ChoicePicker';
 import {WorktreeUsage} from './WorktreeUsage';
-import {filePicker} from '../../api/host';
 import {FolderOpen,LoaderCircle} from 'lucide-react';
 import {Switch} from '@base-ui/react/switch';
 
@@ -24,7 +23,6 @@ function cleanupLabel(minutes:number) {
 export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;}){
   const [settings,setSettings]=useState<Settings>();
   const [root,setRoot]=useState('');
-  const [choosing,setChoosing]=useState(false);
   const [rootError,setRootError]=useState('');
   const [error,setError]=useState('');
   const [saving,setSaving]=useState<'root'|'fetch'|'cleanup'>();
@@ -44,16 +42,6 @@ export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;})
     setSaved(false);
     setRootError('');
   }
-  async function chooseRoot(){
-    if(!filePicker || !settings || choosing || saving)return;
-    setChoosing(true);
-    try{
-      const choice=await filePicker.pickDirectory(settings.root || settings.default_root);
-      if(choice?.path)editRoot(choice.path);
-    }catch(e){setRootError(workspaceError(e))}
-    finally{setChoosing(false)}
-  }
-
   async function save(change:{root:string}|{fetch_before_create:boolean}|{cleanup_minutes:number}){
     if(saving)return;
     setSaving('root' in change?'root':'cleanup_minutes' in change?'cleanup':'fetch');
@@ -85,11 +73,6 @@ export function WorktreeSettings({api,hostId}:{api:WorkspaceApi;hostId:string;})
             aria-invalid={!!rootError} aria-describedby={rootError?'worktree-root-error':undefined}
             spellCheck={false} readOnly={!!saving} onChange={e=>editRoot(e.target.value)}
             onKeyDown={e=>{if(e.key==='Escape'&&!saving&&root!==original){e.stopPropagation();setRoot(original);setRootError('')}}}/>
-          {!hostId&&filePicker&&<button type="button" className="directory-change" disabled={!!saving}
-            aria-disabled={choosing} aria-busy={choosing} onClick={chooseRoot}>
-            <span>{uiText('changeFolder')}</span>
-            {choosing&&<LoaderCircle size={16} className="spin" aria-hidden="true"/>}
-          </button>}
         </div>
         {(root!==original||saved)&&<SubmitButton busy={saving==='root'} saved={saved} disabled={!!saving}>{uiText('save')}</SubmitButton>}
         {rootError&&<p id="worktree-root-error" className="settings-error" role="alert">{rootError}</p>}

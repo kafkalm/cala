@@ -1,5 +1,28 @@
+const {uiText}=require('./src/i18n/catalog.cjs');
 const segment=encodeURIComponent;
 const accountRoute='/v1/connectors/feishu/accounts';
+
+// Core counts the UTF-8 bytes of the entire JSON request. Include only the
+// most recent contiguous question/answer pairs without changing local history.
+function sideRequest(prompt, history) {
+  const limit = 128 * 1024;
+  const encoder = new TextEncoder();
+  const bytes = value => encoder.encode(JSON.stringify(value)).byteLength;
+  let remaining = prompt.length > limit ? -1 : limit - bytes({prompt, history: []});
+  if (remaining < 0) throw Error(uiText('sideQuestionTooLong'));
+
+  let start = history.length;
+  while (start > 0) {
+    const pair = history[start - 1];
+    if (pair[0].length + pair[1].length > remaining) break;
+    const cost = bytes(pair) + (start < history.length ? 1 : 0); // comma between pairs
+    if (cost > remaining) break;
+    remaining -= cost;
+    start--;
+  }
+  return {prompt, history: history.slice(start)};
+}
+
 const operations={
     resourceUsage:({ports}={})=>[ports?'/v1/device/processes?ports=true':'/v1/device/processes'],
     stopResource:({owner,pid,target,force})=>['/v1/device/processes/stop','POST',{owner,request:{pid,target,tree:false,force}}],
@@ -190,7 +213,7 @@ const operations={
     markRead:({events})=>['/v1/tasks/read','POST',events],
     replyReview:({id,review,dismissed,completed_event})=>['/v1/tasks/'+segment(id)+'/reply-review','POST',{review,dismissed,completed_event}],
     sessionPrediction:({id,turn})=>['/v1/tasks/'+segment(id)+'/session/prediction','POST',{turn}],
-    sideAsk:({id,request,prompt,history})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',{prompt,history}],
+    sideAsk:({id,request,prompt,history})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',sideRequest(prompt,history)],
     sideStatus:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request)],
     sideStop:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'DELETE'],
     existingFiles:({id,paths})=>['/v1/tasks/'+segment(id)+'/files','POST',paths],

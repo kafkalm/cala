@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
-import { canManageDevices, dockIcon, supportsTerminal } from '../../api/host';
+import { canManageDevices, supportsTerminal } from '../../api/host';
 import { saveAgent } from './model';
 import { newId } from '../../ui/newId';
 import { languageOptions } from '../../ui/LanguageMap';
@@ -146,11 +146,10 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     const { workspace: w, settings } = current.current;
     const catalog: Record<string, { current: Choice; options: readonly Choice[] }> = {};
     for (const [key, { current, options }] of Object.entries(settings)) catalog[key] = { current, options };
-    const [dock, inputs] = await Promise.all([dockIcon?.().catch(() => undefined), microphones()]);
+    const inputs = await microphones();
     const selected = localStorage.getItem('cala.voice.microphone') || '';
     const name = Array.from(inputs).find(([, id]) => id === selected)?.[0];
     if (name) catalog.microphone = { current: name, options: Array.from(inputs.keys()) };
-    if (dock) catalog.dock_icon = { current: dock, options: ['light', 'dark'] };
     return {
       id: clientId,
       origin: from,
@@ -251,11 +250,6 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       window.dispatchEvent(new Event('cala:microphone'));
       if (localStorage.getItem('cala.voice.microphone') !== device) throw Error('Microphone was not changed');
       return { status: 'applied', actual: value };
-    }
-    if (key === 'dock_icon' && dockIcon && (value === 'light' || value === 'dark')) {
-      const actual = await dockIcon(value);
-      if (actual !== value) throw Error('Dock icon was not changed');
-      return { status: 'applied', actual };
     }
     const setting = settings[key];
     if (!setting) throw Error('Unavailable setting');

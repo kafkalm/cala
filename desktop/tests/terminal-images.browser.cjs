@@ -1,11 +1,5 @@
-// From desktop: ./node_modules/.bin/electron tests/terminal-images.electron.cjs
-const {app, BrowserWindow} = require('electron');
-const {buildSync} = require('esbuild');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-images-'));
-app.setPath('userData', dir);
+// node --test desktop/tests/terminal-images.browser.cjs
+const {terminalTest} = require('./browser-page.cjs');
 
 async function check() {
   const term = new Terminal({cols: 40, rows: 10});
@@ -61,17 +55,8 @@ async function check() {
   term.dispose();
 }
 
-app.whenReady().then(async () => {
-  const win = new BrowserWindow({show: false, webPreferences: {backgroundThrottling: false}});
-  const js = buildSync({stdin: {contents: `
-    import {Terminal} from '@xterm/xterm';
-    import {loadTerminalImages} from './src/desktop/session/terminalImages';
-    window.check = ${check};
-  `, resolveDir: process.cwd()}, bundle: true, write: false}).outputFiles[0].text;
-  const file = path.join(dir, 'test.html');
-  fs.writeFileSync(file, '<!doctype html><style>' + fs.readFileSync('node_modules/@xterm/xterm/css/xterm.css') + '</style><body>');
-  await win.loadFile(file);
-  await win.webContents.executeJavaScript(js + '\nwindow.check()');
-  console.log('Kitty probe, chunked PNG, delete, SIXEL, iTerm PNG/JPEG, animated GIF and reset passed');
-  app.exit(0);
-}).catch(error => {console.error(error); app.exit(1)});
+terminalTest(
+  'Kitty probe, chunked PNG, delete, SIXEL, iTerm PNG/JPEG, animated GIF and reset',
+  "import {loadTerminalImages} from './src/desktop/session/terminalImages';",
+  check,
+);

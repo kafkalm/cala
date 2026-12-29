@@ -1,4 +1,4 @@
-// The renderer, Electron main process and remote operations share the same keys.
+// GPUI and the embedded workspace use the same locale files.
 const catalogs = {
   en: require('./locales/en.json'),
   'zh-CN': require('./locales/zh-CN.json'),

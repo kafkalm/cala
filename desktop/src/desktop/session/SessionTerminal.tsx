@@ -1,5 +1,4 @@
 import {TerminalCompletion,installCompletion,type Completion} from './TerminalCompletion';
-import {filePicker} from '../../api/host';
 import {installTerminalLinks,type TerminalFile} from './terminalLinks';
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
@@ -171,8 +170,7 @@ function TerminalPane({openFile,api,taskId,active,scheme,dark,zoom,children}:Pro
       if(event.button!==0||event.shiftKey||term.hasSelection())return;
       setLinkError('');
       if(typeof target==='string')window.open(target,'_blank','noopener');
-      else if(openRef.current)openRef.current(target,setLinkError);
-      else void filePicker?.openTerminalPath(target.path).then(setLinkError).catch(e=>setLinkError(String(e)));
+      else openRef.current?.(target,setLinkError);
     });
     const resize=()=>{if(el.clientWidth&&el.clientHeight)fit.fit()};
     const observer=new ResizeObserver(resize);

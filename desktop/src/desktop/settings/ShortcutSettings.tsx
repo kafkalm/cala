@@ -1,5 +1,5 @@
 import { Keyboard, Search, X } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
 import { uiText, type MessageKey } from '../../i18n';
 import { actions, toolActions, paneActions, chord, defaults, mac, modifiers, primary, saveShortcuts, searchShortcut, shortcutLabel, useShortcuts, type Action } from '../../shared/shortcuts';
 import { TooltipButton } from '../../ui/TooltipButton';
@@ -7,7 +7,7 @@ import { ChoicePicker } from '../../ui/ChoicePicker';
 
 const groups: { titleKey: MessageKey; actions: Action[] }[] = [
   { titleKey: 'workspace', actions: ['newTopic', 'settings', 'search', 'bot', 'close'] },
-  { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'dictate', 'external'] },
+  { titleKey: 'chatSession', actions: ['fullscreen', 'send', 'dictate'] },
   { titleKey: 'tools', actions: [...toolActions, 'find', 'save'] },
   { titleKey: 'terminal', actions: paneActions },
 ];
@@ -31,7 +31,6 @@ const labels: Record<Action, MessageKey> = {
   dictate: 'voiceInput',
   send: 'shortcutSend',
   fullscreen: 'fullscreenSessionShortcut',
-  external: 'shortcutExternal',
 };
 
 const clickModifiers = ['Shift', 'Alt'];
@@ -54,7 +53,6 @@ const alternatives: Record<Action, string[]> = {
   dictate: ['Alt+Shift+D'],
   send: [primary + '+Enter', ...(mac ? ['Control+Enter'] : [])],
   fullscreen: clickModifiers,
-  external: clickModifiers,
 };
 
 export function ShortcutSettings() {
@@ -74,21 +72,9 @@ export function ShortcutSettings() {
   const name = query.trim().toLocaleLowerCase();
   const results = groups.map(group => ({
     ...group,
-    actions: group.actions.filter(id => (id !== 'external' || 'calaBrowser' in window) &&
-      (byKeys ? searchShortcut(id, query) : uiText(labels[id]).toLocaleLowerCase().includes(name))),
+    actions: group.actions.filter(id =>
+      byKeys ? searchShortcut(id, query) : uiText(labels[id]).toLocaleLowerCase().includes(name)),
   })).filter(group => group.actions.length);
-  const [global, setGlobal] = useState(true);
-  useEffect(() => {
-    void window.calaBotShortcutAvailable?.().then(setGlobal);
-  }, [bindings.bot]);
-
-  useEffect(() => {
-    if (!byKeys) return;
-    const field = input.current!;
-    const capture = (event: Event) => search(bindings[(event as CustomEvent<'bot' | 'close'>).detail]);
-    field.addEventListener('shortcut', capture);
-    return () => field.removeEventListener('shortcut', capture);
-  }, [bindings, byKeys, search]);
 
   function clickLabel(value: string) {
     const key = value === 'Shift' ? 'Shift' : value === 'Alt' && mac ? 'Option' : shortcutLabel(value);
@@ -96,7 +82,7 @@ export function ShortcutSettings() {
   }
 
   function picker(id: Action) {
-    const click = id === 'fullscreen' || id === 'external';
+    const click = id === 'fullscreen';
     const items = [defaults[id], ...alternatives[id], ''].map(value => ({
       value,
       label: !value ? uiText('none') : click ? clickLabel(value) : shortcutLabel(value),
@@ -147,7 +133,6 @@ export function ShortcutSettings() {
     {results.map(group => <Fragment key={group.titleKey}>
       <h3 className="shortcut-group">{uiText(group.titleKey)}</h3>
       {group.actions.map(picker)}
-      {group.actions.includes('bot') && bindings.bot && !global && <small>{uiText('botShortcutLocal')}</small>}
     </Fragment>)}
     {!results.length && <p role="status" className="settings-empty">{uiText('noMatches')}</p>}
   </section>;

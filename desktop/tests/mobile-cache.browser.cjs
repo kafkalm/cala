@@ -1,11 +1,9 @@
-// From desktop: ./node_modules/.bin/electron tests/mobile-cache.electron.cjs
-const { app, BrowserWindow } = require('electron')
+// node --test desktop/tests/mobile-cache.browser.cjs
+const { test } = require('node:test')
+const { openPage } = require('./browser-page.cjs')
 const { buildSync } = require('esbuild')
-const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cala-cache-regression-'))
-app.setPath('userData', folder)
+
 async function exercise() {
   const scope = 'test'
   const name = 'cala.mobile.' + scope
@@ -269,54 +267,43 @@ async function exercise() {
   if (other) throw Error('scope')
   return { bytes: size, rows: rows.length, shortSessions: 10000, afterReconnect, legacyTaskEvents: seen.length }
 }
-app
-  .whenReady()
-  .then(async () => {
-    const file = path.join(folder, 'index.html')
-    fs.writeFileSync(file, '<!doctype html><title>Cala cache test</title>')
-    const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } })
-    await win.loadFile(file)
-    const script = buildSync({
-      stdin: { contents: "export * from './src/api/offline'; export * from './src/ui/readingPosition'", resolveDir: path.join(__dirname, '..') },
-      bundle: true,
-      write: false,
-      format: 'iife',
-      globalName: 'cache',
-    }).outputFiles[0].text
-    const stats = await win.webContents.executeJavaScript(
-      "window.calaMobile={scope:'test',paired:true};" + script + ';(' + exercise.toString() + ')()',
-    )
-    const hostScript = buildSync({
-      entryPoints:[path.join(__dirname,'../src/api/host.ts')], bundle:true, write:false,
-      format:'iife', globalName:'host'
-    }).outputFiles[0].text
-    await win.webContents.executeJavaScript(`(async () => {
-      delete window.calaMobile
-      const location={pathname:'/app'}
-      let device='one'
-      const fetch=async path => path==='/v1/pairing/claim'
-        ? Response.json({token:device,device_id:device}) : Response.json({}, {status:401})
-      ${hostScript}
-      if(!host.canManageDevices()||!host.canEditTopicSources('peer'))throw Error('host lost administration')
-      await host.pairDevice('code','Browser')
-      if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
-        throw Error('paired desktop browser has incorrect permissions')
-      const first=host.pairedStorageScope(), key='cala.mobile.'+first+'.queue'
-      localStorage.setItem(key,'sensitive queued reply')
-      await host.pairedHost('spaces').catch(()=>{})
-      if(localStorage.getItem(key)||host.pairedStorageScope())throw Error('revoked browser queue survives')
-      device='two'
-      await host.pairDevice('code','Browser')
-      if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
-        throw Error('re-paired browser has incorrect permissions')
-      if(!host.pairedStorageScope()||host.pairedStorageScope()===first)throw Error('browser scope reused')
-    })()`)
-    console.log(stats)
-    win.destroy()
-    app.quit()
-  })
-  .catch((error) => {
-    console.error(error)
-    app.exit(1)
-  })
-app.on('quit', () => fs.rmSync(folder, { recursive: true, force: true }))
+
+test('IndexedDB migration, offline paging, reconnect, anchoring and device scope', async t => {
+  const page = await openPage(t)
+  const script = buildSync({
+    stdin: { contents: "export * from './src/api/offline'; export * from './src/ui/readingPosition'", resolveDir: path.join(__dirname, '..') },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'cache',
+  }).outputFiles[0].text
+  const stats = await page.evaluate(
+    "window.calaMobile={scope:'test',paired:true};" + script + ';(' + exercise.toString() + ')()',
+  )
+  const hostScript = buildSync({
+    entryPoints:[path.join(__dirname,'../src/api/host.ts')], bundle:true, write:false,
+    format:'iife', globalName:'host'
+  }).outputFiles[0].text
+  await page.evaluate(`(async () => {
+    delete window.calaMobile
+    const location={pathname:'/app'}
+    let device='one'
+    const fetch=async path => path==='/v1/pairing/claim'
+      ? Response.json({token:device,device_id:device}) : Response.json({}, {status:401})
+    ${hostScript}
+    if(!host.canManageDevices()||!host.canEditTopicSources('peer'))throw Error('host lost administration')
+    await host.pairDevice('code','Browser')
+    if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
+      throw Error('paired desktop browser has incorrect permissions')
+    const first=host.pairedStorageScope(), key='cala.mobile.'+first+'.queue'
+    localStorage.setItem(key,'sensitive queued reply')
+    await host.pairedHost('spaces').catch(()=>{})
+    if(localStorage.getItem(key)||host.pairedStorageScope())throw Error('revoked browser queue survives')
+    device='two'
+    await host.pairDevice('code','Browser')
+    if(host.canManageDevices()||host.canEditTopicSources('peer')||!host.canEditTopicSources(''))
+      throw Error('re-paired browser has incorrect permissions')
+    if(!host.pairedStorageScope()||host.pairedStorageScope()===first)throw Error('browser scope reused')
+  })()`)
+  console.log(stats)
+})

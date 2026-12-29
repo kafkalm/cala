@@ -1,6 +1,6 @@
 # Cala GPUI 桌面开发
 
-新增桌面功能先在这个 crate 实现。Core 仍负责工作区、任务、Git、设备和操作回执。GPUI 负责窗口、交互、排版和本地草稿。
+桌面客户端在这个独立的 Rust 工作区开发。Core 仍负责工作区、任务、Git、设备和操作回执。GPUI 负责窗口、交互、排版和本地草稿。
 
 ## 开始开发
 
@@ -12,9 +12,9 @@ bash scripts/desktop/dev.sh check
 bash scripts/desktop/dev.sh run
 ```
 
-首行只在首次准备或 npm 锁文件更新后需要。构建读取桌面翻译、表情、图标和 Mermaid。Core 内嵌的桌面资源缺失或改动时，`run`、`build`、`ui` 会更新它们。日常运行无需启动 Electron。任务浏览器另需 `npm ci --prefix crates/cala-core/browser` 和本机可用的 Chrome 或 Chromium。
+首行只在首次准备或 npm 锁文件更新后需要。构建读取桌面翻译、表情、图标和 Mermaid。Core 内嵌的桌面资源缺失或改动时，`run`、`build`、`ui` 会更新它们。`npm --prefix desktop start` 与 `bash scripts/desktop/dev.sh run` 使用同一条 GPUI 启动路径。任务浏览器另需 `npm ci --prefix crates/cala-core/browser` 和本机可用的 Chrome 或 Chromium。
 
-**`run` 默认操作真实数据。** 本机已有 Core 时会复用，开发版重编不会替换运行中的 Core。验证新 Core 用 `ui`，它会建立隔离工作区、单独的用户目录和端口。两套桌面端共享 Core 数据，各自保存未提交草稿和布局。
+**`run` 默认操作真实数据。** 本机已有 Core 时会复用，开发版重编不会替换运行中的 Core。验证新 Core 用 `ui`，它会建立隔离工作区、单独的用户目录和端口。旧版 Electron 本地草稿和布局不会自动导入。
 
 ## 改哪里
 

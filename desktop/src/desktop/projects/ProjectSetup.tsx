@@ -1,13 +1,12 @@
 import { newId } from '../../ui/newId';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { Toggle } from '@base-ui/react/toggle';
-import { filePicker, type DirectoryChoice } from '../../api/host';
 import { AgentPicker, useInstalledAgents, type AgentSelection } from '../../shared/topics/AgentPicker';
 import { workspaceApi, workspaceError } from '../../api/workspace';
 import { Modal } from '../../ui/Modal';
 import { SubmitButton } from '../../ui/SubmitButton';
 import React, { useRef, useState } from 'react';
-import { FolderOpen, LoaderCircle, X } from 'lucide-react';
+import { FolderOpen, X } from 'lucide-react';
 import type { Appearance } from '../../useAppearance';
 import { EmojiPicker } from '../../shared/projects/EmojiPicker';
 import type { NewProject } from '../../shared/projects/project';
@@ -22,7 +21,7 @@ export function ProjectSetup({
   close: () => void;
 }) {
   const { t, locale } = appearance;
-  const directoryRow = useRef<HTMLDivElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
@@ -33,12 +32,11 @@ export function ProjectSetup({
     if (ids?.length && !ids.includes(selection.agent)) setSelection({ agent: ids[0] });
   }, [installed.ids, selection.agent]);
   const [icon, setIcon] = useState('📁');
-  const [choosing, setChoosing] = useState(false);
-  const [directory, setDirectory] = useState<DirectoryChoice | null>(null);
+  const [directory, setDirectory] = useState('');
   const [clone, setClone] = useState(false);
   const [cloneName, setCloneName] = useState<string>();
   const [url, setUrl] = useState('');
-  const [cloneParent, setCloneParent] = useState<DirectoryChoice | null>(null);
+  const [cloneParent, setCloneParent] = useState('');
   const repository =
     url
       .trim()
@@ -47,12 +45,13 @@ export function ProjectSetup({
       .at(-1)
       ?.replace(/\.git$/, '') || '';
   const projectName = clone ? (cloneName ?? repository.slice(0, 48)) : name;
-  const title = projectName.trim() || (clone ? '' : directory?.name || '');
+  const directoryName = directory.split(/[/\\]/).filter(Boolean).at(-1);
+  const title = projectName.trim() || (clone ? '' : directoryName || '');
   const folder = clone ? cloneParent : directory;
-  const separator = folder?.path?.includes('\\') ? '\\' : '/';
-  const workdir = clone && folder?.path
-    ? folder.path.replace(/[/\\]+$/, '') + separator + repository
-    : folder?.path;
+  const separator = folder.includes('\\') ? '\\' : '/';
+  const workdir = clone && folder
+    ? folder.replace(/[/\\]+$/, '') + separator + repository
+    : folder || null;
   const location = t(clone ? 'parentFolder' : 'workspaceLocation');
   const canCreate = title && (!clone || (repository && !['.', '..'].includes(repository)));
 
@@ -63,30 +62,14 @@ export function ProjectSetup({
       : folder && /workdir must be a directory|No such file or directory/.test(error)
         ? t('useExistingDirectory')
         : '';
-  function changeDirectory(choice: DirectoryChoice | null) {
-    if (clone) setCloneParent(choice);
-    else setDirectory(choice);
+  function changeDirectory(path: string) {
+    if (clone) setCloneParent(path);
+    else setDirectory(path);
     setError('');
-  }
-  function focusDirectory() {
-    directoryRow.current?.querySelector<HTMLElement>('input,button')?.focus();
   }
   React.useLayoutEffect(() => {
-    if (pathError) focusDirectory();
+    if (pathError) directoryInput.current?.focus();
   }, [pathError]);
-  async function chooseDirectory() {
-    if (choosing || !filePicker) return;
-    setChoosing(true);
-    setError('');
-    try {
-      const choice = await filePicker.pickDirectory();
-      if (choice) changeDirectory(choice);
-    } catch (error) {
-      setError(workspaceError(error));
-    } finally {
-      setChoosing(false);
-    }
-  }
   return (
     <Modal
       className="project-editor project-setup project-sheet"
@@ -100,7 +83,7 @@ export function ProjectSetup({
         aria-labelledby="project-title"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!canCreate || saving || choosing) return;
+          if (!canCreate || saving) return;
           setSaving(true);
           setError('');
           try {
@@ -108,7 +91,7 @@ export function ProjectSetup({
               id: newId(),
               name: title,
               icon,
-              workdir: workdir ?? null,
+              workdir,
               clone_url: clone ? url.trim() : undefined,
               default_agent: selection.agent,
               default_provider_id: selection.provider_id,
@@ -150,7 +133,6 @@ export function ProjectSetup({
             className="project-source"
             value={[clone ? 'clone' : 'local']}
             aria-label={t('newProject')}
-            disabled={choosing}
             onValueChange={(values) => {
               if (!values.length) return;
               setClone(values[0] === 'clone');
@@ -193,7 +175,7 @@ export function ProjectSetup({
             <input
               id="new-project-name"
               maxLength={48}
-              placeholder={clone ? undefined : directory?.name}
+              placeholder={clone ? undefined : directoryName}
               value={projectName}
               onChange={(e) => (clone ? setCloneName(e.target.value) : setName(e.target.value))}
             />
@@ -206,49 +188,26 @@ export function ProjectSetup({
               </span>
             )}
           </div>
-          <div className="directory-row" ref={directoryRow}>
+          <div className="directory-row">
             <FolderOpen size={17} aria-hidden="true" />
-            {filePicker ? (
-              <>
-                <span className="truncate" title={folder?.path ?? folder?.name}>
-                  {folder?.path ?? folder?.name ?? t('managedFolder')}
-                </span>
-                <button
-                  type="button"
-                  className="directory-change"
-                  aria-busy={choosing}
-                  aria-disabled={choosing}
-                  onClick={chooseDirectory}
-                >
-                  <span>{t('changeFolder')}</span>
-                  {choosing && <LoaderCircle aria-hidden="true" size={16} className="spin" />}
-                </button>
-              </>
-            ) : (
-              <input
-                aria-label={location}
-                placeholder={t('managedFolder')}
-                value={folder?.path || ''}
-                aria-invalid={!!pathError}
-                aria-describedby={pathError ? 'project-path-error' : undefined}
-                onChange={(e) => {
-                  const path = e.target.value;
-                  changeDirectory(
-                    path ? { name: path.split(/[/\\]/).filter(Boolean).at(-1) || '', path } : null,
-                  );
-                }}
-              />
-            )}
+            <input
+              ref={directoryInput}
+              aria-label={location}
+              placeholder={t('managedFolder')}
+              value={folder}
+              aria-invalid={!!pathError}
+              aria-describedby={pathError ? 'project-path-error' : undefined}
+              onChange={(e) => changeDirectory(e.target.value)}
+            />
             {folder && (
               <button
                 type="button"
                 className="directory-reset"
-                disabled={choosing}
                 title={t('useDefaultFolder')}
                 aria-label={t('useDefaultFolder')}
                 onClick={() => {
-                  changeDirectory(null);
-                  focusDirectory();
+                  changeDirectory('');
+                  directoryInput.current?.focus();
                 }}
               >
                 <X size={14} />
@@ -274,7 +233,7 @@ export function ProjectSetup({
           <SubmitButton
             busy={saving}
             progress={clone ? t('cloning') : undefined}
-            disabled={!canCreate || choosing}
+            disabled={!canCreate}
           >
             {t(clone ? 'cloneProject' : 'createProject')}
           </SubmitButton>

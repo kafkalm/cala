@@ -2,11 +2,20 @@
 
 [最新增量报告](transition.html)　[测量数据](transition-data.json)　[历史总览](index.html)　[性能对比](performance.md)　[UI 还原度](ui.md)　[拖动对照](compare.html)　[复现步骤](../../scripts/desktop/README.md)　[早期调研](../desktop-rendering-research.md)
 
-**桌面新功能优先在 GPUI 开发，保留 Electron 回退。** 参见[开发指南与架构图](../../crates/cala-desktop/README.md)和[重构后的增量验收](transition.html)。原有 Electron 启动命令保持不变。两个客户端使用相同的 Cala Core，工作区、Git 操作和 Agent 任务共用一份数据。GPUI 独立保存界面偏好和草稿。
+**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。[增量报告](transition.html)和下列交付包来自切换前的验收，数据未按当前分支重新测量。
 
 ## 运行
 
-本工作树的交付目录是 `.cala/delivery/`。解压时保留目录结构。
+在仓库根目录准备依赖并启动，详见[平台要求](../../scripts/desktop/README.md#构建)。
+
+```sh
+npm ci --ignore-scripts --prefix desktop
+npm --prefix desktop start
+```
+
+如需撤销入口切换，对 `refactor(desktop): make GPUI the only desktop client` 这一笔提交执行 `git revert`，再按恢复后的锁文件安装依赖。任务起点已标记为 `electron-before-gpui`（`68b9ac73`），可独立检出作对照。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
+
+以下是切换前生成的本地交付包，存放在原工作树的 `.cala/delivery/`，不随 Git 分支分发。
 
 | 环境 | 入口 | 注意 |
 | --- | --- | --- |
@@ -15,7 +24,7 @@
 | 查看本次验收 | `Cala-GPUI-architecture-68b9ac73.html` | 单文件，离线查看 |
 | 查看所有对照 | `Cala-GPUI-reports.zip` 内的 `index.html` | 先解压整个目录，离线使用 |
 
-启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 切回 Electron 前保存未发送的草稿，两个客户端各自管理草稿和打开的标签。
+启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 切换版本前请保存重要草稿。旧版的本地草稿和打开的标签不会自动迁移。
 
 **语音**　GPUI 与 Electron 分开管理模型。测试用 [Whisper.cpp Tiny 量化权重](../../crates/cala-desktop/src/speech.rs) 不随安装包分发。在 Mac 和 Linux 上，重新安装后都通过长度和 SHA-256 检查，文件为 43,537,433 字节。两端用同一段合成中文转写，均把「代码」听成了「代馬」。没有采集麦克风音频，未测试真实对话的识别率。
 
@@ -23,7 +32,7 @@
 
 ```mermaid
 flowchart TB
-  E[现有 Electron 桌面端] --> C
+  E[历史基线 · Electron 68b9ac73] -.对照.-> C
   subgraph G[GPUI 桌面端]
     direction TB
     A[工作区、会话、偏好] <--> B[异步 HTTP 与 WebSocket]
@@ -135,7 +144,7 @@ flowchart TB
 
 **建议试用**　从看板进入长会话，输入中文和代码，查看文件变更，关闭后再打开。Mac 关窗重开会回到全部项目，进入原会话可取回未提交的草稿。
 
-**迁移判断**　建议先在 Apple 芯片 Mac 和 Linux arm64 试用 GPUI，保留 Electron 回退。没有交付 Windows 或 x86 构建。后端和任务能共用，原生排版、输入、交互与系统接口要单独维护。迁移期间建议同一功能共用 Core 协议和验收场景，避免两套桌面规则分叉。
+**验证范围**　当时的交付包覆盖 Apple 芯片 Mac 和 Linux arm64。没有交付 Windows 或 x86 构建。
 
 验收只对照任务起点 `68b9ac734ad91ca63d1e658dd47d71c31edd945e` 的 Electron 桌面端。对照使用独立临时工作区和真实 Core。测试协议程序只在脚本中启动，客户端没有演示数据入口。内存报告区分了客户端、Core、Agent 和网页辅助进程，页面分数与整窗分数分开计算。
 

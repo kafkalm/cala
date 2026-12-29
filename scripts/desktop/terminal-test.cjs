@@ -1,4 +1,4 @@
-// Reuse the Electron protocol cases on the real GPUI / Core / zsh path.
+// Exercise terminal image protocols via GPUI, Core and zsh.
 const fs=require('node:fs');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
@@ -11,8 +11,8 @@ function script(c,name,code){
   return ['text=python3 "' + file + '"','key=enter'];
 }
 function imageInputs(c){
-  const old=fs.readFileSync(path.join(c.root,'desktop/tests/terminal-images.electron.cjs'),'utf8');
-  const gif=old.match(/await show\('(R0lGOD[^']+)'\)/)[1];
+  // Shared with terminal-reference.cjs. Two 32×32 frames, red then blue, 120 ms each.
+  const gif='R0lGODlhIAAgAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAAIAAgAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQAh+QQADAAAACwAAAAAIAAgAIAAAP8AAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQA7';
   const probe=script(c,'probe',String.raw`import tty,termios,select,os
 saved=termios.tcgetattr(0)
 try:

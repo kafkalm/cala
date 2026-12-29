@@ -1,6 +1,6 @@
 // Formal comparison uses the pinned Electron baseline. Daily runs target GPUI alone.
-// node scripts/desktop/check.cjs [group | group/case ...]     (no filters = all)
-// node scripts/desktop/check.cjs --native drafts/topic creation/pending side
+// node scripts/desktop/check.cjs drafts/topic creation/pending side
+// node scripts/desktop/check.cjs --compare [group | group/case ...]  (no filters = all)
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
@@ -59,9 +59,10 @@ const linuxNative=new Set([
 const matches=(test,id)=>test===id||test.startsWith(id+'/');
 
 function plan(args,input=process.env,platform=process.platform){
-  const native=args.includes('--native');
+  const native=!args.includes('--compare');
+  if(!native&&args.includes('--native'))throw Error('--native and --compare are mutually exclusive.');
   const list=args.includes('--list');
-  const wanted=args.filter(arg=>arg!=='--native'&&arg!=='--list');
+  const wanted=args.filter(arg=>arg!=='--native'&&arg!=='--compare'&&arg!=='--list');
   const available=native&&platform!=='darwin'?all.filter(id=>linuxNative.has(id)):all;
   if(native){
     if(input.REFERENCE||input.REFERENCE_ONLY||input.CALA_TEST_BASELINE||wanted.includes('--reference'))

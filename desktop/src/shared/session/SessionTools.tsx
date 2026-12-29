@@ -251,14 +251,14 @@ function FileTabLoader({artifact, active, resolveFile, loaded}: {
   </>;
 }
 
-export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
+export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,onEmpty}:{
   filePanel?:FilePanel;resolveFile:ResolveFile;
   sideRequest:number;renderSide?:(active:boolean)=>React.ReactNode;
   rootCache:React.RefObject<RootInfo|null>;
   renderTerminal?:(active:boolean,number:number,open:ContentProps['open'])=>React.ReactNode;
   toolRequest?:{action:ToolAction};onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
-  onEmpty:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
+  onEmpty:()=>void;changeVersion:string;commandVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
 }){
   const {t}=appearance,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
@@ -390,8 +390,8 @@ export function SessionTools({filePanel,resolveFile,sideRequest,renderSide,rootC
               setTabs(list=>list.map(item=>item.id===tab.id?{...item,artifact:next}:item));
               setRefreshCount(n=>n+1);
             }
-          }}/>:<SessionBrowser visible={visible&&active===tab.id} revision={fileVersion} editVersion={editVersion} api={api} taskId={taskId} initialUrl={tab.artifact?.src}
-          file={tab.artifact?.path?tab.artifact:undefined} loadFile={contentProps.loadFile} appearance={appearance} onTitle={name=>setTabs(list=>list.map(item=>item.id===tab.id&&item.name!==name?{...item,name}:item))}/>}</Tabs.Panel>)}
+          }}/>:<SessionBrowser visible={visible&&active===tab.id} revision={fileVersion}
+          file={tab.artifact?.path?tab.artifact:undefined} loadFile={contentProps.loadFile} appearance={appearance}/>}</Tabs.Panel>)}
     </Tabs.Root>
     <div className="session-explorer" hidden={!filesOpen} style={{'--changes-height':(100-filePercent)+'%','--explorer-width':explorerWidth==null?undefined:explorerWidth+'px'} as React.CSSProperties}>
       <div className="explorer-divider" role="separator" aria-orientation="vertical" aria-label={uiText('folder')}

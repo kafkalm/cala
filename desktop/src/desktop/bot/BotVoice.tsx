@@ -5,13 +5,6 @@ import { uiText as t } from '../../i18n';
 import { VoiceInput, type VoiceState } from '../../shared/session/VoiceInput';
 import {dictation} from './ShortcutSetting';
 
-declare global {
-  interface Window {
-    calaBotShortcut?: (start: () => void) => () => void;
-    calaBotShortcutAvailable?: () => Promise<boolean>;
-  }
-}
-
 export function BotVoice({
   request,
   open,

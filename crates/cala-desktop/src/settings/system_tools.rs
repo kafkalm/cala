@@ -1,4 +1,4 @@
-//! Desktop-only actions corresponding to desktop/setup.cjs and computer-use.cjs.
+//! Desktop permissions and pinned installation of the computer-use driver.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use sha2::{Digest, Sha256};
@@ -9,7 +9,9 @@ use std::{
     time::Instant,
 };
 
-const DRIVER_VERSION: &str = env!("DRIVER_VERSION");
+const DRIVER_VERSION: &str = "0.64.4";
+const DRIVER_SHA: &str = "97483f4e98e7268ca575cc22d842351aaa4d6101334924e5931b36a049f39417";
+
 fn find_driver() -> Option<PathBuf> {
     let locations = if let Some(file) = env::var_os("CALA_CUA_DRIVER_BIN") {
         vec![PathBuf::from(file)]
@@ -119,7 +121,7 @@ fn install_driver() -> Result<()> {
     download.args(["-fsSL", "--max-time", "60", &url]);
     let bytes = capture(download, 65)?;
     ensure!(
-        format!("{:x}", Sha256::digest(&bytes)) == env!("DRIVER_SHA"),
+        format!("{:x}", Sha256::digest(&bytes)) == DRIVER_SHA,
         "Installer SHA256"
     );
     let mut install = Command::new("/bin/bash");

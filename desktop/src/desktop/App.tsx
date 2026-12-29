@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Setup } from './setup/Setup';
-import { setupStatus, type SetupStatus } from '../api/setup';
+import { isSetupComplete } from '../api/setup';
 import { SpaceWorkspace } from '../shared/spaces/SpaceWorkspace';
 import { useConnection } from '../shared/spaces/useConnection';
 import { DesktopWorkspace } from './spaces/Workspace';
@@ -8,7 +8,7 @@ import { BrowserPairing } from './spaces/BrowserPairing';
 
 export default function DesktopApp() {
   const [connected, setConnected] = useConnection();
-  const [setup, setSetup] = useState<SetupStatus | null>(null);
+  const [setup, setSetup] = useState(false);
   const [checking, setChecking] = useState(connected);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -17,20 +17,11 @@ export default function DesktopApp() {
       return;
     }
     let active = true;
-    const open = () => {
-      void setupStatus()
-        .then((s) => {
-          if (active) setSetup(s);
-        })
-        .catch((e) => {
-          if (active) setError(String(e));
-        });
-    };
     setChecking(true);
     setError('');
-    void setupStatus()
-      .then((s) => {
-        if (active && (!s.complete || location.hash === '#setup')) setSetup(s);
+    void isSetupComplete()
+      .then((complete) => {
+        if (active) setSetup(!complete || location.hash === '#setup');
       })
       .catch((e) => {
         if (active) setError(String(e));
@@ -38,10 +29,8 @@ export default function DesktopApp() {
       .finally(() => {
         if (active) setChecking(false);
       });
-    window.addEventListener('cala-open-setup', open);
     return () => {
       active = false;
-      window.removeEventListener('cala-open-setup', open);
     };
   }, [connected]);
 
@@ -70,9 +59,8 @@ export default function DesktopApp() {
   if (setup)
     return (
       <Setup
-        initial={setup}
         complete={() => {
-          setSetup(null);
+          setSetup(false);
           if (location.hash === '#setup') history.replaceState(null, '', location.pathname + location.search);
         }}
       />

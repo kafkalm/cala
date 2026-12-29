@@ -26,19 +26,6 @@ fn main() {
         catalog.success(),
         "Install desktop dependencies with npm ci --prefix desktop"
     );
-    println!("cargo:rerun-if-changed=../../desktop/computer-use.cjs");
-    let detector = include_str!("../../desktop/computer-use.cjs");
-    for (from, to) in [
-        ("version", "DRIVER_VERSION"),
-        ("installerDigest", "DRIVER_SHA"),
-    ] {
-        let value = detector
-            .lines()
-            .find_map(|s| s.strip_prefix(&format!("const {from} = '")))
-            .and_then(|s| s.strip_suffix("';"))
-            .expect("desktop driver pin");
-        println!("cargo:rustc-env={to}={value}");
-    }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/platform.m");
         cc::Build::new()

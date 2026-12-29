@@ -3598,7 +3598,12 @@ footer{padding-bottom:32px}
 </article>
 <article id="delivery"><h2>使用说明</h2>
     <nav aria-label="使用说明"><a href="#delivery-1">启动与回退</a><a href="#delivery-2">架构</a><a href="#delta">剩余差异</a><a href="#size">代码量和复用</a></nav><h3 id="delivery-1">启动与回退</h3>
-<p>本工作树的交付目录是 <code>.cala/delivery/</code>。解压时保留目录结构。</p>
+<p>在仓库根目录准备依赖并启动，详见<span title="仓库中的 ../../scripts/desktop/README.md#%E6%9E%84%E5%BB%BA">平台要求</span>。</p>
+<pre><code class="language-sh">npm ci --ignore-scripts --prefix desktop
+npm --prefix desktop start
+</code></pre>
+<p>如需撤销入口切换，对 <code>refactor(desktop): make GPUI the only desktop client</code> 这一笔提交执行 <code>git revert</code>，再按恢复后的锁文件安装依赖。任务起点已标记为 <code>electron-before-gpui</code>（<code>68b9ac73</code>），可独立检出作对照。Git 只回退代码。涉及数据库升级时请使用<span title="仓库中的 ../testing-and-release.md#%E5%8D%87%E7%BA%A7%E5%92%8C%E5%9B%9E%E9%80%80">升级前的备份</span>。</p>
+<p>以下是切换前生成的本地交付包，存放在原工作树的 <code>.cala/delivery/</code>，不随 Git 分支分发。</p>
 <div class="scroll" tabindex="0"><table class="prose">
 <thead>
 <tr>
@@ -3628,12 +3633,12 @@ footer{padding-bottom:32px}
 <td data-title="注意">先解压整个目录，离线使用</td>
 </tr>
 </tbody></table></div>
-<p>启动时优先连接现有的本地 Core。默认地址为 <code>http://127.0.0.1:4318</code>。首次启动可能进入配置流程，偏好文件在 <code>~/.cala/desktop.json</code>。<strong>用默认配置启动会操作真实工作区。</strong> 切回 Electron 前保存未发送的草稿，两个客户端各自管理草稿和打开的标签。</p>
+<p>启动时优先连接现有的本地 Core。默认地址为 <code>http://127.0.0.1:4318</code>。首次启动可能进入配置流程，偏好文件在 <code>~/.cala/desktop.json</code>。<strong>用默认配置启动会操作真实工作区。</strong> 切换版本前请保存重要草稿。旧版的本地草稿和打开的标签不会自动迁移。</p>
 <p><strong>语音</strong>　GPUI 与 Electron 分开管理模型。测试用 <span title="仓库中的 ../../crates/cala-desktop/src/speech.rs">Whisper.cpp Tiny 量化权重</span> 不随安装包分发。在 Mac 和 Linux 上，重新安装后都通过长度和 SHA-256 检查，文件为 43,537,433 字节。两端用同一段合成中文转写，均把「代码」听成了「代馬」。没有采集麦克风音频，未测试真实对话的识别率。</p>
 <h3 id="delivery-2">架构</h3>
 <div class="diagram" role="group" aria-label="桌面端与 Core 的关系">
   <div class="clients">
-    <div><b>Electron</b><br><small>现有桌面入口</small>
+    <div><b>Electron</b><br><small>历史对照 · 68b9ac73</small>
       <div class="branch">Chromium<br><small>页面、编辑器与浏览器</small></div>
     </div>
     <div><b>GPUI · Rust</b><br><small>看板、会话、输入、工具与终端</small>
@@ -3801,7 +3806,7 @@ footer{padding-bottom:32px}
 </tbody></table></div>
 <h4>使用范围</h4>
 <p><strong>建议试用</strong>　从看板进入长会话，输入中文和代码，查看文件变更，关闭后再打开。Mac 关窗重开会回到全部项目，进入原会话可取回未提交的草稿。</p>
-<p><strong>迁移判断</strong>　建议先在 Apple 芯片 Mac 和 Linux arm64 试用 GPUI，保留 Electron 回退。没有交付 Windows 或 x86 构建。后端和任务能共用，原生排版、输入、交互与系统接口要单独维护。迁移期间建议同一功能共用 Core 协议和验收场景，避免两套桌面规则分叉。</p>
+<p><strong>验证范围</strong>　当时的交付包覆盖 Apple 芯片 Mac 和 Linux arm64。没有交付 Windows 或 x86 构建。</p>
 <p>验收只对照任务起点 <code>68b9ac734ad91ca63d1e658dd47d71c31edd945e</code> 的 Electron 桌面端。对照使用独立临时工作区和真实 Core。测试协议程序只在脚本中启动，客户端没有演示数据入口。内存报告区分了客户端、Core、Agent 和网页辅助进程，页面分数与整窗分数分开计算。</p>
 <p><strong>“通过”仅代表表中的操作或画面已验证。</strong> 多设备用例在同一台机器上启动独立 Core，验证路由、回执和列表更新。没有代用户登录外部服务、批准真实设备、切换用户主机的输入法或操作真实任务。Linux 使用虚拟机和软件渲染。主流程在 X11 验收，XWayland 验证了内嵌网页，纯 Wayland 验证了网页、图表、PDF 和中英文剪贴板。拼音候选窗在 Sway 1.10.1 可用，1.9 未显示，见 <a href="https://github.com/swaywm/sway/issues/8276">Sway 维护者说明</a>。纯 Wayland 的 <span title="仓库中的 ../../crates/cala-desktop/src/application/portal.rs">Cala Bot 全局快捷键</span>走系统 <a href="https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html">GlobalShortcuts</a> 和 <a href="https://specifications.freedesktop.org/shortcuts/latest/">XDG 按键规范</a>。隔离 D-Bus 测试覆盖绑定、撤销、恢复和重复触发。未实测真实桌面授权及跨应用抢焦点。系统未提供或未允许时保留窗口内快捷键。实体 Linux GPU、其他架构、商业签名和长期稳定性仍需独立验证。</p>
 <h3 id="size">代码量和复用</h3>

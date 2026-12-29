@@ -1,12 +1,12 @@
 # Cala 前端
 
-桌面原生开发见 [Cala GPUI](../crates/cala-desktop/README.md)。本目录维护 Electron 桌面页面及共享资源。`/app` 仍可加载桌面构建产物，独立浏览器不作为兼容目标。iOS App 从安装包加载自己的页面。两端都连接真实 Core。
+桌面客户端在 [Cala GPUI](../crates/cala-desktop/README.md) 开发。本目录维护 Core 内嵌的 `/app`、前端共用逻辑和 GPUI 所需资源。iOS App 从安装包加载自己的页面。两端都连接真实 Core。
 
 ## 页面归属
 
 | 目录 | 职责 |
 | --- | --- |
-| `src/desktop/` | 桌面页面和布局、侧栏、快捷键、窗口操作、Setup |
+| `src/desktop/` | Core 的 `/app` 页面、布局、快捷键和 Setup |
 | `src/ios/` | iOS 页面和布局、底部导航、手势、软键盘、首次配对 |
 | `src/shared/` | 按业务划分的状态、操作和复用组件，如消息流、审批卡、搜索结果 |
 | `src/ui/` | 通用控件和交互基础能力 |
@@ -21,32 +21,32 @@
 
 ## 运行
 
-桌面新功能优先通过 `bash scripts/desktop/dev.sh run` 开发。GPUI 使用独立的 Rust 工作区，复用 Cala Core。参见[开发指南](../crates/cala-desktop/README.md)、[交付与实测](../docs/desktop-gpui/README.md)。原有 Electron 启动命令保留。
+在仓库根目录执行 `npm ci --ignore-scripts --prefix desktop` 准备资源。参见[开发指南](../crates/cala-desktop/README.md)和[交付与实测](../docs/desktop-gpui/README.md)。
 
 - `npm --prefix desktop run build` 分别构建桌面和 iOS。
-- `npm --prefix desktop run build:desktop` 生成 Electron 和 Core 共用的 `desktop/dist/index.html`。
+- `npm --prefix desktop run build:desktop` 生成 Core 嵌入的 `desktop/dist/index.html`。
 - `npm --prefix desktop run build:ios` 生成 Xcode 使用的 `ios/Resources/index.html`。参见 [iOS 构建与配对](../ios/README.md)。
-- `npm --prefix desktop start` 启动 Electron，通过 IPC 连接 Core。
+- `npm --prefix desktop start` 构建并启动 GPUI，默认连接本机 Core。
 - 在浏览器打开 `http://127.0.0.1:4318/app`，用设备配对码连接 Core。
 
 ## 共用实现
 
-- `workspace-routes.cjs`：两端唯一的业务 API 路由表。
+- `workspace-routes.cjs`：前端共用的业务 API 路由表。
 - `remote-operation.cjs`：两端共用的远端操作标识与结果确认。
-- `src/api/workspace.ts`：组件的数据入口；IPC 与 HTTP 只负责传输。
-- `src/api/setup.ts`：本机系统能力适配。系统目录选择、权限申请和 Electron webview 按实际能力启用。
-- `src/desktop/setup`：工具、模型来源及桌面权限引导；不含演示状态。
+- `src/api/workspace.ts`：组件通过配对连接访问 Core 的数据入口。
+- `src/api/setup.ts`：确认配对连接，记录当前浏览器的配置进度。
+- `src/desktop/setup`：工具和模型来源设置。
 
 桌面沿用 Quiet Tide 材质，iOS 使用系统分组底色和语义色。Session 记录、审批、统计与关联来源均来自 Core，草稿和界面偏好可保存在客户端。
 
 ## 界面语言
 
-组件用 `appearance.t` 或 `uiText`，桌面主进程从 `src/i18n/catalog.cjs` 读取同一套词条。新增文案放入 `src/i18n/locales` 下的七份词典，包含提示、错误和无障碍标签。动态值用命名占位符，保留用户内容、模型名称与外部工具原文。
+组件用 `appearance.t` 或 `uiText`，GPUI 构建时读取同一套词条。新增文案放入 `src/i18n/locales` 下的七份词典，包含提示、错误和无障碍标签。动态值用命名占位符，保留用户内容、模型名称与外部工具原文。
 
 `npm --prefix desktop test` 校验词条、占位符和界面内的文案。修改后先构建前端，再执行 `cargo build -p cala-core`，让 Core 内嵌最新的桌面页面。
 
 ## 验证
 
-构建前端与 Core 后运行 `node scripts/smoke_workspace_ui.cjs`。脚本通过 Electron、桌面浏览器和载入 iOS 构建产物的测试宿主验证真实读写和跨端数据。测试宿主只替代 WKWebView 的原生接口，不提供页面或业务数据。iOS 的触控、导航、配色、软键盘与缓存恢复由 [CalaUITests](../ios/UITests/WorkspaceTests.swift) 在模拟器上验证。
+用 `bash scripts/desktop/dev.sh list` 列出当前平台支持的场景，再运行 `bash scripts/desktop/dev.sh ui side` 等指定用例。用 `npm --prefix desktop test` 检查前端。装好 Chrome 和 `crates/cala-core/browser` 的依赖后，可运行 `node --test desktop/tests/*.browser.cjs`。iOS 的触控、导航、配色、软键盘与缓存恢复由 [CalaUITests](../ios/UITests/WorkspaceTests.swift) 在模拟器上验证。
 
-[竞赛交互](../docs/design/proposals/topic-arena/race-compact.md)用 `node scripts/smoke_race_ui.cjs` 复测。先在仓库根目录运行 `npm --prefix desktop run build` 和 `cargo build -p cala-core`，并安装 `crates/cala-core/browser` 的依赖和 Chrome。测试使用隔离 Core 和仓库测试 Agent，覆盖桌面、手机、键盘、减少动态效果、跨端采用与隐藏项审批。运行 `python3 scripts/smoke_races.py` 检查工作区隔离、子任务竞赛、冲突和重开。
+旧版跨端脚本 `smoke_workspace_ui.cjs` 和 `smoke_race_ui.cjs` 依赖 Electron，仅在 `electron-before-gpui` 独立检出中复现。运行 `python3 scripts/smoke_races.py` 检查工作区隔离、子任务竞赛、冲突和重开。

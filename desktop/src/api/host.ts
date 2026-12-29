@@ -11,19 +11,7 @@ type NativeMobile = {
   call(body: { op: 'pastePairingLink' }): Promise<string>;
   call(body: Record<string, unknown>): Promise<NativeReply>;
 };
-export type DirectoryChoice = { name: string; path?: string };
-export type DockIconMode = 'light' | 'dark';
-type HostWindow = Window & {
-  calaMobile?: NativeMobile;
-  calaDockIcon?: (mode?: DockIconMode) => Promise<DockIconMode>;
-  calaWorkspace?: {
-    openTerminalPath: (path: string) => Promise<string>;
-    pickDirectory: (defaultPath?: string) => Promise<DirectoryChoice | null>;
-    pickExtension: (kind: 'zip' | 'directory') => Promise<string | null>;
-  };
-};
-
-export const { calaMobile: nativeMobile, calaDockIcon: dockIcon, calaWorkspace: filePicker } = window as HostWindow;
+export const { calaMobile: nativeMobile } = window as Window & { calaMobile?: NativeMobile };
 export const supportsTerminal = !nativeMobile;
 const tokenKey = 'cala.mobile.deviceToken';
 export const deviceToken = () =>

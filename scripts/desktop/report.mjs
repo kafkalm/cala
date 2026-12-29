@@ -126,7 +126,7 @@ ${chapter("运行")}
 
 <div class="diagram" role="group" aria-label="桌面端与 Core 的关系">
   <div class="clients">
-    <div><b>Electron</b><br><small>现有桌面入口</small>
+    <div><b>Electron</b><br><small>历史对照 · 68b9ac73</small>
       <div class="branch">Chromium<br><small>页面、编辑器与浏览器</small></div>
     </div>
     <div><b>GPUI · Rust</b><br><small>看板、会话、输入、工具与终端</small>
@@ -288,7 +288,7 @@ ${hasTransition ? '<p>本页保留重构前的全量对照。<a href="transition
     <small>目标区域与整窗${ui.linux ? "　Linux " + joint(ui.linux.scenes) : ""}</small></a>
   <a href="#workflows">Mac 交互脚本 · 通过
     <strong>${checks.filter(x => x.ok).length} / ${checks.length}</strong>
-    <small>${ui.incremental ? `最新构建 ${checked} 组　先前构建 ${checks.length - checked} 组` : `基线 ${ui.base}　保留 Electron 回退`}</small></a>
+    <small>${ui.incremental ? `最新构建 ${checked} 组　先前构建 ${checks.length - checked} 组` : `Electron 基线 ${ui.base}`}</small></a>
 </div>
 ${separate ? `<p class="condition">${otherCapture ? "上方前台样本来自较早的 GPUI 构建。" : ""}${perf.followup ? "最新复测" : "增量主测"}${chatBatch.screenLocked?.chat ? "期间检测到锁屏" : "未确认窗口始终可见"}，同一场景为 ${chatMain.Electron.total.toFixed(1)} → ${chatMain.GPUI.total.toFixed(1)} MiB。</p>` : ""}
 <div class="shots">${preview}</div>
