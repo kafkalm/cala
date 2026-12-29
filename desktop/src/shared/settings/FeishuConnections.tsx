@@ -161,9 +161,7 @@ function ProjectMultiPicker({
       try {
         await api('saveFeishuRoute', {
           id: bot.id,
-          role: 'project',
           project_ids: nextIds,
-          visibility: route.visibility,
         });
         // Refresh bound groups after cascading unbinds
         const raw = await api<Record<string, unknown>>('feishuRoute', { id: bot.id });
@@ -175,7 +173,7 @@ function ProjectMultiPicker({
         setSaving(false);
       }
     },
-    [api, bot.id, onDetail, onSaved, route.project_ids, route.visibility],
+    [api, bot.id, onDetail, onSaved, route.project_ids],
   );
 
   function toggleProject(project: FeishuEligibleProject) {
@@ -434,18 +432,14 @@ function BotRoleMenu({
   bot,
   route,
   calaBot,
-  detail,
   disabled,
-  onDetail,
   onChanged,
 }: {
   api: WorkspaceApi;
   bot: FeishuConnection;
   route: FeishuRouteSummary;
   calaBot?: FeishuConnection;
-  detail?: FeishuRouteDetail;
   disabled: boolean;
-  onDetail: (id: string, value: FeishuRouteDetail) => void;
   onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -469,7 +463,6 @@ function BotRoleMenu({
       await api('saveFeishuRoute', {
         id: bot.id,
         role: toPersonal ? 'personal' : 'project',
-        project_ids: [],
         visibility: 'private',
         authorize: toPersonal ? undefined : false,
         replace_personal: toPersonal ? true : undefined,
@@ -494,31 +487,8 @@ function BotRoleMenu({
       return;
     }
 
-    // Promoting project bot to Cala Bot: check existing Cala Bot or bound groups
-    let boundCount = (detail?.projects ?? []).reduce((sum, p) => sum + (p.groups?.length ?? 0), 0);
-    if (!detail && route.project_ids.length > 0) {
-      setBusy(true);
-      try {
-        const raw = await api<Record<string, unknown>>('feishuRoute', { id: bot.id });
-        const loaded = normalizeRouteDetail(raw);
-        onDetail(bot.id, loaded);
-        boundCount = loaded.projects.reduce((sum, p) => sum + (p.groups?.length ?? 0), 0);
-      } catch {
-        // Proceed with best-effort check
-      } finally {
-        setBusy(false);
-      }
-    }
-
-    if (calaBot && calaBot.id !== bot.id) {
-      const base = uiText('confirmReplaceCalaBot', { name: calaBot.name });
-      setConfirmText(
-        boundCount > 0 ? `${base} ${uiText('confirmPromoteBoundBot', { name: bot.name, count: boundCount })}` : base,
-      );
-      return;
-    }
-    if (boundCount > 0) {
-      setConfirmText(uiText('confirmPromoteBoundBot', { name: bot.name, count: boundCount }));
+    if (calaBot) {
+      setConfirmText(uiText('confirmReplaceCalaBot', { name: calaBot.name }));
       return;
     }
     await applySwitch(true);
@@ -604,35 +574,20 @@ function LinkCalaBotMenu({
   onChanged: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [pendingBot, setPendingBot] = useState<{ bot: FeishuConnection; boundCount: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!open) {
-      setPendingBot(null);
-      setError('');
-    }
+    if (!open) setError('');
   }, [open]);
 
-  async function promote(bot: FeishuConnection, skipCheck = false) {
+  async function promote(bot: FeishuConnection) {
     setBusy(true);
     setError('');
     try {
-      if (!skipCheck) {
-        const raw = await api<Record<string, unknown>>('feishuRoute', { id: bot.id });
-        const detail = normalizeRouteDetail(raw);
-        const boundCount = detail.projects.reduce((sum, p) => sum + (p.groups?.length ?? 0), 0);
-        if (boundCount > 0) {
-          setPendingBot({ bot, boundCount });
-          setBusy(false);
-          return;
-        }
-      }
       await api('saveFeishuRoute', {
         id: bot.id,
         role: 'personal',
-        project_ids: [],
         visibility: 'private',
         replace_personal: true,
       });
@@ -655,77 +610,40 @@ function LinkCalaBotMenu({
       <Popover.Portal container={document.querySelector('.workspace-app')}>
         <Popover.Positioner className="base-positioner" align="end" sideOffset={6} collisionPadding={10}>
           <Popover.Popup className="base-popup feishu-role-menu">
-            {pendingBot ? (
-              <div className="feishu-role-confirm">
-                <p>
-                  {uiText('confirmPromoteBoundBot', {
-                    name: pendingBot.bot.name,
-                    count: pendingBot.boundCount,
-                  })}
-                </p>
-                {error && (
-                  <p className="settings-error" role="alert">
-                    {error}
-                  </p>
-                )}
-                <footer>
-                  <button
-                    type="button"
-                    className="settings-button settings-cancel"
-                    disabled={busy}
-                    onClick={() => setPendingBot(null)}
-                  >
-                    {uiText('cancelEdit')}
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-button settings-primary"
-                    disabled={busy}
-                    onClick={() => void promote(pendingBot.bot, true)}
-                  >
-                    {busy && <LoaderCircle size={13} className="status-spin" />}
-                    {uiText('confirmAction')}
-                  </button>
-                </footer>
-              </div>
-            ) : (
-              <>
-                {projectBots.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    className="feishu-role-item"
-                    disabled={busy}
-                    onClick={() => void promote(b)}
-                  >
-                    <BotAvatar row={b} />
-                    <AccountLabel account={{ brand: b.brand ?? 'feishu', name: b.name }} />
-                  </button>
-                ))}
-                {projectBots.length > 0 && <div className="feishu-menu-sep" />}
-                {(['feishu', 'lark'] as const).map((provider) => (
-                  <button
-                    key={provider}
-                    type="button"
-                    className="feishu-role-item"
-                    disabled={busy}
-                    onClick={() => {
-                      setOpen(false);
-                      onAdd(provider);
-                    }}
-                  >
-                    <ConnectionIcon kind="feishu" />
-                    <span>
-                      {uiText('add')} {providerName(provider)}
-                    </span>
-                  </button>
-                ))}
-                {error && (
-                  <p className="settings-error feishu-pop-error" role="alert">
-                    {error}
-                  </p>
-                )}
-              </>
+            {projectBots.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                className="feishu-role-item"
+                disabled={busy}
+                onClick={() => void promote(b)}
+              >
+                <BotAvatar row={b} />
+                <AccountLabel account={{ brand: b.brand ?? 'feishu', name: b.name }} />
+              </button>
+            ))}
+            {projectBots.length > 0 && <div className="feishu-menu-sep" />}
+            {(['feishu', 'lark'] as const).map((provider) => (
+              <button
+                key={provider}
+                type="button"
+                className="feishu-role-item"
+                disabled={busy}
+                onClick={() => {
+                  setOpen(false);
+                  onAdd(provider);
+                }}
+              >
+                <ConnectionIcon kind="feishu" />
+                <span>
+                  {uiText('add')} {providerName(provider)}
+                </span>
+              </button>
+            ))}
+            {error && (
+              <p className="settings-error feishu-pop-error" role="alert">
+                {error}
+              </p>
             )}
           </Popover.Popup>
         </Popover.Positioner>
@@ -771,7 +689,7 @@ export function FeishuConnections({
   const handleSavedProjects = useCallback((id: string, nextIds: string[]) => {
     setRoutes((prev) => {
       const current = prev[id] ?? { role: 'project', project_ids: [], visibility: 'private' as const };
-      return { ...prev, [id]: { ...current, role: 'project', project_ids: nextIds } };
+      return { ...prev, [id]: { ...current, project_ids: nextIds } };
     });
   }, []);
 
@@ -783,7 +701,7 @@ export function FeishuConnections({
       if (row.route) {
         const normalized = normalizeRoute(row.route);
         nextRoutes[row.id] = normalized;
-        if (normalized.role === 'project' && normalized.project_ids.some((pid) => !projectMap[pid])) {
+        if (normalized.project_ids.some((pid) => !projectMap[pid])) {
           needFetch.push(row.id);
         }
       } else {
@@ -831,7 +749,7 @@ export function FeishuConnections({
 
   const calaBot = useMemo(() => rows.find((row) => routeFor(row).role === 'personal'), [rows, routeFor]);
   const calaRoute = calaBot ? routeFor(calaBot) : undefined;
-  const projectBots = useMemo(() => rows.filter((row) => row.id !== calaBot?.id), [rows, calaBot]);
+  const projectBots = rows;
 
   // Poll Cala Bot user authorization while starting or waiting for QR scan
   const calaAuthPhase = calaRoute?.authorization?.phase;
@@ -908,7 +826,7 @@ export function FeishuConnections({
               const needSend =
                 calaRoute.visibility === 'original' && auth?.phase === 'connected' && auth.canSend === false;
               const authSummary = needSend
-                ? uiText('needSendPermission')
+                ? auth.message || uiText('needSendPermission')
                 : auth?.phase === 'connected'
                   ? `/ai ${uiText('authorized')}`
                   : auth?.phase === 'error'
@@ -1066,9 +984,7 @@ export function FeishuConnections({
                     bot={calaBot}
                     route={calaRoute}
                     calaBot={calaBot}
-                    detail={details[calaBot.id]}
                     disabled={disabled || calaBusy}
-                    onDetail={handleDetail}
                     onChanged={onChanged}
                   />
                 </div>
@@ -1114,7 +1030,7 @@ export function FeishuConnections({
                     <>
                       <span className="feishu-warn-status">
                         <AlertTriangle size={13} aria-hidden="true" />
-                        {uiText('needSendPermission')}
+                        {calaAuth.message || uiText('needSendPermission')}
                       </span>
                       <button
                         type="button"
@@ -1314,9 +1230,7 @@ export function FeishuConnections({
                         bot={row}
                         route={route}
                         calaBot={calaBot}
-                        detail={details[row.id]}
                         disabled={disabled}
-                        onDetail={handleDetail}
                         onChanged={onChanged}
                       />
                     </div>

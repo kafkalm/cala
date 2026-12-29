@@ -1,3 +1,4 @@
+import {messageInput} from './message-input.js';
 import * as Lark from '@larksuiteoapi/node-sdk';
 export function events(env,owner,profile,state,route=()=>({role:'personal'})){
 const dispatcher=new Lark.EventDispatcher({});
@@ -18,16 +19,19 @@ dispatcher.register({
   'im.message.receive_v1':e=>{
     if(!matchesApp(e))return;
     const m=e.message;
-    const team=route().role==='project';
-    if(team ? !(e.sender?.sender_type==='user'&&e.sender.tenant_key===e.tenant_key&&e.sender.sender_id?.open_id) :
-      e.sender?.sender_id?.open_id!==owner)return;
+    const {role,project_ids}=route();
+    const personal=role==='personal'&&e.sender?.sender_id?.open_id===owner;
     if(m?.chat_type==='p2p'){
-      if(!team && ['text','post'].includes(m.message_type))enqueue('message',e);
+      if(personal && ['text','post'].includes(m.message_type))enqueue('message',e);
       return;
+    }
+    if(!personal){
+      if(role==='personal'&&!project_ids?.length)return;
+      if(e.sender?.sender_type!=='user'||e.sender.tenant_key!==e.tenant_key||!e.sender.sender_id?.open_id)return;
     }
     if(m?.chat_type!=='group' || !['text','post','image','file'].includes(m.message_type))return;
     const parent=state.get('message:'+m.parent_id);
-    if(team&&parent?.projectBot&&parent.chat===m.chat_id)return enqueue('message',e);
+    if(parent?.projectBot&&parent.chat===m.chat_id)return enqueue('message',e);
     if(!m.mentions?.length)return;
     const mentioned=id=>{if(m.mentions.some(item=>item.id?.open_id===id))enqueue('message',e)};
     if(profile.id)mentioned(profile.id);
@@ -35,7 +39,7 @@ dispatcher.register({
   },
   'card.action.trigger':e=>{
     if(!matchesApp(e))return;
-    if(route().role==='project'&&e.action?.value?.op==='pick'){
+    if(e.action?.value?.op==='pick'){
       const ref=state.get('message:'+e.context?.open_message_id);
       if(!ref?.choices||!ref.sender||ref.sender!==e.operator?.open_id||ref.chat!==e.context.open_chat_id)
         return {toast:{type:'error',content:'仅发起人可选择本次项目'}};
@@ -45,4 +49,23 @@ dispatcher.register({
   }
 });
 return dispatcher;
+}
+
+export async function dispatch(kind,e,{route,snap,profile,project,personal,user,chats}){
+  if(kind==='action'){
+    if(['publish','keep'].includes(e.action.value?.op)){
+      if(route.role==='personal')await personal.confirm(e,route,user);
+    }else if(snap)await project.action(route,snap,e);
+    return;
+  }
+  const m=e.message,sender=e.sender.sender_id.open_id;
+  const {text,resources}=messageInput(m,profile.id);
+  const home=route.role==='personal'&&sender===personal.owner;
+  async function receive(quote){
+    const info=m.chat_type==='group'?await personal.feishu('/im/v1/chats/'+encodeURIComponent(m.chat_id)).catch(()=>null):null;
+    if(info?.name)chats.remember(m.chat_id,info.name);
+    await personal.receive(m,text.replace(/^\/ai\s+/,'').trim(),route,'bot',user,info,quote);
+  }
+  if(home&&(m.chat_type==='p2p'||/^\/ai\s+/.test(text)))return receive();
+  await project.input(route,snap,m,text,resources,sender,home?receive:undefined);
 }

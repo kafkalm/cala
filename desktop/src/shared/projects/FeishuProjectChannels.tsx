@@ -105,33 +105,25 @@ export function FeishuProjectChannels({
     return map;
   }, [localBindings]);
 
-  const projectBots = useMemo(
-    () => accounts.filter((acc) => routeFor(acc).role !== 'personal'),
-    [accounts, routeFor],
-  );
-
   const enabledBots = useMemo(
     () =>
-      projectBots.filter(
+      accounts.filter(
         (acc) => routeFor(acc).project_ids.includes(projectId) || (groupsByBot[acc.id]?.length ?? 0) > 0,
       ),
-    [projectBots, routeFor, projectId, groupsByBot],
+    [accounts, routeFor, projectId, groupsByBot],
   );
 
   const availableBots = useMemo(
-    () => projectBots.filter((acc) => !enabledBots.some((e) => e.id === acc.id)),
-    [projectBots, enabledBots],
+    () => accounts.filter((acc) => !enabledBots.some((e) => e.id === acc.id)),
+    [accounts, enabledBots],
   );
 
   async function saveBotProjects(acc: Account, nextIds: string[]) {
     const { ownerHostId, accountId } = splitAccount(acc.id);
-    const current = routeFor(acc);
     await accountApi('saveFeishuRoute', {
       id: accountId,
       ...(ownerHostId ? { hostId: ownerHostId } : {}),
-      role: 'project',
       project_ids: nextIds,
-      visibility: current.visibility,
     });
   }
 
@@ -141,7 +133,7 @@ export function FeishuProjectChannels({
     setError('');
     const current = routeFor(acc);
     const nextIds = current.project_ids.includes(projectId) ? current.project_ids : [...current.project_ids, projectId];
-    setRoutes((prev) => ({ ...prev, [acc.id]: { ...current, role: 'project', project_ids: nextIds } }));
+    setRoutes((prev) => ({ ...prev, [acc.id]: { ...current, project_ids: nextIds } }));
     try {
       await saveBotProjects(acc, nextIds);
       onRefresh();
@@ -163,7 +155,7 @@ export function FeishuProjectChannels({
     const prevBindings = localBindings;
     const nextIds = current.project_ids.filter((id) => id !== projectId);
 
-    setRoutes((prev) => ({ ...prev, [acc.id]: { ...current, role: 'project', project_ids: nextIds } }));
+    setRoutes((prev) => ({ ...prev, [acc.id]: { ...current, project_ids: nextIds } }));
     setLocalBindings((prev) => prev.filter((b) => !(b.account === acc.id && b.kind === 'chat')));
 
     try {
@@ -210,7 +202,7 @@ export function FeishuProjectChannels({
     if (!current.project_ids.includes(projectId)) {
       setRoutes((prev) => ({
         ...prev,
-        [acc.id]: { ...current, role: 'project', project_ids: [...current.project_ids, projectId] },
+        [acc.id]: { ...current, project_ids: [...current.project_ids, projectId] },
       }));
     }
     try {

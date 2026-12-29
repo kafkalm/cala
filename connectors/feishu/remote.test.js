@@ -207,10 +207,13 @@ test('a task created on the execution host publishes to a selected connection on
   await bot.input(config.route,board,{chat_id:'oc_remote_b',message_id:'request'},'hello',[],'user');
   assert.ok((await executor.cala('/v1/snapshot')).topics.some(t=>t.project_id===second.id));
   await owner.cala(endpoint,{role:'personal'});
+  assert.equal((await remoteRows()).length,2);
+  await executor.cala('/v1/connector-channels',more);
+  assert.equal((await owner.cala(endpoint)).role,'personal');
+  await owner.cala(endpoint,{project_ids:[]});
   assert.deepEqual(await remoteRows(),[]);
   await assert.rejects(readGroup(),/no longer bound/);
   assert.deepEqual(await executor.cala('/v1/external-channels?project='+project.id),[]);
-  await assert.rejects(executor.cala('/v1/connector-channels',more),/Cala Bot/);
 
 });
 
@@ -441,29 +444,37 @@ test('catalog, workspace, Channels and Radar share per-account route membership'
   await cala(endpoint,{role:'project',project_ids:['inspiration']});
   assert.deepEqual((await cala(endpoint)).projects.find(p=>p.id==='inspiration').groups,['oc_b']);
   await cala(endpoint,{role:'personal',authorize:true});
-  await assert.rejects(bind('oc_c'),/Cala Bot/);
-  assert.deepEqual((await cala('/v1/connectors/feishu/bindings')).bindings.map(b=>b.account),['default']);
+  await bind('oc_c');
   const {grant}=await cala(endpoint);
+  await cala(endpoint,{project_ids:['inspiration']});
+  assert.deepEqual((await cala(endpoint)).projects.find(p=>p.id==='inspiration').groups,['oc_b','oc_c']);
   assert.equal((await cala(endpoint)).group_names,undefined);
   await writeFile(join(folder,'feishu-user-status.json'),JSON.stringify({phase:'scan',grant,qr:'1010',size:2,expires:42}));
-  const summary={role:'personal',visibility:'private',project_ids:[],grant,authorization:{phase:'scan',canSend:false,message:null}};
+  const summary={role:'personal',visibility:'private',project_ids:['inspiration'],grant,authorization:{phase:'scan',canSend:false,message:null}};
   for(const path of ['/v1/connection-catalog','/v1/workspace/connections'])
     assert.deepEqual((await cala(path)).feishu.find(a=>a.id===account).route,summary);
   assert.deepEqual((await cala(endpoint)).authorization,{...summary.authorization,qr:'1010',size:2,expires:42});
+  const message='应用缺少权限：search:message';
+  await writeFile(join(folder,'feishu-user-status.json'),JSON.stringify({phase:'error',grant,message}));
+  assert.deepEqual((await cala(endpoint)).authorization,{phase:'error',canSend:false,message});
+  assert.equal((await cala('/v1/connection-catalog')).feishu.find(a=>a.id===account).route.authorization.message,message);
   await cala('/v1/connectors/feishu/route?account=default',{role:'personal',replace_personal:true});
   assert.equal((await cala(endpoint)).authorization,undefined);
   assert.equal((await cala(endpoint)).grant,null);
-  assert.deepEqual((await cala('/v1/connectors/feishu/bindings')).bindings,[]);
+  assert.equal((await cala('/v1/connectors/feishu/bindings')).bindings.length,3);
   await cala(endpoint,{role:'project',project_ids:[]});
+  assert.deepEqual((await cala('/v1/connectors/feishu/bindings')).bindings.map(b=>b.account),['default']);
   assert.deepEqual((await cala(endpoint)).project_ids,[]);
 });
 
 test('project matching accepts only an exact candidate from the isolated Agent',async t=>{
   const {cala}=await start(t);
-  const match=ids=>cala('/v1/connectors/feishu/match',{prompt:'Run',projects:ids.map(id=>({id,name:id}))});
+  const match=(ids,owner_intent)=>cala('/v1/connectors/feishu/match',{prompt:'Run',owner_intent,projects:ids.map(id=>({id,name:id}))});
   // The existing Codex fixture returns this exact final answer.
   assert.equal((await match(['a','Fixture completed'])).project_id,'Fixture completed');
   assert.equal((await match(['a','b'])).project_id,null);
+  assert.deepEqual(await match(['Fixture completed'],true),{project_id:'Fixture completed'});
+  assert.deepEqual(await match(['a'],true),{project_id:null});
   assert.deepEqual((await cala('/v1/snapshot')).topics,[]);
 });
 

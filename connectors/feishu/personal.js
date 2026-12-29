@@ -4,6 +4,8 @@ import {button,card} from './cards.js';
 
 const requests='/v1/connectors/feishu/requests/';
 const encode=encodeURIComponent;
+// Feishu rejects fractional seconds in message search (99992402).
+const searchTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
 function content(m){
   if(!['text','post'].includes(m.msg_type)||m.deleted)return '';
   return messageInput({...m,message_type:m.msg_type,content:m.body.content},'').text;
@@ -19,11 +21,12 @@ export async function quotedText(api,m){
 }
 
 export class Personal {
+  nextSearchAt=0;
   constructor(cala,feishu,state,env){
     Object.assign(this,{cala,feishu,state,owner:env.FEISHU_OWNER_OPEN_ID,app:env.FEISHU_APP_ID});
   }
   id(m){return operationKey(this.app,'personal',m)}
-  async receive(m,text,route,via,user,chat){
+  async receive(m,text,route,via,user,chat,quote){
     if(!text||!m.message_id||!m.chat_id)return;
     const {state}=this;
     const id=this.id(m.message_id);
@@ -46,7 +49,7 @@ export class Personal {
       state.advance(id,'done',{target:target.id});
       return;
     }
-    const quote=await quotedText(via==='user'?user:this.feishu,m).catch(()=>'');
+    quote??=await quotedText(via==='user'?user:this.feishu,m).catch(()=>'');
     const {selection}=await this.cala('/v1/bot/agent');
     const input={...selection,id,text,home:true,space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
       feishu:{quote,source:via}};
@@ -56,16 +59,18 @@ export class Personal {
     const {flow}=await this.cala('/v1/bot/send',input);
     this.state.advance(id,'running',{flow,input:null});
   }
-  async search(user,route,bindings){
+  async search(user,route){
     const {state,owner}=this;
     const now=Date.now();
+    if(now<this.nextSearchAt)return;
+    this.nextSearchAt=now+5000;
     // Overlap for search indexing latency, never replay pre-consent messages.
     const since=Math.max(user.since,(state.get('searchTo')||now)-120000);
     const found=[];
     let cursor;
     do{
       const page=await user('/im/v1/messages/search?page_size=50'+(cursor?'&page_token='+encode(cursor):''),
-        {query:'ai',filter:{from_ids:[owner],time_range:{start_time:new Date(since).toISOString(),end_time:new Date(now).toISOString()}}});
+        {query:'ai',filter:{from_ids:[owner],time_range:{start_time:searchTime(since),end_time:searchTime(now)}}});
       const ids=(page.items||[]).map(item=>item.meta_data?.message_id).filter(id=>id&&!state.command(this.id(id))&&!state.get('out:'+id));
       if(ids.length){
         const params=new URLSearchParams(ids.map(id=>['message_ids',id]));
@@ -81,7 +86,6 @@ export class Personal {
     for(const {m,text} of found.sort((a,b)=>a.m.create_time-b.m.create_time)){
       const chat=await user('/im/v1/chats/'+encode(m.chat_id));
       if(chat.external!==false)continue;
-      if(chat.chat_mode!=='p2p'&&!bindings.some(b=>b.kind==='chat'&&b.target===m.chat_id))continue;
       await this.receive(m,text,route,'user',user,chat);
     }
     state.set('searchTo',now);

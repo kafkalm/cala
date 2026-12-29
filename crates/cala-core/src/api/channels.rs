@@ -252,12 +252,15 @@ async fn save_feishu(app: &App, ch: &Channel) -> Result<()> {
         app.db.0.lock().unwrap().execute("DELETE FROM feishu_bindings WHERE project_id=?1 AND kind='chat' AND account=?2 AND (?3='' OR target=?3)",
             params![ch.project,ch.account,ch.target])?;
     } else {
-        app.db.bind_feishu(&app.data, &Binding {
-            project_id: ch.project.clone(),
-            account: Some(ch.account.clone()),
-            kind: "chat".into(),
-            target: ch.target.clone(),
-        })?;
+        app.db.bind_feishu(
+            &app.data,
+            &Binding {
+                project_id: ch.project.clone(),
+                account: Some(ch.account.clone()),
+                kind: "chat".into(),
+                target: ch.target.clone(),
+            },
+        )?;
     }
     Ok(())
 }
@@ -285,7 +288,6 @@ fn remote_feishu(app: &App, ch: &Channel, metadata: &Value, remove: bool) -> Res
         tx.execute("DELETE FROM remote_channels WHERE host=?1 AND project=?2 AND platform='feishu' AND account=?3 AND (?4='' OR target=?4)",
             params![ch.host,ch.project,ch.account,ch.target])?;
     } else {
-        crate::connectors::feishu::ensure_project_bot(&tx, &ch.account)?;
         let space = (!ch.space.is_empty()).then_some(&ch.space);
         if let Some(space) = space {
             anyhow::ensure!(tx.query_row("SELECT EXISTS(SELECT 1 FROM spaces WHERE id=? AND (feishu_connections IS NULL OR ? IN (SELECT value FROM json_each(feishu_connections))))",

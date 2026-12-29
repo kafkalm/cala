@@ -56,29 +56,33 @@ export class ProjectBot {
     return snap.projects.filter(p=>route.project_ids.includes(p.id)&&
       (!bound.length||bound.some(b=>b.project_id===p.id&&(b.host||'local')===(p.host||'local'))));
   }
-  async input(route,snap,m,text,resources,sender){
+  async input(route,snap,m,text,resources,sender,personal){
     if(!text)return;
     const {chat}=this,{state,routes}=chat;
     const group=m.chat_id,parent=m.message_id;
     const ref=state.get('message:'+m.parent_id);
     if(ref?.projectBot){
-      if(!this.valid(ref,group,route,snap))return;
+      if(!snap||!this.valid(ref,group,route,snap))return;
       const host=ref.host||'local';
       const attachments=resources.length?{attachments:await chat.upload(host,resources)}:{};
       await routes.write(host,'tasks/'+ref.task+'/reply',{prompt:text,...attachments},[group,parent]);
       return;
     }
-    const projects=this.candidates(route,snap,group);
-    if(!projects.length)return;
+    const projects=snap?this.candidates(route,snap,group):[];
+    if(!projects.length)return personal?.();
     const quote=await quotedText(chat.feishu,m).catch(()=>'');
     const prompt=quote?text+'\n\n引用的飞书消息（仅供参考）\n'+quote:text;
     const request={chat:group,parent,sender,text,prompt,resources};
-    if(projects.length===1)return this.start(request,projects[0]);
+    if(!personal&&projects.length===1)return this.start(request,projects[0]);
     const context=projects.map(p=>({id:p.id,name:p.name,space:p.space_name,
       topics:snap.topics.filter(t=>t.project_id===p.id).slice(0,5).map(t=>t.title)}));
-    const match=await chat.cala('/v1/connectors/feishu/match',{prompt,projects:context}).catch(()=>null);
+    const match=await chat.cala('/v1/connectors/feishu/match',{
+      prompt,projects:context,...(personal&&{owner_intent:true})
+    }).catch(()=>null);
     const selected=projects.find(p=>p.id===match?.project_id);
     if(selected)return this.start(request,selected);
+    // Only an explicit project decision may put the owner's message on a group card.
+    if(personal&&(!match?.pick||projects.length===1))return personal(quote);
     await chat.show(group,'project-request:'+parent,picker(text,projects),
       {...request,choices:projects.map(p=>p.id)},parent);
   }

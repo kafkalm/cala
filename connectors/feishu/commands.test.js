@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openState} from './state.js';
-import {events} from './events.js';
+import {events,dispatch} from './events.js';
 import {userAuth} from './user-auth.js';
 import {Personal} from './personal.js';
 import {ProjectBot} from './project.js';
@@ -29,7 +29,7 @@ function harness(){
   return {bot,api,state,feishu,confirm,out,sent,results};
 }
 
-test('only owner can mention the home bot; team members can address the project bot but cannot approve',async()=>{
+test('team mentions require a project on a home bot and never authorize approval',async()=>{
   const state=openState(':memory:');
   const config={role:'personal'};
   const dispatcher=events(env,owner,{id:'bot'},state,()=>config);
@@ -38,7 +38,7 @@ test('only owner can mention the home bot; team members can address the project 
   const message={...source('m'),message_type:'text',chat_type:'group',mentions:[{id:{open_id:'bot'}}]};
   const deliver=()=>dispatcher.invoke({schema:'2.0',header,event:{message,sender}},{needCheck:false});
   await deliver();assert.equal(state.next(),undefined);
-  config.role='project';config.project_ids=['p'];
+  config.project_ids=['p'];
   sender.tenant_key='outside';
   await deliver();assert.equal(state.next(),undefined);
   sender.tenant_key='tenant';
@@ -156,9 +156,11 @@ test('changing visibility to private removes send rights and an ambiguous POST i
   assert.equal(state.command(bot.id('original')).phase,'uncertain');
 });
 
-test('owner search filters external, echoes, mentions and unbound groups; rich text works without bot membership',async()=>{
+test('owner /ai works in internal DMs, unbound groups and topic groups without bot membership',async t=>{
   const {bot,state,out,sent,results}=harness();
   const now=Date.now();
+  t.mock.timers.enable({apis:['Date'],now});
+  let searches=0;
   const messages=['ok','external','other','plain','rich','echo','mention','unbound'].map(id=>({
     ...source(id,id),create_time:String(now),sender:{id:id==='other'?'someone':owner},
     msg_type:id==='rich'?'post':'text',mentions:id==='mention'?[{}]:[],
@@ -167,15 +169,24 @@ test('owner search filters external, echoes, mentions and unbound groups; rich t
   state.set('out:echo',true);
   const user=Object.assign(async(path,body)=>{
     if(path.includes('/search')){
+      searches++;
       assert.deepEqual(body.filter.from_ids,[owner]);
+      for(const time of Object.values(body.filter.time_range))assert.match(time,/T\d\d:\d\d:\d\dZ$/);
       return {items:messages.map(m=>({meta_data:{message_id:m.message_id}}))};
     }
     if(path.includes('/mget'))return {items:messages};
-    if(path.includes('/chats/'))return {external:path.endsWith('external'),chat_mode:/rich|unbound/.test(path)?'group':'p2p'};
+    if(path.includes('/chats/'))return {external:path.endsWith('external'),chat_mode:path.endsWith('rich')?'topic':path.endsWith('unbound')?'group':'p2p'};
     throw Error('unexpected API');
   },{since:now-5000,canSend:false});
-  for(let i=0;i<2;i++)await bot.search(user,route,[{kind:'chat',target:'rich'}]);
-  assert.deepEqual(sent.map(s=>s.text),['hi','check']);
+  await bot.search(user,route);
+  t.mock.timers.tick(4999);
+  await bot.search(user,route);
+  assert.equal(searches,1);
+  t.mock.timers.tick(1);
+  await bot.search(user,route);
+  assert.equal(searches,2);
+  assert.deepEqual(sent.map(s=>s.id),['ok','rich','unbound'].map(id=>bot.id(id)));
+  assert.deepEqual(sent.map(s=>s.text),['hi','check','hi']);
   results.set(bot.id('rich'),{reply:'answer'});
   await bot.poll(route,user);
   assert.equal(out[0].body.open_id,owner);
@@ -217,6 +228,67 @@ test('user OAuth must match owner and app; no credentials in status; disconnect 
   assert.deepEqual(await status(),{phase:'connected',grant:'b',canSend:true});
   await auth({});
   await assert.rejects(readFile(join(dir,'feishu-user.json')),{code:'ENOENT'});
+});
+
+test('missing send permission allows a read scan and failed upgrades keep the owner listening',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cala-permissions-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const active='search:message im:chat:read im:message.group_msg:get_as_user im:message.p2p_msg:get_as_user im:message im:message:readonly';
+  const feishu=async()=>({scopes:active.split(' ').map(scope_name=>({scope_name,scope_type:'user',grant_status:1}))});
+  let denied=false;
+  const register=async opts=>{
+    assert.deepEqual(opts.addons.scopes.user,['im:message.send_as_user']);
+    if(denied)throw {code:'access_denied',description:'fixture-secret'};
+    return {client_id:'app'};
+  };
+  feishu.user=async()=>({open_id:owner,tenant_key:'tenant'});
+  const auth=userAuth(dir,{...env,CALA_FEISHU_MANAGED:'1'},feishu,register);
+  const start=async grant=>{
+    const user=await auth({...route,grant});
+    await new Promise(resolve=>setImmediate(resolve));
+    const status=JSON.parse(await readFile(join(dir,'feishu-user-status.json'),'utf8'));
+    return {user,status};
+  };
+  const reason='应用未开通「以本人身份发送消息」（im:message.send_as_user）';
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    if(url.endsWith('/token'))return Response.json({access_token:'fixture-access',expires_in:7200,scope:'im:message:readonly'});
+    assert.ok(body.get('scope').includes('im:message:readonly'));
+    assert.ok(!body.get('scope').includes('send_as_user'));
+    return Response.json({device_code:'fixture',verification_uri_complete:'https://example.org',expires_in:120});
+  });
+  assert.equal((await start('a')).status.phase,'scan');
+  const read=await start('a');
+  assert.equal(read.user.canSend,false);
+  assert.deepEqual(read.status,{phase:'connected',grant:'a',canSend:false,message:reason});
+  const upgrade=await start('b');
+  assert.equal(upgrade.user.since,read.user.since);
+  assert.deepEqual(upgrade.status,{phase:'connected',grant:'b',canSend:false,message:reason});
+  denied=true;
+  assert.equal((await start('c')).status.message,reason+'。授权已取消或被拒绝');
+  assert.equal((await start('c')).user.canSend,false);
+  await auth({});
+  await assert.rejects(readFile(join(dir,'feishu-user.json')),{code:'ENOENT'});
+});
+
+test('OAuth distinguishes timeouts, invalid credentials and expired QR without exposing response details',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'cala-oauth-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const auth=userAuth(dir,env,{brand:'feishu'});
+  const status=async()=>JSON.parse(await readFile(join(dir,'feishu-user-status.json'),'utf8'));
+  let attempt=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(!url.endsWith('/device_authorization'))return Response.json({error:'expired_token'});
+    attempt++;
+    if(attempt===1)throw new DOMException('fixture-secret','TimeoutError');
+    if(attempt===2)return Response.json({error:'invalid_client',error_description:'fixture-secret'});
+    return Response.json({device_code:'fixture',verification_uri_complete:'https://example.org',expires_in:120});
+  });
+  for(const [grant,message] of [['a','获取授权二维码超时'],['b','应用凭据无效'],['c','二维码已过期']]){
+    await auth({...route,grant});
+    await new Promise(resolve=>setImmediate(resolve));
+    await auth({...route,grant});
+    assert.deepEqual(await status(),{phase:'error',grant,message});
+  }
 });
 
 test('team bot restricts new tasks, card updates and followups to the assigned project and original group',async()=>{
@@ -317,7 +389,7 @@ function projectHarness(n,decision){
   const {state,out,feishu}=harness(),calls=[];
   const chat=new Chat(async(path,body,method,key)=>{
     calls.push({path,body,key});
-    if(path.endsWith('/match'))return {project_id:decision};
+    if(path.endsWith('/match'))return typeof decision==='function'?decision(body):{project_id:decision};
     return {topic:{id:'topic'},task:{id:'task',title:'Run'}};
   },feishu,state);
   chat.connection={platform:'feishu',account:'default'};
@@ -329,6 +401,60 @@ function projectHarness(n,decision){
   const bind=(...ids)=>{route.bindings=ids.map(project_id=>({kind:'chat',project_id,target:'group'}))};
   return {bot,state,out,calls,route,snap,input,bind};
 }
+
+test('Cala Bot separates owner intent from team tasks even in a single-project group',async()=>{
+  const {bot:personal,sent}=harness();
+  const {bot:project,route,snap,calls,bind,state,out}=projectHarness(3,({prompt})=>{
+    if(prompt==='timeout')throw Error('timeout');
+    if(prompt==='which project')return {pick:true};
+    return {project_id:prompt==='fix'?'p1':null};
+  });
+  route.role='personal';
+  const context={route,snap,profile:{id:'bot'},project,personal};
+  let id=0;
+  const send=(text,from=owner,extra={})=>dispatch('message',{
+    sender:{sender_id:{open_id:from}},
+    message:{...source('m'+(++id)),chat_type:'group',message_type:'text',content:JSON.stringify({text}),...extra}
+  },context);
+  bind('p1');
+  await send('remind me');
+  await send('timeout');
+  assert.ok(calls.every(c=>c.body.owner_intent&&c.body.projects.length===1));
+  await send('/ai fix');
+  await send('direct',owner,{chat_type:'p2p'});
+  assert.equal(calls.length,2);
+  assert.deepEqual(sent.map(s=>s.text),['remind me','timeout','fix','direct']);
+  assert.deepEqual(out,[]);
+  await send('fix');
+  await send('hello','alice');
+  assert.deepEqual(calls.slice(2).map(c=>c.path),['/v1/connectors/feishu/match','/v1/topics/start','/v1/topics/start']);
+  assert.equal(calls[3].body.project_id,'p1');
+  bind();
+  await send('fix');
+  assert.equal(calls[5].body.projects.length,3);
+  assert.equal(calls[6].body.project_id,'p1');
+  await send('which project');
+  assert.deepEqual(state.get('message:reply1').choices,['p0','p1','p2']);
+  await send('choose for me','alice');
+  assert.equal(calls.at(-1).body.owner_intent,undefined);
+  assert.equal(state.get('message:reply2').sender,'alice');
+  const card={open_message_id:'reply2',open_chat_id:'group'};
+  await dispatch('action',{context:card,operator:{open_id:'alice'},action:{value:{op:'pick',project:'p1'}}},context);
+  assert.equal(calls.at(-1).body.project_id,'p1');
+  snap.topics.push({id:'topic',project_id:'p1'});
+  snap.tasks.push({id:'task',topic_id:'topic'});
+  await send('continue',owner,{parent_id:'reply2'});
+  assert.equal(calls.at(-1).path,'/v1/tasks/task/reply');
+  await dispatch('action',{context:card,operator:{open_id:owner},action:{value:{op:'stop'}}},context);
+  assert.equal(calls.at(-1).path,'/v1/tasks/task/interrupt');
+  assert.equal(sent.length,4);
+  route.project_ids=[];
+  context.snap=undefined;
+  await send('personal');
+  await send('team','alice');
+  assert.equal(sent.length,5);
+  assert.equal(sent.at(-1).text,'personal');
+});
 
 test('one candidate bypasses the Agent, multiple candidates only expose their own context',async()=>{
   const {calls,out,input,bind}=projectHarness(5,'p3');

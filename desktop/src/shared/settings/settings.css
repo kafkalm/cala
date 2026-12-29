@@ -862,8 +862,9 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 }
 .feishu-warn-status{
   display:inline-flex;align-items:center;gap:6px;
-  font-size:var(--type-control);font-weight:500;color:var(--status-amber);white-space:nowrap;
+  font-size:var(--type-control);font-weight:500;color:var(--status-amber);max-width:260px;overflow-wrap:anywhere;
 }
+.feishu-warn-status svg{flex:none}
 .feishu-warn-btn{
   color:var(--status-amber);
   border-color:color-mix(in srgb,var(--status-amber) 38%,var(--seam));
@@ -1060,7 +1061,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .feishu-ios-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
 .feishu-ios-meta strong{font-size:var(--type-body);font-weight:500;min-width:0}
 .feishu-ios-meta small{font-size:var(--type-meta);color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.feishu-ios-meta small.is-warn{color:var(--status-amber)}
+.feishu-ios-meta small.is-warn{color:var(--status-amber);white-space:normal;overflow-wrap:anywhere}
 .feishu-ios-pills{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 10px 40px}
 .feishu-ios-pill{
   display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;

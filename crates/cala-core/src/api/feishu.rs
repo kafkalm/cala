@@ -369,9 +369,8 @@ fn eligible_projects(db: &Connection, id: &str) -> Result<Vec<Value>> {
 
 #[derive(Deserialize)]
 pub(super) struct Route {
-    role: String,
-    #[serde(default)]
-    project_ids: Vec<String>,
+    role: Option<String>,
+    project_ids: Option<Vec<String>>,
     visibility: Option<String>,
     authorize: Option<bool>,
     #[serde(default)]
@@ -380,7 +379,23 @@ pub(super) struct Route {
 
 fn configure(db: &mut Connection, id: &str, body: Route, remote: &[Value]) -> Result<Value> {
     use anyhow::ensure;
-    let role = body.role.as_str();
+    ensure!(
+        body.role.is_some() || body.project_ids.is_some(),
+        "Select a role or projects"
+    );
+    let tx = db.transaction()?;
+    if let Some(role) = body.role.as_deref() {
+        configure_role(&tx, id, role, &body)?;
+    }
+    if let Some(projects) = body.project_ids {
+        configure_projects(&tx, id, projects, remote)?;
+    }
+    tx.commit()?;
+    Ok(json!({"saved":true}))
+}
+
+fn configure_role(tx: &Connection, id: &str, role: &str, body: &Route) -> Result<()> {
+    use anyhow::ensure;
     ensure!(
         matches!(role, "personal" | "project"),
         "Unknown Feishu bot role"
@@ -390,24 +405,13 @@ fn configure(db: &mut Connection, id: &str, body: Route, remote: &[Value]) -> Re
         matches!(visibility, "private" | "original"),
         "Unknown reply visibility"
     );
-    let tx = db.transaction()?;
-    let mut projects = body.project_ids;
     if role == "personal" {
-        projects.clear();
         if body.replace_personal {
             tx.execute("UPDATE feishu_routes SET role='project',visibility='private',grant_id=NULL WHERE role='personal' AND account<>?",[id])?;
         } else {
             ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM feishu_routes WHERE role='personal' AND account<>?)",[id],|r|r.get::<_,bool>(0))?,
                 "Cala Bot 已关联其他飞书或 Lark 应用");
         }
-    } else {
-        let available = eligible_projects(&tx, id)?;
-        ensure!(
-            projects
-                .iter()
-                .all(|project| available.iter().chain(remote).any(|p| p["id"] == *project)),
-            "Select an available project"
-        );
     }
     let grant = match (role, body.authorize) {
         ("personal", Some(true)) => Some(uuid::Uuid::new_v4().to_string()),
@@ -424,6 +428,22 @@ fn configure(db: &mut Connection, id: &str, body: Route, remote: &[Value]) -> Re
     tx.execute("INSERT INTO feishu_routes(account,role,visibility,grant_id) VALUES(?,?,?,?)
         ON CONFLICT(account) DO UPDATE SET role=excluded.role,visibility=excluded.visibility,grant_id=excluded.grant_id",
         params![id,role,visibility,grant])?;
+    Ok(())
+}
+
+fn configure_projects(
+    tx: &Connection,
+    id: &str,
+    projects: Vec<String>,
+    remote: &[Value],
+) -> Result<()> {
+    let available = eligible_projects(tx, id)?;
+    anyhow::ensure!(
+        projects
+            .iter()
+            .all(|project| available.iter().chain(remote).any(|p| p["id"] == *project)),
+        "Select an available project"
+    );
     // Only removed memberships cascade to their groups.
     let selected = serde_json::to_string(&projects)?;
     tx.execute("DELETE FROM feishu_projects WHERE account=? AND project_id NOT IN (SELECT value FROM json_each(?))",
@@ -450,8 +470,7 @@ fn configure(db: &mut Connection, id: &str, body: Route, remote: &[Value]) -> Re
             )?;
         }
     }
-    tx.commit()?;
-    Ok(json!({"saved":true}))
+    Ok(())
 }
 
 pub(super) async fn save_route(
@@ -460,7 +479,7 @@ pub(super) async fn save_route(
     Json(body): Json<Route>,
 ) -> ApiResult {
     let id = selected(&app, filter)?;
-    let remote = if body.role == "project" && !body.project_ids.is_empty() {
+    let remote = if body.project_ids.as_ref().is_some_and(|ids| !ids.is_empty()) {
         peer_projects(&app, &id).await?
     } else {
         Vec::new()
@@ -535,12 +554,15 @@ mod tests {
             std::fs::write(slot.join("feishu-account.json"), "{}")?;
         }
         let bind = |id: &str, p: &str, chat: &str| {
-            db.bind_feishu(dir.path(), &Binding {
-                project_id: p.into(),
-                account: Some(id.into()),
-                kind: "chat".into(),
-                target: chat.into(),
-            })
+            db.bind_feishu(
+                dir.path(),
+                &Binding {
+                    project_id: p.into(),
+                    account: Some(id.into()),
+                    kind: "chat".into(),
+                    target: chat.into(),
+                },
+            )
         };
         for id in ["default", "lark"] {
             for p in ["inspiration", "p"] {
@@ -563,9 +585,13 @@ mod tests {
         assert_eq!(project["groups"], json!(["oc_a", "oc_b"]));
         assert_eq!(project["icon"], "phone");
         save("default", json!({"role":"personal","authorize":true}))?;
-        assert!(bind("default", "p", "oc_any").is_err());
+        bind("default", "p", "oc_any")?;
+        save(
+            "default",
+            json!({"role":"personal","project_ids":["p"],"visibility":"original"}),
+        )?;
         assert!(save("lark", json!({"role":"personal"})).is_err());
-        assert_eq!(db.feishu_bindings(None)?.len(), 4);
+        assert_eq!(db.feishu_bindings(None)?.len(), 7);
         assert!(save(
             "invalid",
             json!({"role":"personal","replace_personal":true})
@@ -575,10 +601,12 @@ mod tests {
         save("lark", json!({"role":"personal","replace_personal":true}))?;
         assert_eq!(
             routing(&db.0.lock().unwrap(), "default")?,
-            json!({"role":"project","project_ids":[],"grant":null,"visibility":"private"})
+            json!({"role":"project","project_ids":["p"],"grant":null,"visibility":"private"})
         );
         assert_eq!(routing(&db.0.lock().unwrap(), "lark")?["role"], "personal");
-        assert!(db.feishu_bindings(None)?.is_empty());
+        assert_eq!(db.feishu_bindings(None)?.len(), 7);
+        save("lark", json!({"role":"personal","project_ids":[]}))?;
+        assert_eq!(db.feishu_bindings(None)?.len(), 3);
         Ok(())
     }
 }

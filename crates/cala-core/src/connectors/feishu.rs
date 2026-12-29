@@ -30,16 +30,6 @@ pub(crate) struct Binding {
     pub target: String,
 }
 
-pub(crate) fn ensure_project_bot(db: &rusqlite::Connection, account: &str) -> Result<()> {
-    let personal: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM feishu_routes WHERE account=? AND role='personal')",
-        [account],
-        |r| r.get(0),
-    )?;
-    ensure!(!personal, "Cala Bot 不能绑定项目群");
-    Ok(())
-}
-
 impl Db {
     pub(crate) fn feishu_bindings(&self, account: Option<&str>) -> Result<Vec<Binding>> {
         let conn = self.0.lock().unwrap();
@@ -80,7 +70,6 @@ impl Db {
             Worker::configured(data, &account),
             "Connect this Feishu account first"
         );
-        ensure_project_bot(&tx, &account)?;
         tx.execute(
             "INSERT OR IGNORE INTO feishu_projects(account,project_id) VALUES (?,?)",
             params![account, b.project_id],

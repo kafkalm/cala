@@ -59,7 +59,7 @@ export function normalizeRoute(raw?: RawRoute | null): FeishuRouteSummary {
   const visibility = raw?.visibility === 'original' ? 'original' : 'private';
   return {
     role,
-    project_ids: role === 'personal' ? [] : project_ids,
+    project_ids,
     visibility,
     grant: raw?.grant ?? null,
     authorization: raw?.authorization,

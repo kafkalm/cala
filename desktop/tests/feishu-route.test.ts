@@ -33,7 +33,7 @@ test('normalizeRoute maps legacy channels and single project into multi-project 
     authorization: { phase: 'connected', canSend: false },
   });
   assert.equal(personal.role, 'personal');
-  assert.deepEqual(personal.project_ids, []);
+  assert.deepEqual(personal.project_ids, ['p1']);
   assert.equal(personal.visibility, 'original');
   assert.equal(personal.grant, 'g1');
   assert.equal(personal.authorization?.canSend, false);
