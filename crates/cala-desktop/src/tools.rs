@@ -28,6 +28,37 @@ pub(crate) enum Tab {
     Diff(execution::DiffTab),
     Side,
 }
+
+// Keep only the PTY owners while navigating one topic. File and side tabs
+// already have their own restoration paths and the transcript can be dropped.
+pub(super) struct ParkedTerminals {
+    tabs: Vec<(usize, Tab)>,
+    active: usize,
+    next_terminal: usize,
+    files: bool,
+    pub(super) visible: bool,
+}
+
+// Transient tabs (e.g. a browser) can be missing on return. Keep the selected
+// document unless a terminal had focus, even when its old index no longer fits.
+fn restore_positions<T>(
+    tabs: &mut Vec<T>,
+    mut active: usize,
+    parked: Vec<(usize, T)>,
+    previous: usize,
+) -> usize {
+    for (position, tab) in parked {
+        let to = position.min(tabs.len());
+        if position == previous || tabs.is_empty() {
+            active = to;
+        } else if to <= active {
+            active += 1;
+        }
+        tabs.insert(to, tab);
+    }
+    active
+}
+
 impl Tools {
     pub(super) fn auto_explorer(&self) -> bool {
         self.default_explorer && !self.dismissed
@@ -117,6 +148,47 @@ pub(crate) struct DragLayout {
     value: f32,
 }
 impl Cala {
+    pub(super) fn retain_session_tools(&mut self, chat: session::Chat, cx: &App) {
+        self.retain_edits(&chat.tools, cx);
+        let tabs: Vec<_> = chat
+            .tools
+            .tabs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, tab)| matches!(tab, Tab::Terminal(..)))
+            .collect();
+        if !tabs.is_empty() && !self.board.task(&chat.id).is_null() {
+            self.parked_terminals.insert(
+                chat.id,
+                ParkedTerminals {
+                    tabs,
+                    active: chat.tools.active,
+                    next_terminal: chat.tools.next_terminal,
+                    files: chat.tools.files,
+                    visible: chat.show_tools,
+                },
+            );
+        }
+    }
+    fn restore_tools(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.init_explorer(w, cx);
+        self.restore_side(w, cx);
+        self.restore_tabs(w, cx);
+        if let Some(ch) = &mut self.chat
+            && let Some(terminals) = self.parked_terminals.remove(&ch.id)
+        {
+            let tools = &mut ch.tools;
+            tools.files = terminals.files;
+            tools.next_terminal = terminals.next_terminal;
+            let active = restore_positions(
+                &mut tools.tabs,
+                tools.active,
+                terminals.tabs,
+                terminals.active,
+            );
+            self.select_tool(active, w, cx);
+        }
+    }
     pub(crate) fn desk(&self) -> &Tools {
         self.chat
             .as_ref()
@@ -217,14 +289,12 @@ impl Cala {
             }
             ch.list.remeasure();
             if ch.tools.explorer.is_none() {
-                self.init_explorer(w, cx);
-                self.restore_side(w, cx);
-                self.restore_tabs(w, cx)
+                self.restore_tools(w, cx)
             } else {
                 self.sync_change_scope(w, cx)
             }
-        } else {
-            self.page = Page::Tools;
+        } else if self.page != Page::Tools {
+            self.change_page(Page::Tools, w, cx);
         }
         cx.notify()
     }
@@ -256,9 +326,7 @@ impl Cala {
             ch.show_tools = true;
             ch.list.remeasure();
             if ch.tools.explorer.is_none() {
-                self.init_explorer(w, cx);
-                self.restore_side(w, cx);
-                self.restore_tabs(w, cx)
+                self.restore_tools(w, cx)
             } else {
                 self.sync_change_scope(w, cx)
             }
@@ -531,7 +599,7 @@ impl Cala {
                     match i {
                         0 => a.add_terminal(w, cx),
                         1 => a.add_browser("", w, cx),
-                        2 => a.open_side("", w, cx),
+                        2 => a.open_side(None, w, cx),
                         _ => a.choose_paths(PathChoice::Files, w, cx, |a, paths, w, cx| {
                             for path in paths {
                                 a.local_document(path, w, cx)
@@ -944,5 +1012,27 @@ impl Cala {
                         .left_0(),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::restore_positions;
+
+    #[test]
+    fn restoring_terminals_preserves_order_and_selection() {
+        let mut tabs = vec!["main.rs", "lib.rs"];
+        let active = restore_positions(&mut tabs, 1, vec![(0, "shell"), (2, "watch")], 3);
+        assert_eq!(tabs, ["shell", "main.rs", "watch", "lib.rs"]);
+        assert_eq!(tabs[active], "lib.rs");
+
+        let mut tabs = vec!["main.rs"];
+        let active = restore_positions(&mut tabs, 0, vec![(0, "shell"), (3, "watch")], 3);
+        assert_eq!(tabs, ["shell", "main.rs", "watch"]);
+        assert_eq!(tabs[active], "watch");
+
+        let mut tabs = vec![];
+        let active = restore_positions(&mut tabs, 0, vec![(0, "shell"), (1, "watch")], 0);
+        assert_eq!(tabs[active], "shell");
     }
 }

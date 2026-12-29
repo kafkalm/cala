@@ -492,15 +492,17 @@ impl Cala {
             Self::bind_form_field(&field, kind, key, w, cx);
             form.fields.insert(key, field);
         }
+        let mut saved_creation = None;
         if matches!(kind, Kind::Topic | Kind::Task) {
+            form.initial_project = project.clone();
             let draft = if let Some(forward) = &mut form.forward {
                 std::mem::take(&mut forward.draft.prompt)
             } else {
                 form.key = form.creation_key(&project);
-                self.prefs
-                    .creations
-                    .get(&form.key)
-                    .map(|saved| saved.text.clone())
+                saved_creation = self.prefs.creations.get(&form.key).cloned();
+                saved_creation
+                    .as_mut()
+                    .map(|saved| std::mem::take(&mut saved.text))
                     .unwrap_or_default()
             };
             let prompt = cx.new(|cx| {
@@ -547,13 +549,12 @@ impl Cala {
         {
             name.update(cx, |s, cx| s.focus(w, cx));
         }
-        self.select_project(&project, w, cx);
-        if self.form.prompt.is_some() {
-            self.form.initial_project = project;
+        if let Some(saved) = saved_creation {
+            self.restore_creation(saved, w, cx);
+        } else {
+            self.select_project(&project, w, cx);
             if self.form.forward.is_some() {
                 self.align_prompts(w, cx)
-            } else {
-                self.restore_creation(w, cx)
             }
         }
         if matches!(kind, Kind::Rename) {
@@ -616,8 +617,20 @@ impl Cala {
         self.form.choices = vec![initial; 2];
         self.form.staged = Default::default();
         self.form.prompts.clear();
+        self.load_project_options(w, cx);
+        if self.form.prompt.is_some() {
+            self.load_execution(w, cx)
+        }
+    }
+    fn load_project_options(&mut self, w: &mut Window, cx: &mut Cx) {
+        let id = &self.form.project;
         self.queries.remove("branches");
         if !id.is_empty() && matches!(self.form.kind, Kind::Topic | Kind::Task) {
+            if !self.form.project_available(&self.board) {
+                self.queries.remove("installed-agents");
+                self.queries.remove("task-agents");
+                return;
+            }
             self.load(
                 "branches",
                 &routed(
@@ -636,9 +649,6 @@ impl Cala {
             Kind::Task | Kind::Topic | Kind::Project | Kind::EditProject | Kind::Session
         ) {
             self.load_pickable_agents(w, cx);
-            if self.form.prompt.is_some() {
-                self.load_execution(w, cx)
-            }
         }
     }
 }

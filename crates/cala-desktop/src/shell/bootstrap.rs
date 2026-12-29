@@ -2,8 +2,7 @@
 use super::*;
 
 impl Cala {
-    pub(crate) fn new(w: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut prefs = Preferences::load();
+    pub(crate) fn new(mut prefs: Preferences, w: &mut Window, cx: &mut Context<Self>) -> Self {
         locale(&prefs.locale);
         prefs.recover_queue();
         let dark = render::is_dark(&prefs.theme, w);
@@ -164,6 +163,7 @@ impl Cala {
             assistant: Default::default(),
             preferences: Default::default(),
             tools: Default::default(),
+            parked_terminals: HashMap::new(),
             unsaved: HashMap::new(),
             pending_exit: None,
             exit_observer: Some(exit_observer),

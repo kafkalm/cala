@@ -75,6 +75,25 @@ impl Cala {
         self.go(Page::Board, w, cx);
         self.reindex();
     }
+    // Tools and sessions bring their own content and focus, but leaving a
+    // settings page must still release its device and any page-local queries.
+    pub(crate) fn change_page(&mut self, page: Page, w: &mut Window, cx: &mut Cx) {
+        if matches!(self.page, Page::Setup(_) | Page::Settings(2..=4)) {
+            self.leave_host(w, cx)
+        }
+        self.leave_project_settings();
+        self.leave_radar();
+        if page != Page::Archive {
+            self.archived = None
+        }
+        if self.page == Page::Stats && page != Page::Stats {
+            self.leave_stats()
+        }
+        self.brief = Default::default();
+        self.preferences.detail.clear();
+        self.preferences.tab = 0;
+        self.page = page;
+    }
     pub(crate) fn go(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
         if self.panel == Some(Panel::Resources) {
             self.monitor.close()
@@ -90,33 +109,19 @@ impl Cala {
         self.clear_topic_rail();
         self.session_delete = Default::default();
         self.project_history = Default::default();
-        if matches!(self.page, Page::Setup(_) | Page::Settings(2..=4)) {
-            self.leave_host(w, cx)
-        }
         self.popup.emoji = None;
         self.popup.directory = None;
         self.popup.project_picker = None;
         self.popup.forward = None;
         self.outbox.forward_key = None;
         self.popup.expanded_reference = None;
-        self.leave_project_settings();
-        self.leave_radar();
-        if page != Page::Archive {
-            self.archived = None
-        }
-        if self.page == Page::Stats && page != Page::Stats {
-            self.leave_stats()
-        }
-        self.brief = Default::default();
-        self.page = page;
+        self.change_page(page, w, cx);
         self.panel = None;
         if self.full_bot() || matches!(page, Page::Setup(_) | Page::Tools) {
             self.close_bot(w, cx)
         } else if self.bot {
             self.load_bot_agent(w, cx)
         }
-        self.preferences.detail.clear();
-        self.preferences.tab = 0;
         self.error.clear();
         self.focus.focus(w, cx);
         self.page_data(w, cx);

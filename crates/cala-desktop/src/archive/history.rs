@@ -25,7 +25,7 @@ pub(crate) struct ProjectHistory {
     copy: Option<usize>,
     prompt: Option<Entity<TextareaState>>,
     changes: bool,
-    request: (Value, String),
+    request: api::RetryKey,
 }
 
 fn timestamp(v: &Value) -> i64 {
@@ -377,13 +377,10 @@ impl Cala {
             return;
         }
         let body = h.copy_body(&prompt);
-        if h.request.0 != body {
-            h.request = (body.clone(), uuid::Uuid::new_v4().to_string())
-        }
-        let key = h.request.1.clone();
-        let sent = key.clone();
         let host = h.host.clone();
         let route = routed(&host, "topics/start");
+        let key = h.request.begin("POST", &route, &body);
+        let sent = key.clone();
         self.busy = true;
         h.error.clear();
         self.job(
@@ -392,7 +389,7 @@ impl Cala {
             move |api| api.send("POST", &route, body, Some(&key)),
             move |a, r, w, cx| {
                 a.busy = false;
-                if a.project_history.request.1 != sent {
+                if !a.project_history.request.finish(&sent, &r) {
                     return;
                 }
                 match r {

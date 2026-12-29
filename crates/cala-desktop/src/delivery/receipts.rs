@@ -51,10 +51,13 @@ impl Pending {
         let mut queue = mode == Delivery::Queue;
         let mut turn = None;
         if mode == Delivery::Steer {
-            let current = core.get(&format!(
-                "{}?metrics=true",
-                resource("tasks", &item.task, "")
-            ))?;
+            // A forward can become blocked by an approval during upload.
+            // The metrics-only response omits the task's blocking status.
+            let mut route = resource("tasks", &item.task, "");
+            if !forwarded {
+                route.push_str("?metrics=true");
+            }
+            let current = core.get(&route)?;
             queue = Cala::scheduled_turn(&current)
                 || (forwarded && super::forwarding::must_queue(&current));
             let id = current["session"].s("active_turn_id");

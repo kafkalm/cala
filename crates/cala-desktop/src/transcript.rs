@@ -607,32 +607,33 @@ impl Transcript {
         };
         match p.s("method") {
             "item/agentMessage/delta" => {
-                if !self.partial || self.turn.keys.contains_key(&key) {
-                    let delta = params.s("delta");
-                    if self.turn.directives.contains_key(&key)
-                        || delta.starts_with(':')
-                            && self
-                                .turn
-                                .keys
-                                .get(&key)
-                                .is_none_or(|i| self.rows[*i].text.is_empty())
+                // A live tail may consist entirely of one reply's deltas.
+                // Render its suffix now. Prepending replays this partial turn,
+                // and item/completed replaces the same row with the full text.
+                let delta = params.s("delta");
+                if self.turn.directives.contains_key(&key)
+                    || delta.starts_with(':')
+                        && self
+                            .turn
+                            .keys
+                            .get(&key)
+                            .is_none_or(|i| self.rows[*i].text.is_empty())
+                {
+                    let mut pending = self.turn.directives.remove(&key).unwrap_or_default();
+                    pending.push_str(delta);
+                    if (DIRECTIVE.starts_with(&pending) || pending.starts_with(DIRECTIVE))
+                        && !pending.contains('\n')
                     {
-                        let mut pending = self.turn.directives.remove(&key).unwrap_or_default();
-                        pending.push_str(delta);
-                        if (DIRECTIVE.starts_with(&pending) || pending.starts_with(DIRECTIVE))
-                            && !pending.contains('\n')
-                        {
-                            self.turn.directives.insert(key, pending);
-                        } else {
-                            let shown =
-                                browser_notice(&pending).map_or(pending.as_str(), |(_, body)| body);
-                            if !shown.is_empty() {
-                                self.put(&key, Role::Agent, "", shown, true);
-                            }
-                        }
+                        self.turn.directives.insert(key, pending);
                     } else {
-                        self.put(&key, Role::Agent, "", delta, true);
+                        let shown =
+                            browser_notice(&pending).map_or(pending.as_str(), |(_, body)| body);
+                        if !shown.is_empty() {
+                            self.put(&key, Role::Agent, "", shown, true);
+                        }
                     }
+                } else {
+                    self.put(&key, Role::Agent, "", delta, true);
                 }
             }
             "item/commandExecution/outputDelta" => {
@@ -688,28 +689,7 @@ impl Transcript {
                                 value = "";
                             }
                         }
-                        // In a partial Codex turn we skip orphan deltas. A full
-                        // snapshot of the same item can resolve the anchor
-                        // immediately, even thousands of frames into a turn.
-                        let anchor = self.page_anchor;
-                        let anchored = self.partial
-                            && done
-                            && !id.is_empty()
-                            && anchor < self.last
-                            && self
-                                .head
-                                .binary_search_by_key(&anchor, |f| f.event.n("id"))
-                                .ok()
-                                .is_some_and(|i| {
-                                    let p = &self.head[i].event["payload"];
-                                    p.s("method") == "item/agentMessage/delta"
-                                        && p["params"].s("turnId") == turn
-                                        && p["params"].s("itemId") == id
-                                });
                         let msg = self.put(key, Role::Agent, "", value, false);
-                        if anchored {
-                            msg.seek_event = anchor;
-                        }
                         msg.final_answer = it.s("phase") == "final_answer";
                         if it.s("delivery") == "async" && !it["questions"].items().is_empty() {
                             msg.question = Some(json!({"turn":turn,"questions":it["questions"]}));
@@ -1798,6 +1778,42 @@ mod tests {
         assert!(t.rows[2].contains(13));
     }
     #[test]
+    fn reopening_mid_reply_streams_before_completion_and_backfills_once() {
+        let delta = |i, text: &str| {
+            frame(
+                i,
+                "item/agentMessage/delta",
+                json!({"turnId":"t","itemId":"m","delta":text}),
+            )
+        };
+        let tail: Vec<_> = (101..=200).map(|i| delta(i, "文")).collect();
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":tail}));
+        assert!(t.older);
+        assert_eq!(t.rows.len(), 1);
+        assert!(t.live_reply(&t.rows[0]));
+        assert_eq!(t.rows[0].text, "文".repeat(100));
+        t.apply(&page!({"events":[delta(201, "末")]}));
+        assert_eq!(t.rows[0].text, format!("{}末", "文".repeat(100)));
+        t.prepend(&page!({"events":[
+            event(98,"started",json!({"prompt":"开始"})),
+            frame(99,"item/started",json!({"turnId":"t","item":{"id":"m","type":"agentMessage"}})),
+            delta(100, "首")
+        ]}));
+        let full = format!("首{}末", "文".repeat(100));
+        assert_eq!(t.rows.len(), 2);
+        assert_eq!(t.rows[1].text, full);
+        assert!(t.rows[1].owns_event(200));
+        t.apply(&page!({"events":[
+            frame(202,"item/completed",json!({"turnId":"t","item":{"id":"m","type":"agentMessage","text":full}})),
+            event(203,"completed",json!({"summary":full}))
+        ]}));
+        assert_eq!(t.rows.len(), 2);
+        assert_eq!(t.rows[1].text, full);
+        assert!(t.rows[1].steps.is_empty());
+        assert!(t.rows[1].owns_event(200));
+    }
+    #[test]
     fn centered_delta_replays_only_the_incomplete_leading_turn() {
         let mut t = Transcript::default();
         let events: Vec<_> = (101..=200)
@@ -1815,7 +1831,10 @@ mod tests {
             event(202,"completed",json!({"summary":"done"}))
         ]}));
         // The matching item snapshot is enough without the start of the turn.
-        assert!(t.rows.last().unwrap().owns_event(200));
+        assert_eq!(t.rows.len(), 1);
+        assert_eq!(t.rows[0].text, "done");
+        assert!(t.rows[0].steps.is_empty());
+        assert!(t.rows[0].owns_event(200));
         t.prepend(&page!({"events":[event(100,"started",json!({"prompt":"start"}))]}));
         assert!(t.rows.last().unwrap().owns_event(200));
         assert!(!t.needs_earlier_for(200));

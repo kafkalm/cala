@@ -77,7 +77,37 @@ async function reference(ctx, task) {
   });
 }
 
+async function terminal(ctx) {
+  const [first, second] = await directorySeed(ctx, 2);
+  const file = path.join(ctx.env.HOME, 'shell-check');
+  let pid;
+  await native(ctx, [
+    'until=connected:true', 'tap=Checkout', 'until=scoped:true',
+    'tap=验收会话~001~·~已完成', 'until=task_id:' + first.id, 'wait=500',
+    'tap=展开会话', 'until=rail_results:3,tools:true', 'wait=450',
+    'key=cmd-t', 'until=tab:terminal,term_ready:true', 'wait=550',
+    'text=echo $$ > ~/shell-check; sleep 2; echo DONE >> ~/shell-check', 'key=enter',
+    'wait=400', 'mark=start', 'tap=验收会话~002', 'until=task_id:' + second.id,
+    'wait=600', 'mark=away', 'tap=验收会话~001',
+    'until=task_id:' + first.id + ',tab:terminal,term_ready:true', 'wait=1500',
+    'mark=back', 'key=cmd-w', 'until=tabs:0', 'wait=500', 'mark=closed',
+  ], step => {
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+    if (step === 'start') {
+      pid = Number(lines[0]);
+      assert.ok(pid > 1);
+    }
+    if (step === 'closed') {
+      assert.throws(() => process.kill(pid, 0), {code:'ESRCH'});
+    } else {
+      process.kill(pid, 0);
+      if (step === 'back') assert.deepEqual(lines, [String(pid), 'DONE']);
+    }
+  });
+}
+
 async function run(ctx) {
+  if (process.argv[2] === 'terminal') return terminal(ctx);
   const tasks = await directorySeed(ctx);
   const task = (await ctx.api('snapshot')).tasks.find(t =>
     t.topic_id === tasks[0].topic_id && t.status === 'running');

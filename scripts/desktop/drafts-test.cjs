@@ -1,9 +1,11 @@
 // A real restart must preserve the last edit, even before autosave fires.
 const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {withCore} = require('./core.cjs');
 const {native} = require('./native.cjs');
+const {branchPrompts} = require('./creation-test.cjs');
 
 const exits = process.platform === 'darwin'
   ? ['key=cmd-q', 'native=terminate', 'native=close'] : ['key=ctrl-q'];
@@ -22,6 +24,25 @@ async function topic(c, project) {
     assert.deepEqual(Object.keys(prefs(c).creations || {}), [], 'cancel then '+exit);
   }
 }
+async function storage(c, project) {
+  const data = c.env.CALA_DATA_DIR;
+  const initial = {project, drafts:{keep:'原草稿'}, telemetry:[true,false,true]};
+  let checked = false;
+  await native(c, [...openTopic, 'text=新草稿', 'wait=500', 'mark=writer', exits[0]], () => {
+    const exe = path.join(c.root, 'target', process.env.PROFILE || 'debug', 'examples/capture');
+    const second = spawnSync(exe, ['wait=100'], {cwd:c.dir, env:c.env, encoding:'utf8', timeout:5000});
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, /Cala Desktop is already using/);
+    checked = true;
+  }, initial);
+  assert.ok(checked);
+  const backup = fs.readdirSync(data).find(file => file.startsWith('desktop-recovery-'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, backup))).telemetry, initial.telemetry);
+  assert.deepEqual(prefs(c).drafts, initial.drafts);
+  await native(c, [...openTopic, 'expect=prompt:3', exits[0]], null, null);
+  assert.deepEqual(Object.values(prefs(c).creations).map(d => d.text), ['新草稿']);
+}
+
 async function scope(c) {
   // An unscoped topic and a new project group both start without an ID.
   const mac = process.platform === 'darwin';
@@ -40,8 +61,7 @@ async function modes(c, _project, before) {
   const add = ['until=connected:true,done_cards:2', 'click=1357,205', 'until=form_kind:Task'];
   const toggle = 'tap=竞赛';
   await native(c, [...add, 'tap=空白会话', 'until=config:true', 'tap=恢复流程', 'until=fork:true,config:false',
-    toggle, 'until=racing:true', 'click=601,530', 'text=核对第一条', 'click=610,612', 'text=再核对第二条',
-    'until=submit:true,prompt:0', toggle, 'until=racing:false', 'key=cmd-q']);
+    toggle, ...branchPrompts('核对第一条', '再核对第二条'), toggle, 'until=racing:false', 'key=cmd-q']);
   const drafts = Object.values(prefs(c).creations || {});
   assert.equal(drafts.length, 1, 'the hidden branch prompts are the only draft content');
   await native(c, [...add,'until=fork:true,racing:false', toggle, 'until=racing:true,submit:true,prompt:0',
@@ -58,7 +78,7 @@ async function modes(c, _project, before) {
 async function held(c, project) {
   // B has an unanswered question. Opening A also preloads B in the second column.
   const title = '分栏答案';
-  const contestants = [{agent:{agent:'codex'}},{agent:{agent:'codex',model:'fixture-worker'}}];
+  const contestants = ['fixture-lead','fixture-worker'].map(model => ({agent:{agent:'codex',model}}));
   await c.api('topics/start', {title, prompt:title, project_id:project, agent:'codex',
     race:{kind:'individual', contestants}});
   const snapshot = () => c.api('workspace/spaces/personal/snapshot?cards=true');
@@ -70,12 +90,12 @@ async function held(c, project) {
   await c.api('tasks/'+b+'/reply', {prompt:'question', expected_idle:true});
   const q = await c.until(async () => (await snapshot()).requests.find(r => r.task_id===b));
   const initial = ['until=connected:true,scoped:true'];
-  const openB = [...initial, 'tap=B~·~Codex~·~fixture-worker', 'until=task_id:'+b+',pending:1'];
+  const openB = [...initial, 'tap=B~·~Codex~·~fixture-worker~超高', 'until=task_id:'+b+',pending:1'];
   const text='右栏的回答';
   await native(c, [...openB, 'text='+text, 'until=answer_ready:true', 'key=cmd-q'], null, {project});
   const saved = prefs(c).answers[b+':'+q.id];
   assert.ok(JSON.stringify(saved)?.includes(text));
-  await native(c, [...initial, 'tap=A~·~Codex', 'until=task_id:'+a+',comparison:true,columns:2',
+  await native(c, [...initial, 'tap=A~·~Codex~·~fixture-lead~超高', 'until=task_id:'+a+',comparison:true,columns:2',
     'until=held_pending:1', 'key=cmd-q'], null, null);
   assert.deepEqual(prefs(c).answers[b+':'+q.id], saved, 'reading A removed B’s draft');
   await native(c, [...openB, 'expect=answer_ready:true', 'key=enter', 'until=pending:0,answered:1'], null, null);
@@ -109,7 +129,7 @@ async function secret(c, project, snapshot, exit) {
 }
 
 (async () => {
-  for (const [name, run] of Object.entries({topic, answers, secret, scope, modes, held})) {
+  for (const [name, run] of Object.entries({topic, answers, secret, scope, modes, held, storage})) {
     if (process.argv.length > 2 && !process.argv.includes(name)) continue;
     for (const exit of run === secret ? exits : [null]) await withCore(async c => {
       const board = await c.api('workspace/spaces/personal/snapshot?cards=true');

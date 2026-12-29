@@ -96,7 +96,7 @@ impl Cala {
             self.save_pane(cx);
             std::mem::swap(self.chat.as_mut().unwrap(), &mut p.held)
         }
-        self.retain_edits(&p.held.tools, cx);
+        self.retain_session_tools(p.held, cx);
         if let Some(ch) = &self.chat {
             ch.list.remeasure()
         }

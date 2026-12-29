@@ -392,7 +392,7 @@ impl Cala {
         self.queries.remove_where(|key| key.starts_with("check:"));
         if let Some(r) = self.race.take() {
             for chat in r.held.into_values() {
-                self.retain_edits(&chat.tools, cx)
+                self.retain_session_tools(chat, cx)
             }
         }
     }
@@ -456,7 +456,6 @@ impl Cala {
         let next = peer.unwrap_or_else(|| self.make_chat(&id, true, w, cx));
         if let Some(mut old) = self.chat.replace(next) {
             old.tools.hide(cx);
-            old.show_tools = false;
             old.sync_parent(&self.board, true);
             if let Some(r) = &mut self.race {
                 r.held.insert(old.id.clone(), old);
@@ -495,7 +494,7 @@ impl Cala {
             .collect::<Vec<_>>();
         for id in old {
             if let Some(removed) = self.race.as_mut().and_then(|r| r.held.remove(&id)) {
-                self.retain_edits(&removed.tools, cx)
+                self.retain_session_tools(removed, cx)
             }
         }
         for id in wanted {

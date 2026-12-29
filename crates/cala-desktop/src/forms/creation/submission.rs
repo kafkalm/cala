@@ -278,6 +278,58 @@ mod tests {
     }
 
     #[test]
+    fn missing_project_keeps_the_original_executor_and_receipt_until_reconnected() {
+        let mut saved = draft();
+        let mut receipt = saved.submission(None, &Value::Null).unwrap().receipt;
+        receipt.uploaded = Some(vec![json!({"id":"upload","name":"notes.md"})]);
+        let operation = receipt.key.clone();
+        saved.receipt = Some(receipt);
+
+        let mut form = crate::forms::Form {
+            initial_project: "opening".into(),
+            ..Default::default()
+        };
+        let offline = crate::Board::index(json!({"projects":[{"id":"opening"},{"id":"checkout"}]}));
+        form.restore_fields(
+            serde_json::from_value(json!(saved)).unwrap(),
+            |_| unreachable!(),
+        );
+        assert!(!form.project_available(&offline));
+        assert_eq!(form.initial_project, "opening");
+        assert_eq!(form.project, saved.project);
+        assert_eq!(form.host, "peer");
+        assert_eq!(form.files.paths(), saved.files);
+        assert!(form.files.missing().is_empty());
+        let online = crate::Board::index(json!({"projects":[
+            {"id":"opening"},{"id":"checkout"},{"id":saved.project,"hostId":"peer"}
+        ]}));
+        assert!(form.project_available(&online));
+        let retry = form.receipt.unwrap();
+        assert_eq!(retry.key, operation);
+        assert_eq!(retry.route, "hosts/peer/topics/start");
+        assert_eq!(retry.payload()["attachments"][0]["id"], "upload");
+    }
+
+    #[test]
+    fn missing_fork_never_turns_a_saved_draft_into_a_blank_session() {
+        let mut saved = draft();
+        saved.fork = "source".into();
+        let mut form = crate::forms::Form {
+            target: "topic".into(),
+            ..Default::default()
+        };
+        form.restore_fields(saved, |_| unreachable!());
+        assert_eq!(form.fork, "source");
+        assert!(!form.fork_available(&crate::Board::default()));
+        for (status, available) in [("running", false), ("completed", true)] {
+            let board = crate::Board::index(json!({"tasks":[
+                {"id":"source","topic_id":"topic","status":status}
+            ]}));
+            assert_eq!(form.fork_available(&board), available);
+        }
+    }
+
+    #[test]
     fn reference_only_starts_a_topic_with_a_snapshot_title_and_empty_prompt() {
         let mut d = draft();
         d.text.clear();

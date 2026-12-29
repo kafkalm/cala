@@ -9,6 +9,7 @@ pub(super) struct Connections {
     routes: routes::Routes,
     link_focus: Option<FocusHandle>,
     dialog: Option<Connect>,
+    pending_brand: Option<&'static str>,
     collapsed: HashSet<String>,
     profile_attempts: u8,
 }
@@ -68,6 +69,11 @@ pub(crate) fn setup_path(service: &str, id: &str, draft: bool) -> String {
         enc(id)
     )
 }
+fn primary_account(catalog: &Value, brand: &str) -> (&'static str, bool) {
+    let slot = if brand == "lark" { "lark" } else { "default" };
+    let exists = catalog["feishu"].items().iter().any(|v| v.s("id") == slot);
+    (slot, exists)
+}
 fn status(item: &Value, feishu: bool) -> &'static str {
     if feishu {
         match item.s("phase") {
@@ -102,33 +108,10 @@ impl Cala {
         self.connection_catalog(w, cx)
     }
     pub(crate) fn start_connection(&mut self, brand: &'static str, w: &mut Window, cx: &mut Cx) {
+        // An explicit setup needs a fresh catalog, including any read error.
+        self.queries.remove("connection-catalog");
         self.go(Page::Settings(2), w, cx);
-        self.job(
-            w,
-            cx,
-            |core| core.get("connection-catalog"),
-            move |a, result, w, cx| {
-                if a.page != Page::Settings(2)
-                    || a.panel.is_some()
-                    || !a.preferences_host().is_empty()
-                {
-                    return;
-                }
-                match result {
-                    Ok(catalog) => {
-                        a.queries.insert("connection-catalog".into(), catalog);
-                        let slot = if brand == "lark" { "lark" } else { "default" };
-                        let exists = a.data("connection-catalog")["feishu"]
-                            .items()
-                            .iter()
-                            .any(|v| v.s("id") == slot);
-                        a.configure_connection(brand, if exists { slot } else { "" }, w, cx)
-                    }
-                    Err(e) => a.error = e.to_string(),
-                }
-                cx.notify()
-            },
-        )
+        self.preferences.connections.pending_brand = Some(brand);
     }
     fn configure_connection(&mut self, brand: &str, account: &str, w: &mut Window, cx: &mut Cx) {
         let mut inputs = Vec::new();
@@ -148,12 +131,8 @@ impl Cala {
                 inputs.push(field);
             }
         } else if id.is_empty() {
-            let slot = if brand == "lark" { "lark" } else { "default" };
-            id = if self.data("connection-catalog")["feishu"]
-                .items()
-                .iter()
-                .any(|v| v.s("id") == slot)
-            {
+            let (slot, exists) = primary_account(self.data("connection-catalog"), brand);
+            id = if exists {
                 format!(
                     "{}{}",
                     if brand == "lark" { "lark-" } else { "" },

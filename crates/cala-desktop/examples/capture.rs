@@ -13,7 +13,7 @@ fn matches_state(value: &serde_json::Value, want: &str) -> bool {
         _ => serde_json::from_str::<serde_json::Value>(want).is_ok_and(|v| *value == v),
     }
 }
-fn main() {
+fn main() -> std::io::Result<()> {
     let mut actions = env::args().skip(1).collect::<Vec<_>>();
     if actions.first().is_some_and(|s| s == "-AppleShowScrollBars") {
         actions.drain(..2);
@@ -670,5 +670,5 @@ fn main() {
             cx.update(|cx| cx.quit());
         })
         .detach();
-    });
+    })
 }

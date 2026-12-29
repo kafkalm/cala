@@ -1,5 +1,6 @@
 // Drive the GPUI composer against a private Core and the offline Codex fixture.
 const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
 const {once}=require('node:events');
 const fs=require('node:fs');
 const http=require('node:http');
@@ -21,6 +22,8 @@ async function side(ctx){
   const open=[...session,'text=/side','key=enter','until=tab:side,tools:true,side_pending:false'];
   const history=Array.from({length:22},(_,i)=>['第'+(i+1)+'问','文'.repeat(2000)]);
   const read=()=>JSON.parse(fs.readFileSync(path.join(ctx.env.CALA_DATA_DIR,'desktop.json')));
+  const historyFile=path.join(ctx.env.CALA_DATA_DIR,'desktop-side',createHash('sha256').update(id).digest('hex')+'.json');
+  const turns=()=>JSON.parse(fs.readFileSync(historyFile));
   const draft=()=>read().drafts?.['side:'+id]??'';
   const sequence='甲乙丙丁戊己庚辛壬癸';
   const samples=[];
@@ -31,10 +34,12 @@ async function side(ctx){
     {...scope,side_history:{[id]:history.slice(0,21)}});
   assert.deepEqual(samples,[...Array(10).fill(''),sequence]);
   assert.equal(draft(),last);
+  assert.equal(read().side_history,undefined);
+  assert.equal(turns().length,21);
   await native(ctx,[...open,'expect=side_draft:13','key=enter','until=questions:22,side_pending:false,side_draft:0',
     'text=hold','key=enter',
     'until=side_pending:true,side_draft:0','text=新追问','expect=side_draft:3'],null,null);
-  assert.equal(read().side_history[id][21].question,last);
+  assert.equal(turns()[21].question,last);
   assert.equal(draft(),'hold\n\n新追问');
   console.log('PASS one settled draft, immediate quit, restart and quit with an in-flight question');
 
@@ -65,7 +70,7 @@ async function side(ctx){
       'window=state','text=关闭前','expect=side_draft:3',primary('w'),'until=tools:false,tabs:0,side_draft:3','mark=closed'],stage=>{
         if(stage==='oversize')assert.ok(draft()===huge+'\n\n保留','Oversized /side question or existing draft lost');
         if(stage==='closed')assert.equal(draft(),'关闭前');
-      },{...scope,drafts,side_history:{[id]:history}});
+      },{...scope,topic_explorer_open:false,drafts,side_history:{[id]:history}});
   }finally{
     proxy.close();
     proxy.closeAllConnections();
@@ -76,7 +81,7 @@ async function side(ctx){
     assert.deepEqual(JSON.parse(bytes),{prompt:i===2?'继续':'fail',history:history.slice(1)});
   }
   assert.equal(sent[2].bytes.length,126359);
-  const saved=read().side_history[id];
+  const saved=turns();
   assert.deepEqual(saved.slice(0,22).map(t=>[t.question,t.answer]),history);
   assert.equal(saved[22].answer,'Side: 继续');
   console.log('PASS 22 complete local turns, 21 sent on retry, 126359-byte follow-up and tab close');

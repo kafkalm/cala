@@ -35,6 +35,8 @@ async function receipts(a, b, manual) {
     'click=1333,233 wait=440 click=736,300 text=--remote-receipt wait=370 click=1320,410 wait=1500',
     ...(manual ? ['expect=launch_error:true,advanced:1 remote-pending click=1320,410 wait=1500'] : []),
     'expect=advanced:0,error:false,launch_error:false,remote:true',
+    'key=' + primary + '-t until=tab:terminal,tabs:1,remote:false',
+    ...(process.platform === 'darwin' ? ['native=设置工作区… until=setup:0,remote:false'] : []),
   ];
   await through(a, drop, c => process.env.REFERENCE ? electron(c,async screen=>{
     const {args}=await remoteLaunch(screen);
@@ -114,10 +116,12 @@ async function restore(a, b) {
     return board.tasks.find(t => t.id === id && t.status === 'completed');
   });
   assert.ok(row.session.native_session_id);
-  const messages = ['远端待发甲', '远端待发乙'];
+  const expected = [];
   for (const mode of ['plain', 'disconnected', 'queued']) {
     const lost = mode === 'disconnected';
-    const queue = mode === 'plain' ? [] : messages.map(text => ({
+    const messages = mode === 'plain' ? [] : ['远端待发甲', '远端待发乙'].map(text => text + mode);
+    expected.push(...messages);
+    const queue = messages.map(text => ({
       id:randomUUID(), task:id, text, stage:'Waiting',
     }));
     const restores = [], replies = [], reads = [];
@@ -144,9 +148,9 @@ async function restore(a, b) {
     const steps = [
       'until=connected:true,done_cards:1', tap(row.title + ' · 已完成', '1233,317'),
       'until=session:true,restoring:true,queue:' + queue.length, 'mark=preload',
-      'until=restoring:false,send_failed:' + lost, 'mark=poll',
-      mode === 'queued' ? 'until=queue:0,turns:3,status:completed' : 'until=turns:1',
-      'expect=send_failed:' + lost + ',queue:' + (lost ? queue.length : 0),
+      'until=restoring:false,send_failed:false,queue:' + queue.length, 'mark=poll',
+      'until=queue:0,turns:' + (1 + expected.length) + ',status:completed',
+      'expect=send_failed:false',
     ];
     try {
       await through(a, watch, ctx => native(ctx, steps, step => {
@@ -159,17 +163,12 @@ async function restore(a, b) {
     }
     assert.deepEqual(restores, [404]);
     const saved = JSON.parse(fs.readFileSync(path.join(a.env.CALA_DATA_DIR, 'desktop.json')));
-    if (lost) {
-      assert.deepEqual(saved.queue.map(m => m.text), messages);
-      assert.ok(saved.queue.every(m => m.stage === 'Paused' && m.error === '连接失败'));
-    } else {
-      assert.deepEqual(saved.queue, []);
-    }
-    assert.deepEqual(replies, lost ? [] : queue.map(m => [m.id, 200]));
-    assert.deepEqual(reads, mode === 'queued' ? [200] : []);
+    assert.deepEqual(saved.queue, []);
+    assert.deepEqual(replies, queue.map(m => [m.id, 200]));
+    assert.deepEqual(reads, queue.length ? [200] : []);
   }
   const {events} = await b.api('events?task_id=' + task.id + '&after=0');
-  assert.deepEqual(events.map(e => e.payload?.prompt).filter(p => messages.includes(p)), messages);
+  assert.deepEqual(events.map(e => e.payload?.prompt).filter(p => expected.includes(p)), expected);
   console.log('PASS remote session preload, connection loss and ordered delivery with a lost receipt');
 }
 

@@ -193,6 +193,7 @@ impl Cala {
         let files = files.into_iter().filter(|p| p.is_file()).collect();
         let uploaded = d.target_uploads().len();
         if d.files.try_add(files, None, uploaded) {
+            self.outbox.forward_key = None;
             self.error.clear();
             if let Some(last) = (d.files.paths().len() + uploaded).checked_sub(1) {
                 d.tray.scroll_to_item(last)
@@ -238,6 +239,7 @@ impl Cala {
         } else {
             d.files.remove(index - uploaded);
         }
+        self.outbox.forward_key = None;
         self.error.clear();
         focus.focus(w, cx);
         cx.notify()

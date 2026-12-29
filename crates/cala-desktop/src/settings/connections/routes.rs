@@ -59,6 +59,19 @@ impl Cala {
                 for id in hydrate {
                     a.read_route(&id, w, cx)
                 }
+                if let Some(brand) = a.preferences.connections.pending_brand.take()
+                    && a.page == Page::Settings(2)
+                    && a.panel.is_none()
+                    && a.preferences_host().is_empty()
+                {
+                    let catalog = a.data("connection-catalog");
+                    if catalog.s("error").is_empty() {
+                        let (slot, exists) = primary_account(catalog, brand);
+                        a.configure_connection(brand, if exists { slot } else { "" }, w, cx)
+                    } else {
+                        a.error = catalog.s("error").to_owned()
+                    }
+                }
                 cx.notify();
             },
         )
@@ -199,6 +212,19 @@ impl Cala {
 mod tests {
     use super::*;
     use ::core::prelude::v1::test;
+    #[test]
+    fn native_setup_uses_only_the_latest_catalog() {
+        let mut queries = crate::workspace::Queries::default();
+        let key = "connection-catalog";
+        let feishu = queries.begin(key);
+        let lark = queries.begin(key);
+        assert!(!queries.finish(feishu));
+        assert!(queries.finish(lark));
+        let catalog = json!({"feishu":[{"id":"lark","route":{"role":"personal"}}]});
+        assert_eq!(primary_account(&catalog, "lark"), ("lark", true));
+        assert_eq!(primary_account(&catalog, "feishu"), ("default", false));
+    }
+
     #[test]
     fn feishu_personal_role_and_grant_are_independent_of_project_selection() {
         assert_eq!(

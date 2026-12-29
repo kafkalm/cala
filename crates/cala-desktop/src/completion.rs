@@ -530,8 +530,7 @@ impl Cala {
             && token.end == text.len()
         {
             if choice.insert == "/side" {
-                input.update(cx, |s, cx| s.set_value("", w, cx));
-                self.open_side("", w, cx);
+                self.open_side(Some(""), w, cx);
                 return;
             } else if submit
                 && matches!(choice.insert.as_str(), "/clear" | "/compact")

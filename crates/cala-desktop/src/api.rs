@@ -2,7 +2,9 @@ mod reads;
 mod receipts;
 mod remote;
 use anyhow::{Context, Result, anyhow, bail};
-pub(crate) use receipts::{is_rejected, message_accepted, transient, unsupported_peer_route};
+pub(crate) use receipts::{
+    RetryKey, is_rejected, message_accepted, transient, unsupported_peer_route,
+};
 use reqwest::blocking::Client;
 use serde_json::Value;
 use std::{

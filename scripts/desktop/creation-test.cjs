@@ -61,11 +61,20 @@ async function draft(c) {
   assert.equal((await snapshot(c)).tasks.length, before.tasks.length);
   console.log('24 lines survived navigation, edit and draft save.', samples);
 }
+// The two native text areas have the same placeholder. At the driver's
+// fixed 1440 × 868 viewport, click the center of each row's prompt.
+const branchPrompts = (a,b) => [
+  'until=racing:true,roster:2', 'click=600,506', 'text='+a, 'expect=submit:false',
+  'click=600,590', 'text='+b, 'until=submit:true,prompt:0',
+];
+
 async function fork(c){
   const board=await snapshot(c);
   const from=board.tasks.find(t=>t.title==='恢复流程');
-  await native(c,(form+' expect=fork:true,racing:true,submit:false click=601,530 text='+first+' wait=320 expect=submit:false click=610,612 text='+second+' wait=290 expect=submit:true,prompt:0 topic-pairs key=cmd-enter wait=1200 wait=1100 expect=form:false,session:false,error:false,working_cards:1 topic-fork-result '+
-    'button=A~·~'+first+'~·~Codex button=B~·~'+second+'~·~Codex').split(' '));
+  await native(c, [...form.split(' '), 'expect=fork:true,racing:true,submit:false',
+    ...branchPrompts(first,second), 'wait=290', 'topic-pairs', 'key=cmd-enter',
+    'until=form:false,session:false,error:false,working_cards:1', 'wait=500', 'topic-fork-result',
+    'button=A~·~'+first+'~·~Codex~·~超高', 'button=B~·~'+second+'~·~Codex~·~超高']);
   const after=await snapshot(c);
   const round=after.topics.find(t=>t.id===from.topic_id).races.at(-1);
   assert.equal(round.kind,'individual');
@@ -173,6 +182,58 @@ async function delayedCreation(c, run){
     assert.equal((await getCreated()).length,1);
   }finally{upload.resolve();create.resolve()}
 }
+async function destination(c) {
+  const before = await snapshot(c);
+  const project = before.projects.find(p => p.name === 'Checkout').id;
+  const file = path.join(c.dir, 'notes.md');
+  fs.writeFileSync(file, 'notes');
+  const quit = 'key=' + primary + '-q';
+  await native(c, [...start.split(' '), 'text=保留原项目', 'until=submit:true', quit], null, {project});
+  const location = path.join(c.env.CALA_DATA_DIR, 'desktop.json');
+  const prefs = JSON.parse(fs.readFileSync(location));
+  // An interrupted launch selected a peer that's absent from this snapshot.
+  const draft = Object.values(prefs.creations)[0];
+  draft.host = 'offline';
+  draft.project = JSON.stringify([draft.host, 'checkout']);
+  draft.files = [file];
+  fs.writeFileSync(location, JSON.stringify(prefs));
+  const retained = 'form:true,prompt:5,staged:1,submit:false,busy:false';
+  await native(c, [...start.split(' '), 'until=' + retained, 'key=' + primary + '-enter',
+    'wait=400', 'expect=' + retained, quit], null, null);
+  const [saved] = drafts(c);
+  for (const key of ['host', 'project', 'files', 'text']) assert.deepEqual(saved[key], draft[key]);
+  assert.equal((await snapshot(c)).topics.length, before.topics.length);
+}
+
+async function storage(c) {
+  const before = await snapshot(c);
+  const project = before.projects.find(p => p.name === 'Checkout').id;
+  const writes = [];
+  const request = req => {
+    if (req.method === 'POST' && req.url === '/v1/topics/start') {
+      const saved = drafts(c)[0]?.receipt?.key;
+      writes.push([req.headers['idempotency-key'], saved]);
+    }
+  };
+  await through(c, {request}, ctx => native(ctx, [
+    ...start.split(' '), 'text=核对保存失败', 'until=submit:true', 'wait=500',
+    'mark=block', 'wait=200', 'key=' + primary + '-enter',
+    'until=form:true,error:true,busy:false,prompt:6', 'mark=unblock', 'wait=200',
+    'key=' + primary + '-enter', 'until=session:true,form:false,error:false',
+  ], (step, pid) => {
+    const temp = path.join(c.env.CALA_DATA_DIR, 'desktop-' + pid + '.tmp');
+    if (step === 'block') fs.mkdirSync(temp);
+    if (step === 'unblock') {
+      assert.deepEqual(writes, []);
+      fs.rmdirSync(temp);
+    }
+  }, {project}));
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0][0]);
+  assert.equal(writes[0][0], writes[0][1]);
+  assert.equal((await snapshot(c)).topics.length, before.topics.length + 1);
+}
+
 async function retry(c){
   await delayedCreation(c,async context=>{
     const {upload,create,file,verifyCreated}=context.gate;
@@ -501,9 +562,9 @@ async function files(c){
   assert.equal((await snapshot(c)).tasks.length,before.tasks.length);
   console.log('Verified eight files, overflow, limit, focused removal and restoring a missing file without creating a task.');
 }
-module.exports={trayFiles, longDraft, delayedCreation,first,second};
+module.exports={branchPrompts,trayFiles, longDraft, delayedCreation,first,second};
 if(require.main===module)(async()=>{
-  const tests={fork,twenty,retry,files,draft,runRetry};
+  const tests={fork,twenty,retry,files,draft,runRetry,storage,destination};
   if(mac)tests.discussion=discussion;
   for(const name of ['pending','pendingRejected','rejected','replaceFile'])tests[name]=c=>branchRetry(c,name);
   for(const name of ['taskUpload','raceUpload','uploadRetry'])tests[name]=c=>duringUpload(c,name);

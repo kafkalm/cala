@@ -112,7 +112,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
             state["side_pending"] = json!(a.side_questions.contains_key(&ch.id));
             state["side_error"] = json!(!ch.side_error.is_empty());
         }
-        state["questions"] = json!(a.prefs.side_history.get(&ch.id).map_or(0, Vec::len));
+        state["questions"] = json!(a.prefs.history(&ch.id).len());
         state["queue"] = json!(a.prefs.queued(&ch.id).count());
         state["draft"] = json!(ch.input.read(cx).value().chars().count());
         state["prediction"] = json!(!ch.suggestion.is_empty() && !ch.dismissed);

@@ -123,6 +123,8 @@ impl Cala {
                 } else if *input != d.quote {
                     return;
                 }
+                // A late receipt only owns the exact submission, never new edits.
+                a.outbox.forward_key = None;
                 a.error.clear();
                 cx.notify();
             })
@@ -144,7 +146,7 @@ impl Cala {
             tray: ScrollHandle::new(),
         }));
         self.show(Panel::Forward, w, cx);
-        self.refresh_forward_targets();
+        self.update_forward_targets(true);
         search.update(cx, |s, cx| s.focus(w, cx));
     }
 
@@ -159,6 +161,7 @@ impl Cala {
             .s("project_id")
             .to_owned();
         let draft = d.draft(&d.uploads, cx);
+        self.outbox.forward_key = None;
         self.completions.clear();
         self.forward_creation(&project, draft, w, cx);
     }

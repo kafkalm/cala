@@ -190,9 +190,17 @@ fn open(
     command: Command,
     ready: impl FnOnce(WindowHandle<Root>, &mut App) + 'static,
 ) {
+    let prefs = match Preferences::load(&data_dir()) {
+        Ok(prefs) => prefs,
+        Err(error) => {
+            eprintln!("Cala desktop settings: {error}");
+            cx.quit();
+            return;
+        }
+    };
     let options = prepare(cx);
     let handle = cx.open_window(options, move |w, cx| {
-        let view = cx.new(|cx| Cala::new(w, cx));
+        let view = cx.new(|cx| Cala::new(prefs, w, cx));
         view.update(cx, |a, cx| a.native_command(command, w, cx));
         cx.new(|cx| Root::new(view, w, cx))
     });

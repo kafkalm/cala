@@ -16,6 +16,7 @@ mod markup;
 mod overview;
 mod preferences;
 mod schedules;
+mod sending;
 mod surface;
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -87,7 +88,7 @@ pub struct Assistant {
     highlight: Option<(String, std::time::Instant)>,
     quote: Value,
     error: String,
-    failed: Option<(String, Value)>,
+    failed: Option<sending::BotPost>,
     pub(crate) sending: bool,
     agent_host: String,
     host_drafts: HashMap<String, (Entity<TextareaState>, Value)>,
@@ -405,145 +406,6 @@ impl Cala {
         self.assistant.quote = json!({"name":name,"flow":flow,"reference":reference});
         self.assistant.nav.show_chat();
         self.focus_bot(w, cx)
-    }
-    pub(crate) fn send_bot(&mut self, w: &mut Window, cx: &mut Cx) {
-        let bot = &self.assistant;
-        let Some(input) = &bot.draft else { return };
-        if !self.bot || bot.sending || input.read(cx).is_composing() {
-            return;
-        }
-        let text = input.read(cx).value().to_string();
-        if text.trim().is_empty() {
-            return;
-        }
-        if let Some((host, body)) = &bot.failed
-            && body.s("text") == text
-            && body.s("flow") == native_id(bot.quote.s("flow"))
-            && body.s("reference") == native_id(bot.quote.s("reference"))
-            && *host
-                == owner(first(
-                    bot.quote.s("flow"),
-                    first(bot.quote.s("reference"), &self.prefs.project),
-                ))
-        {
-            self.post_bot(host.clone(), body.clone(), true, w, cx);
-            return;
-        }
-        self.submit_bot(&text, bot.quote.clone(), false, true, w, cx)
-    }
-    pub(crate) fn submit_bot(
-        &mut self,
-        text: &str,
-        quote: Value,
-        voice: bool,
-        clear: bool,
-        w: &mut Window,
-        cx: &mut Cx,
-    ) {
-        if self.assistant.sending || text.trim().is_empty() {
-            return;
-        }
-        let flow = quote.s("flow");
-        let reference = quote.s("reference");
-        let project = &self.prefs.project;
-        let host = owner(first(flow, first(reference, project)));
-        let mut body = json!({"id":uuid::Uuid::new_v4().to_string(),"text":text,"voice":voice,"home":flow.is_empty(),"zone":zone()});
-        if let Some(selection) = self.data("bot-agent")["selection"].as_object() {
-            body.as_object_mut().unwrap().extend(selection.clone());
-        } else {
-            body["agent"] = json!("codex")
-        }
-        if flow.is_empty() {
-            body["space"] = json!(self.prefs.space);
-            if !project.is_empty() {
-                body["project"] = json!(native_id(project));
-                let project_host = owner(project);
-                if project_host != host {
-                    body["host"] = json!(first(&project_host, &self.assistant.feed.home));
-                }
-            }
-        } else {
-            body["flow"] = json!(native_id(flow))
-        }
-        if !reference.is_empty() {
-            body["reference"] = json!(native_id(reference))
-        }
-        if quote["retryOf"].is_number() {
-            body["retryOf"] = quote["retryOf"].clone()
-        }
-        body["client"] = self.bot_context();
-        self.post_bot(host, body, clear, w, cx);
-    }
-    fn post_bot(&mut self, host: String, body: Value, clear: bool, w: &mut Window, cx: &mut Cx) {
-        if self.assistant.sending {
-            return;
-        }
-        if self.assistant.feed.offline(&host) {
-            self.assistant.error = tr("deviceOffline");
-            self.assistant.failed = Some((host, body));
-            cx.notify();
-            return;
-        }
-        self.assistant.failed = None;
-        self.assistant.error.clear();
-        self.assistant.sending = true;
-        let route = routed(&host, "bot/send");
-        let key = body.s("id").to_owned();
-        let payload = body.clone();
-        let draft_host = self.assistant.agent_host.clone();
-        let original_quote = self.assistant.quote.clone();
-        self.job(
-            w,
-            cx,
-            move |api| api.send("POST", &route, payload, Some(&key)),
-            move |a, res, w, cx| {
-                a.assistant.sending = false;
-                match res {
-                    Ok(_) => {
-                        if clear {
-                            let bot = &mut a.assistant;
-                            let draft = if bot.agent_host == draft_host {
-                                bot.draft.as_ref().map(|input| (input, &mut bot.quote))
-                            } else {
-                                bot.host_drafts
-                                    .get_mut(&draft_host)
-                                    .map(|(input, quote)| (&*input, quote))
-                            };
-                            if let Some((input, quote)) = draft
-                                && *quote == original_quote
-                                && input.read(cx).value() == body.s("text")
-                                && native_id(quote.s("flow")) == body.s("flow")
-                                && native_id(quote.s("reference")) == body.s("reference")
-                            {
-                                input.update(cx, |s, cx| s.set_value("", w, cx));
-                                *quote = Value::Null;
-                            }
-                        }
-                        a.wake_bot_client(host, w, cx);
-                        a.refresh_bot(w, cx);
-                        if a.bot && a.assistant.agent_host == draft_host {
-                            a.bot_latest(w, cx);
-                            a.focus_bot(w, cx)
-                        }
-                    }
-                    Err(e) => {
-                        a.assistant.failed = Some((host, body));
-                        a.assistant.error = e.to_string();
-                    }
-                }
-                cx.notify()
-            },
-        );
-        cx.notify();
-    }
-    fn retry_bot(&mut self, w: &mut Window, cx: &mut Cx) {
-        self.assistant.error.clear();
-        if let Some((host, body)) = self.assistant.failed.take() {
-            self.post_bot(host, body, true, w, cx)
-        } else {
-            self.refresh_bot(w, cx);
-            self.refresh_bot_panel(true, w, cx)
-        }
     }
 }
 

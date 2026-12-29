@@ -76,6 +76,13 @@ impl Preferences {
     pub(crate) fn queued(&self, id: &str) -> impl Iterator<Item = &Queued> {
         self.queue.iter().filter(move |it| it.task == id)
     }
+    fn queue_blocks_send(&self, id: &str, active: bool) -> bool {
+        self.queued(id).any(|m| {
+            !active
+                || m.stage == Stage::Paused
+                || (m.uploads.is_empty() && between_turns(&m.text, &m.references))
+        })
+    }
 }
 impl Queued {
     fn payload(&self, turn: Option<&str>) -> Value {
@@ -163,6 +170,9 @@ impl Cala {
                     Ok(v) if v == true => a.after_send(&key, &v, w, cx),
                     // Older peers can reply to a task without preloading it.
                     Err(err) if !owner(&key).is_empty() && api::unsupported_peer_route(&err) => (),
+                    // Preloading hasn't attempted a send. The next successful task
+                    // poll can resume the original FIFO without replaying a write.
+                    Err(err) if api::transient(&err) => (),
                     Err(err) => {
                         let message = err.to_string();
                         for it in a
@@ -198,16 +208,14 @@ impl Cala {
         id: &str,
         chat: Option<&session::Chat>,
         t: &Value,
-        mut command: bool,
+        command: bool,
     ) -> Delivery {
-        let mut pending = false;
-        for m in self.prefs.queued(id).filter(|m| m.stage != Stage::Paused) {
-            pending = true;
-            command |= m.uploads.is_empty() && between_turns(&m.text, &m.references)
+        let active = active(t);
+        if self.prefs.queue_blocks_send(id, active) {
+            return Delivery::Queue;
         }
-        if !active(t) {
-            return if pending
-                || self.outbox.restoring.contains_key(id)
+        if !active {
+            return if self.outbox.restoring.contains_key(id)
                 || chat.is_some_and(|ch| ch.context.running() || ch.compact_operation(t).is_some())
             {
                 Delivery::Queue
@@ -276,11 +284,7 @@ impl Cala {
                 cx.notify();
                 return;
             }
-            if question.is_empty() || !self.side_questions.contains_key(&ch.id) {
-                ch.input.update(cx, |s, cx| s.set_value("", w, cx));
-                self.save_draft(cx)
-            }
-            self.open_side(question, w, cx);
+            self.open_side(Some(question), w, cx);
             return;
         }
         let files = ch.files.paths().to_vec();
@@ -658,6 +662,23 @@ mod tests {
         );
         assert_eq!(p.queued("b").count(), 0)
     }
+    #[test]
+    fn paused_message_blocks_replies_and_steering_only_for_its_task() {
+        let mut p = Preferences::default();
+        p.queue.push(Queued {
+            task: "a".into(),
+            stage: Stage::Paused,
+            ..Default::default()
+        });
+        for active in [true, false] {
+            assert!(p.queue_blocks_send("a", active));
+            assert!(!p.queue_blocks_send("b", active));
+        }
+        p.queue.clear();
+        assert!(!p.queue_blocks_send("a", false));
+        assert!(!p.queue_blocks_send("a", true));
+    }
+
     #[test]
     fn busy_attachment_stays_paused_until_recalled() {
         let mut item = Queued {

@@ -14,6 +14,40 @@ pub(super) struct Scope {
     error: String,
     pub groups: HashMap<String, bool>,
 }
+impl Scope {
+    fn suspend(
+        bot: &mut Assistant,
+        id: String,
+        topic: bool,
+        anchor: Bounds<Pixels>,
+        focus: Option<WeakFocusHandle>,
+    ) -> Self {
+        Self {
+            id,
+            topic,
+            anchor,
+            focus,
+            nav: std::mem::take(&mut bot.nav),
+            find: std::mem::take(&mut bot.find),
+            schedules: Box::new(std::mem::take(&mut bot.schedules)),
+            error: std::mem::take(&mut bot.error),
+            groups: Default::default(),
+        }
+    }
+
+    fn restore(self, bot: &mut Assistant) -> Option<String> {
+        bot.nav = self.nav;
+        bot.find = self.find;
+        bot.error = self.error;
+        bot.schedules = *self.schedules;
+        // Opening the popover released the file preview. The schedule editor
+        // itself is still live and must not be reconstructed from its plan.
+        match bot.nav.stack.last() {
+            Some(Detail::File(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+}
 impl Cala {
     pub(crate) fn scheduled_turn(task: &Value) -> bool {
         !task["session"].s("active_schedule").is_empty()
@@ -39,17 +73,13 @@ impl Cala {
             if bot.schedules.pending {
                 return;
             }
-            let scope = Scope {
-                id: id.clone(),
+            let scope = Scope::suspend(
+                bot,
+                id.clone(),
                 topic,
-                anchor: a.popup.trigger,
-                focus: w.focused(cx).map(|f| f.downgrade()),
-                nav: std::mem::take(&mut bot.nav),
-                find: std::mem::take(&mut bot.find),
-                schedules: Box::new(std::mem::take(&mut bot.schedules)),
-                error: std::mem::take(&mut bot.error),
-                groups: Default::default(),
-            };
+                a.popup.trigger,
+                w.focused(cx).map(|f| f.downgrade()),
+            );
             bot.schedules.generation = scope.schedules.generation + 1;
             bot.nav.side = scope.nav.side;
             bot.schedules.scope = Some(scope);
@@ -102,18 +132,20 @@ impl Cala {
     }
     pub(super) fn close_schedules(&mut self, w: &mut Window, cx: &mut Cx) {
         let bot = &mut self.assistant;
-        let Some(scope) = bot.schedules.scope.take() else {
+        let Some(mut scope) = bot.schedules.scope.take() else {
             return;
         };
-        bot.nav = scope.nav;
-        bot.find = scope.find;
-        bot.error = scope.error;
-        bot.schedules = *scope.schedules;
-        if let Some(f) = scope.focus.and_then(|f| f.upgrade()) {
+        let focus = scope.focus.take();
+        let file = scope.restore(bot);
+        if let Some(f) = focus.and_then(|f| f.upgrade()) {
             f.focus(w, cx)
         }
         if self.bot {
-            self.refresh_bot_panel(false, w, cx)
+            if let Some(id) = file {
+                self.open_bot_file(&id, w, cx)
+            } else {
+                self.refresh_bot_panel(false, w, cx)
+            }
         }
         cx.notify();
     }
@@ -246,5 +278,32 @@ impl Cala {
                 }
             });
         }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+
+    #[test]
+    fn closing_schedules_reopens_the_docked_file_but_preserves_an_editor() {
+        let mut bot = Assistant::default();
+        bot.nav.side = true;
+        bot.nav.auxiliary = true;
+        bot.nav.pane = Pane::Files;
+        bot.nav.stack.push(Detail::File("version-2".into()));
+        let scope = Scope::suspend(&mut bot, "topic".into(), true, Bounds::default(), None);
+        bot.nav.pane = Pane::Schedules;
+        assert_eq!(scope.restore(&mut bot).as_deref(), Some("version-2"));
+        assert_eq!(bot.nav.shown(), Some(Pane::Files));
+
+        bot.nav.pane = Pane::Schedules;
+        bot.nav.stack = vec![Detail::Edit(json!({"id":"plan"}))];
+        bot.schedules.preview_error = "invalid cron".into();
+        let scope = Scope::suspend(&mut bot, "task".into(), false, Bounds::default(), None);
+        assert!(bot.schedules.preview_error.is_empty());
+        assert!(scope.restore(&mut bot).is_none());
+        assert_eq!(bot.schedules.preview_error, "invalid cron");
     }
 }

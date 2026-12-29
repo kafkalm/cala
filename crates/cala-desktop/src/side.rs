@@ -47,26 +47,43 @@ impl Pending {
     }
 }
 impl Cala {
+    fn load_side_history(&mut self, cx: &mut Cx) -> bool {
+        let Some(ch) = &self.chat else { return false };
+        if let Err(error) = self.prefs.load_history(&ch.id) {
+            self.error = error.to_string();
+            cx.notify();
+            return false;
+        }
+        true
+    }
     pub(super) fn restore_side(&mut self, w: &mut Window, cx: &mut Cx) {
+        if !self.load_side_history(cx) {
+            return;
+        }
         let Some(ch) = &self.chat else { return };
         if self.side_questions.contains_key(&ch.id)
-            || self
-                .prefs
-                .side_history
-                .get(&ch.id)
-                .is_some_and(|h| !h.is_empty())
+            || !self.prefs.history(&ch.id).is_empty()
             || self.prefs.drafts.contains_key(&format!("side:{}", ch.id))
         {
             self.show_side(w, cx)
         }
     }
-    pub(crate) fn open_side(&mut self, prompt: &str, w: &mut Window, cx: &mut Cx) {
-        if self.chat.is_none() {
+    pub(crate) fn open_side(&mut self, command: Option<&str>, w: &mut Window, cx: &mut Cx) {
+        if !self.load_side_history(cx) {
             return;
+        }
+        // Drop a /side command only once its destination is readable. Opening
+        // the tab from the menu must leave the main composer untouched.
+        if let Some(prompt) = command
+            && let Some(ch) = &self.chat
+            && (prompt.is_empty() || !self.side_questions.contains_key(&ch.id))
+        {
+            ch.input.update(cx, |s, cx| s.set_value("", w, cx));
+            self.save_draft(cx);
         }
         self.reveal_tools(w, cx);
         self.show_side(w, cx);
-        if !prompt.is_empty() {
+        if let Some(prompt) = command.filter(|p| !p.is_empty()) {
             self.ask_side(prompt, w, cx)
         }
         cx.notify()
@@ -104,7 +121,7 @@ impl Cala {
             })
             .detach();
             ch.side_input = Some(input);
-            let rows = self.prefs.side_history.get(&ch.id).map_or(0, Vec::len);
+            let rows = self.prefs.history(&ch.id).len();
             ch.side_scroll.reset(rows + usize::from(pending.is_some()));
             ch.side_scroll.set_follow_mode(FollowMode::Tail);
             ch.side_scroll.scroll_to_end();
@@ -148,11 +165,7 @@ impl Cala {
         } else {
             String::new()
         };
-        let history = self
-            .prefs
-            .side_history
-            .get(&id)
-            .map_or(&[][..], Vec::as_slice);
+        let history = self.prefs.history(&id);
         let Some(body) = request::body(&turn.question, history) else {
             ch.side_error = tr("sideQuestionTooLong");
             if from_main {
@@ -272,11 +285,9 @@ impl Cala {
                     } = a.side_questions.remove(&id).unwrap();
                     turn.answer = v.s("text").into();
                     turn.answered_at = chrono::Utc::now().to_rfc3339();
-                    let history = a.prefs.side_history.entry(id.clone()).or_default();
-                    let n = history.len();
-                    history.push(turn);
+                    let n = a.prefs.append_turn(&id, turn);
                     a.prefs.set_draft(format!("side:{id}"), draft);
-                    a.prefs.save();
+                    a.persist_drafts(cx);
                     if let Some(ch) = a.chat_mut(&id)
                         && ch.side_input.is_some()
                     {
@@ -300,7 +311,7 @@ impl Cala {
         cx: &mut Cx,
     ) -> Div {
         let c = self.colors;
-        let turn = self.prefs.side_history.get(&ch.id).and_then(|v| v.get(i));
+        let turn = self.prefs.history(&ch.id).get(i);
         let pending = turn.is_none();
         let Some(turn) = turn.or_else(|| self.side_questions.get(&ch.id).map(|p| &p.turn)) else {
             return col();

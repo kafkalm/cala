@@ -101,7 +101,7 @@ fn candidates(board: &Board, source: &str, visits: &[String]) -> Vec<Target> {
 pub(super) struct Targets {
     all: Vec<Target>,
     rows: Vec<usize>,
-    current: usize,
+    current: Option<usize>,
     list: ListState,
     query: String,
     pattern: Option<regex::Regex>,
@@ -111,7 +111,7 @@ impl Default for Targets {
         Self {
             all: Vec::new(),
             rows: Vec::new(),
-            current: 0,
+            current: None,
             list: ListState::new(0, ListAlignment::Top, px(108.)),
             query: String::new(),
             pattern: None,
@@ -123,14 +123,17 @@ impl Targets {
         self.rows.get(i).map(|&index| &self.all[index])
     }
     pub fn selected(&self) -> Option<&Target> {
-        self.row(self.current)
+        self.row(self.current?)
     }
     pub fn count(&self) -> usize {
         self.rows.len()
     }
     pub fn selected_visible(&self) -> bool {
+        let Some(current) = self.current else {
+            return false;
+        };
         let viewport = self.list.viewport_bounds();
-        self.list.bounds_for_item(self.current).is_some_and(|b| {
+        self.list.bounds_for_item(current).is_some_and(|b| {
             // A list item includes the optional heading and trailing gap.
             let bottom = b.bottom() - px(self.layout().2 - 48.);
             bottom - px(48.) >= viewport.top() && bottom <= viewport.bottom()
@@ -152,7 +155,7 @@ impl Targets {
         }
     }
 
-    fn filter(&mut self, project: &str, previous: Option<&str>) {
+    fn filter(&mut self, project: &str, previous: Option<&str>, select_first: bool) {
         self.rows.clear();
         for (i, t) in self.all.iter().enumerate() {
             if (project.is_empty() || project == t.project) && t.search.contains(&self.query) {
@@ -163,19 +166,26 @@ impl Targets {
             .rows
             .iter()
             .position(|&i| Some(self.all[i].id.as_str()) == previous)
-            .unwrap_or_default();
+            // Only opening the chooser or editing a filter can pick a new
+            // destination. A background refresh must never redirect a send.
+            .or_else(|| (select_first && !self.rows.is_empty()).then_some(0));
         self.list
             .reset_with_uniform_height(self.rows.len(), px(self.layout().2));
-        if self.current > 0 {
-            self.list.scroll_to_reveal_item(self.current);
+        if let Some(i) = self.current.filter(|i| *i > 0) {
+            self.list.scroll_to_reveal_item(i);
         }
     }
     pub fn step(&mut self, key: &str) {
         if self.rows.is_empty() {
             return;
         }
-        self.current = search::wrapped(key, self.current, self.rows.len());
-        self.list.scroll_to_reveal_item(self.current);
+        let next = match self.current {
+            Some(i) => search::wrapped(key, i, self.rows.len()),
+            None if key == "up" => self.rows.len() - 1,
+            None => 0,
+        };
+        self.current = Some(next);
+        self.list.scroll_to_reveal_item(next);
     }
 }
 
@@ -190,6 +200,9 @@ impl Cala {
             .map(|t| t.id.as_str())
     }
     pub(crate) fn refresh_forward_targets(&mut self) {
+        self.update_forward_targets(false)
+    }
+    pub(super) fn update_forward_targets(&mut self, select_first: bool) {
         let Some(d) = self.popup.forward.as_mut() else {
             return;
         };
@@ -208,7 +221,7 @@ impl Cala {
         let previous = t.selected().map(|s| s.id.clone());
         t.all = items;
         if !stable {
-            t.filter(&d.project, previous.as_deref());
+            t.filter(&d.project, previous.as_deref(), select_first);
         }
         if previous.as_deref() != t.selected().map(|s| s.id.as_str()) {
             self.completions.clear();
@@ -235,7 +248,7 @@ impl Cala {
                 .build()
                 .ok()
         };
-        t.filter(&d.project, previous.as_deref());
+        t.filter(&d.project, previous.as_deref(), true);
         self.completions.clear();
         self.error.clear();
         self.outbox.forward_key = None;
@@ -275,7 +288,7 @@ impl Cala {
                     )),
             );
         }
-        let selected = index == targets.current;
+        let selected = Some(index) == targets.current;
         let task = self.board.task(&t.id);
         let (symbol, tint) = if t.offline {
             ("wifi-off", c.sub)
@@ -340,7 +353,7 @@ impl Cala {
                 .iter()
                 .position(|&i| d.targets.all[i].id == id)
             {
-                d.targets.current = i;
+                d.targets.current = Some(i);
                 a.error.clear();
                 a.outbox.forward_key = None;
                 a.completions.clear();
@@ -443,14 +456,43 @@ mod tests {
             all: list,
             ..Default::default()
         };
-        targets.filter("", Some(&remote));
+        targets.filter("", Some(&remote), true);
         assert_eq!(targets.selected().unwrap().id, remote);
-        targets.filter("p", Some(&remote));
+        targets.filter("p", Some(&remote), true);
         assert_eq!(targets.selected().unwrap().id, "c");
         targets.step("up");
         assert_eq!(targets.selected().unwrap().id, "b");
         targets.query = "订单".into();
-        targets.filter("p", None);
+        targets.filter("p", None, true);
         assert_eq!(targets.count(), 0);
+    }
+
+    #[test]
+    fn refresh_keeps_the_selected_id_or_requires_a_new_selection() {
+        let board = Board::index(json!({
+            "projects":[{"id":"p","name":"Checkout"}],
+            "topics":[{"id":"t","project_id":"p"}],
+            "tasks":[{"id":"source","topic_id":"t"},{"id":"a","topic_id":"t"},
+                {"id":"b","topic_id":"t"},{"id":"c","topic_id":"t"}]
+        }));
+        let mut targets = Targets {
+            all: candidates(&board, "source", &[]),
+            ..Default::default()
+        };
+        targets.filter("", None, true);
+        targets.step("down");
+        assert_eq!(targets.selected().unwrap().id, "b");
+        targets.all.swap(0, 1);
+        targets.filter("", Some("b"), false);
+        assert_eq!(targets.selected().unwrap().id, "b");
+        targets.all.remove(0);
+        targets.filter("", Some("b"), false);
+        assert!(targets.selected().is_none());
+        targets.filter("", None, false);
+        assert!(targets.selected().is_none());
+        targets.step("up");
+        assert_eq!(targets.selected().unwrap().id, "c");
+        targets.step("down");
+        assert_eq!(targets.selected().unwrap().id, "a");
     }
 }

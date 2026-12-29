@@ -13,7 +13,7 @@ pub(super) struct Schedules {
     editing: Option<Editor>,
     removing: bool,
     pending: bool,
-    write: Option<(String, Value, String)>,
+    write: api::RetryKey,
     generation: u64,
     next: Option<i64>,
     preview_error: String,
@@ -536,15 +536,8 @@ impl Cala {
                 ("POST", routed(&host, "bot/schedules"))
             }
         };
-        let key = if let Some((route, body, key)) = &s.write
-            && route == &path
-            && body == &payload
-        {
-            key.clone()
-        } else {
-            uuid::Uuid::new_v4().to_string()
-        };
-        s.write = Some((path.clone(), payload.clone(), key.clone()));
+        let key = s.write.begin(verb, &path, &payload);
+        let sent = key.clone();
         s.pending = true;
         self.assistant.error.clear();
         let depth = self.assistant.nav.stack.len();
@@ -558,6 +551,9 @@ impl Cala {
             move |api| api.send(verb, &path, payload, Some(&key)),
             move |a, res, w, cx| {
                 let s = &mut a.assistant.schedules;
+                if !s.write.finish(&sent, &res) {
+                    return;
+                }
                 s.pending = false;
                 match res {
                     Ok(result) if !result.s("operation_id").is_empty() => {
@@ -565,7 +561,7 @@ impl Cala {
                             tr("operationUnknown").replace("{id}", result.s("operation_id"))
                     }
                     Ok(_) => {
-                        s.write = None;
+                        s.write = Default::default();
                         s.removing = false;
                         if matches!(op, Save::Edit | Save::Delete)
                             && depth == a.assistant.nav.stack.len()

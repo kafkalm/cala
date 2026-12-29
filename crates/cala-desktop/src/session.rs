@@ -480,12 +480,15 @@ impl Cala {
         if entering {
             self.session_origin = None;
         }
-        self.close_chat(cx);
+        self.detach_chat(cx);
+        let topic = self.board.task(id).s("topic_id");
+        self.parked_terminals
+            .retain(|task, _| !topic.is_empty() && self.board.task(task).s("topic_id") == topic);
         self.dismiss(w, cx);
         if self.bot {
             self.dock_on_reveal()
         }
-        self.page = Page::Board;
+        self.change_page(Page::Board, w, cx);
         let ch = self.make_chat(id, full || self.bot, w, cx);
         ch.input.update(cx, |s, cx| s.focus(w, cx));
         self.chat = Some(ch);
@@ -641,6 +644,11 @@ impl Cala {
         self.read_meter(true, w, cx)
     }
     pub(crate) fn close_chat(&mut self, cx: &mut Cx) {
+        self.detach_chat(cx);
+        // Leaving the topic also releases the shells of inactive siblings.
+        self.parked_terminals.clear();
+    }
+    pub(crate) fn detach_chat(&mut self, cx: &mut Cx) {
         // A delayed file acknowledgement must not close a different session.
         self.pending_exit = None;
         self.session_motion = None;
@@ -650,7 +658,7 @@ impl Cala {
         self.save_session_state(cx);
         self.drop_peers(cx);
         if let Some(chat) = self.chat.take() {
-            self.retain_edits(&chat.tools, cx);
+            self.retain_session_tools(chat, cx);
             for key in [
                 "task-detail",
                 "file",

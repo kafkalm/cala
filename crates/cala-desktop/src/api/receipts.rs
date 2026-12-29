@@ -76,6 +76,40 @@ pub(crate) fn is_rejected(error: &anyhow::Error) -> bool {
     }
 }
 
+/// One in-flight or unconfirmed editor action. An identical retry must use
+/// its original key until Core rejects it or the editor accepts the result.
+#[derive(Default)]
+pub(crate) struct RetryKey {
+    method: &'static str,
+    path: String,
+    body: Value,
+    key: String,
+}
+
+impl RetryKey {
+    pub(crate) fn begin(&mut self, method: &'static str, path: &str, body: &Value) -> String {
+        if self.method != method || self.path != path || &self.body != body {
+            *self = Self {
+                method,
+                path: path.to_owned(),
+                body: body.clone(),
+                key: uuid::Uuid::new_v4().to_string(),
+            }
+        }
+        self.key.clone()
+    }
+
+    pub(crate) fn finish(&mut self, sent: &str, reply: &Result<Value>) -> bool {
+        if self.key != sent {
+            return false;
+        }
+        if reply.as_ref().is_err_and(is_rejected) {
+            *self = Self::default();
+        }
+        true
+    }
+}
+
 pub(crate) fn unsupported_peer_route(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<HttpError>()
@@ -195,6 +229,27 @@ mod tests {
 
     fn accepted() -> Response {
         Ok((202, json!({"operation_id":"a", "state":"pending"})))
+    }
+
+    #[test]
+    fn history_and_schedule_retries_renew_only_after_rejection() {
+        for (path, body) in [
+            ("topics/start", json!({"from_session":{"turn":"a"}})),
+            ("bot/schedules/a/run", json!({})),
+        ] {
+            let mut key = RetryKey::default();
+            let first = key.begin("POST", path, &body);
+            let unknown = resolve_with(accepted(), Ok((404, Value::Null)));
+            assert!(key.finish(&first, &unknown));
+            assert_eq!(key.begin("POST", path, &body), first);
+            let rejected = result(400, json!({"error":"busy"}));
+            assert!(key.finish(&first, &rejected));
+            let retry = key.begin("POST", path, &body);
+            assert_ne!(retry, first);
+            assert!(!key.finish(&first, &rejected));
+            assert_eq!(key.begin("POST", path, &body), retry);
+            assert_ne!(key.begin("POST", path, &json!({"prompt":"edited"})), retry);
+        }
     }
 
     #[test]

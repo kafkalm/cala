@@ -184,6 +184,8 @@ impl Cala {
     }
 
     pub(super) fn refresh_topic_rail(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.parked_terminals
+            .retain(|id, _| !self.board.task(id).is_null());
         if self.rail.topic.is_empty() {
             return;
         }
@@ -211,11 +213,16 @@ impl Cala {
                     .remaining_session(self.board.topic(&topic_id), ids)
                     .map(|t| t.s("id").to_owned())
             });
-            self.close_chat(cx);
             match next {
-                Some(Some(target)) => self.open_race_chat(&target, w, cx),
+                Some(Some(target)) => {
+                    self.detach_chat(cx);
+                    self.open_race_chat(&target, w, cx)
+                }
                 Some(None) => self.open_empty_topic(&topic_id, w, cx),
-                None => self.clear_topic_rail(),
+                None => {
+                    self.close_chat(cx);
+                    self.clear_topic_rail()
+                }
             }
         } else if self.child_chat().is_some_and(|ch| ids.contains(&ch.id)) {
             self.close_child(w, cx)
@@ -225,12 +232,17 @@ impl Cala {
         }
         for id in ids {
             self.expanded.remove(id);
+            self.parked_terminals.remove(id);
             self.side_questions.remove(id);
             self.prefs.reading.remove(id);
             self.prefs.tabs.remove(id);
             self.prefs.active_file.remove(id);
             self.prefs.unknown.remove(id);
         }
+        self.prefs.pane_layouts.retain(|key, _| {
+            key.rsplit_once('/')
+                .is_none_or(|(task, _)| ids.iter().all(|id| id != task))
+        });
         self.prefs.queue.retain(|m| !ids.contains(&m.task));
         self.prefs.save();
         cx.notify()
@@ -256,8 +268,14 @@ impl Cala {
         let enabled = active
             && !inspecting
             && self.split.is_none()
-            && width >= 1000.
-            && self.prefs.topic_explorer_open.unwrap_or(true);
+            && self
+                .chat
+                .as_ref()
+                .and_then(|ch| self.parked_terminals.get(&ch.id))
+                .map_or(
+                    width >= 1000. && self.prefs.topic_explorer_open.unwrap_or(true),
+                    |tabs| tabs.visible,
+                );
         self.sync_default_explorer(enabled, w, cx);
         let tools = self
             .chat

@@ -4,8 +4,10 @@ use crate::forward::{Draft, Outcome};
 use std::path::PathBuf;
 
 pub(super) fn must_queue(task: &Value) -> bool {
+    // A reply reminder changes the badge, but a completed turn can accept
+    // a reply immediately. Only an actual blocking request holds the queue.
     matches!(
-        status(task),
+        task.s("status"),
         "waiting_for_approval" | "needs_input" | "queued" | "starting"
     )
 }
@@ -188,11 +190,16 @@ mod tests {
         for state in ["waiting_for_approval", "needs_input", "starting", "queued"] {
             assert!(must_queue(&json!({"status":state})));
         }
-        assert!(must_queue(
-            &json!({"status":"completed", "attention":{"kind":"reply"}})
-        ));
         for state in ["completed", "failed", "interrupted", "running"] {
             assert!(!must_queue(&json!({"status":state})));
+        }
+    }
+
+    #[test]
+    fn reply_reminders_do_not_block_follow_up_messages() {
+        for kind in ["reply", "unknown", "checking"] {
+            let task = json!({"status":"completed", "attention":{"kind":kind}});
+            assert!(!must_queue(&task));
         }
     }
 

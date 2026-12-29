@@ -56,14 +56,16 @@ const all=Object.entries(tests).flatMap(([group,options])=>options.split(' ').ma
 // These features arrived after the pinned Electron baseline. Their main
 // reference captures use the matching Core and renderer, outside --compare.
 const macNative=all.concat('fork-turn/case','forward/draft','forward/send','forward/create',
-  'forward/excerpt','forward/start','forward/queue','forward/upload','forward-list/many');
+  'forward/excerpt','forward/start','forward/queue','forward/upload','forward-list/many',
+  'rail/terminal','drafts/storage','creation/storage','creation/destination','forward/vanished','forward/reminder');
 // Linux capture supports input and state assertions. AppKit commands and
 // Metal scene snapshots require macOS. Linux screenshots use linux-check.sh.
 const linuxNative=new Set([
   'topic/disclosure','topic/command','requests/secret','drafts/topic','drafts/scope',
   'creation/pending','creation/pendingRejected','creation/rejected','creation/taskUpload',
   'creation/raceUpload','creation/uploadRetry','creation/runRetry','creation/replaceFile',
-  'side','preferences/panes','remote/receipt','remote/restore','remote/reconnect',
+  'side','drafts/storage','creation/storage','creation/destination','preferences/panes',
+  'remote/receipt','remote/restore','remote/reconnect',
   'devices/invitation','statistics/scope',
 ]);
 const matches=(test,id)=>test===id||test.startsWith(id+'/');

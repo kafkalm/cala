@@ -152,6 +152,7 @@ struct Cala {
     assistant: bot::Assistant,
     preferences: settings::Settings,
     tools: tools::Tools,
+    parked_terminals: HashMap<String, tools::ParkedTerminals>,
     unsaved: HashMap<(String, String), Entity<document::Document>>,
     pending_exit: Option<application::Exit>,
     exit_observer: Option<Subscription>,
@@ -161,6 +162,9 @@ struct Cala {
     busy: bool,
 }
 
-pub fn run(ready: impl FnOnce(WindowHandle<Root>, &mut App) + 'static) {
-    application::run(ready)
+pub fn run(ready: impl FnOnce(WindowHandle<Root>, &mut App) + 'static) -> std::io::Result<()> {
+    // A macOS process can close and reopen its window. Keep ownership across both.
+    let _writer = preferences::lock(&data_dir())?;
+    application::run(ready);
+    Ok(())
 }

@@ -218,6 +218,7 @@ impl Cala {
                         }
                         app.refresh_card_details(w, cx);
                         app.reindex_from(Some(&previous));
+                        app.refresh_creation_project(&previous, w, cx);
                         app.refresh_directory(w, cx);
                         app.consume_schedule_target(w, cx);
                         if let Some((space, id)) = app.monitor.jump.take()

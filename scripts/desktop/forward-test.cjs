@@ -1,4 +1,4 @@
-// node scripts/desktop/forward-test.cjs draft | send | create | excerpt | start | queue | upload | reference
+// node scripts/desktop/forward-test.cjs draft | send | vanished | reminder | create | excerpt | start | queue | upload | reference
 // CALA_REFERENCE_DESKTOP points at the built main desktop for reference captures.
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
@@ -124,6 +124,38 @@ async function send(c, f) {
   assert.equal(operation.status, 200);
   assert.equal(operation.result.id, f.same.id);
   await checkSent(c, f, f.same, note, original);
+}
+
+const chooseCross = f => [...start, ...chooser(f), 'text=' + query,
+  'until=forward_count:2,forward_target:' + f.same.id,
+  'key=down', 'until=forward_target:' + f.cross.id, ...addNote];
+
+async function vanished(c, f) {
+  const unselected = 'forward:true,forward_count:1,forward_target:null,forward_visible:false,' +
+    'forward_receipt:false,error:false,forward_note:' + note.length;
+  await native(c, [...chooseCross(f), 'probe=archive', 'until=' + unselected,
+    'key=cmd-enter', ...shot('vanished'), 'expect=' + unselected,
+    'key=shift-tab', 'key=down', 'until=forward_target:' + f.same.id,
+    'key=cmd-enter', ...receipt(f, f.same),
+    'until=status:completed,turns:2,sent_quotes:1,unconfirmed:false,error:false',
+  ], async step => {
+    if (step === 'archive') await c.api('topics/' + f.cross.topic_id + '/archive', {});
+  });
+  await checkSent(c, f, f.same, note, original);
+  assert.equal((await turns(c, f.cross)).length, 1);
+}
+
+async function reminder(c, f) {
+  const route = 'tasks/' + f.cross.id;
+  const {completed_event} = await c.api(route);
+  assert.ok(completed_event);
+  await c.api(route + '/reply-review', {completed_event});
+  assert.equal((await c.api(route)).attention.kind, 'reply');
+  await native(c, [...chooseCross(f), ...shot('reminder'),
+    'key=cmd-enter', ...receipt(f, f.cross),
+    'until=status:completed,turns:2,sent_quotes:1,queue:0,unconfirmed:false,error:false',
+  ]);
+  await checkSent(c, f, f.cross, note, original);
 }
 
 async function create(c, f) {
@@ -382,12 +414,11 @@ async function reference(c, f, mode) {
 }
 
 async function main(mode) {
-  const cases = {draft, send, create, excerpt, start:newTopic, queue, upload};
+  const cases = {draft, send, vanished, reminder, create, excerpt, start:newTopic, queue, upload};
   assert.ok(Object.hasOwn(cases, mode) || mode === 'reference', 'Unknown forward case ' + mode);
   if (mode !== 'reference') process.env.CALA_TEST_AX = '1';
   for (const name of mode === 'reference' ? ['draft', 'send', 'create'] : [mode]) {
     await withCore(async c => {
-      c.env.CALA_TEST_DISPLAY = '';
       const f = await prepare(c);
       if (mode === 'reference') await reference(c, f, name);
       else await cases[name](c, f);

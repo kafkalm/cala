@@ -78,6 +78,45 @@ pub(crate) struct Creation {
     discussion: Discussion,
 }
 impl Form {
+    pub(super) fn project_available(&self, board: &Board) -> bool {
+        let project = board.project(&self.project);
+        !project.is_null() && project.s("hostId") == self.host
+    }
+
+    fn fork_available(&self, board: &Board) -> bool {
+        if self.fork.is_empty() {
+            return true;
+        }
+        let source = board.task(&self.fork);
+        source.s("topic_id") == self.target
+            && (self.turn_for(&self.fork).is_some() || source.s("status") == "completed")
+    }
+
+    fn restore_fields(
+        &mut self,
+        saved: Creation,
+        mut prompt: impl FnMut(String) -> Entity<TextareaState>,
+    ) {
+        // The opening project scopes the draft key, but the user may have
+        // selected a different executor. Keep that destination even offline.
+        self.project = saved.project;
+        self.host = saved.host;
+        self.choices = saved.choices;
+        self.collab = saved.collab;
+        self.race = saved.race;
+        self.branch = saved.branch;
+        self.fork = saved.fork;
+        self.staged = saved.staged.map(|mode| mode.map_prompts(&mut prompt));
+        self.prompts = saved.prompts.into_iter().map(prompt).collect();
+        self.receipt = saved.receipt;
+        self.discussion = saved.discussion;
+        let uploaded = self
+            .receipt
+            .as_ref()
+            .is_some_and(|r| r.files == saved.files && r.uploaded.is_some());
+        self.files = attachment::Selection::restore(saved.files, uploaded);
+    }
+
     pub(crate) fn recipient(&self) -> Option<&Value> {
         self.choices.get(usize::from(self.collab))
     }
@@ -259,46 +298,23 @@ impl Cala {
         }
         cx.notify()
     }
-    pub(super) fn restore_creation(&mut self, w: &mut Window, cx: &mut Cx) {
-        let Some(saved) = self.prefs.creations.get(&self.form.key).cloned() else {
-            return;
-        };
-        if !saved.project.is_empty()
-            && !self.board.project(&saved.project).is_null()
-            && saved.project != self.form.project
-        {
-            self.select_project(&saved.project, w, cx);
-        }
-        if saved.project == self.form.project && saved.host == self.form.host {
-            let f = &mut self.form;
-            f.choices = saved.choices;
-            f.collab = saved.collab;
-            f.race = saved.race;
-            f.branch = saved.branch;
-            if saved.fork.is_empty()
-                || (f.turn.is_some() && self.board.task(&saved.fork).s("topic_id") == f.target)
-                || self.board.task(&saved.fork).s("status") == "completed"
-            {
-                f.fork = saved.fork;
-                f.staged = saved
-                    .staged
-                    .map(|mode| mode.map_prompts(|s| stage_prompt(s, w, cx)));
-                f.prompts = saved
-                    .prompts
-                    .into_iter()
-                    .map(|s| stage_prompt(s, w, cx))
-                    .collect();
-            }
-            f.receipt = saved.receipt;
-            f.discussion = saved.discussion;
-        }
-        let uploaded = self
-            .form
-            .receipt
-            .as_ref()
-            .is_some_and(|r| r.files == saved.files && r.uploaded.is_some());
-        self.form.files = attachment::Selection::restore(saved.files, uploaded);
+    pub(super) fn restore_creation(&mut self, saved: Creation, w: &mut Window, cx: &mut Cx) {
+        self.form.restore_fields(saved, |s| stage_prompt(s, w, cx));
+        self.load_project_options(w, cx);
         self.align_prompts(w, cx)
+    }
+    pub(crate) fn refresh_creation_project(
+        &mut self,
+        previous: &Board,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        if self.form.prompt.is_some()
+            && !self.form.project_available(previous)
+            && self.form.project_available(&self.board)
+        {
+            self.load_project_options(w, cx);
+        }
     }
     pub(super) fn load_execution(&mut self, w: &mut Window, cx: &mut Cx) {
         let from = self.board.task(&self.form.fork);
@@ -503,6 +519,9 @@ impl Cala {
         if f.prompt.is_none() {
             return true;
         }
+        if !f.project_available(&self.board) || !f.fork_available(&self.board) {
+            return false;
+        }
         let installed = self.data("installed-agents")["agents"].items();
         !installed.is_empty()
             && f.choices.iter().enumerate().all(|(i, v)| {
@@ -512,16 +531,23 @@ impl Cala {
                         .any(|row| row.yes("installed") && row.s("id") == v.s("agent"))
             })
     }
-    fn track_creation(&mut self, receipt: Receipt) {
+    fn track_creation(&mut self, receipt: Receipt, cx: &mut Cx) -> bool {
         // Persist only the receipt as the upload progresses. The draft was
         // captured at submit time, before any asynchronous callback ran.
-        if !self.form.key.is_empty()
-            && let Some(draft) = self.prefs.creations.get_mut(&self.form.key)
-        {
-            draft.receipt = Some(receipt.clone());
-            self.prefs.save();
-        }
         self.form.receipt = Some(receipt);
+        if self.form.key.is_empty() {
+            return true; // Transient forward. Never replace the regular creation draft.
+        }
+        if let Some(draft) = self.prefs.creations.get_mut(&self.form.key) {
+            draft.receipt.clone_from(&self.form.receipt);
+            if self.prefs.try_save().is_ok() {
+                return true;
+            }
+        }
+        self.busy = false;
+        self.error = tr("draftSaveFailed");
+        cx.notify();
+        false
     }
     pub(super) fn submit_creation(&mut self, w: &mut Window, cx: &mut Cx) {
         let f = &self.form;
@@ -541,7 +567,9 @@ impl Cala {
         }
         self.form.draft_save = None;
         self.queries.remove(AUTO_PROMPT);
-        self.track_creation(submission.receipt.clone());
+        if !self.track_creation(submission.receipt.clone(), cx) {
+            return;
+        }
         self.busy = true;
         self.error.clear();
         cx.notify();
@@ -558,7 +586,9 @@ impl Cala {
             move |a, result, w, cx| match result {
                 Ok(uploaded) => {
                     submission.receipt.uploaded = Some(uploaded);
-                    a.track_creation(submission.receipt.clone());
+                    if !a.track_creation(submission.receipt.clone(), cx) {
+                        return;
+                    }
                     cx.notify();
                     a.discuss_or_start(submission, w, cx)
                 }
@@ -631,7 +661,9 @@ impl Cala {
                             && let Some(mut receipt) = a.form.receipt.take()
                         {
                             receipt.renew_key();
-                            a.track_creation(receipt);
+                            if !a.track_creation(receipt, cx) {
+                                return;
+                            }
                         }
                         let message = e.to_string();
                         if !a.form.discussion.agent.is_null()
@@ -736,8 +768,10 @@ impl Cala {
         let c = self.colors;
         let f = &self.form;
         let project = self.board.project(&f.project);
-        let name = if project.is_null() {
+        let name = if f.project.is_empty() {
             tr("project")
+        } else if !f.project_available(&self.board) {
+            tr("unavailable")
         } else {
             self.project_label(project)
         };
@@ -752,7 +786,7 @@ impl Cala {
                     .iter()
                     .find(|p| p.s("hostId") == f.host)
                     .map(|p| p.s("deviceName").to_string())
-                    .unwrap_or_else(|| f.host.clone())
+                    .unwrap_or_else(|| tr("unavailable"))
             };
             fields = fields.child(
                 row()
@@ -780,7 +814,7 @@ impl Cala {
                     .child(label("/", 13., c.muted))
                     .child(label(title(topic).to_owned(), 13., c.text).flex_1()),
             );
-            if self.fork_candidates().next().is_some() {
+            if !f.fork.is_empty() || self.fork_candidates().next().is_some() {
                 let parent = self.board.task(&f.fork);
                 fields = fields.child(
                     row()
@@ -792,7 +826,11 @@ impl Cala {
                                 "fork",
                                 (!f.fork.is_empty())
                                     .then(|| agent_mark(parent["session"].s("agent"), 16., c)),
-                                f.fork_label(parent).to_owned(),
+                                if f.fork_available(&self.board) {
+                                    f.fork_label(parent).to_owned()
+                                } else {
+                                    tr("unavailable")
+                                },
                                 c,
                                 cx,
                                 |a, w, cx| a.pick(Pick::Fork, w, cx),

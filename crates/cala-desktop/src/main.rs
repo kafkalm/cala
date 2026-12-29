@@ -1,3 +1,3 @@
-fn main() {
-    cala_desktop::run(|_, _| {});
+fn main() -> std::io::Result<()> {
+    cala_desktop::run(|_, _| {})
 }
