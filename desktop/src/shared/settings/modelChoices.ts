@@ -31,6 +31,20 @@ export function matchingOffers(choice:ModelChoice|undefined, effort?:string, tie
   return choice?.offers.filter(o=>(!effort||o.levels.includes(effort))&&(!tier||supportsTier(o,tier)))??[];
 }
 
+// A source can be selected even before its catalog is available.
+export function switchModelSource(provider_id:string,choice?:ModelChoice,effort?:string,tier?:string){
+  const offers=choice?.offers.filter(o=>o.provider===provider_id)??[];
+  const withEffort=offers.filter(o=>!effort||o.levels.includes(effort));
+  const candidates=withEffort.length?withEffort:offers;
+  const match=candidates.find(o=>!tier||supportsTier(o,tier));
+  return {
+    provider_id,
+    model:(match??candidates[0])?.model,
+    reasoning_effort:withEffort.length?effort:undefined,
+    service_tier:match?tier:undefined,
+  };
+}
+
 export function supportsTier(options:SpeedOptions,tier:string){
   return options.service_tiers?.some(t=>tier==='default'||t.id===tier)??false;
 }

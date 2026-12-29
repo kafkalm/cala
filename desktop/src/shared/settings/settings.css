@@ -1082,7 +1082,7 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 .am-row{display:grid;grid-template-columns:minmax(162px,1fr) minmax(0,1.18fr) minmax(128px,.82fr) 28px;gap:12px;align-items:center;font-size:14px}
 .am-brand{gap:16px;min-width:0}
 .am-brand>div,.am-row button,.am-routing button>span{min-width:0}
-.am-brand>svg,.am-row strong svg,.am-routing .topic-switch{flex:none}
+.am-brand>svg,.am-row strong svg,.am-routing .topic-switch,.am-routing button[aria-pressed],.am-routing button>svg{flex:none}
 .am-row strong{font-size:14px;font-weight:600;line-height:21px}
 .am-row strong span,.am-row small,.am-version .agent-version-changes,.am-routing small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .am-version,.am-row small,.am-routing small{font-size:var(--type-control);color:var(--text-secondary);font-weight:400;line-height:19px}
@@ -1178,6 +1178,8 @@ button:is(.settings-button,.settings-primary):focus-visible {outline:2px solid v
 @media(pointer:coarse){.am-api-list .am-icon{width:44px;height:44px}}
 .am-routing.base-popup{display:flex;flex-direction:column;gap:4px;width:min(335px,calc(100vw - 24px));max-height:min(455px,var(--available-height));padding:8px;border:1px solid var(--seam);border-radius:14px;background:var(--card);color:var(--text-main);font-size:14px;overflow:auto}
 .am-routing button:not(.topic-switch){width:100%;padding:8px;min-height:37px;border-radius:8px;text-align:start;font-weight:500}
+.am-routing button[aria-pressed]{white-space:nowrap}
+.am-routing button[aria-pressed]>span{white-space:normal;overflow-wrap:anywhere}
 .am-routing button[aria-pressed=true]{background:var(--qt-accent-soft);color:var(--action-fill)}
 .am-routing button:not([aria-pressed=true])>svg{visibility:hidden}
 .am-routing .am-switch{justify-content:space-between;flex:none;font-size:var(--type-body);margin:0;padding:8px}
