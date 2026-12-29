@@ -52,7 +52,7 @@ jobs:
       - name: Check the daily runner and side chat request limits
         run: |
           bash -n scripts/desktop/dev.sh
-          for file in scripts/desktop/{creation,drafts,race,remote,side,preferences,agents,connectors}-test.cjs; do
+          for file in scripts/desktop/{creation,drafts,race,remote,side,preferences,agents,connectors,fullscreen,history-actions,rail,topic}-test.cjs; do
             node --check "$file"
           done
           node --test scripts/desktop/check.test.cjs desktop/tests/paired-host.test.cjs
@@ -80,4 +80,5 @@ jobs:
           bash scripts/desktop/dev.sh test \
             application::display:: api::receipts:: api::remote:: attachment:: forms:: race:: settings::system_tools:: \
             delivery:: requests:: session:: side:: workspace::queries:: workspace::sync:: \
-            board::layout:: board::motion:: terminal::tests::keyboard_sequences
+            board::layout:: board::motion:: cards::preview:: directory:: \
+            terminal::tests::keyboard_sequences terminal::tests::directory_applies_only_when_starting_a_terminal
