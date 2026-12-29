@@ -211,7 +211,9 @@ impl Cala {
                     .snap_to_window_with_margin(px(10.))
                     .child(self.route_view(&id, cx)),
             ),
-            Panel::ProjectHistory => modal(shade).child(self.project_history_dialog(cx)),
+            Panel::ProjectHistory => {
+                modal(shade).child(self.project_history_dialog(w.viewport_size(), cx))
+            }
             Panel::SessionDelete => modal(shade).child(self.session_delete_dialog(cx)),
             Panel::Form if self.form.kind.picker_only() => {
                 shade.when_some(self.picker_layer(w, cx), |v, layer| v.child(layer))

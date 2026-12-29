@@ -1,6 +1,8 @@
 use super::*;
 use chrono::{Local, TimeZone};
 
+const ROW_HEIGHT: f32 = 68.;
+
 #[derive(Default)]
 pub(super) struct Retention {
     policy: Value,
@@ -195,22 +197,34 @@ impl Cala {
         }
         if !all && !asking {
             controls.child(
-                tool(format!("purge-{id}"), "trash", c, cx, act)
+                tool_sized(format!("purge-{id}"), "trash", 15., c, cx, act)
+                    .size(px(30.))
                     .tool_label(format!("{caption} · {name}")),
             )
         } else {
-            controls.child(button(
-                format!("purge-{id}"),
-                if asking && all {
-                    format!("{caption} · {name}")
-                } else {
-                    caption
-                },
-                asking,
-                c.destructive(),
-                cx,
-                act,
-            ))
+            controls.child(
+                button(
+                    format!("purge-{id}"),
+                    if asking && all {
+                        format!("{caption} · {name}")
+                    } else {
+                        caption
+                    },
+                    asking,
+                    if asking {
+                        c.destructive()
+                    } else {
+                        Colors {
+                            text: c.red,
+                            seam: c.red.opacity(0.3),
+                            ..c
+                        }
+                    },
+                    cx,
+                    act,
+                )
+                .px(px(10.)),
+            )
         }
     }
     fn trash_row(&self, i: usize, cx: &Cx) -> Div {
@@ -237,36 +251,43 @@ impl Cala {
         };
         let route = format!("tasks/{}/restore", enc(id));
         line(c)
-            .h(px(60.))
-            .gap(px(8.))
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .gap(px(16.))
             .child(
                 col()
                     .flex_1()
                     .min_w_0()
                     .gap(px(4.))
-                    .child(strong(s.s("title").to_string(), 13., c.text))
-                    .child(label(info, 11., c.sub)),
+                    .child(
+                        strong(s.s("title").to_string(), 14., c.text)
+                            .line_height(px(21.))
+                            .truncate(),
+                    )
+                    .child(label(info, 12., c.sub).line_height(px(18.)).truncate()),
             )
             .when(t.purge.as_deref() != Some(id), |v| {
-                v.child(button(
-                    format!("restore-{id}"),
-                    tr("restore"),
-                    false,
-                    c,
-                    cx,
-                    move |a, w, cx| a.retention_request("POST", &route, Value::Null, w, cx),
-                ))
+                v.child(
+                    button(
+                        format!("restore-{id}"),
+                        tr("restore"),
+                        false,
+                        c,
+                        cx,
+                        move |a, w, cx| a.retention_request("POST", &route, Value::Null, w, cx),
+                    )
+                    .px(px(10.)),
+                )
             })
             .child(self.purge_actions(id, s.s("title"), cx))
     }
     pub(super) fn retention_view(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let t = &self.preferences.worktree.retention;
-        let mut section =
-            col()
-                .flex_none()
-                .gap(px(12.))
-                .child(strong(tr("sessionTrash"), 17., c.text));
+        let mut section = col()
+            .flex_none()
+            .gap(px(16.))
+            .child(strong(tr("sessionTrash"), 17., c.text).line_height(px(22.)));
         if !t.error.is_empty() {
             section = section.child(
                 row()
@@ -291,29 +312,26 @@ impl Cala {
         let value = t.pending.unwrap_or(current);
         let count = t.policy.n("trashed");
         let days = |d: i64| duration_label(d as f32, 2, &self.prefs.locale);
-        let mut body = col()
-            .flex_none()
-            .bg(c.card)
-            .rounded(px(12.))
-            .border_1()
-            .border_color(c.seam)
-            .child(
-                line(c)
-                    .h(px(54.))
-                    .gap(px(8.))
-                    .child(label(tr("sessionRetention"), 13., c.text).flex_1())
-                    .when(t.busy, |v| v.child(label(tr("loading"), 12., c.sub)))
-                    .child(
-                        button("retention-days", days(value), false, c, cx, |a, _, cx| {
-                            let t = &mut a.preferences.worktree.retention;
-                            if !t.busy {
-                                t.choosing = !t.choosing;
-                                cx.notify()
-                            }
-                        })
-                        .child(icon("chevron-down", 14., c.sub)),
-                    ),
-            );
+        let mut body = box_view(c).px(px(16.)).child(
+            line(c)
+                .border_t_0()
+                .gap(px(16.))
+                .child(label(tr("sessionRetention"), 16., c.text).flex_1())
+                .when(t.busy, |v| v.child(label(tr("loading"), 12., c.sub)))
+                .child(
+                    button("retention-days", days(value), false, c, cx, |a, _, cx| {
+                        let t = &mut a.preferences.worktree.retention;
+                        if !t.busy {
+                            t.choosing = !t.choosing;
+                            cx.notify()
+                        }
+                    })
+                    .h(px(42.))
+                    .min_w(px(72.))
+                    .rounded(px(10.))
+                    .child(icon("chevron-down", 14., c.sub)),
+                ),
+        );
         if t.choosing {
             let mut options = vec![1, 7, 14, 30, 60, 90];
             if !options.contains(&current) {
@@ -334,7 +352,6 @@ impl Cala {
             let n = affected(&t.policy, d, Local::now().timestamp());
             body = body.child(
                 line(c)
-                    .h(px(54.))
                     .justify_end()
                     .gap(px(8.))
                     .when(n > 0, |v| {
@@ -360,8 +377,8 @@ impl Cala {
         } else if count > 0 {
             body = body.child(
                 line(c)
-                    .h(px(54.))
-                    .gap(px(8.))
+                    .gap(px(16.))
+                    .flex_wrap()
                     .child(
                         action("expand-trash", cx, |a, _, cx| {
                             let t = &mut a.preferences.worktree.retention;
@@ -369,7 +386,7 @@ impl Cala {
                             t.purge = None;
                             cx.notify()
                         })
-                        .flex_1()
+                        .flex_none()
                         .gap(px(6.))
                         .aria_label(format!("{} · {count}", tr("trashedSessions")))
                         .aria_expanded(t.expanded)
@@ -384,8 +401,8 @@ impl Cala {
                         ))
                         .child(label(
                             format!("{} · {count}", tr("trashedSessions")),
-                            13.,
-                            c.text,
+                            12.,
+                            c.sub,
                         )),
                     )
                     .child(self.purge_actions("", &count.to_string(), cx)),
@@ -420,7 +437,7 @@ impl Cala {
                         )
                         .track_scroll(&t.scroll)
                         .w_full()
-                        .h(px((t.rows.len().min(6) * 60) as f32))
+                        .h(px(t.rows.len().min(6) as f32 * ROW_HEIGHT))
                         .flex_none(),
                     )
                 }

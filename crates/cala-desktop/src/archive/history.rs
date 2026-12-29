@@ -1,9 +1,11 @@
 use super::*;
+use gpui_component::Sizable;
 
 const SOURCES: [&str; 3] = ["linked", "local", "codex"];
 
 #[derive(Default)]
 pub(crate) struct ProjectHistory {
+    focused: Option<EntityId>,
     query: Option<Entity<InputState>>,
     project: String,
     host: String,
@@ -91,6 +93,14 @@ fn can_open(row: &Value, task: &Value) -> bool {
         && task.s("race_state") != "inactive"
 }
 impl ProjectHistory {
+    fn field_event(&mut self, id: EntityId, e: &InputEvent) {
+        match e {
+            InputEvent::Focus => self.focused = Some(id),
+            InputEvent::Blur if self.focused == Some(id) => self.focused = None,
+            _ => (),
+        }
+    }
+
     fn copy_body(&self, prompt: &str) -> Value {
         let msg = &self.messages[self.copy.unwrap()];
         let row = &self.selected;
@@ -144,7 +154,12 @@ impl Cala {
         }
         let query = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
         cx.subscribe_in(&query, w, |a, field, e: &InputEvent, w, cx| {
-            if a.project_history.query.as_ref() == Some(field) && matches!(e, InputEvent::Change) {
+            if a.project_history.query.as_ref() != Some(field) {
+                return;
+            }
+            a.project_history.field_event(field.entity_id(), e);
+            cx.notify();
+            if matches!(e, InputEvent::Change) {
                 a.search_project_history(w, cx)
             }
         })
@@ -259,7 +274,11 @@ impl Cala {
         h.error.clear();
         self.panel_focus.focus(w, cx);
         h.selected = row;
-        h.chat = Some(ListState::new(1, ListAlignment::Top, px(300.)));
+        h.chat = Some(ListState::new(
+            1,
+            ListAlignment::Top,
+            w.viewport_size().height * 0.54,
+        ));
         h.messages.clear();
         h.next.clear();
         h.files = Value::Null;
@@ -338,11 +357,14 @@ impl Cala {
         let input = h.prompt.get_or_insert_with(|| {
             let p = cx.new(|cx| {
                 TextareaState::new(w, cx)
-                    .auto_grow(3, 5)
+                    .auto_grow(3, 3)
                     .placeholder(tr("whatWouldYouLikeToDo"))
             });
-            cx.subscribe(&p, |_, _, _: &InputEvent, cx| cx.notify())
-                .detach();
+            cx.subscribe(&p, |a, field, e: &InputEvent, cx| {
+                a.project_history.field_event(field.entity_id(), e);
+                cx.notify()
+            })
+            .detach();
             p
         });
         input.update(cx, |q, cx| q.focus(w, cx));
@@ -456,7 +478,7 @@ impl Cala {
         })
         .aria_label(item.s("title").to_owned())
         .w_full()
-        .h(px(60.))
+        .h(px(65.5))
         .rounded(px(10.))
         .px(px(8.))
         .gap(px(10.))
@@ -467,29 +489,29 @@ impl Cala {
                 .flex_1()
                 .min_w_0()
                 .gap(px(4.))
-                .child(strong(item.s("title").to_owned(), 13., c.text))
-                .child(label(info, 12., c.sub)),
+                .child(strong(item.s("title").to_owned(), 13., c.text).line_height(px(19.5)))
+                .child(label(info, 12., c.sub).line_height(px(18.))),
         )
         .child(label(tr(status), 12., c.sub).flex_none())
         .child(icon("chevron-right", 15., c.sub))
     }
-    fn history_message(&self, i: usize, cx: &Cx) -> Div {
+    fn history_message(&self, i: usize, width: Pixels, cx: &Cx) -> Div {
         let c = self.colors;
         let h = &self.project_history;
-        let mut body = col().w_full().items_start();
+        // Infer measures list items before the list itself has a layout width.
+        let width = (width - px(32.)).min(px(540.)) - px(50.);
+        let mut body = col().w(width).items_start();
         if i == 0 {
             if !h.next.is_empty() {
                 body = body.child(
-                    button(
-                        "earlier",
-                        tr("earlierTurns"),
-                        false,
-                        c,
-                        cx,
-                        Self::read_project_history,
-                    )
-                    .mb(px(12.))
-                    .when(h.reading.is_some(), |v| v.opacity(0.5)),
+                    action("earlier", cx, Self::read_project_history)
+                        .aria_label(tr("earlierTurns"))
+                        .h(px(32.))
+                        .px(px(8.))
+                        .rounded(px(8.))
+                        .hover(move |v| v.bg(c.selected))
+                        .child(label(tr("earlierTurns"), 12., c.accent))
+                        .when(h.reading.is_some(), |v| v.opacity(0.5)),
                 )
             }
             return body;
@@ -501,11 +523,14 @@ impl Cala {
         body.gap(px(4.))
             .pb(px(16.))
             .pr(px(4.))
-            .when(user, |v| v.items_end())
+            .when(user, |v| {
+                v.items_end()
+                    .when(i == 1 && h.next.is_empty(), |v| v.pt(px(8.)))
+            })
             .child(
                 div()
                     .text_size(px(13.))
-                    .line_height(px(21.))
+                    .line_height(px(21.45))
                     .text_color(c.text)
                     .whitespace_normal()
                     .when(user, |v| {
@@ -529,117 +554,125 @@ impl Cala {
                             a.choose_history_copy(i - 1, w, cx)
                         })
                         .aria_label(tr("openCopy"))
-                        .gap(px(4.))
+                        .gap(px(8.))
                         .px(px(8.))
                         .h(px(32.))
                         .rounded(px(8.))
-                        .hover(move |s| s.bg(c.weak))
+                        .hover(move |s| s.bg(c.selected))
                         .child(label(tr("openCopy"), 12., c.accent))
                         .child(icon("chevron-right", 14., c.accent)),
                     )
                 },
             )
     }
-    fn history_copy_view(&self, index: usize, cx: &Cx) -> Div {
+    fn history_copy_view(&self, index: usize, height: Pixels, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let h = &self.project_history;
         let p = h.prompt.as_ref().unwrap();
         let commit = h.files.s("commit").chars().take(10).collect::<String>();
-        let disabled = self.busy || p.read(cx).value().trim().is_empty();
         col()
-            .flex_1()
-            .min_h_0()
-            .gap(px(12.))
+            .id("history-excerpt")
+            .overflow_y_scroll()
+            .max_h(height * 0.54)
+            .text_size(px(13.))
+            .line_height(px(19.5))
+            .text_color(c.text)
             .child(
-                col()
-                    .id("history-excerpt")
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .flex_none()
+                    .child(h.selected.s("title").to_owned()),
+            )
+            .child(
+                div()
+                    .id("history-quote-scroll")
                     .overflow_y_scroll()
-                    .flex_1()
-                    .gap(px(10.))
-                    .text_size(px(13.))
-                    .text_color(c.text)
-                    .line_height(px(20.))
-                    .child(strong(h.selected.s("title").to_string(), 13., c.text).flex_none())
+                    .flex_none()
+                    .max_h(height * 0.16)
+                    .mt(px(8.))
+                    .mb(px(10.))
+                    .bg(c.selected)
+                    .rounded(px(14.))
+                    .px(px(14.))
+                    .py(px(10.))
                     .child(
+                        Label::new(h.messages[index].s("text").to_owned())
+                            .id("history-quote")
+                            .selectable(true),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .child(tr("newSessionAt").replace("{value}", &commit)),
+            )
+            .when(!h.files.s("changes").is_empty(), |v| {
+                v.child(
+                    action("history-changes", cx, |a, _, cx| {
+                        a.project_history.changes = !a.project_history.changes;
+                        cx.notify()
+                    })
+                    .flex_none()
+                    .gap(px(6.))
+                    .h(px(30.))
+                    .child(icon(
+                        if h.changes {
+                            "chevron-down"
+                        } else {
+                            "chevron-right"
+                        },
+                        14.,
+                        c.sub,
+                    ))
+                    .child(label(tr("excludedChanges"), 13., c.text)),
+                )
+                .when(h.changes, |v| {
+                    v.child(
                         div()
+                            .id("history-diff")
+                            .overflow_y_scroll()
+                            .max_h(height * 0.16)
                             .flex_none()
-                            .bg(c.selected)
-                            .rounded(px(14.))
-                            .px(px(14.))
-                            .py(px(10.))
+                            .font_family(MONO)
                             .child(
-                                Label::new(h.messages[index].s("text").to_owned())
-                                    .id("history-quote")
+                                Label::new(h.files.s("changes").to_owned())
+                                    .id("history-files")
                                     .selectable(true),
                             ),
                     )
-                    .child(
-                        label(tr("newSessionAt").replace("{value}", &commit), 13., c.sub)
-                            .flex_none(),
-                    )
-                    .when(!h.files.s("changes").is_empty(), |v| {
-                        v.child(
-                            action("history-changes", cx, |a, _, cx| {
-                                a.project_history.changes = !a.project_history.changes;
-                                cx.notify()
-                            })
-                            .flex_none()
-                            .gap(px(6.))
-                            .h(px(30.))
-                            .child(icon(
-                                if h.changes {
-                                    "chevron-down"
-                                } else {
-                                    "chevron-right"
-                                },
-                                14.,
-                                c.sub,
-                            ))
-                            .child(label(
-                                tr("excludedChanges"),
-                                13.,
-                                c.text,
-                            )),
-                        )
-                        .when(h.changes, |v| {
-                            v.child(
-                                div().flex_none().font_family(MONO).child(
-                                    Label::new(h.files.s("changes").to_owned())
-                                        .id("history-files")
-                                        .selectable(true),
-                                ),
-                            )
-                        })
-                    }),
-            )
+                })
+            })
             .child(
                 col()
                     .flex_none()
-                    .min_h(px(76.))
-                    .p(px(8.))
-                    .border_1()
-                    .border_color(c.seam)
-                    .rounded(px(10.))
+                    .mt(px(12.))
+                    .mb(px(5.))
+                    .h(px(84.5))
+                    .px(px(6.))
+                    .py(px(10.))
                     .bg(c.card)
-                    .textarea(p, |t| t.disabled(self.busy)),
-            )
-            .child(
-                row().flex_none().justify_end().child(
-                    button(
-                        "send-history-copy",
-                        tr(if self.busy { "loading" } else { "sendCopy" }),
-                        true,
-                        c,
-                        cx,
-                        Self::send_history_copy,
-                    )
-                    .when(disabled, |v| {
-                        v.opacity(0.5).tab_stop(false).cursor_default()
+                    .border_1()
+                    .rounded(px(12.))
+                    .border_color(if h.focused == Some(p.entity_id()) {
+                        c.focus()
+                    } else {
+                        c.seam
+                    })
+                    .textarea(p, |t| {
+                        t.small()
+                            .aria_label(tr("whatWouldYouLikeToDo"))
+                            .disabled(self.busy)
+                            .appearance(false)
+                            .bordered(false)
+                            .text_size(px(13.))
+                            .line_height(px(19.5))
+                            .text_color(c.text)
+                            .when(cfg!(target_os = "macos"), |t| t.font(prose_font()))
                     }),
-                ),
             )
     }
-    pub(crate) fn project_history_dialog(&self, cx: &Cx) -> Stateful<Div> {
+
+    pub(crate) fn project_history_dialog(&self, viewport: Size<Pixels>, cx: &Cx) -> Stateful<Div> {
         let h = &self.project_history;
         let c = self.colors;
         let listing = h.selected.is_null();
@@ -650,61 +683,114 @@ impl Cala {
         } else {
             h.selected.s("title").to_owned()
         };
+        let loading = if listing {
+            h.pending > 0
+        } else {
+            h.reading.is_some()
+        };
+        let issue = if listing { &h.warning } else { &h.error };
+        let status = |key| {
+            label(tr(key), 12., c.sub)
+                .line_height(px(18.))
+                .text_center()
+                .py(px(16.))
+                .w_full()
+                .flex_none()
+        };
         let mut sheet = dialog("history", 540., c)
-            .h(px(566.))
-            .max_h(relative(0.88))
-            .p(px(22.))
-            .gap(px(12.))
+            .max_w(viewport.width - px(32.))
+            .max_h(relative(0.92))
+            .bg(c.card.opacity(0.94))
             .child(
                 row()
                     .gap(px(8.))
                     .flex_none()
+                    .px(px(24.))
+                    .pt(px(24.))
                     .child(
-                        tool(
+                        tool_sized(
                             "history-back",
                             "chevron-left",
+                            19.,
                             c,
                             cx,
                             Self::history_previous,
                         )
+                        .size(px(30.))
+                        .rounded(px(8.))
                         .tool_label(tr("back")),
                     )
-                    .child(strong(name, 22., c.text).flex_1().min_w_0())
-                    .child(tool("history-close", "x", c, cx, Self::back).tool_label(tr("close"))),
+                    .child(
+                        strong(name, 22., c.text)
+                            .line_height(px(26.))
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(
+                        tool_sized("history-close", "x", 18., c, cx, Self::back)
+                            .size(px(30.))
+                            .rounded(px(8.))
+                            .tool_label(tr("close")),
+                    ),
             );
+        let mut fields = col().px(px(24.)).pt(px(20.)).pb(px(16.)).gap(px(12.));
+        let limit = viewport.height * 0.54;
         if let Some(i) = h.copy {
-            sheet = sheet.child(self.history_copy_view(i, cx))
+            fields = fields.child(self.history_copy_view(i, viewport.height, cx))
         } else if let Some(chat) = &h.chat {
-            sheet = sheet.child(
-                list(
-                    chat.clone(),
-                    cx.processor(|a, i, _, cx| a.history_message(i, cx).into_any_element()),
+            if !h.messages.is_empty() || !h.next.is_empty() {
+                fields = fields.child(
+                    list(
+                        chat.clone(),
+                        cx.processor(move |a, i, _, cx| {
+                            a.history_message(i, viewport.width, cx).into_any_element()
+                        }),
+                    )
+                    .with_sizing_behavior(ListSizingBehavior::Infer)
+                    .max_h(limit)
+                    .w_full(),
                 )
-                .flex_1()
-                .w_full(),
-            )
+            } else if !loading && issue.is_empty() {
+                fields = fields.child(status("noHistory"))
+            }
         } else if let Some(q) = &h.query {
-            sheet = sheet
-                .child(
-                    row()
-                        .flex_none()
-                        .gap(px(8.))
-                        .px(px(10.))
-                        .h(px(36.))
-                        .border_1()
-                        .border_color(c.seam)
-                        .rounded(px(9.))
-                        .child(icon("search", 16., c.sub))
-                        .child(
-                            div().flex_1().child(
-                                Input::new(q)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .text_size(px(13.)),
-                            ),
+            let min = (viewport.height * 0.34).min(px(260.));
+            let height = px(h.rows.len() as f32 * 65.5).clamp(min, limit);
+            fields = fields.child(
+                row()
+                    .flex_none()
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .h(px(46.))
+                    .bg(c.card)
+                    .border_1()
+                    .border_color(if h.focused == Some(q.entity_id()) {
+                        c.focus()
+                    } else {
+                        c.seam
+                    })
+                    .rounded(px(10.))
+                    .child(icon("search", 16., c.sub))
+                    .child(
+                        div().flex_1().child(
+                            Input::new(q)
+                                .aria_label(tr("searchSessions"))
+                                .cleanable(true)
+                                .appearance(false)
+                                .bordered(false)
+                                .p_0()
+                                .text_size(px(15.))
+                                .line_height(px(22.5))
+                                .text_color(c.sub),
                         ),
-                )
-                .child(
+                    ),
+            );
+            if h.rows.is_empty() {
+                fields = fields.child(col().h(height).when(!loading && issue.is_empty(), |v| {
+                    v.child(status("noHistory"))
+                }))
+            } else {
+                fields = fields.child(
                     uniform_list(
                         "history-list",
                         h.rows.len(),
@@ -730,48 +816,66 @@ impl Cala {
                     )
                     .track_scroll(&h.scroll)
                     .w_full()
-                    .flex_1(),
+                    .h(height),
                 )
-        }
-        let loading = if listing {
-            h.pending > 0
-        } else {
-            h.reading.is_some()
-        };
-        let issue = if listing { &h.warning } else { &h.error };
-        if loading {
-            sheet = sheet.child(label(tr("loading"), 12., c.sub).flex_none())
-        } else if issue.is_empty()
-            && if listing {
-                h.rows.is_empty()
-            } else {
-                h.messages.is_empty()
             }
-        {
-            sheet = sheet.child(label(tr("noHistory"), 13., c.sub).flex_none())
+        }
+        if loading {
+            fields = fields.child(status("loading"))
         }
         if !issue.is_empty() {
-            sheet = sheet.child(
+            fields = fields.child(
                 row()
                     .flex_none()
-                    .gap(px(10.))
-                    .child(label(issue.clone(), 13., c.red).whitespace_normal())
+                    .gap(px(8.))
+                    .child(label(issue.clone(), 13., c.attention).whitespace_normal())
                     .when(h.copy.is_none(), |v| {
-                        v.child(button(
-                            "history-retry",
-                            tr("retry"),
-                            false,
-                            c,
-                            cx,
-                            move |a, w, cx| {
+                        v.child(
+                            action("history-retry", cx, move |a, w, cx| {
                                 if listing {
                                     a.search_project_history(w, cx)
                                 } else {
                                     a.read_project_history(w, cx)
                                 }
-                            },
-                        ))
+                            })
+                            .aria_label(tr("retry"))
+                            .px(px(8.))
+                            .h(px(32.))
+                            .rounded(px(8.))
+                            .hover(move |s| s.bg(c.selected))
+                            .child(label(tr("retry"), 12., c.accent)),
+                        )
                     }),
+            )
+        }
+        sheet = sheet.child(fields);
+        if h.copy.is_some()
+            && let Some(p) = &h.prompt
+        {
+            let disabled = self.busy || p.read(cx).value().trim().is_empty();
+            sheet = sheet.child(
+                row()
+                    .flex_none()
+                    .justify_end()
+                    .border_t_1()
+                    .border_color(c.seam)
+                    .px(px(24.))
+                    .py(px(16.))
+                    .child(
+                        button(
+                            "send-history-copy",
+                            tr(if self.busy { "loading" } else { "sendCopy" }),
+                            true,
+                            c,
+                            cx,
+                            Self::send_history_copy,
+                        )
+                        .min_w(px(128.))
+                        .h(px(38.))
+                        .when(disabled, |v| {
+                            v.opacity(0.45).tab_stop(false).cursor_default()
+                        }),
+                    ),
             )
         }
         sheet
