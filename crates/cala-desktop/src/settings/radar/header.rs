@@ -117,7 +117,7 @@ impl Cala {
             .flex_none()
             .gap(px(2.))
             .rounded(px(9.))
-            .bg(c.weak)
+            .bg(c.text.opacity(0.05))
             .p(px(3.));
         for source in [false, true] {
             let chosen = source == self.preferences.radar.sources;
@@ -142,13 +142,19 @@ impl Cala {
                 .rounded(px(7.))
                 .when(chosen, |v| v.bg(c.card).shadow_sm())
                 .when(!chosen, |v| v.hover(move |v| v.bg(c.selected)))
-                .child(strong(tr(key), 12., if chosen { c.text } else { c.sub }))
+                .child(
+                    label(tr(key), 12., if chosen { c.text } else { c.sub })
+                        .font_weight(FontWeight(if chosen { 600. } else { 450. })),
+                )
                 .when(source, |v| {
                     let count = self.data("radar")["sources"]
                         .as_array()
                         .map(|v| v.len().to_string())
                         .unwrap_or_else(|| "—".into());
-                    v.child(label(count, 11., c.sub))
+                    v.child(
+                        label(count, 11., if chosen { c.sub } else { c.muted })
+                            .font_weight(FontWeight(if chosen { 600. } else { 500. })),
+                    )
                 })
                 .when(settings && !source, |v| {
                     v.child(icon("arrow-up-right", 13., c.sub))
@@ -173,11 +179,12 @@ impl Cala {
         let compact = self.stage_width(w) < if pill.is_some() { 910. } else { 650. };
         let mut head = row().gap(px(10.)).min_w_0().flex_1();
         if settings {
-            head = head.child(strong(tr("radarLabel"), 15., c.text))
+            head =
+                head.child(strong(tr("radarLabel"), 15., c.text).font_weight(FontWeight::SEMIBOLD))
         } else {
             head = head
                 .child(
-                    tool("back-to-board", "arrow-left", c, cx, |a, w, cx| {
+                    tool_sized("back-to-board", "arrow-left", 17., c, cx, |a, w, cx| {
                         a.go(Page::Board, w, cx)
                     })
                     .tool_label(tr("backToBoard"))
@@ -185,23 +192,30 @@ impl Cala {
                     .ml(px(-6.)),
                 )
                 .child(icon("radar", 19., c.sub))
-                .child(strong(tr("radarLabel"), 22., c.text).flex_none())
+                .child(
+                    label(tr("radarLabel"), 16., c.text)
+                        .line_height(px(24.))
+                        .ml(px(-2.))
+                        .flex_none(),
+                )
                 .when(!compact, |v| {
                     v.child(
                         row()
-                            .gap(px(6.))
+                            .gap(px(4.))
                             .min_w_0()
                             .rounded(px(7.))
                             .px(px(9.))
                             .py(px(3.))
-                            .bg(c.weak)
-                            .child(icon("folder", 14., c.sub))
+                            .bg(c.text.opacity(0.05))
+                            .child(icon("folder", 13.5, c.sub))
                             .child(
                                 label(
                                     self.project_label(self.board.project(&r.project)),
                                     12.,
                                     c.sub,
                                 )
+                                .line_height(px(18.))
+                                .font_weight(FontWeight(450.))
                                 .min_w_0(),
                             ),
                     )
@@ -217,7 +231,8 @@ impl Cala {
         .h(px(32.))
         .flex_none()
         .gap(px(7.))
-        .px(px(11.))
+        .pl(px(12.))
+        .pr(px(10.))
         .border_1()
         .border_color(if open { c.accent } else { c.seam })
         .rounded(px(9.))
@@ -230,7 +245,7 @@ impl Cala {
                 dot(active, c).into_any_element()
             },
         )
-        .child(strong(state, 12., c.text))
+        .child(label(state, 12., c.text).font_weight(FontWeight::MEDIUM))
         .when(data.yes("auto_start"), |v| {
             v.child(
                 strong(tr("radarAutoBadge"), 11., c.accent)
@@ -246,7 +261,7 @@ impl Cala {
             c.sub,
         ));
         let head = head
-            .child(div().flex_none().w(px(1.)).h(px(18.)).bg(c.seam))
+            .child(div().flex_none().mx(px(2.)).w(px(1.)).h(px(18.)).bg(c.seam))
             .child(self.radar_tabs(settings, cx));
         let bar = col()
             .flex_none()
@@ -254,7 +269,7 @@ impl Cala {
             .pb(px(12.))
             .border_b_1()
             .border_color(c.seam);
-        let line = row().gap(px(10.)).child(head);
+        let line = row().min_h(px(33.)).gap(px(12.)).child(head);
         if compact && pill.is_some() {
             bar.child(line.child(control)).children(pill)
         } else {

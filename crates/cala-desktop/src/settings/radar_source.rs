@@ -48,6 +48,26 @@ fn hint(kind: &str) -> String {
         _ => tr("productFeedback"),
     }
 }
+fn source_action(
+    id: &'static str,
+    name: &str,
+    c: Colors,
+    cx: &Cx,
+    click: impl Fn(&mut Cala, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    action(id, cx, click)
+        .aria_label(tr(name))
+        .h(px(38.))
+        .px(px(16.))
+        .gap(px(8.))
+        .justify_center()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(c.seam)
+        .bg(c.card)
+        .hover(move |s| s.bg(c.weak))
+        .active(|s| s.opacity(0.8))
+}
 fn input_group(
     name: &str,
     input: &Entity<InputState>,
@@ -61,23 +81,26 @@ fn input_group(
     col()
         .flex_none()
         .gap(px(8.))
-        .child(label(tr(name), 13., c.text).line_height(px(if name == "API" { 19.5 } else { 18. })))
+        .child(
+            label(tr(name), if name == "API" { 13. } else { 12. }, c.text)
+                .line_height(px(if name == "API" { 19.5 } else { 18. })),
+        )
         .child(
             row()
                 .relative()
                 .flex_none()
                 .h(px(height))
-                .px(px(9.))
-                .rounded(px(12.))
+                .px(px(16.))
+                .rounded(px(10.))
                 .border_1()
                 .border_color(c.seam)
-                .bg(c.card)
+                .bg(c.panel)
                 .when(focused, |s| {
                     s.child(
                         div()
                             .absolute()
-                            .inset(px(-5.))
-                            .rounded(px(16.))
+                            .inset(px(-4.))
+                            .rounded(px(13.))
                             .border_2()
                             .border_color(c.focus()),
                     )
@@ -88,9 +111,11 @@ fn input_group(
                         Input::new(input)
                             .aria_label(tr(name))
                             .readonly(name == "API")
-                            .when(name == "API", |v| v.font_weight(FontWeight::NORMAL))
+                            .p_0()
+                            .font_weight(FontWeight::NORMAL)
                             .appearance(false)
                             .bordered(false)
+                            .focus_bordered(false)
                             .text_size(px(if name == "API" { 14. } else { 13. })),
                     ),
                 ),
@@ -258,8 +283,6 @@ impl Cala {
             .update(cx, |s, cx| s.set_placeholder(hint(kind), w, cx));
         if mail(kind) || kind == "feishu" {
             self.load_source_accounts(w, cx)
-        } else {
-            d.target.update(cx, |s, cx| s.focus(w, cx))
         }
     }
     fn source_request(
@@ -730,12 +753,12 @@ impl Cala {
         if d.connecting {
             if d.kind == "email" {
                 form =
-                    form.child(input_group("email", &d.address, 41., false, c, w, cx).mb(px(8.)));
+                    form.child(input_group("email", &d.address, 41., false, c, w, cx).mb(px(6.)));
                 if d.discovery.is_null() {
                     form = form.child(
-                        button("discover", tr("continue"), false, c, cx, Self::connect_imap)
-                            .h(px(38.))
-                            .when(d.address.read(cx).value().is_empty(), |v| v.opacity(0.5)),
+                        source_action("discover", "continue", c, cx, Self::connect_imap)
+                            .child(label(tr("continue"), 12., c.text))
+                            .when(d.address.read(cx).value().is_empty(), |v| v.opacity(0.45)),
                     )
                 } else if d.discovery["supported"].as_bool() == Some(false) {
                     form = form.child(label(tr("oauthRequired"), 13., c.sub).whitespace_normal())
@@ -846,7 +869,7 @@ impl Cala {
                     })
                     .gap(px(8.))
                     .aria_label(key_name(kind))
-                    .h(px(48.))
+                    .h(px(46.))
                     .flex_1()
                     .min_w_0()
                     .px(px(12.))
@@ -854,10 +877,12 @@ impl Cala {
                     .border_1()
                     .border_color(if active { c.accent } else { c.seam })
                     .bg(if active { c.selected } else { c.panel })
-                    .hover(move |s| s.border_color(c.accent))
-                    .child(source_icon(kind, 20., c, cx))
+                    .hover(move |s| s.bg(c.selected))
+                    .child(source_icon(kind, 18., c, cx))
                     .child(
-                        label(key_name(kind), 13., if active { c.accent } else { c.text }).flex_1(),
+                        label(key_name(kind), 13., if active { c.accent } else { c.text })
+                            .line_height(px(19.5))
+                            .flex_1(),
                     )
                     .when(active, |s| s.child(icon("check", 15., c.accent))),
                 )
@@ -874,15 +899,18 @@ impl Cala {
             section = section.child(self.source_mail(d, w, cx))
         } else if d.kind == "feishu" {
             if d.accounts.is_empty() {
-                section = section.child(label(
-                    tr(if d.loading {
-                        "loading"
-                    } else {
-                        "noConnectionEnabledInThisSpace"
-                    }),
-                    13.,
-                    c.sub,
-                ))
+                section = section.child(
+                    label(
+                        tr(if d.loading {
+                            "loading"
+                        } else {
+                            "noConnectionEnabledInThisSpace"
+                        }),
+                        12.,
+                        c.sub,
+                    )
+                    .line_height(px(18.)),
+                )
             } else {
                 section = section
                     .child(self.source_picker(d, true, cx))
@@ -898,7 +926,7 @@ impl Cala {
             section = section.child(input_group(
                 key,
                 &d.target,
-                46.,
+                44.,
                 d.kind == "reddit",
                 c,
                 w,
@@ -940,21 +968,20 @@ impl Cala {
         }
         col()
             .gap(px(20.))
-            .pt(px(24.))
-            .pb(px(12.))
-            .px(px(28.))
+            .pt(px(22.))
+            .px(px(26.))
             .flex_none()
             .child(grid)
             .child(section)
             .child(
                 col()
-                    .mt(px(10.))
-                    .mx(px(-28.))
+                    .mt(px(6.))
+                    .mx(px(-26.))
                     .border_t_1()
                     .border_color(c.seam)
-                    .pt(px(20.))
-                    .pb(px(8.))
-                    .px(px(28.))
+                    .bg(c.card)
+                    .py(px(16.))
+                    .px(px(26.))
                     .child(
                         button("save-source", submit, true, c, cx, Self::add_source)
                             .h(px(38.))
@@ -963,7 +990,7 @@ impl Cala {
                                     || self.busy
                                     || mail(d.kind) && !d.ready(cx)
                                     || d.kind == "feishu" && count == 0,
-                                |v| v.opacity(0.48),
+                                |v| v.opacity(0.45),
                             ),
                     ),
             )
@@ -974,7 +1001,7 @@ impl Cala {
         let enabled = record.yes("enabled");
         let kind = record.s("kind");
         let id = d.id.clone();
-        let mut view = col().flex_none().px(px(28.)).py(px(24.)).gap(px(24.));
+        let mut view = col().flex_none().px(px(26.)).py(px(22.)).gap(px(22.));
         if d.remove {
             let path = format!("channels/{}/{}", enc(kind), enc(&id));
             let direct = d.direct;
@@ -1007,9 +1034,13 @@ impl Cala {
         view = view.child(
             row()
                 .gap(px(12.))
-                .h(px(32.))
+                .h(px(24.))
                 .child(source_tile(record, c, cx))
-                .child(strong(key_name(kind), 14., c.text))
+                .child(
+                    strong(key_name(kind), 14., c.text)
+                        .font_weight(FontWeight::BOLD)
+                        .line_height(px(21.)),
+                )
                 .child(spacer())
                 .child(state_mark(enabled, !record.s("error").is_empty(), c)),
         );
@@ -1021,8 +1052,8 @@ impl Cala {
                 row()
                     .child(
                         label(tr(field), 12., c.sub)
-                            .line_height(px(20.5))
-                            .w(px(86.)),
+                            .line_height(px(20.4))
+                            .w(px(84.)),
                     )
                     .child(
                         label(
@@ -1035,7 +1066,7 @@ impl Cala {
                             12.,
                             c.text,
                         )
-                        .line_height(px(20.5))
+                        .line_height(px(20.4))
                         .whitespace_normal()
                         .flex_1(),
                     ),
@@ -1045,61 +1076,40 @@ impl Cala {
             view = view.child(label(record.s("error").to_string(), 13., c.red).whitespace_normal())
         }
         if kind == "push" {
+            let copy = if d.copied { "copied" } else { "copyPath" };
             view = view.child(
                 input_group("API", &d.target, 42.5, false, c, w, cx).child(
-                    button(
-                        "api",
-                        tr(if d.copied { "copied" } else { "copyPath" }),
-                        false,
-                        c,
-                        cx,
-                        |a, _, cx| {
-                            let d = a.preferences.radar.dialog.as_mut().unwrap();
-                            copy_string(d.target.read(cx).value().to_string(), cx);
-                            d.copied = true
-                        },
-                    )
-                    .h(px(38.)),
+                    source_action("api", copy, c, cx, |a, _, cx| {
+                        let d = a.preferences.radar.dialog.as_mut().unwrap();
+                        copy_string(d.target.read(cx).value().to_string(), cx);
+                        d.copied = true
+                    })
+                    .child(label(tr(copy), 12., c.text)),
                 ),
             )
         }
+        let toggle = if enabled {
+            "pauseAction"
+        } else {
+            "enableAction"
+        };
         view.child(
             row()
                 .gap(px(10.))
                 .child(spacer())
                 .child(
-                    action("toggle", cx, move |a, w, cx| {
+                    source_action("toggle", toggle, c, cx, move |a, w, cx| {
                         a.toggle_radar_source(&id, !enabled, w, cx)
                     })
-                    .gap(px(8.))
-                    .px(px(16.))
-                    .h(px(38.))
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(c.seam)
-                    .bg(c.card)
                     .child(icon(if enabled { "pause" } else { "play" }, 15., c.text))
-                    .child(label(
-                        tr(if enabled {
-                            "pauseAction"
-                        } else {
-                            "enableAction"
-                        }),
-                        12.,
-                        c.text,
-                    )),
+                    .child(label(tr(toggle), 12., c.text)),
                 )
                 .child(
-                    action("remove", cx, |a, _, _| {
+                    source_action("remove", "remove", c, cx, |a, _, _| {
                         a.preferences.radar.dialog.as_mut().unwrap().remove = true
                     })
-                    .h(px(38.))
-                    .px(px(16.))
-                    .rounded(px(9.))
-                    .gap(px(8.))
-                    .border_1()
                     .border_color(c.red.opacity(0.4))
-                    .child(icon("trash", 15., c.red))
+                    .child(icon("trash-2", 15., c.red))
                     .child(label(tr("remove"), 12., c.red)),
                 ),
         )
@@ -1123,31 +1133,33 @@ impl Cala {
             source_name(self.source(&d.id)).to_string()
         };
         let header = row()
-            .px(px(28.))
-            .h(px(79.))
-            .pt(px(8.))
+            .px(px(26.))
+            .h(px(69.))
+            .pt(px(4.))
             .border_b_1()
             .border_color(c.seam)
             .flex_none()
-            .child(strong(title, 22., c.text).flex_1())
+            .child(strong(title, 22., c.text).line_height(px(26.)).flex_1())
             .child(
-                tool("close", "x", c, cx, Self::back)
+                tool_sized("close", "x", 12., c, cx, Self::back)
                     .tool_label(tr("close"))
-                    .size(px(34.))
-                    .border_1()
-                    .border_color(c.seam),
+                    .size(px(28.))
+                    .bg(c.bg),
             );
-        let view = dialog("radar-dialog", 464., c).child(header).child(
-            col()
-                .id("source-body")
-                .overflow_y_scroll()
-                .max_h(w.viewport_size().height - px(129.))
-                .child(if d.id.is_empty() {
-                    self.source_edit(d, w, cx)
-                } else {
-                    self.source_detail(d, w, cx)
-                }),
-        );
+        let view = dialog("radar-dialog", 464., c)
+            .rounded(px(20.))
+            .child(header)
+            .child(
+                col()
+                    .id("source-body")
+                    .overflow_y_scroll()
+                    .max_h(w.viewport_size().height - px(135.))
+                    .child(if d.id.is_empty() {
+                        self.source_edit(d, w, cx)
+                    } else {
+                        self.source_detail(d, w, cx)
+                    }),
+            );
         let shade = shade.child(view);
         if let Panel::RadarChoice(account) = panel {
             return shade.child(

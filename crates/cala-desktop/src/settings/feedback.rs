@@ -7,9 +7,9 @@ const ISSUE_HEIGHT: f32 = 66.;
 const REPORT_HEIGHT: f32 = 120.;
 fn count_width() -> Pixels {
     px(if gpui_component::locale().starts_with("fr") {
-        80.
+        74.
     } else {
-        55.
+        56.
     })
 }
 const STATUSES: [&str; 5] = ["pending", "working", "needs_you", "done", "archived"];
@@ -217,11 +217,12 @@ impl Cala {
                     } else {
                         "noMatchingResults"
                     }),
-                    13.,
-                    c.sub,
+                    12.,
+                    c.muted,
                 )
-                .h(px(82.))
-                .line_height(px(82.))
+                .mt(px(if slot == 0 { 6. } else { 4. }))
+                .h(px(90.))
+                .line_height(px(90.))
                 .text_center(),
             );
         }
@@ -285,40 +286,13 @@ impl Cala {
         }
         view
     }
-    fn feedback_search(&self, slot: usize, input: &Entity<InputState>, w: &Window, cx: &Cx) -> Div {
-        let c = self.colors;
-        let name = if slot == 0 {
-            "searchFeedbackLabel"
-        } else {
-            "searchThisIssueFeedback"
-        };
-        files_field(input, 15., name, c, w, cx)
-            .h(px(if slot == 0 { 34. } else { 32. }))
-            .px(px(11.))
-            .gap(px(8.))
-            .rounded(px(10.))
-            .when(!input.read(cx).value().is_empty(), |v| {
-                let input = input.clone();
-                v.child(
-                    tool(("clear-feedback", slot), "x", c, cx, move |_, w, cx| {
-                        input.update(cx, |s, cx| {
-                            // Clearing is a user edit. set_value suppresses Change.
-                            s.replace_all("", w, cx);
-                            s.focus(w, cx)
-                        })
-                    })
-                    .tool_label(tr("clearSearch"))
-                    .size(px(24.)),
-                )
-            })
-    }
     fn feedback_controls(&self, narrow: bool, w: &Window, cx: &Cx) -> Div {
         let r = &self.preferences.radar;
         let c = self.colors;
         let mut tabs = row()
             .h(px(34.))
-            .rounded(px(9.))
-            .bg(c.weak)
+            .rounded(px(10.))
+            .bg(c.text.opacity(0.05))
             .p(px(3.))
             .flex_none()
             .gap(px(2.));
@@ -343,7 +317,7 @@ impl Cala {
                 .when(!active, |v| v.hover(move |s| s.bg(c.selected)))
                 .child(
                     label(status_name(key), 12., if active { c.text } else { c.sub })
-                        .when(active, |v| v.font_weight(FontWeight(550.))),
+                        .font_weight(FontWeight(if active { 600. } else { 450. })),
                 )
                 .when(n > 0, |v| {
                     v.child(label(
@@ -359,14 +333,18 @@ impl Cala {
             .gap(px(8.))
             .min_w_0()
             .when_some(r.pages[0].input.as_ref(), |v, input| {
-                v.child(self.feedback_search(0, input, w, cx).flex_1().min_w_0())
+                v.child(
+                    self.radar_search("searchFeedbackLabel", input, w, cx)
+                        .flex_1()
+                        .min_w_0(),
+                )
             })
             .child(
                 tool("reload-issues", "refresh-cw", c, cx, |a, w, cx| {
                     a.refresh_radar(w, cx)
                 })
                 .tool_label(tr("refreshList"))
-                .size(px(36.)),
+                .size(px(34.)),
             );
         if narrow {
             col()

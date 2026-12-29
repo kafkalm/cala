@@ -1,10 +1,7 @@
 //! Presentation for settings::feedback. Both panes keep their own virtual list.
 use super::*;
-use radar::source_icon;
+use radar::{column_heading, pane_background, source_icon};
 
-fn rail(c: Colors) -> Hsla {
-    rgb(if c.dark { 0x1b1b1e } else { 0xfafafb }).into()
-}
 fn count_badge(n: i64, high: bool, c: Colors) -> Div {
     let color = if high { c.work } else { c.sub };
     strong(n.to_string(), 12., color)
@@ -125,7 +122,7 @@ impl Cala {
                 .bg(if c.dark {
                     gpui::white().opacity(0.032)
                 } else {
-                    rail(c)
+                    pane_background(c)
                 })
                 .child(heading)
                 .child(
@@ -147,19 +144,15 @@ impl Cala {
             .gap(px(8.))
             .border_b_1()
             .border_color(c.seam)
-            .child(label(tr("issue"), 11., c.sub).flex_1())
-            .child(
-                label(tr("reports"), 11., c.sub)
-                    .w(count_width())
-                    .text_right(),
-            )
-            .child(label(tr("latest"), 11., c.sub).w(px(56.)).text_right());
+            .child(column_heading("issue", c).flex_1())
+            .child(column_heading("reports", c).w(count_width()).text_right())
+            .child(column_heading("latest", c).w(px(56.)).text_right());
         let left = col()
             .w(relative(0.47))
             .flex_none()
             .min_h_0()
             .h_full()
-            .bg(rail(c))
+            .bg(pane_background(c))
             .border_r_1()
             .border_color(c.seam)
             .child(heading)
@@ -176,7 +169,7 @@ impl Cala {
                 .justify_center()
                 .gap(px(12.))
                 .child(icon("radio", 26., c.muted.opacity(0.36)))
-                .child(label(tr("selectAnIssue"), 12., c.sub))
+                .child(label(tr("selectAnIssue"), 12., c.muted).line_height(px(18.)))
                 .into_any_element()
         } else {
             Entrance::Finding(r.selected.s("id"))
@@ -303,14 +296,17 @@ impl Cala {
         if r.searching
             && let Some(input) = &r.pages[1].input
         {
-            evidence = evidence.child(self.feedback_search(1, input, w, cx))
+            evidence = evidence.child(
+                self.radar_search("searchThisIssueFeedback", input, w, cx)
+                    .h(px(32.)),
+            )
         }
         let mut actions = row()
             .flex_none()
             .h(px(59.))
             .px(px(22.))
             .gap(px(12.))
-            .bg(rail(c))
+            .bg(pane_background(c))
             .border_t_1()
             .border_color(c.seam);
         if !linked {

@@ -11,7 +11,7 @@ pub(super) fn source_tile(s: &Value, c: Colors, cx: &Cx) -> AnyElement {
     if s.s("kind") == "feishu" {
         projects::group_avatar(s, c).into_any_element()
     } else {
-        source_icon(s.s("kind"), 20., c, cx)
+        source_icon(s.s("kind"), 18., c, cx)
     }
 }
 
@@ -58,28 +58,46 @@ pub(crate) fn source_icon(kind: &str, size: f32, c: Colors, cx: &Cx) -> AnyEleme
         _ => icon("link-2", size, c.sub).into_any_element(),
     }
 }
+fn workspace_padding(width: f32) -> f32 {
+    if width <= 740. { 14. } else { 34. }
+}
+pub(super) fn pane_background(c: Colors) -> Hsla {
+    rgb(if c.dark { 0x1b1b1e } else { 0xfafafb }).into()
+}
+pub(super) fn column_heading(key: &str, c: Colors) -> Div {
+    label(tr(key), 11., c.muted)
+        .font_weight(FontWeight::MEDIUM)
+        .line_height(px(16.5))
+}
 pub(super) fn state_mark(on: bool, bad: bool, c: Colors) -> Div {
     let color = if bad {
-        c.red
+        c.attention
     } else if on {
         c.done
     } else {
         c.sub
     };
     row()
-        .gap(px(5.))
-        .child(div().size(px(5.)).rounded_full().bg(color))
-        .child(label(
-            tr(if bad {
-                "needsAttention"
-            } else if on {
-                "sourceEnabled"
-            } else {
-                "paused"
-            }),
-            12.,
-            color,
-        ))
+        .gap(px(6.))
+        .h(px(24.))
+        .px(px(9.))
+        .rounded_full()
+        .when(on || bad, |v| v.bg(color.opacity(0.11)))
+        .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
+        .child(
+            label(
+                tr(if bad {
+                    "needsAttention"
+                } else if on {
+                    "sourceEnabled"
+                } else {
+                    "paused"
+                }),
+                12.,
+                color,
+            )
+            .font_weight(FontWeight::MEDIUM),
+        )
 }
 fn control(
     name: &'static str,
@@ -91,15 +109,15 @@ fn control(
     action(name, cx, click)
         .aria_label(tr(name))
         .gap(px(6.))
-        .h(px(32.))
-        .px(px(10.))
-        .rounded(px(8.))
+        .h(px(34.))
+        .px(px(13.))
+        .rounded(px(9.))
         .border_1()
         .border_color(c.seam)
         .bg(c.card)
         .hover(move |v| v.bg(c.weak))
         .child(icon(symbol, 15., c.text))
-        .child(strong(tr(name), 12., c.text))
+        .child(label(tr(name), 12., c.text).font_weight(FontWeight(550.)))
 }
 impl Cala {
     pub(super) fn radar_state(&self, state: &mut Value) {
@@ -297,7 +315,7 @@ impl Cala {
         }
         menu
     }
-    fn source_line(&self, s: &Value, cx: &Cx) -> Stateful<Div> {
+    fn source_line(&self, s: &Value, last: bool, compact: bool, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
         let id = s.s("id");
         let enabled = s.yes("enabled");
@@ -314,18 +332,18 @@ impl Cala {
             .id(id.to_owned())
             .w_full()
             .flex_none()
-            .px(px(8.))
-            .h(px(72.))
-            .gap(px(8.))
-            .border_b_1()
-            .border_color(c.seam)
+            .px(px(if compact { 14. } else { 20. }))
+            .h(px(65.5))
+            .gap(px(if compact { 8. } else { 12. }))
+            .when(!last, |v| v.border_b_1().border_color(c.seam.opacity(0.55)))
             .child(
                 action("source", cx, move |a, w, cx| {
                     a.source_settings(&edit, false, w, cx)
                 })
                 .aria_label(source_name(s).to_owned())
-                .h(px(64.))
-                .px(px(8.))
+                .h(px(if bad { 63. } else { 47.5 }))
+                .mx(px(-6.))
+                .px(px(6.))
                 .gap(px(12.))
                 .flex_1()
                 .min_w_0()
@@ -333,11 +351,13 @@ impl Cala {
                 .hover(move |s| s.bg(c.weak))
                 .child(
                     row()
-                        .size(px(32.))
+                        .size(px(36.))
                         .flex_none()
                         .justify_center()
-                        .rounded(px(8.))
-                        .bg(c.weak)
+                        .rounded(px(10.))
+                        .when(s.s("kind") != "feishu", |v| {
+                            v.bg(pane_background(c)).border_1().border_color(c.line)
+                        })
                         .child(source_tile(s, c, cx)),
                 )
                 .child(
@@ -345,40 +365,117 @@ impl Cala {
                         .min_w_0()
                         .flex_1()
                         .gap(px(2.))
-                        .child(strong(source_name(s).to_owned(), 13., c.text))
-                        .child(label(metadata, 12., c.sub))
+                        .child(
+                            label(source_name(s).to_owned(), 13., c.text)
+                                .font_weight(FontWeight(580.))
+                                .line_height(px(19.5)),
+                        )
+                        .child(label(metadata, 12., c.muted).line_height(px(18.)))
                         .when(bad, |v| {
-                            v.child(label(s.s("error").to_string(), 11., c.red))
+                            v.child(label(s.s("error").to_string(), 11., c.attention))
                         }),
                 ),
             )
-            .child(state_mark(enabled, bad, c).w(relative(0.3)))
             .child(
-                tool(
-                    "switch",
-                    if enabled { "pause" } else { "play" },
-                    c,
-                    cx,
-                    move |a, w, cx| a.toggle_radar_source(&key, !enabled, w, cx),
-                )
-                .tool_label(tr(if enabled { "pause" } else { "enable" }) + source_name(s))
-                .size(px(34.))
-                .border_1()
-                .border_color(c.seam),
+                row()
+                    .flex_none()
+                    .w(px(if compact { 84. } else { 150. }))
+                    .child(state_mark(enabled, bad, c)),
             )
             .child(
-                trigger("more", cx, move |a, w, cx| {
-                    a.show(Panel::RadarSource(more.clone()), w, cx)
-                })
-                .aria_label(tr("moreOptionsFor") + source_name(s))
-                .size(px(36.))
-                .justify_center()
-                .rounded(px(8.))
-                .hover(move |s| s.bg(c.weak))
-                .child(icon("ellipsis", 18., c.sub)),
+                row()
+                    .flex_none()
+                    .w(px(84.))
+                    .gap(px(6.))
+                    .justify_end()
+                    .child(
+                        tool_sized(
+                            "switch",
+                            if enabled { "pause" } else { "play" },
+                            13.5,
+                            c,
+                            cx,
+                            move |a, w, cx| a.toggle_radar_source(&key, !enabled, w, cx),
+                        )
+                        .tool_label(tr(if enabled { "pause" } else { "enable" }) + source_name(s))
+                        .size(px(32.))
+                        .bg(pane_background(c))
+                        .border_1()
+                        .border_color(c.seam),
+                    )
+                    .child(
+                        trigger("more", cx, move |a, w, cx| {
+                            a.show(Panel::RadarSource(more.clone()), w, cx)
+                        })
+                        .aria_label(tr("moreOptionsFor") + source_name(s))
+                        .size(px(32.))
+                        .justify_center()
+                        .rounded(px(8.))
+                        .hover(move |s| s.bg(c.weak))
+                        .child(icon("ellipsis", 16., c.sub)),
+                    ),
             )
     }
-    fn radar_sources(&self, settings: bool, cx: &Cx) -> Div {
+    pub(super) fn radar_search(
+        &self,
+        name: &'static str,
+        input: &Entity<InputState>,
+        w: &Window,
+        cx: &Cx,
+    ) -> Div {
+        let c = self.colors;
+        let focused = input.read(cx).focus_handle(cx).is_focused(w);
+        row()
+            .h(px(34.))
+            .gap(px(8.))
+            .px(px(11.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(if focused { c.focus() } else { c.seam })
+            .bg(c.card)
+            .when(focused, |v| v.shadow(c.focus_ring(2.5, 0.14)))
+            .child(icon(
+                "search",
+                if name == "searchFeedbackLabel" {
+                    15.
+                } else {
+                    14.
+                },
+                c.muted,
+            ))
+            .child(
+                Input::new(input)
+                    .aria_label(tr(name))
+                    .flex_1()
+                    .min_w_0()
+                    .p_0()
+                    .appearance(false)
+                    .bordered(false)
+                    .focus_bordered(false)
+                    .text_size(px(12.)),
+            )
+            .when(!input.read(cx).value().is_empty(), |v| {
+                let input = input.clone();
+                v.child(
+                    tool(name, "x", c, cx, move |_, w, cx| {
+                        input.update(cx, |s, cx| {
+                            // Clearing is a user edit. set_value suppresses Change.
+                            s.replace_all("", w, cx);
+                            s.focus(w, cx)
+                        })
+                    })
+                    .tool_label(tr("clearSearch"))
+                    .size(px(24.)),
+                )
+            })
+    }
+    fn radar_sources(&self, settings: bool, w: &Window, cx: &Cx) -> Div {
+        let width = if settings {
+            self.settings_content_width(w, cx)
+        } else {
+            self.stage_width(w) - 2. * workspace_padding(self.stage_width(w))
+        };
+        let compact = width <= 600.;
         let c = self.colors;
         let r = &self.preferences.radar;
         let mut view = col()
@@ -392,18 +489,14 @@ impl Cala {
                     .justify_between()
                     .gap(px(12.))
                     .child(
-                        projects::search_box(query, "searchSources", c)
-                            .h(px(34.))
+                        self.radar_search("searchSources", query, w, cx)
                             .flex_1()
                             .min_w_0()
-                            .max_w(px(360.)),
+                            .when(width > 740., |v| v.max_w(px(320.))),
                     )
-                    .child(
-                        control("addSource", "plus", c, cx, |a, w, cx| {
-                            a.source_settings("", false, w, cx)
-                        })
-                        .h(px(34.)),
-                    ),
+                    .child(control("addSource", "plus", c, cx, |a, w, cx| {
+                        a.source_settings("", false, w, cx)
+                    })),
             )
         }
         if r.targets.is_empty() {
@@ -418,7 +511,7 @@ impl Cala {
                 "noMatchingSources"
             };
             return view.child(
-                label(tr(key), 13., c.sub)
+                label(tr(key), 12., c.muted)
                     .h(px(92.))
                     .line_height(px(92.))
                     .text_center()
@@ -429,15 +522,16 @@ impl Cala {
             );
         }
         let header = row()
-            .px(px(8.))
-            .gap(px(8.))
-            .h(px(35.))
+            .px(px(if compact { 14. } else { 20. }))
+            .gap(px(if compact { 8. } else { 12. }))
+            .h(px(36.))
             .flex_none()
+            .bg(pane_background(c))
             .border_b_1()
             .border_color(c.seam)
-            .child(label(tr("source"), 12., c.sub).flex_1())
-            .child(label(tr("sourceStatus"), 12., c.sub).w(relative(0.3)))
-            .child(label(tr("actions"), 12., c.sub).w(px(80.)).text_center());
+            .child(column_heading("source", c).flex_1())
+            .child(column_heading("sourceStatus", c).w(px(if compact { 84. } else { 150. })))
+            .child(column_heading("actions", c).w(px(84.)).text_right());
         let mut body = col()
             .bg(c.card)
             .rounded(px(14.))
@@ -449,8 +543,13 @@ impl Cala {
             .child(header);
         let count = r.targets.len();
         if count <= 9 && settings {
-            for &i in &r.targets {
-                body = body.child(self.source_line(&self.data("radar")["sources"][i], cx))
+            for (index, &i) in r.targets.iter().enumerate() {
+                body = body.child(self.source_line(
+                    &self.data("radar")["sources"][i],
+                    index + 1 == count,
+                    compact,
+                    cx,
+                ))
             }
         } else {
             body = body.child(
@@ -461,7 +560,12 @@ impl Cala {
                         range
                             .filter_map(|i| {
                                 app.preferences.radar.targets.get(i).map(|ix| {
-                                    app.source_line(&app.data("radar")["sources"][*ix], cx)
+                                    app.source_line(
+                                        &app.data("radar")["sources"][*ix],
+                                        i + 1 == count,
+                                        compact,
+                                        cx,
+                                    )
                                 })
                             })
                             .collect::<Vec<_>>()
@@ -502,8 +606,8 @@ impl Cala {
                 v.flex_1()
                     .min_w_0()
                     .h_full()
-                    .px(px(if narrow { 14. } else { 28. }))
-                    .py(px(24.))
+                    .px(px(workspace_padding(self.stage_width(w))))
+                    .py(px(34.))
             })
             .child(self.radar_controls(settings, w, cx));
         for (key, msg) in [
@@ -558,7 +662,7 @@ impl Cala {
             )
         }
         page.child(if r.sources {
-            self.radar_sources(settings, cx)
+            self.radar_sources(settings, w, cx)
         } else {
             self.feedback_view(narrow, w, cx)
         })
