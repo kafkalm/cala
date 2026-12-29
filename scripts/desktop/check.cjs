@@ -53,6 +53,10 @@ const tests={
   radar:'screens sources decision paging analysis',
 };
 const all=Object.entries(tests).flatMap(([group,options])=>options.split(' ').map(s=>s?group+'/'+s:group));
+// These features arrived after the pinned Electron baseline. Their main
+// reference captures use the matching Core and renderer, outside --compare.
+const macNative=all.concat('fork-turn/case','forward/draft','forward/send','forward/create',
+  'forward/excerpt','forward/start','forward/queue','forward/upload','forward-list/many');
 // Linux capture supports input and state assertions. AppKit commands and
 // Metal scene snapshots require macOS. Linux screenshots use linux-check.sh.
 const linuxNative=new Set([
@@ -69,7 +73,7 @@ function plan(args,input=process.env,platform=process.platform){
   if(!native&&args.includes('--native'))throw Error('--native and --compare are mutually exclusive.');
   const list=args.includes('--list');
   const wanted=args.filter(arg=>arg!=='--native'&&arg!=='--compare'&&arg!=='--list');
-  const available=native&&platform!=='darwin'?all.filter(id=>linuxNative.has(id)):all;
+  const available=!native?all:platform==='darwin'?macNative:all.filter(id=>linuxNative.has(id));
   if(native){
     if(input.REFERENCE||input.REFERENCE_ONLY||input.CALA_TEST_BASELINE||wanted.includes('--reference'))
       throw Error('--native cannot be combined with Electron reference or baseline options.');
@@ -77,7 +81,7 @@ function plan(args,input=process.env,platform=process.platform){
   }
   for(const id of wanted){
     if(native&&id==='scrollbar')throw Error('scrollbar compares GPUI and Electron. Run scrollbar-test.cjs with both clients.');
-    if(!all.some(t=>matches(t,id)))throw Error('Unknown case '+id);
+    if(!(native?macNative:all).some(t=>matches(t,id)))throw Error('Unknown case '+id);
     const example=available.find(t=>matches(t,id));
     if(!example)throw Error(id+' requires macOS in the native runner. See --native --list.');
     if(native&&example!==id)throw Error('--native requires an explicit case, for example '+example);

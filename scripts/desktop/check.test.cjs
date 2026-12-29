@@ -51,6 +51,15 @@ test('native checks reject implicit suites, invalid cases and reference workflow
   for(const key of ['REFERENCE','REFERENCE_ONLY','NATIVE_ONLY'])assert.equal(env[key],undefined);
 });
 
+test('post-baseline message cases run only on the native macOS driver',()=>{
+  const cases=['fork-turn/case','forward/draft','forward/send','forward/create','forward/excerpt',
+    'forward/start','forward/queue','forward/upload','forward-list/many'];
+  assert.deepEqual(plan(cases,{},'darwin').selected,cases);
+  assert.throws(()=>plan(['forward/send'],{},'linux'),/requires macOS/);
+  assert.throws(()=>plan(['--compare','forward/send'],{},'darwin'),/Unknown case/);
+  assert.ok(!plan(['--compare'],{},'darwin').selected.some(c=>cases.includes(c)));
+});
+
 test('Linux lists and accepts only native cases with portable input and state checks',()=>{
   const {selected,env}=plan(['--native','--list'],{},'linux');
   assert.equal(env.CALA_TEST_AX,undefined);
