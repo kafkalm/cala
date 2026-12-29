@@ -108,6 +108,15 @@ Cala is open source and works with [21 built-in coding agents](docs/agents.md), 
 
 ## Quick start
 
+For native desktop development, start with [Cala GPUI](crates/cala-desktop/README.md). With the [platform build tools](scripts/desktop/README.md#构建), stable Rust and Node.js 22.13 or later, run the following from the repository root.
+
+```sh
+npm ci --ignore-scripts --prefix desktop
+bash scripts/desktop/dev.sh run
+```
+
+### Electron
+
 On macOS or Linux, install stable Rust, Node.js 22.12 or later, and npm. Run these commands from the repository root to launch the desktop app.
 
 ```sh

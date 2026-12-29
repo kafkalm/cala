@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="652" viewBox="0 0 890 652" role="img" aria-labelledby="title">
+<title id="title">Cala 客户端和 Core 的内存，单位 MiB</title>
+<rect width="890" height="652" fill="#fafbfc" rx="18"/>
+<g font-family="-apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif" fill="#192236">
+<text x="28" y="40" fill="#192236" font-size="24" font-weight="650" text-anchor="start">Cala 桌面内存  ·  采样期间检测到锁屏</text>
+<text x="28" y="65" fill="#596679" font-size="15" font-weight="450" text-anchor="start">客户端和 Core 总计  ·  前台 3 次，其余 3 轮中位数  ·  MiB</text>
+<rect x="612" y="30" width="15" height="15" rx="4" fill="#8292aa"/>
+<text x="634" y="44" fill="#192236" font-size="16" font-weight="500" text-anchor="start">Electron</text>
+<rect x="748" y="30" width="15" height="15" rx="4" fill="#13775d"/>
+<text x="770" y="44" fill="#192236" font-size="16" font-weight="500" text-anchor="start">GPUI</text>
+<text x="28" y="122" fill="#192236" font-size="17" font-weight="500" text-anchor="start">120 轮 · 前台复测</text>
+<rect x="200" y="98" width="462.7" height="16" rx="4" fill="#8292aa"/>
+<text x="670.7" y="112" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">763</text>
+<rect x="200" y="121" width="116.3" height="16" rx="4" fill="#13775d"/>
+<text x="324.3" y="135" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">192</text>
+<text x="857" y="123" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-74.9%</text>
+<text x="28" y="191" fill="#192236" font-size="17" font-weight="500" text-anchor="start">千条看板</text>
+<rect x="200" y="167" width="301.5" height="16" rx="4" fill="#8292aa"/>
+<text x="509.5" y="181" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">497</text>
+<rect x="200" y="190" width="54.6" height="16" rx="4" fill="#13775d"/>
+<text x="262.6" y="204" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">90</text>
+<text x="857" y="192" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-81.9%</text>
+<text x="28" y="260" fill="#192236" font-size="17" font-weight="500" text-anchor="start">看板搜索</text>
+<rect x="200" y="236" width="415.5" height="16" rx="4" fill="#8292aa"/>
+<text x="623.5" y="250" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">685</text>
+<rect x="200" y="259" width="55.1" height="16" rx="4" fill="#13775d"/>
+<text x="263.1" y="273" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">91</text>
+<text x="857" y="261" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-86.7%</text>
+<text x="28" y="329" fill="#192236" font-size="17" font-weight="500" text-anchor="start">120 轮会话</text>
+<rect x="200" y="305" width="455.4" height="16" rx="4" fill="#8292aa"/>
+<text x="663.4" y="319" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">751</text>
+<rect x="200" y="328" width="56.4" height="16" rx="4" fill="#13775d"/>
+<text x="264.4" y="342" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">93</text>
+<text x="857" y="330" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-87.6%</text>
+<text x="28" y="398" fill="#192236" font-size="17" font-weight="500" text-anchor="start">往返滚动</text>
+<rect x="200" y="374" width="459.9" height="16" rx="4" fill="#8292aa"/>
+<text x="667.9" y="388" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">758</text>
+<rect x="200" y="397" width="54.3" height="16" rx="4" fill="#13775d"/>
+<text x="262.3" y="411" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">90</text>
+<text x="857" y="399" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-88.2%</text>
+<text x="28" y="467" fill="#192236" font-size="17" font-weight="500" text-anchor="start">关闭会话 3 秒后</text>
+<rect x="200" y="443" width="468.0" height="16" rx="4" fill="#8292aa"/>
+<text x="676.0" y="457" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">772</text>
+<rect x="200" y="466" width="54.0" height="16" rx="4" fill="#13775d"/>
+<text x="262.0" y="480" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">89</text>
+<text x="857" y="468" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-88.5%</text>
+<text x="28" y="536" fill="#192236" font-size="17" font-weight="500" text-anchor="start">终端 · 1 万行</text>
+<rect x="200" y="512" width="436.1" height="16" rx="4" fill="#8292aa"/>
+<text x="644.1" y="526" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">719</text>
+<rect x="200" y="535" width="58.3" height="16" rx="4" fill="#13775d"/>
+<text x="266.3" y="549" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">96</text>
+<text x="857" y="537" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-86.6%</text>
+<text x="28" y="605" fill="#192236" font-size="17" font-weight="500" text-anchor="start">终端 · 20 张图</text>
+<rect x="200" y="581" width="493.0" height="16" rx="4" fill="#8292aa"/>
+<text x="701.0" y="595" fill="#4d5f78" font-size="16" font-weight="600" text-anchor="start">813</text>
+<rect x="200" y="604" width="56.7" height="16" rx="4" fill="#13775d"/>
+<text x="264.7" y="618" fill="#13775d" font-size="16" font-weight="600" text-anchor="start">93</text>
+<text x="857" y="606" fill="#13775d" font-size="18" font-weight="650" text-anchor="end">-88.5%</text>
+</g>
+</svg>

@@ -1,0 +1,148 @@
+--- a/src/cosmic_text_system.rs
++++ b/src/cosmic_text_system.rs
+@@ -53,6 +53,7 @@
+     pending_glyph_images: FxHashMap<RenderGlyphParams, swash::scale::image::Image>,
+     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
+     loaded_fonts: Vec<LoadedFont>,
++    synthetic_fallbacks: FxHashMap<cosmic_text::fontdb::ID, Option<FontId>>,
+     loaded_font_ids_by_key: FxHashMap<LoadedFontKey, FontId>,
+     /// Caches the `FontId`s associated with a specific family to avoid iterating the font database
+     /// for every font face in a family.
+@@ -62,6 +63,7 @@
+ }
+ 
+ struct LoadedFont {
++    synthetic: bool,
+     font: Arc<CosmicTextFont>,
+     features: CosmicFontFeatures,
+     has_color_glyphs: bool,
+@@ -137,6 +139,7 @@
+             swash_scale_context: ScaleContext::new(),
+             pending_glyph_images: FxHashMap::default(),
+             loaded_fonts: Vec::new(),
++            synthetic_fallbacks: FxHashMap::default(),
+             loaded_font_ids_by_key: FxHashMap::default(),
+             font_ids_by_family_cache: FxHashMap::default(),
+             system_font_fallback: system_font_fallback.to_string(),
+@@ -156,6 +159,7 @@
+             swash_scale_context: ScaleContext::new(),
+             pending_glyph_images: FxHashMap::default(),
+             loaded_fonts: Vec::new(),
++            synthetic_fallbacks: FxHashMap::default(),
+             loaded_font_ids_by_key: FxHashMap::default(),
+             font_ids_by_family_cache: FxHashMap::default(),
+             system_font_fallback: system_font_fallback.to_string(),
+@@ -434,6 +438,7 @@
+             let font_id = FontId(self.loaded_fonts.len());
+             loaded_font_ids.push(font_id);
+             self.loaded_fonts.push(LoadedFont {
++                synthetic: false,
+                 font,
+                 features: cosmic_features.clone(),
+                 has_color_glyphs: has_color_glyphs(self.font_system.db(), database_id),
+@@ -544,6 +549,15 @@
+         };
+ 
+         let mut renderer = Render::new(sources);
++        if loaded_font.synthetic {
++            // Grow each outline by 1/48 em. Recenter it on the subpixel grid.
++            renderer.embolden(pixel_size * params.scale_factor / 48.0);
++        }
++        let subpixel_offset = if loaded_font.synthetic {
++            subpixel_offset - Vector::new(0.25, 0.25)
++        } else {
++            subpixel_offset
++        };
+         if params.subpixel_rendering {
+             // There seems to be a bug in Swash where the B and R values are swapped.
+             renderer
+@@ -557,6 +571,32 @@
+         Ok(renderer.render(&mut scaler, glyph_id))
+     }
+ 
++    // Chromium shapes a 600-weight CJK fallback with the regular Noto
++    // face and synthetic weight. Use a distinct raster cache key for it.
++    // Explicit faces, multi-codepoint clusters and substituted glyphs
++    // retain the result of cosmic_text shaping.
++    fn synthetic_for(&mut self, id: cosmic_text::fontdb::ID) -> Option<FontId> {
++        *self.synthetic_fallbacks.entry(id).or_insert_with(|| {
++            let db = self.font_system.db();
++            let name = db.face(id)?.post_script_name.strip_suffix("-Bold")?;
++            if !name.starts_with("NotoSansCJK") {
++                return None;
++            }
++            let regular = format!("{name}-Regular");
++            let regular_id = db.faces().find(|f| f.post_script_name == regular)?.id;
++            let font = self.font_system.get_font(regular_id, Weight::NORMAL)?;
++            let slot = FontId(self.loaded_fonts.len());
++            self.loaded_fonts.push(LoadedFont {
++                synthetic: true,
++                font,
++                features: CosmicFontFeatures::new(),
++                has_color_glyphs: false,
++                user_fallback_chain: Arc::from(Vec::new()),
++            });
++            Some(slot)
++        })
++    }
++
+     /// This is used when cosmic_text has chosen a fallback font instead of using the requested
+     /// font, typically to handle some unicode characters. When this happens, `loaded_fonts` may not
+     /// yet have an entry for this fallback font, and so one is added.
+@@ -569,7 +609,7 @@
+         if let Some(ix) = self
+             .loaded_fonts
+             .iter()
+-            .position(|loaded_font| loaded_font.font.id() == id)
++            .position(|loaded_font| !loaded_font.synthetic && loaded_font.font.id() == id)
+         {
+             Ok(FontId(ix))
+         } else {
+@@ -579,6 +619,7 @@
+                 .context("failed to get fallback font from cosmic-text font system")?;
+             let font_id = FontId(self.loaded_fonts.len());
+             self.loaded_fonts.push(LoadedFont {
++                synthetic: false,
+                 font,
+                 features: CosmicFontFeatures::new(),
+                 has_color_glyphs: has_color_glyphs(self.font_system.db(), id),
+@@ -778,12 +819,30 @@
+ 
+         let mut runs: Vec<ShapedRun> = Vec::new();
+         for glyph in &layout.glyphs {
++            let mut glyph_id = glyph.glyph_id;
+             let mut font_id = FontId(glyph.metadata);
+             let mut loaded_font = self.loaded_font(font_id);
+             if loaded_font.font.id() != glyph.font_id {
+                 match self.font_id_for_cosmic_id(glyph.font_id) {
+                     std::result::Result::Ok(resolved_id) => {
+                         font_id = resolved_id;
++                        if let Some(regular) = self.synthetic_for(glyph.font_id)
++                            && let Some(ch) = text[glyph.start..].chars().next()
++                            && ch.len_utf8() == glyph.end - glyph.start
++                            && self
++                                .loaded_font(resolved_id)
++                                .font
++                                .as_swash()
++                                .charmap()
++                                .map(ch)
++                                == glyph.glyph_id
++                        {
++                            let index = self.loaded_font(regular).font.as_swash().charmap().map(ch);
++                            if index != 0 {
++                                font_id = regular;
++                                glyph_id = index;
++                            }
++                        }
+                         loaded_font = self.loaded_font(font_id);
+                     }
+                     Err(error) => {
+@@ -796,7 +855,7 @@
+                 }
+             }
+             let shaped_glyph = ShapedGlyph {
+-                id: GlyphId(glyph.glyph_id as u32),
++                id: GlyphId(glyph_id as u32),
+                 position: point(
+                     (glyph.x + glyph.x_offset * f32::from(font_size)).into(),
+                     (glyph.y - glyph.y_offset * f32::from(font_size)).into(),

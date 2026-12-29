@@ -1,0 +1,30 @@
+const {withCore}=require('./core.cjs');
+const {electron}=require('./electron.cjs');
+async function session({page,one,open,shot}){
+  const click=async(s)=>one(s).click();
+  const esc=async()=>{await page.keyboard.press('Escape');await page.waitForTimeout(300)};
+  await open();
+  await page.locator('.project-name').filter({hasText:/^Checkout$/}).first().click();
+  await click('[data-stage=SHIPPED] .board-task-link');
+  await shot('session');
+  await click('.session-expand'); await shot('expanded');
+  await page.keyboard.press('Meta+f'); await page.keyboard.type('退款');await shot('find');await esc();
+  await click('.session-compose-actions [aria-label="上下文窗口"]');await shot('context');await esc();
+  await click('.session-configuration button');await shot('chat-agent');await esc();
+  await click('.session-tools-toggle');await shot('workspace');
+  await click('.session-tool-strip .tool-add');await shot('new-tool');
+  await page.locator('.tool-add-menu button').nth(1).click();await shot('browser');
+  await click('.session-tool-strip .tool-add');await page.locator('.tool-add-menu button').nth(2).click();await shot('side');
+  await click('.session-tool-strip .tool-add');await page.locator('.tool-add-menu button').first().click();await shot('task-terminal');
+  await page.locator('[aria-label="显示资源管理器"],.session-tool-strip .tool-add').last().click();
+  await click('.files-row');await shot('document');
+  await click('.file-modes button[aria-label="编辑"]');await shot('editing');
+  await click('.file-modes button[aria-label="未提交的更改"]');await shot('file-diff');
+  await page.mouse.click(1244,645);await shot('diff');
+  await click('.session-toolbar .session-back');
+  await click('[data-stage=EXECUTING] .board-task-link'); await shot('running');
+  await click('.session-toolbar .session-back');
+  await click('[data-stage=HITL] .execution-attention'); await shot('request');
+}
+module.exports={session};
+if(require.main===module)withCore(o=>electron(o,session)).catch(e=>{console.error(e);process.exitCode=1});

@@ -15,7 +15,7 @@ CHECKS = {
 }
 
 
-def board_turn(prompt, model, thread, turn, complete, event, send):
+def board_turn(prompt, model, thread, turn, complete, event, send, waiting):
     zh = not prompt.isascii()
     if prompt in ('恢复工具标签页', 'Restore tool tabs'):
         jobs = [job for job in CHECKS if job.isascii() != zh]
@@ -52,6 +52,7 @@ def board_turn(prompt, model, thread, turn, complete, event, send):
             params['questions'] = [dict(id='choice', header='退款' if zh else 'Refund',
                 question='允许重试退款吗？' if zh else 'Retry failed refunds?',
                 options=None, isOther=True, isSecret=False)]
+        waiting[901] = (turn, 'question' if 'questions' in params else 'command')
         send(dict(id=901, method=method, params=params))
     else:
         return False

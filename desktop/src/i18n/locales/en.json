@@ -291,6 +291,7 @@
   "mainChat": "Main Chat",
   "sideChat": "Side Chat",
   "sideAttachments": "Remove attachments before starting a side chat.",
+  "sideQuestionTooLong": "This question is too long. Shorten it and try again.",
   "chatMessage": "Message…",
   "chatSend": "Send",
   "chatStop": "Stop",

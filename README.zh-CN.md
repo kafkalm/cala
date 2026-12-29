@@ -108,6 +108,15 @@ Cala 是一个开源工作台，支持 Codex、Claude Code、OpenCode、Antigrav
 
 ## 快速开始
 
+桌面新功能优先使用 [GPUI](crates/cala-desktop/README.md)。安装[平台构建工具](scripts/desktop/README.md#构建)、稳定版 Rust 和 Node.js 22.13 或更高版本后，从仓库根目录运行。
+
+```sh
+npm ci --ignore-scripts --prefix desktop
+bash scripts/desktop/dev.sh run
+```
+
+### Electron
+
 在 macOS 或 Linux 上安装稳定版 Rust、Node.js 22.12 或更高版本以及 npm，然后从仓库根目录启动桌面 App。
 
 ```sh

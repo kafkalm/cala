@@ -1,0 +1,4052 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' data:;style-src 'unsafe-inline';script-src 'sha256-jF67eHfNdXae3xiEqnaTSaetOH96+7JcuqYBIGCZp1o='">
+<title>Cala · GPUI 桌面端验收</title>
+<style>
+:root{color-scheme:light dark;--ink:#202126;--muted:#636871;--line:#dedfe2;--paper:#fff;--base:#f6f7f8;--accent:#165fc6;scroll-padding-top:72px}
+@media(prefers-color-scheme:dark){:root{--ink:#ecedf0;--muted:#acb1bc;--line:#3b3d41;--paper:#222328;--base:#18191c;--accent:#8bb9ff}}
+*{box-sizing:border-box}
+body{font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink);background:var(--base);margin:0;font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+a:focus-visible,.scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{position:sticky;top:0;z-index:1;background:var(--paper);border-bottom:1px solid var(--line)}
+nav,main,footer{max-width:1110px;margin:auto;padding:0 26px}
+nav{display:flex;gap:8px 24px;flex-wrap:wrap;font-size:14px;align-items:center}
+header nav{height:56px}
+header nav a:first-child{font:italic bold 24px Georgia,serif;margin-right:auto}
+h1,h2,h3,h4{line-height:1.4}
+h1{font-size:34px;letter-spacing:-1px;margin:42px 0 21px}
+h2{font-size:26px;margin:0 0 16px}
+h3{font-size:21px;margin:42px 0 10px}
+h4{font-size:17px;margin:28px 0 8px}
+small,footer{font-size:13px;color:var(--muted)}
+.cards,.shots,.fork{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cards a,article,.diagram{padding:24px;border-radius:16px;background:var(--paper);border:1px solid var(--line)}
+.cards a,.shots a{display:grid;gap:7px;align-content:start}
+.cards a{color:var(--ink);line-height:1.5}
+.cards strong{font-size:30px;letter-spacing:-1px;color:var(--accent)}
+.cards a:hover,.shots a:hover{text-decoration:none;color:var(--accent);border-color:var(--accent)}
+.condition{font-size:14px;margin:12px 0}
+.shots{margin:22px 0;font-size:14px}
+.reports{display:flex;gap:4px 24px;flex-wrap:wrap}
+.shots img{width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
+.shots a:hover img{border-color:var(--accent)}
+article{margin:24px 0;padding:clamp(18px,4vw,42px);overflow-wrap:anywhere}
+article nav{padding:12px 0;border-block:1px solid var(--line);gap:4px 18px;margin-bottom:20px}
+article>p,article li{max-width:86ch}
+article>p:has(img){max-width:100%}
+article img{vertical-align:middle;max-width:100%;height:auto}
+article img[src="memory.svg"]{background:white;border-radius:12px;width:100%}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:14px 0 24px}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;overflow-wrap:normal;white-space:nowrap}
+th,td{padding:9px 14px;border-bottom:1px solid var(--line)}
+th{background:var(--base);font-weight:600}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--base)}
+td:has(img){white-space:normal}
+#delivery table:has(img[src^="screens/fork-"]){table-layout:fixed}
+#delivery table:has(img[src^="screens/fork-"]) td img{max-width:100%}
+table.prose{white-space:normal;overflow-wrap:anywhere;line-height:1.65}
+.prose td{vertical-align:top}
+.prose th{white-space:nowrap}
+.prose th:first-child{min-width:9em}
+.prose td:first-child{min-width:8em}
+@media(max-width:680px){
+  table.prose,.prose tbody,.prose tr,.prose td{display:block}
+  .prose thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .prose tr{padding:12px 14px}
+  .prose tr+tr{border-top:1px solid var(--line)}
+  .prose td{border:0;text-align:left;padding:0}
+  .prose td:first-child{font-weight:600}
+  .prose td+td{margin-top:6px}
+  .prose td:not(:first-child)::before{content:attr(data-title);display:block;font-size:12px;color:var(--muted)}
+}
+td img{max-height:90px}
+td img[src^='screens/fork-']{width:300px;max-height:none}
+td img[src^='screens/board-stream-']{width:300px;max-height:none}
+td img[src^='screens/nav-']{width:198px;max-height:none}
+ul{padding-left:1.4em}
+li+li{margin-top:8px}
+code{font-size:.9em;background:var(--base);padding:2px 4px;border-radius:4px}
+.diagram{text-align:center;background:var(--base);padding:clamp(10px,2vw,22px)}
+.clients,.surfaces{display:grid;grid-template-columns:1fr 2fr;gap:12px}
+.clients>div,.core{padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:12px}
+.clients>div{display:flex;flex-direction:column;align-items:stretch}
+.clients>div>br,.branch>br{display:none}
+.surfaces{grid-template-columns:1fr 1fr}
+.branch{display:grid;align-content:center;background:var(--base);border-radius:8px;margin-top:12px;padding:10px;line-height:1.5;flex:1}
+.protocol{margin:9px auto;font-size:13px;color:var(--accent)}
+.core{border-color:var(--accent)}
+.core b,.clients>div:nth-child(2) b{color:var(--accent)}
+.arrow{font-size:22px;color:var(--accent)}
+.fork>div{background:var(--paper);border:1px solid var(--line);padding:10px;border-radius:10px}
+#footprints{margin:15px 0 24px;border:1px solid var(--line);padding:clamp(10px,2vw,20px);border-radius:12px}
+#footprints .toolbar{display:flex;flex-wrap:wrap;gap:8px}
+#footprints .toolbar select{min-width:0;flex:1 1 auto}
+.foot-0{background:#3c7bc9}.foot-1{background:#13846c}.foot-2{background:#ac7cc8}.foot-3{background:#df9537}.foot-4{background:#77808f}
+.foot-header{display:flex;align-items:baseline;gap:10px;margin:15px 0 4px;line-height:1.5}
+.foot-header small,#footprints figcaption{color:var(--muted);font-size:13px}
+.foot-header b{margin-left:auto;font-weight:600}
+.foot-bar{height:18px;border-radius:5px;overflow:hidden;background:var(--base);display:flex}
+.by-role{margin:15px 0;border-block:1px solid var(--line);padding-block:6px;font-size:14px}
+.by-role [role=row]{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;text-align:right;line-height:2}
+.by-role [role=row]:first-child{font-size:13px;color:var(--muted)}
+.by-role span:first-child{display:flex;align-items:center;gap:7px}
+.by-role i{width:11px;height:11px;border-radius:3px}
+#footprints output{font-size:14px;color:var(--ink);font-weight:600}
+@media(max-width:440px){.by-role{font-size:13px}#footprints .toolbar select{width:100%}.foot-header{gap:6px;font-size:13px}}
+#retention{--c0:#7b549e;--c1:#047055;margin:15px 0 24px;border:1px solid var(--line);padding:clamp(10px,2vw,20px);border-radius:12px}
+@media(prefers-color-scheme:dark){#retention{--c0:#d0afea;--c1:#75dbb0}}
+#retention .toolbar,.readings,.readings div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+#footprints select,#retention select{font:inherit;font-size:14px;color:var(--ink);background:var(--base);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%}
+.readings{margin:17px 0 8px;gap:4px 28px;font-size:14px}
+.readings strong{min-width:5em}
+.readings div:first-child{color:var(--c0)}
+.readings div:nth-child(2){color:var(--c1)}
+.readings div::before{content:"";background:currentColor;width:11px;height:11px;border-radius:50%}
+.readings output{margin-left:auto;color:var(--muted)}
+#retention svg{display:block;font-size:12px;cursor:crosshair;touch-action:pan-y}
+#retention input{width:calc(100% - 48px);margin:7px 0 0 36px;accent-color:var(--accent)}
+#retention figcaption{font-size:13px;color:var(--muted);margin-top:10px}
+@media(max-width:560px){.readings{display:grid}.readings div{gap:7px}.readings small{font-size:12px}.readings output{margin-left:0}}
+footer{padding-bottom:32px}
+@media(max-width:780px){.cards,.fork,.clients{grid-template-columns:1fr;gap:8px}.cards a{padding:14px 18px;grid-template-columns:1fr auto;align-items:center}.cards small{grid-column:1/-1}.cards strong{font-size:24px}h1{font-size:27px;margin:24px 0 14px}.shots{gap:10px;font-size:12px}.shots img{border-radius:7px}header nav,main,footer{padding-inline:12px}header nav{font-size:13px;gap:12px;flex-wrap:nowrap}.diagram{padding:12px}}
+@media(max-width:520px){.surfaces{grid-template-columns:1fr;gap:0}}
+@media(max-width:390px){header nav{font-size:12px;gap:9px}header nav a:first-child{font-size:19px}.shots{gap:6px}.cards a{padding:13px}.cards strong{font-size:21px}h1{font-size:24px}}
+@media print{header,.shots,article nav{display:none}article{break-before:page;border:0;padding:0}.scroll{overflow:visible}table{white-space:normal;font-size:10px}td,th{padding:3px}tr{break-inside:avoid}}
+</style>
+<header><nav aria-label="验收报告">
+  <a href="#top">Cala</a><a href="#performance">性能</a><a href="#ui">还原度</a><a href="#delivery">运行</a><a href="compare.html">拖动对照 ↗</a>
+</nav></header>
+<main id="top">
+<h1>GPUI 桌面端验收 · 68b9ac73</h1>
+<p>本页保留重构前的全量对照。<a href="transition.html">查看新包、增量验收与开发成本 ↗</a></p>
+<div class="cards">
+  <a href="#performance">早期前台样本 · 120 轮会话 · 含 Core
+    <strong>节省 74.9%</strong>
+    <small>Mac 内存中位数　763 → 192 MiB</small></a>
+  <a href="#ui">Mac 画面 · 两项均达标
+    <strong>875 / 893</strong>
+    <small>目标区域与整窗　Linux 76 / 77</small></a>
+  <a href="#workflows">Mac 交互脚本 · 通过
+    <strong>197 / 197</strong>
+    <small>最新构建 2 组　先前构建 195 组</small></a>
+</div>
+<p class="condition">上方前台样本来自较早的 GPUI 构建。最新复测期间检测到锁屏，同一场景为 751.0 → 93.0 MiB。</p>
+<div class="shots"><a href="compare.html#board-light"><img alt="" width="1440" height="868" src="screens/native-board-light.webp">工作台对照 ↗</a><a href="compare.html#session"><img alt="" width="1440" height="868" src="screens/native-session.webp">会话对照 ↗</a><a href="compare.html#hunks"><img alt="" width="1440" height="868" src="screens/native-hunks.webp">代码变更对照 ↗</a></div>
+<p class="reports"><a href="compare.html">查看全部 970 组对照 ↗</a><a href="compare.html?review=any">只看差异 19 组 ↗</a><a href="#delta">差异说明 · Mac 18 组 · Linux 1 组 ↘</a><a href="compare.html?review">区域待核对 18 组 ↗</a><a href="compare.html?review=full">整窗待核对 7 组 ↗</a><a href="#size">代码量和复用 ↘</a></p>
+<article id="performance"><h2>性能对比</h2>
+    <nav aria-label="性能对比"><a href="#performance-1">验收速览</a><a href="#performance-2">内存实测</a><a href="#performance-3">内存用在哪里</a><a href="#performance-4">交付包验证</a><a href="#performance-5">会话长度与反复开关</a><a href="#performance-6">历次专项内存</a><a href="#performance-7">后台会话还占多少</a><a href="#performance-8">输入与滚动</a><a href="#performance-9">早期构建的专项实测</a><a href="#performance-10">早期构建 · 96 万行折叠日志</a><a href="#performance-11">早期构建 · 流式输出</a><a href="#performance-12">早期构建 · Linux 前台窗口实测</a><a href="#performance-13">怎么解读</a></nav>
+<blockquote>
+<p>此页保留重构前的历史测量。当前构建的实测结果与复测范围见<a href="transition.html">增量报告</a>。</p>
+</blockquote>
+<p><a href="performance-data.json">完整采样</a>　·　<a href="compare.html#long">界面对照</a>　·　<a href="#delivery">验证说明</a></p>
+<p><strong>独立前台复测 · 打开 120 轮会话，含 Core 的内存中位数从 763 MiB 降至 192 MiB，少 571 MiB（74.9%）。</strong> Electron 范围 751.1–792.9，GPUI 范围 172.3–199.2 MiB。结论限于本机以下负载，不能外推到所有会话或多设备全天运行。前台复测来自较早的 GPUI 构建，Electron 和 Core 相同。下图其余各行来自最近一次增量复测。</p>
+<p><img src="memory.svg" alt="两端内存对照"></p>
+<p>参照提交 <code>68b9ac73</code>，Electron 45.5.0。桌面页面、运行库和 Core 指纹见<a href="performance-data.json">采样记录</a>中的 <code>source</code>，与 Mac 界面报告逐项核对。</p>
+<h3 id="performance-1">验收速览</h3>
+<p>按任务开始时的 Electron 对照。前台与锁屏分开判定，千条看板单列观察。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>项目</th>
+<th>目标</th>
+<th>读数</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="项目">120 轮会话含 Core · 早期前台复测</td>
+<td data-title="目标">节省 ≥40%</td>
+<td data-title="读数">打开会话节省 74.9%</td>
+<td data-title="结论">通过</td>
+</tr>
+<tr>
+<td data-title="项目">含 Core 内存中位数 · 检测到锁屏</td>
+<td data-title="目标">每项节省 ≥40%</td>
+<td data-title="读数">9/9 项，最低 86.6%（终端 · 输出 1 万行）</td>
+<td data-title="结论">通过</td>
+</tr>
+<tr>
+<td data-title="项目">10,005 事件，开关 20 次</td>
+<td data-title="目标">关闭 60 秒后客户端较预热增加 ≤50 MiB</td>
+<td data-title="读数">最差一轮 +0.9 MiB</td>
+<td data-title="结论">通过</td>
+</tr>
+<tr>
+<td data-title="项目">GPUI 会话补页</td>
+<td data-title="目标">正文偏移 ≤2 px</td>
+<td data-title="读数">最大 0.5 px</td>
+<td data-title="结论">通过</td>
+</tr>
+<tr>
+<td data-title="项目">GPUI 前台滚动回调 · 主测</td>
+<td data-title="目标">p95 ≤20 ms，超过 33 ms 的比例 &lt;1%</td>
+<td data-title="读数">无双方均可见且活跃的配对轮次</td>
+<td data-title="结论">未验证</td>
+</tr>
+<tr>
+<td data-title="项目">GPUI 前台滚动回调 · 独立前台复测</td>
+<td data-title="目标">p95 ≤20 ms，超过 33 ms 的比例 &lt;1%</td>
+<td data-title="读数">上滚 11.55、下滚 12.28 ms，超时 0/540</td>
+<td data-title="结论">通过</td>
+</tr>
+</tbody></table></div>
+<p>窗口回调只反映调度间隔。实际屏幕呈现、系统拼音选词和全天负载仍需单独验证。独立复测不计入主测。</p>
+<h3 id="performance-2">内存实测</h3>
+<p>同一台 Apple M4，32 GiB，macOS 27.2.1，Electron 45.5.0，GPUI 0.3，Rust 发布构建。120 轮会话两端各测 3 次，轮换先后顺序，按每次客户端与 Core 之和取中位数，单位 MiB。Electron 各轮均报告 GPU 合成、GPU 栅格化已启用。</p>
+<h4>增量内存复测</h4>
+<p>本次复测 120 轮会话、千条看板和终端。采集程序 <code>4d4be8b24e09</code> 使用与发布版相同的 GPUI 客户端代码。每端各 3 轮，交替启动，统计客户端加 Core 的内存中位数，单位 MiB。检测到锁屏，不能外推前台表现。前台样本单独列出。补页和万事件会话沿用上次测量。</p>
+<p>120 轮会话在内存采样时同时有焦点且可见的次数为 Electron 12/12，GPUI 0/12。每次在读取进程前检查一次，未连续监控窗口。</p>
+<h4>120 轮会话</h4>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">节省</th>
+<th align="right">仅客户端，Electron → GPUI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>看板</td>
+<td align="right">634.8</td>
+<td align="right">83.5</td>
+<td align="right">86.9%</td>
+<td align="right">617.1 → 65.4</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td align="right">751.0</td>
+<td align="right">93.0</td>
+<td align="right">87.6%</td>
+<td align="right">732.7 → 75.0</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td align="right">758.3</td>
+<td align="right">89.6</td>
+<td align="right">88.2%</td>
+<td align="right">740.0 → 71.5</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td align="right">771.6</td>
+<td align="right">89.0</td>
+<td align="right">88.5%</td>
+<td align="right">753.5 → 71.0</td>
+</tr>
+</tbody></table></div>
+<h4>20 个项目与 1,000 个 Topic</h4>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">节省</th>
+<th align="right">仅客户端，Electron → GPUI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>全部项目</td>
+<td align="right">497.2</td>
+<td align="right">90.0</td>
+<td align="right">81.9%</td>
+<td align="right">478.8 → 71.6</td>
+</tr>
+<tr>
+<td>按完整标题搜索</td>
+<td align="right">685.2</td>
+<td align="right">90.8</td>
+<td align="right">86.7%</td>
+<td align="right">667.0 → 72.4</td>
+</tr>
+<tr>
+<td>定位到所属项目</td>
+<td align="right">480.2</td>
+<td align="right">86.8</td>
+<td align="right">81.9%</td>
+<td align="right">462.1 → 68.4</td>
+</tr>
+</tbody></table></div>
+<p>在同一隔离 Core 中通过接口新建 20 个项目，每个项目 50 个未启动任务的 Topic。在全部项目中搜索最早创建的一项，用回车定位到只有 50 项的项目看板。三次取样均保留全部数据，未启动 Agent。此项额外观察大看板，不改变常用场景的内存门槛。</p>
+<h4>终端</h4>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">节省</th>
+<th align="right">仅客户端，Electron → GPUI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>打开终端</td>
+<td align="right">861.5</td>
+<td align="right">87.1</td>
+<td align="right">89.9%</td>
+<td align="right">843.5 → 70.2</td>
+</tr>
+<tr>
+<td>输出 1 万行</td>
+<td align="right">719.1</td>
+<td align="right">96.1</td>
+<td align="right">86.6%</td>
+<td align="right">701.1 → 79.1</td>
+</tr>
+<tr>
+<td>20 张 Kitty 图</td>
+<td align="right">812.9</td>
+<td align="right">93.5</td>
+<td align="right">88.5%</td>
+<td align="right">794.8 → 76.5</td>
+</tr>
+<tr>
+<td>清屏</td>
+<td align="right">713.4</td>
+<td align="right">93.5</td>
+<td align="right">86.9%</td>
+<td align="right">695.6 → 76.5</td>
+</tr>
+<tr>
+<td>关闭终端</td>
+<td align="right">758.5</td>
+<td align="right">93.4</td>
+<td align="right">87.7%</td>
+<td align="right">740.7 → 76.4</td>
+</tr>
+</tbody></table></div>
+<p>在独立的终端中输出 1 万行带颜色的中文文本，再用 Kitty 协议载入 20 张 1024 × 1024 图片。统计桌面进程和 Core，未计入终端 shell 和命令进程。</p>
+<h4>首轮增量与专项采样</h4>
+<p>采集程序 <code>5b76bc3724d0</code>。此前复查 120 轮会话、向前补页和万事件会话反复开关。内存采样期间后台同时转换报告截图，截图工具的进程不计入客户端。其他负载沿用早期专项实测。</p>
+<p><strong>测试条件</strong>　Mac 在主会话对照中检测到锁屏。每项运行前后各检查一次，检测到锁屏的时点见原始数据中的 screenLocked。后台窗口的绘制和内存回收可能与使用中不同，不能据此比较前台流畅度或能耗。</p>
+<p>120 轮会话在内存采样时同时有焦点且可见的次数为 Electron 12/12，GPUI 0/12。每次在读取进程前检查一次，未连续监控窗口。</p>
+<h4>图形相关内存</h4>
+<p>单位 MiB。这里单独看客户端进程，不含 Core。每轮先跨进程加总，再分别取各列中位数。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>客户端</th>
+<th align="right">进程总占用</th>
+<th align="right">graphics</th>
+<th align="right">IOSurface</th>
+<th align="right">后两项合计</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>看板</td>
+<td>Electron</td>
+<td align="right">634.2</td>
+<td align="right">184.0</td>
+<td align="right">125.4</td>
+<td align="right">309.4</td>
+</tr>
+<tr>
+<td>看板</td>
+<td>GPUI</td>
+<td align="right">64.2</td>
+<td align="right">6.1</td>
+<td align="right">19.4</td>
+<td align="right">25.5</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td>Electron</td>
+<td align="right">760.3</td>
+<td align="right">163.4</td>
+<td align="right">189.5</td>
+<td align="right">350.5</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td>GPUI</td>
+<td align="right">74.9</td>
+<td align="right">6.1</td>
+<td align="right">19.4</td>
+<td align="right">25.5</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td>Electron</td>
+<td align="right">747.4</td>
+<td align="right">174.4</td>
+<td align="right">166.3</td>
+<td align="right">340.7</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td>GPUI</td>
+<td align="right">71.6</td>
+<td align="right">6.1</td>
+<td align="right">19.4</td>
+<td align="right">25.5</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td>Electron</td>
+<td align="right">752.7</td>
+<td align="right">157.6</td>
+<td align="right">158.8</td>
+<td align="right">316.3</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td>GPUI</td>
+<td align="right">71.0</td>
+<td align="right">5.4</td>
+<td align="right">19.4</td>
+<td align="right">24.8</td>
+</tr>
+</tbody></table></div>
+<p>总占用使用 macOS 的 <code>phys_footprint</code>。后两类来自 <code>footprint -f bytes</code> 的 Dirty 列，分别筛选以 <code>(graphics)</code> 结尾和名为 <code>IOSurface</code> 的行。它们已计入进程账目，不能再加到总数上。跨进程的共享页面可能重复计入。分类值不代表独占显存，也不能据此判定有泄漏。</p>
+<h3 id="performance-3">内存用在哪里</h3><figure id="footprints" hidden>
+  <div class="toolbar">
+    <select name="scenario" aria-label="使用场景"></select>
+    <select name="stage" aria-label="操作"></select>
+    <select name="run" aria-label="采样轮次"></select>
+  </div>
+  <div class="by-app"></div>
+  <div class="by-role" role="table" aria-label="各进程的物理占用，单位 MiB"></div>
+  <figcaption><output></output>　Mac 实测，含 Core。中位样本按总占用排序，两端的具体轮次可能不同。</figcaption>
+</figure>
+<p>按进程角色汇总每一轮，再取各列中位数，单位 MiB。网页包括 Chromium 渲染进程或 WebKit 内容进程。GPUI 的普通界面和 Metal 绘制在主进程内，打开内嵌网页后还会使用 WebKit 的辅助进程。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>客户端</th>
+<th align="right">主进程</th>
+<th align="right">网页</th>
+<th align="right">独立 GPU 进程</th>
+<th align="right">其他辅助进程</th>
+<th align="right">Core</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>120 轮会话 · 早期前台</td>
+<td>Electron</td>
+<td align="right">97.3</td>
+<td align="right">236.5</td>
+<td align="right">403.7</td>
+<td align="right">7.3</td>
+<td align="right">18.7</td>
+</tr>
+<tr>
+<td>120 轮会话 · 早期前台</td>
+<td>GPUI</td>
+<td align="right">173.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">18.7</td>
+</tr>
+<tr>
+<td>120 轮会话 · 锁屏</td>
+<td>Electron</td>
+<td align="right">94.1</td>
+<td align="right">235.9</td>
+<td align="right">395.8</td>
+<td align="right">7.2</td>
+<td align="right">18.2</td>
+</tr>
+<tr>
+<td>120 轮会话 · 锁屏</td>
+<td>GPUI</td>
+<td align="right">75.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">18.2</td>
+</tr>
+<tr>
+<td>千条看板 · 锁屏</td>
+<td>Electron</td>
+<td align="right">98.1</td>
+<td align="right">197.4</td>
+<td align="right">175.3</td>
+<td align="right">7.3</td>
+<td align="right">18.2</td>
+</tr>
+<tr>
+<td>千条看板 · 锁屏</td>
+<td>GPUI</td>
+<td align="right">71.6</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">18.4</td>
+</tr>
+<tr>
+<td>终端 · 1 万行 · 锁屏</td>
+<td>Electron</td>
+<td align="right">94.5</td>
+<td align="right">246.1</td>
+<td align="right">356.3</td>
+<td align="right">7.5</td>
+<td align="right">18.1</td>
+</tr>
+<tr>
+<td>终端 · 1 万行 · 锁屏</td>
+<td>GPUI</td>
+<td align="right">79.1</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">17.0</td>
+</tr>
+<tr>
+<td>终端 · 20 张图 · 锁屏</td>
+<td>Electron</td>
+<td align="right">94.8</td>
+<td align="right">333.2</td>
+<td align="right">354.2</td>
+<td align="right">7.5</td>
+<td align="right">18.1</td>
+</tr>
+<tr>
+<td>终端 · 20 张图 · 锁屏</td>
+<td>GPUI</td>
+<td align="right">76.5</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">0.0</td>
+<td align="right">17.0</td>
+</tr>
+</tbody></table></div>
+<p>各列分别取中位数，合计可能与总量中位数略有差异。独立 GPU 进程的读数包含合成资源。</p>
+<h3 id="performance-4">交付包验证</h3>
+<p>解压发布包，在独立空目录启动，每个平台各测一次，每次探测间隔约 200 ms。Core 就绪时间包含轮询等待。核对包内客户端与 Core 的 SHA-256，验证 CLI、发送 SIGTERM 结束客户端进程后重启仍复用同一 Core，以及用包内浏览器脚本填写、点击和截图。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>平台</th>
+<th align="right">压缩包</th>
+<th align="right">Core 就绪</th>
+<th>CLI</th>
+<th>复用 Core</th>
+<th>本地网页</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>macOS arm64</td>
+<td align="right">61.8 MiB</td>
+<td align="right">1241 ms</td>
+<td>通过</td>
+<td>通过</td>
+<td>通过</td>
+</tr>
+<tr>
+<td>Linux arm64</td>
+<td align="right">61.7 MiB</td>
+<td align="right">217 ms</td>
+<td>通过</td>
+<td>通过</td>
+<td>通过</td>
+</tr>
+</tbody></table></div>
+<p>另用 Mac 正式可执行文件连接隔离的已预热 Core，连续启动三次。启动 3.2 秒后读取客户端物理占用，依次为 57.3、57.2、56.9 MiB，中位数 <strong>57.2 MiB</strong>。此处只确认进程仍在运行及其占用，未验证首次呈现时间。</p>
+<h3 id="performance-5">会话长度与反复开关</h3><figure id="retention" hidden>
+  <div class="toolbar">
+    <select name="volume" aria-label="会话测试场景"></select>
+    <select name="trial" aria-label="测试轮次"></select>
+    <select name="quantity" aria-label="内存口径">
+      <option value="total">客户端与 Core</option><option value="client">仅客户端</option>
+      <option value="change">客户端相对预热增量</option>
+    </select>
+  </div>
+  <div class="readings">
+    <div data-series="0">Electron <strong></strong> <small></small></div>
+    <div data-series="1">GPUI <strong></strong> <small></small></div>
+    <output for="scrub"></output>
+  </div>
+  <svg height="228" width="100%" role="img" aria-label="按最后关闭时间对齐的两次独立启动，纵轴为内存 MiB，横轴为相对时间"></svg>
+  <input id="scrub" type="range" step="1" aria-label="距离最后关闭的秒数">
+  <figcaption>每秒约一次采样，两端分别运行。以最后关闭为零点，显示离选定时刻最近的实测值。<span></span></figcaption>
+</figure>
+<p>本轮仅复查万事件会话，各冷启动一次。单轮结果只能用于发现明显回归。每秒从系统读取客户端进程树和 Core 的物理足迹。两端读取同一条会话。点击后确认已到最新一轮，再读约 4 秒。下表按稳定区间取中位数。单位 MiB。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th align="right">事件数</th>
+<th>位置</th>
+<th align="right">Electron</th>
+<th align="right">GPUI</th>
+<th align="right">客户端减少</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">含 Core 减少</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">10,005</td>
+<td>项目看板</td>
+<td align="right">626.0</td>
+<td align="right">63.6</td>
+<td align="right">89.8%</td>
+<td align="right">647.7</td>
+<td align="right">85.0</td>
+<td align="right">86.9%</td>
+</tr>
+<tr>
+<td align="right">10,005</td>
+<td>会话末尾</td>
+<td align="right">720.9</td>
+<td align="right">72.2</td>
+<td align="right">90.0%</td>
+<td align="right">742.6</td>
+<td align="right">93.6</td>
+<td align="right">87.4%</td>
+</tr>
+</tbody></table></div>
+<p>首次关闭回到看板后等约 1 秒，读约 4 秒作为预热基线。每次启动再开关 20 次，最后一次关闭后静置 60 秒，取最后 5 秒。下表只算客户端，差值按同一次启动配对。峰值为每次启动中最高采样的中位数，可能漏掉短于一秒的尖峰。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th align="right">事件数</th>
+<th>客户端</th>
+<th align="right">预热</th>
+<th align="right">最高采样</th>
+<th align="right">静置后</th>
+<th align="right">相对预热</th>
+<th align="right">最差一轮变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">10,005</td>
+<td>Electron</td>
+<td align="right">669.9</td>
+<td align="right">804.8</td>
+<td align="right">577.2</td>
+<td align="right">-92.7</td>
+<td align="right">-92.7</td>
+</tr>
+<tr>
+<td align="right">10,005</td>
+<td>GPUI</td>
+<td align="right">69.2</td>
+<td align="right">74.7</td>
+<td align="right">70.1</td>
+<td align="right">+0.9</td>
+<td align="right">+0.9</td>
+</tr>
+</tbody></table></div>
+<p><strong>长会话验收</strong>　10,005 个事件，含初始记录及 1,428 次追问。</p>
+<ul>
+<li>通过　客户端稳态节省 ≥25%，实测 90.0%。</li>
+<li>通过　含 Core 稳态节省 ≥40%，实测 87.4%。</li>
+<li>通过　关闭后每轮相对预热增加 ≤50 MiB，实测 +0.9 MiB。</li>
+<li>通过　客户端最高采样中位数不升，实测 804.8 → 74.7 MiB。</li>
+</ul>
+<p>比较对象是当前仓库的 Electron。原研究还要求与专门优化后的 Electron 再比，该项未测。本组验证进入会话末尾与回收，未遍历全部历史，也不能证明全天运行没有泄漏。</p>
+<h3 id="performance-6">历次专项内存</h3>
+<p>下表保留早期构建的分项结果。与增量复测重叠的场景请以文首的新数据为准。</p>
+<h4>120 轮会话</h4>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">节省</th>
+<th align="right">仅客户端，Electron → GPUI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>看板</td>
+<td align="right">651.8</td>
+<td align="right">82.9</td>
+<td align="right">87.3%</td>
+<td align="right">634.2 → 64.2</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td align="right">778.8</td>
+<td align="right">93.5</td>
+<td align="right">88.0%</td>
+<td align="right">760.3 → 74.9</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td align="right">766.0</td>
+<td align="right">90.3</td>
+<td align="right">88.2%</td>
+<td align="right">747.4 → 71.6</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td align="right">771.5</td>
+<td align="right">89.8</td>
+<td align="right">88.4%</td>
+<td align="right">752.7 → 71.0</td>
+</tr>
+</tbody></table></div>
+<h4>单独复测 · 小图标的内存开销</h4>
+<p>Mac 上另外两份 GPUI 发布构建只改了彩色矢量图标的渲染尺寸。先测旧版再测新版，各启动 3 次，这里单看客户端的 phys_footprint 中位数，单位 MiB。与其他批次分开计算。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th align="right">优化前</th>
+<th align="right">优化后</th>
+<th align="right">减少</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>初始看板</td>
+<td align="right">134.5</td>
+<td align="right">63.9</td>
+<td align="right">70.5</td>
+</tr>
+<tr>
+<td>通用设置</td>
+<td align="right">159.0</td>
+<td align="right">65.3</td>
+<td align="right">93.7</td>
+</tr>
+<tr>
+<td>展开 Dock 图标菜单</td>
+<td align="right">206.4</td>
+<td align="right">65.4</td>
+<td align="right">141.0</td>
+</tr>
+<tr>
+<td>展开语言菜单</td>
+<td align="right">261.4</td>
+<td align="right">61.5</td>
+<td align="right">199.9</td>
+</tr>
+<tr>
+<td>回看板 2.4 秒</td>
+<td align="right">284.6</td>
+<td align="right">61.0</td>
+<td align="right">223.6</td>
+</tr>
+</tbody></table></div>
+<p>GPUI 先按 SVG 固有尺寸的两倍生成位图，再按控件尺寸显示。约 41 像素宽的小岛原先生成 2508 × 2508 位图，单份 RGBA 就有约 24 MiB。现在保留原图和 viewBox，小岛生成 168 × 168，Dock 缩略图为 80 × 80，旗帜为 80 × 60。系统 Dock 图标不变。进程读数包含缓存和图形开销，不能用单份 RGBA 字节数直接推算。</p>
+<h4>大图关闭后的内存</h4>
+<p>同一轮优化前后的 GPUI 发布构建各 4 次，交替启动。读取 8 张 3000 × 2000 PNG，查看一张原图并放大到 200%，关闭预览再退出会话。下表取客户端单进程的中位数，单位 MiB。CPU 列为从看板到退出会话的累计处理器时间。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>内存分配</th>
+<th align="right">看板</th>
+<th align="right">缩略图</th>
+<th align="right">原图</th>
+<th align="right">关闭预览</th>
+<th align="right">退出会话</th>
+<th align="right">进程峰值</th>
+<th align="right">CPU</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>系统默认</td>
+<td align="right">64.4</td>
+<td align="right">88.0</td>
+<td align="right">171.9</td>
+<td align="right">146.7</td>
+<td align="right">143.0</td>
+<td align="right">242.0</td>
+<td align="right">535 ms</td>
+</tr>
+<tr>
+<td>大块单独映射</td>
+<td align="right">64.8</td>
+<td align="right">88.0</td>
+<td align="right">159.0</td>
+<td align="right">102.7</td>
+<td align="right">85.3</td>
+<td align="right">222.2</td>
+<td align="right">540 ms</td>
+</tr>
+</tbody></table></div>
+<p>另一次诊断中，关闭后 vmmap 仍记录 46.8 MiB 已空闲的大块内存，heap 已找不到那块原图。macOS 桌面进程现在对至少 1 MiB 且对齐不超过 4096 字节的 Rust 分配使用匿名内存映射，释放时解除映射。这也影响文档和会话等大缓冲区。未测物理内存紧张时的系统回收行为。CPU 时间包含等待时的后台处理，取自 ps，精度约 10 ms。</p>
+<h4>放大行内图片后的细节与内存</h4>
+<p>Mac 上两版 GPUI 只更换 PNG 缩图算法，各 3 轮，逐轮交换先后顺序。打开 8 张 3000 × 2000 PNG，放大一张至 200%，退出预览后展开会话。图片宽度由 399 px 变为 660 px，2.1 秒后采样，再恢复宽度。只统计 GPUI 客户端。表内内存为物理足迹中位数，单位 MiB。峰值包含打开原图的阶段。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>缩图算法</th>
+<th align="right">展开前</th>
+<th align="right">展开后</th>
+<th align="right">恢复宽度</th>
+<th align="right">退出会话</th>
+<th align="right">进程峰值</th>
+<th align="right">展开期间 CPU</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>三次插值</td>
+<td align="right">102.9</td>
+<td align="right">132.5</td>
+<td align="right">99.0</td>
+<td align="right">82.2</td>
+<td align="right">216.4</td>
+<td align="right">500 ms</td>
+</tr>
+<tr>
+<td>两级采样</td>
+<td align="right">103.0</td>
+<td align="right">132.2</td>
+<td align="right">98.7</td>
+<td align="right">81.9</td>
+<td align="right">216.4</td>
+<td align="right">490 ms</td>
+</tr>
+</tbody></table></div>
+<p>两版都只保留少量扫描行。新算法在接近原图尺寸时混合原始采样与半尺寸采样，更小的缩略图仍使用三次插值抑制摩尔纹。<a href="compare.html#photo-expanded">查看细纹对照</a>。CPU 是展开期间进程累计用时，精度约 10 ms，不能据此判定微小差异。</p>
+<h4>单独复测 · 代码预览和编辑</h4>
+<p>Mac 上打开同一份 2 万行 Rust 文件，在预览和编辑之间共享语法规则和着色结果。两版 GPUI 发布构建各启动 3 次，先旧后新。下表只统计客户端的 phys_footprint 中位数，单位 MiB。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th align="right">共享前</th>
+<th align="right">共享后</th>
+<th align="right">变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>文件树</td>
+<td align="right">65.7</td>
+<td align="right">65.8</td>
+<td align="right">+0.1</td>
+</tr>
+<tr>
+<td>源码着色</td>
+<td align="right">76.7</td>
+<td align="right">77.3</td>
+<td align="right">+0.5</td>
+</tr>
+<tr>
+<td>滚到最后一行</td>
+<td align="right">76.1</td>
+<td align="right">76.6</td>
+<td align="right">+0.5</td>
+</tr>
+<tr>
+<td>切到编辑</td>
+<td align="right">88.4</td>
+<td align="right">87.7</td>
+<td align="right">-0.7</td>
+</tr>
+<tr>
+<td>关闭文件 3.1 秒</td>
+<td align="right">98.8</td>
+<td align="right">87.9</td>
+<td align="right">-10.8</td>
+</tr>
+<tr>
+<td>进程峰值</td>
+<td align="right">113.0</td>
+<td align="right">113.0</td>
+<td align="right">+0.1</td>
+</tr>
+</tbody></table></div>
+<p>差距主要出现在关掉文件之后，编辑时和峰值几乎没变。两版之间还统一了等宽数字并调整了输入法测试，这组对比不能单独证明语法着色的因果贡献。最终版本与 Electron 的比较见上表。</p>
+<h3 id="performance-7">后台会话还占多少</h3>
+<p>单独启动发布版 Core，回复结束 3 秒后，1 个会话的 Codex 进程树占 27.0 MiB，6 个合计 165.9 MiB。两版桌面都可以连到同一个 Core，换渲染框架无法消除这部分常驻开销。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>单次取样</th>
+<th align="right">Core</th>
+<th align="right">会话进程树</th>
+<th align="right">合计 MiB</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>空闲 Core，无会话</td>
+<td align="right">6.7</td>
+<td align="right">0.0</td>
+<td align="right">6.7</td>
+</tr>
+<tr>
+<td>1 个正在等回复</td>
+<td align="right">8.2</td>
+<td align="right">26.5</td>
+<td align="right">34.7</td>
+</tr>
+<tr>
+<td>1 个已完成，3 秒</td>
+<td align="right">8.5</td>
+<td align="right">27.0</td>
+<td align="right">35.5</td>
+</tr>
+<tr>
+<td>6 个正在等回复</td>
+<td align="right">12.3</td>
+<td align="right">163.1</td>
+<td align="right">175.4</td>
+</tr>
+<tr>
+<td>6 个已完成，3 秒</td>
+<td align="right">12.6</td>
+<td align="right">165.9</td>
+<td align="right">178.6</td>
+</tr>
+<tr>
+<td>6 个已完成，1 分钟</td>
+<td align="right">12.0</td>
+<td align="right">166.1</td>
+<td align="right">178.1</td>
+</tr>
+<tr>
+<td>6 个已完成，5 分钟</td>
+<td align="right">12.2</td>
+<td align="right">171.2</td>
+<td align="right">183.4</td>
+</tr>
+<tr>
+<td>会话进程回收后</td>
+<td align="right">12.7</td>
+<td align="right">0.0</td>
+<td align="right">12.7</td>
+</tr>
+<tr>
+<td>6 个续聊，等待回复</td>
+<td align="right">13.2</td>
+<td align="right">195.7</td>
+<td align="right">208.9</td>
+</tr>
+</tbody></table></div>
+<p>空闲阈值 600 秒。6 个会话全部结束、没有后台子任务，最后一个完成后约 600.09 秒，6 棵进程树均已释放。续聊时进程全部更换，6 个原生会话 ID 全部保留。</p>
+<p>独立的单轮实测，运行本机 codex-cli 0.177.4 和仓库的回环 Responses 测试端点。使用空的临时配置，仅返回短文本，无外部推理。通过 Core 的会话进程接口枚举 PID，用 macOS 的 proc_pid_rusage 读取物理占用。未计桌面窗口、测试端点和会话树以外的短命进程。实际项目的上下文、工具和后台任务会改变占用与回收条件。</p>
+<h3 id="performance-8">输入与滚动</h3>
+<p>内存轮次的 GPUI 事件派发到生成绘制指令 p95 为 8.96 ms（450 次），Electron 的动画回调间隔 p95 为 9.40 ms（2107 次）。两个计时起点不同，不可直接相除。都没有测到显示器实际呈现。实际 60 Hz 显示器的验收目标是滚动帧间隔 p95 ≤ 20 ms、超过 33 ms 的帧占比 &lt; 1%。</p>
+<h4>前台复测</h4>
+<p>独立批次的 GPUI 测试程序指纹为 <code>70f16001a4cc</code>，与主批次使用相同的 Mac、Electron 包、Core 和基准提交。各批次的 GPUI 构建指纹单列。前台结果单列，不补入主批次。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th align="right">Electron 含 Core</th>
+<th align="right">GPUI 含 Core</th>
+<th align="right">减少</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>看板</td>
+<td align="right">644.0 MiB</td>
+<td align="right">162.7 MiB</td>
+<td align="right">74.7%</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td align="right">762.9 MiB</td>
+<td align="right">191.8 MiB</td>
+<td align="right">74.9%</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td align="right">772.4 MiB</td>
+<td align="right">192.7 MiB</td>
+<td align="right">75.1%</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td align="right">743.4 MiB</td>
+<td align="right">192.7 MiB</td>
+<td align="right">74.1%</td>
+</tr>
+</tbody></table></div>
+<p>120 轮会话在内存采样时同时有焦点且可见的次数为 Electron 12/12，GPUI 12/12。每次在读取进程前检查一次，未连续监控窗口。</p>
+<p>以下拆分另跑同一构建，不与上表合并。</p>
+<p>120 轮会话在内存采样时同时有焦点且可见的次数为 Electron 12/12，GPUI 12/12。每次在读取进程前检查一次，未连续监控窗口。</p>
+<h4>图形相关内存</h4>
+<p>单位 MiB。这里单独看客户端进程，不含 Core。每轮先跨进程加总，再分别取各列中位数。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>客户端</th>
+<th align="right">进程总占用</th>
+<th align="right">graphics</th>
+<th align="right">IOSurface</th>
+<th align="right">后两项合计</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>看板</td>
+<td>Electron</td>
+<td align="right">641.5</td>
+<td align="right">188.4</td>
+<td align="right">125.5</td>
+<td align="right">309.4</td>
+</tr>
+<tr>
+<td>看板</td>
+<td>GPUI</td>
+<td align="right">143.7</td>
+<td align="right">64.0</td>
+<td align="right">38.8</td>
+<td align="right">102.9</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td>Electron</td>
+<td align="right">781.4</td>
+<td align="right">202.0</td>
+<td align="right">186.9</td>
+<td align="right">391.7</td>
+</tr>
+<tr>
+<td>打开长会话</td>
+<td>GPUI</td>
+<td align="right">172.8</td>
+<td align="right">64.0</td>
+<td align="right">58.3</td>
+<td align="right">122.3</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td>Electron</td>
+<td align="right">775.1</td>
+<td align="right">179.6</td>
+<td align="right">166.3</td>
+<td align="right">345.9</td>
+</tr>
+<tr>
+<td>往返滚动</td>
+<td>GPUI</td>
+<td align="right">173.8</td>
+<td align="right">64.0</td>
+<td align="right">58.3</td>
+<td align="right">122.3</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td>Electron</td>
+<td align="right">768.6</td>
+<td align="right">157.6</td>
+<td align="right">162.1</td>
+<td align="right">320.1</td>
+</tr>
+<tr>
+<td>退出会话 3 秒</td>
+<td>GPUI</td>
+<td align="right">173.9</td>
+<td align="right">64.0</td>
+<td align="right">58.3</td>
+<td align="right">122.3</td>
+</tr>
+</tbody></table></div>
+<p>总占用使用 macOS 的 <code>phys_footprint</code>。后两类来自 <code>footprint -f bytes</code> 的 Dirty 列，分别筛选以 <code>(graphics)</code> 结尾和名为 <code>IOSurface</code> 的行。它们已计入进程账目，不能再加到总数上。跨进程的共享页面可能重复计入。分类值不代表独占显存，也不能据此判定有泄漏。</p>
+<p>独立测试采用 34 ms 的目标操作间隔，间隔过长时不追赶。90 步上滚、90 步下滚，每步 86 px，随后连续输入 90 个中英文字符。校验每步草稿长度、往返滚动和最终草稿。GPUI 生成一帧绘制指令，通过进程管道回读状态。Electron 强制读取布局，通过 CDP 取得结果。均包含驱动开销。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">启动到看板</th>
+<th align="right">打开到会话</th>
+<th align="right">输入往返 p95</th>
+<th align="right">滚动 CPU 时间</th>
+<th align="right">输入 CPU 时间</th>
+<th align="right">静置 CPU</th>
+<th align="right">客户端报告前台</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">811 ms</td>
+<td align="right">85 ms</td>
+<td align="right">8.15 ms</td>
+<td align="right">4320 ms</td>
+<td align="right">2040 ms</td>
+<td align="right">58.19%</td>
+<td align="right">3 / 3</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">348 ms</td>
+<td align="right">59 ms</td>
+<td align="right">8.19 ms</td>
+<td align="right">1580 ms</td>
+<td align="right">650 ms</td>
+<td align="right">0.56%</td>
+<td align="right">3 / 3</td>
+</tr>
+</tbody></table></div>
+<p>滚动指令往返 p95　Electron 上滚 3.65 ms、下滚 3.38 ms，GPUI 上滚 7.28 ms、下滚 6.95 ms。这些数值不含屏幕显示时间。</p>
+<p>表中为各轮中位数，启动前已启动 Core。GPUI 检查连接和已载入的会话状态，Electron 等看板链接与末条消息出现。静置时间为 18 秒。CPU 取客户端进程累计时间之差，100% 等于占用一个逻辑核，未计入 Core。Electron 检查页面焦点与可见性，GPUI 检查系统窗口是否活跃、可见。两端任一未全程处于前台时，CPU 和耗时只作为各自的诊断数据。启动读数包含测试驱动、不同加载判据及缓存影响，不能当作实际冷启动计时。</p>
+<p>每次收到窗口回调后滚动 86 px，或输入一字。两端分别用系统窗口回调和 requestAnimationFrame 计时。只对照双方在静止、上滚、下滚、输入四段回调中都保持焦点且可见的配对轮次。间隔单位 ms，先求每轮 p95，再取轮间中位数。</p>
+<p>前台配对 3 / 3 轮。超过 33 ms 的比例合并计算上滚与下滚，只统计回调间隔。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">静止</th>
+<th align="right">上滚</th>
+<th align="right">下滚</th>
+<th align="right">输入</th>
+<th align="right">滚动超过 33 ms</th>
+<th align="right">最长滚动间隔</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">10.10</td>
+<td align="right">10.60</td>
+<td align="right">10.30</td>
+<td align="right">11.80</td>
+<td align="right">0/540（0.00%）</td>
+<td align="right">22.60</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">8.36</td>
+<td align="right">11.55</td>
+<td align="right">12.28</td>
+<td align="right">8.36</td>
+<td align="right">0/540（0.00%）</td>
+<td align="right">16.68</td>
+</tr>
+</tbody></table></div>
+<p>帧回调包含应用调度时延，无法直接获得屏幕呈现时间或物理按键到像素的延迟。输入使用程序逐字提交文本，系统拼音候选窗口另见界面报告。</p>
+<h4>补历史时正文是否跳动</h4>
+<p>Mac GPUI 单独启动 3 次，每次打开 120 轮、每轮 6,000 行不同工具输出的会话。每隔 380 ms 向上发送 2,700 px 滚动量，让阅读位置抵达已加载内容的开头。两次布局之间没有新输入，按 Core 事件 ID 核对补页前每条可见消息的正文起点。</p>
+<p>实测 24 次补页，180 条次可见消息全部找回。最大垂直偏移 <strong>0.5 逻辑像素</strong>，验收上限 2 像素。这里记录列表布局坐标，未测显示器成像，也未用它推算 Electron 的表现。这组测试会额外布局，内存与帧间隔另测。</p>
+<h3 id="performance-9">早期构建的专项实测</h3>
+<p>参照标记 <code>68b9ac73</code>，Mac 采集程序 <code>cedb1d70405f</code>。已核对当时的主机、Electron 版本和 Core 指纹。旧批次没有记录完整的页面资源指纹和锁屏状态。这些结果只作历史参考，不计入本版通过数。</p>
+<p>每类选取含 Core 的 GPUI 内存最高的步骤，列出同一步骤的两端中位数。单位 MiB。全部步骤见数据文件 incremental.summary。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>步骤</th>
+<th align="right">Electron</th>
+<th align="right">GPUI</th>
+<th align="right">降幅</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>20 个项目与 1,000 个 Topic</td>
+<td>按完整标题搜索</td>
+<td align="right">685.3</td>
+<td align="right">89.6</td>
+<td align="right">86.9%</td>
+</tr>
+<tr>
+<td>浏览两组偏好设置</td>
+<td>展开 Dock 图标菜单</td>
+<td align="right">639.0</td>
+<td align="right">82.5</td>
+<td align="right">87.1%</td>
+</tr>
+<tr>
+<td>8 张 3000 × 2000 PNG 图片</td>
+<td>原图放大 200%</td>
+<td align="right">1177.0</td>
+<td align="right">169.7</td>
+<td align="right">85.6%</td>
+</tr>
+<tr>
+<td>内嵌网页</td>
+<td>切回第一个</td>
+<td align="right">738.8</td>
+<td align="right">195.0</td>
+<td align="right">73.6%</td>
+</tr>
+<tr>
+<td>新建话题，8 份本地 HTML</td>
+<td>生成缩略图期间最高采样</td>
+<td align="right">1032.0</td>
+<td align="right">191.6</td>
+<td align="right">81.4%</td>
+</tr>
+<tr>
+<td>2,400 段中文 Markdown 文件</td>
+<td>打开预览</td>
+<td align="right">849.6</td>
+<td align="right">132.5</td>
+<td align="right">84.4%</td>
+</tr>
+<tr>
+<td>2 万行 Rust 文件</td>
+<td>切到编辑</td>
+<td align="right">693.4</td>
+<td align="right">101.5</td>
+<td align="right">85.4%</td>
+</tr>
+<tr>
+<td>终端</td>
+<td>输出 1 万行</td>
+<td align="right">706.2</td>
+<td align="right">95.1</td>
+<td align="right">86.5%</td>
+</tr>
+</tbody></table></div>
+<p>早期万事件会话各测 5 轮，每轮开关 20 次。关闭 60 秒后，GPUI 相对预热的客户端占用最大增量为 +0.9 MiB。</p>
+<h3 id="performance-10">早期构建 · 96 万行折叠日志</h3>
+<p>各跑 1 次。160 轮，每轮 6,000 行。两组分别使用重复中文日志和每轮不同的定长字符。先从底部翻到最早一轮，再返回末轮，最后退出会话。每列均含 Core，单位 MiB。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>负载</th>
+<th>客户端</th>
+<th align="right">打开</th>
+<th align="right">顶部</th>
+<th align="right">返回末轮</th>
+<th align="right">退出</th>
+<th align="right">最高采样</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>重复日志</td>
+<td>Electron</td>
+<td align="right">859.5</td>
+<td align="right">1158.8</td>
+<td align="right">1225.3</td>
+<td align="right">1162.3</td>
+<td align="right">1225.3</td>
+</tr>
+<tr>
+<td>重复日志</td>
+<td>GPUI</td>
+<td align="right">108.0</td>
+<td align="right">142.2</td>
+<td align="right">136.4</td>
+<td align="right">136.6</td>
+<td align="right">142.2</td>
+</tr>
+<tr>
+<td>不同日志</td>
+<td>Electron</td>
+<td align="right">826.8</td>
+<td align="right">1086.6</td>
+<td align="right">1193.5</td>
+<td align="right">1151.8</td>
+<td align="right">1226.1</td>
+</tr>
+<tr>
+<td>不同日志</td>
+<td>GPUI</td>
+<td align="right">119.7</td>
+<td align="right">211.6</td>
+<td align="right">125.6</td>
+<td align="right">125.7</td>
+<td align="right">211.6</td>
+</tr>
+</tbody></table></div>
+<p>GPUI 达到约 16 MiB 的消息预算或 1,024 行消息对象后，从视口外按完整轮次回收，目标约 10 MiB 或 640 行。不同日志组已加载消息的最高采样为 15.0 MiB。这是消息对象估算，排除字形、GPU 和其他缓存，不能当作整个进程的上限。</p>
+<p>检查了两端往返终点和退出。GPUI 同时校验返回后事件锚点及偏移，Electron 核对首尾消息和距底部的距离。最高采样只反映已记录的时刻，不代表系统峰值。按页加载、压缩和释放在采样之间仍可能产生更高瞬时占用。</p>
+<h3 id="performance-11">早期构建 · 流式输出</h3>
+<p>测试程序每 85 ms 发一段，共 72 段，第 37 段前暂停 2.9 秒。计时从 Core 记录事件到本地 HTTP 转发器完成响应，未包含界面排版和显示。表中数值取各轮中位数，单位 ms。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">每轮 p50</th>
+<th align="right">每轮 p95</th>
+<th align="right">暂停后首段</th>
+<th align="right">轮询数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">80</td>
+<td align="right">1224</td>
+<td align="right">379</td>
+<td align="right">51</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">347</td>
+<td align="right">675</td>
+<td align="right">518</td>
+<td align="right">14</td>
+</tr>
+</tbody></table></div>
+<p>始末两次均报告前台的轮数为Electron 3 / 3，GPUI 0 / 3。Electron 记录文档焦点，GPUI 记录窗口活跃且可见。可见的 GPUI 会话收到增量时使用 120 ms / 300 ms 间隔，在安静期或窗口被遮挡时退回工作区定时器。前后台条件不一致时，不能据此判定哪个客户端前台输出更快。</p>
+<h3 id="performance-12">早期构建 · Linux 前台窗口实测</h3>
+<p>Ubuntu 24.04.4 LTS aarch64，5 个虚拟 CPU，Electron 45.5.0，Openbox 与 Xvfb，Mesa 软件渲染。两端各 3 轮，交替先后顺序。这里使用正式客户端程序，独立 Core，两端内容区均为 1440 × 868，Electron 菜单实测 29 像素。每次输入均检查前台窗口。结果仅代表这个虚拟机环境。</p>
+<h4>从按键或滚轮事件到可见变化</h4>
+<p>打开 120 轮会话。通过 XTest 发送事件，用 XGetImage 间隔约 2 ms 读取目标区域。计时截止第一次读到变化，包含抓取开销。滚动每轮 30 次，向上向下各 15 次，间隔 400 ms。输入每轮 54 次，打字、退格、再打字各 18 次，间隔 140 ms。忽略光标闪烁，最后检查 Core 只收到一条内容正确的消息。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>客户端</th>
+<th align="right">p50 中位数</th>
+<th align="right">p95 中位数</th>
+<th align="right">各轮 p95 范围</th>
+<th align="right">最慢一次</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>输入</td>
+<td>Electron</td>
+<td align="right">25.8 ms</td>
+<td align="right">31.1 ms</td>
+<td align="right">30.4–31.2 ms</td>
+<td align="right">33.6 ms</td>
+</tr>
+<tr>
+<td>输入</td>
+<td>GPUI</td>
+<td align="right">27.6 ms</td>
+<td align="right">37.1 ms</td>
+<td align="right">36.8–41.6 ms</td>
+<td align="right">46.4 ms</td>
+</tr>
+<tr>
+<td>滚动</td>
+<td>Electron</td>
+<td align="right">39.6 ms</td>
+<td align="right">49.3 ms</td>
+<td align="right">38.2–55.4 ms</td>
+<td align="right">62.0 ms</td>
+</tr>
+<tr>
+<td>滚动</td>
+<td>GPUI</td>
+<td align="right">34.7 ms</td>
+<td align="right">45.2 ms</td>
+<td align="right">43.4–49.0 ms</td>
+<td align="right">49.1 ms</td>
+</tr>
+</tbody></table></div>
+<p>p50 和 p95 均按最近秩计算后取跨轮中位数。两端单次滚轮位移与惯性可能不同。只测首个画面变化，未测滚动结束、显示器扫描或持续帧率。</p>
+<h4>持续滚动的可见变化</h4>
+<p>每轮上滚、下滚各连续发送 120 次，目标每秒 60 次。独立轮询 352 × 192 的消息正文，相对上次有效读数至少有 500 个像素的绿色通道变化大于 32 时计一次。记录首末可见变化之间的相邻间隔，末次输入后继续采 450 ms。将 60 Hz 滚动的目标作为读屏参考线，p95 不超过 20 ms，长于 33 ms 的间隔占比低于 1%。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>方向</th>
+<th>客户端</th>
+<th align="right">观察间隔数</th>
+<th align="right">p50</th>
+<th align="right">p95</th>
+<th align="right">超过 33 ms</th>
+<th align="right">最长间隔</th>
+<th>对照参考线</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>上滚</td>
+<td>Electron</td>
+<td align="right">372</td>
+<td align="right">16.6 ms</td>
+<td align="right">19.1 ms</td>
+<td align="right">0.00%</td>
+<td align="right">32.9 ms</td>
+<td>范围内</td>
+</tr>
+<tr>
+<td>上滚</td>
+<td>GPUI</td>
+<td align="right">340</td>
+<td align="right">16.7 ms</td>
+<td align="right">18.8 ms</td>
+<td align="right">2.06%</td>
+<td align="right">34.9 ms</td>
+<td>超出</td>
+</tr>
+<tr>
+<td>下滚</td>
+<td>Electron</td>
+<td align="right">326</td>
+<td align="right">16.6 ms</td>
+<td align="right">19.2 ms</td>
+<td align="right">0.92%</td>
+<td align="right">34.5 ms</td>
+<td>范围内</td>
+</tr>
+<tr>
+<td>下滚</td>
+<td>GPUI</td>
+<td align="right">354</td>
+<td align="right">16.6 ms</td>
+<td align="right">18.9 ms</td>
+<td align="right">0.00%</td>
+<td align="right">32.8 ms</td>
+<td>范围内</td>
+</tr>
+</tbody></table></div>
+<p>轮内输入频率为 59.9–60.0 Hz。最长读屏间隔 7.0 ms。分位数列为各轮分位数的中位数，其余列汇总所有轮次。读屏会消耗 CPU，可能漏掉短促或画面相同的帧。这项数据用于比较虚拟桌面上可见更新的稳定性，不能据此判断实体 GPU 能否达到 60 fps。</p>
+<h4>会话滑动和宽度变化</h4>
+<p>每轮从看板点开同一个真实会话，展开、收起、关闭，再重复一次。从发出点击开始，在窗口高度 605 px 处每隔约 3 ms 读取 1,161 个像素，共 900 ms。这个高度没有文字，统计红、绿通道均为 251 的面板像素。每次核对起止宽度，依次为 0、459、1,161、459、0 px。</p>
+<p>下表取各轮中位数。首变指点击到首次读到宽度变化，95% 指首次走完 95% 的距离。最长间隔只统计首次和末次可见变化之间。一次读屏只反映这条水平线，不能换算成整窗 FPS。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>客户端</th>
+<th align="right">首变</th>
+<th align="right">95%</th>
+<th align="right">宽度变化次数</th>
+<th align="right">最长间隔</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>首次打开</td>
+<td>Electron</td>
+<td align="right">57.3 ms</td>
+<td align="right">178.2 ms</td>
+<td align="right">13</td>
+<td align="right">37.3 ms</td>
+</tr>
+<tr>
+<td>首次打开</td>
+<td>GPUI</td>
+<td align="right">35.8 ms</td>
+<td align="right">149.0 ms</td>
+<td align="right">13</td>
+<td align="right">21.2 ms</td>
+</tr>
+<tr>
+<td>首次展开</td>
+<td>Electron</td>
+<td align="right">57.2 ms</td>
+<td align="right">160.8 ms</td>
+<td align="right">11</td>
+<td align="right">20.4 ms</td>
+</tr>
+<tr>
+<td>首次展开</td>
+<td>GPUI</td>
+<td align="right">36.5 ms</td>
+<td align="right">127.2 ms</td>
+<td align="right">10</td>
+<td align="right">29.5 ms</td>
+</tr>
+<tr>
+<td>首次收起</td>
+<td>Electron</td>
+<td align="right">72.2 ms</td>
+<td align="right">169.6 ms</td>
+<td align="right">12</td>
+<td align="right">49.0 ms</td>
+</tr>
+<tr>
+<td>首次收起</td>
+<td>GPUI</td>
+<td align="right">32.4 ms</td>
+<td align="right">143.2 ms</td>
+<td align="right">13</td>
+<td align="right">28.8 ms</td>
+</tr>
+<tr>
+<td>首次关闭</td>
+<td>Electron</td>
+<td align="right">40.0 ms</td>
+<td align="right">215.8 ms</td>
+<td align="right">11</td>
+<td align="right">26.6 ms</td>
+</tr>
+<tr>
+<td>首次关闭</td>
+<td>GPUI</td>
+<td align="right">51.2 ms</td>
+<td align="right">194.8 ms</td>
+<td align="right">10</td>
+<td align="right">20.3 ms</td>
+</tr>
+<tr>
+<td>再次打开</td>
+<td>Electron</td>
+<td align="right">40.0 ms</td>
+<td align="right">165.6 ms</td>
+<td align="right">13</td>
+<td align="right">41.3 ms</td>
+</tr>
+<tr>
+<td>再次打开</td>
+<td>GPUI</td>
+<td align="right">34.8 ms</td>
+<td align="right">150.3 ms</td>
+<td align="right">14</td>
+<td align="right">24.4 ms</td>
+</tr>
+<tr>
+<td>再次展开</td>
+<td>Electron</td>
+<td align="right">54.5 ms</td>
+<td align="right">155.1 ms</td>
+<td align="right">11</td>
+<td align="right">20.4 ms</td>
+</tr>
+<tr>
+<td>再次展开</td>
+<td>GPUI</td>
+<td align="right">34.2 ms</td>
+<td align="right">134.4 ms</td>
+<td align="right">10</td>
+<td align="right">22.9 ms</td>
+</tr>
+<tr>
+<td>再次收起</td>
+<td>Electron</td>
+<td align="right">72.5 ms</td>
+<td align="right">169.1 ms</td>
+<td align="right">11</td>
+<td align="right">50.7 ms</td>
+</tr>
+<tr>
+<td>再次收起</td>
+<td>GPUI</td>
+<td align="right">44.3 ms</td>
+<td align="right">144.4 ms</td>
+<td align="right">13</td>
+<td align="right">20.9 ms</td>
+</tr>
+<tr>
+<td>再次关闭</td>
+<td>Electron</td>
+<td align="right">29.8 ms</td>
+<td align="right">204.7 ms</td>
+<td align="right">11</td>
+<td align="right">26.7 ms</td>
+</tr>
+<tr>
+<td>再次关闭</td>
+<td>GPUI</td>
+<td align="right">38.1 ms</td>
+<td align="right">204.2 ms</td>
+<td align="right">11</td>
+<td align="right">19.6 ms</td>
+</tr>
+</tbody></table></div>
+<p>本轮实测两次读屏之间最长为 9.0 ms，已包含调度开销。各轮原始时间和宽度见完整采样中的 motion。</p>
+<h4>处理器与内存</h4>
+<p>CPU 为同一客户端进程树累计 CPU 时间除以墙钟时间，100% 表示用满一核。仅在进程集合稳定时汇报。PSS 按比例分摊共享页，在每项开始前采样，含一次 Core。两列均为各轮中位数。macOS 使用不同的内存统计方式，两组数据应分别解读。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>客户端</th>
+<th align="right">客户端 CPU</th>
+<th align="right">Core CPU</th>
+<th align="right">客户端 PSS</th>
+<th align="right">含 Core 的 PSS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>静置 15 秒</td>
+<td>Electron</td>
+<td align="right">29.5%</td>
+<td align="right">0.6%</td>
+<td align="right">465.9 MiB</td>
+<td align="right">500.1 MiB</td>
+</tr>
+<tr>
+<td>静置 15 秒</td>
+<td>GPUI</td>
+<td align="right">5.5%</td>
+<td align="right">0.6%</td>
+<td align="right">232.5 MiB</td>
+<td align="right">267.0 MiB</td>
+</tr>
+<tr>
+<td>单步滚动</td>
+<td>Electron</td>
+<td align="right">37.6%</td>
+<td align="right">0.2%</td>
+<td align="right">458.3 MiB</td>
+<td align="right">492.6 MiB</td>
+</tr>
+<tr>
+<td>单步滚动</td>
+<td>GPUI</td>
+<td align="right">30.4%</td>
+<td align="right">0.5%</td>
+<td align="right">232.6 MiB</td>
+<td align="right">267.1 MiB</td>
+</tr>
+<tr>
+<td>连续上滚</td>
+<td>Electron</td>
+<td align="right">55.5%</td>
+<td align="right">0.0%</td>
+<td align="right">462.8 MiB</td>
+<td align="right">497.0 MiB</td>
+</tr>
+<tr>
+<td>连续上滚</td>
+<td>GPUI</td>
+<td align="right">169.1%</td>
+<td align="right">0.4%</td>
+<td align="right">232.8 MiB</td>
+<td align="right">267.3 MiB</td>
+</tr>
+<tr>
+<td>连续下滚</td>
+<td>Electron</td>
+<td align="right">53.7%</td>
+<td align="right">0.4%</td>
+<td align="right">508.6 MiB</td>
+<td align="right">542.9 MiB</td>
+</tr>
+<tr>
+<td>连续下滚</td>
+<td>GPUI</td>
+<td align="right">169.2%</td>
+<td align="right">0.4%</td>
+<td align="right">233.7 MiB</td>
+<td align="right">268.1 MiB</td>
+</tr>
+<tr>
+<td>输入</td>
+<td>Electron</td>
+<td align="right">34.5%</td>
+<td align="right">0.3%</td>
+<td align="right">545.7 MiB</td>
+<td align="right">579.9 MiB</td>
+</tr>
+<tr>
+<td>输入</td>
+<td>GPUI</td>
+<td align="right">55.7%</td>
+<td align="right">0.5%</td>
+<td align="right">233.9 MiB</td>
+<td align="right">268.4 MiB</td>
+</tr>
+</tbody></table></div>
+<h4>流式内容到达时间</h4>
+<p>另开会话，使用上面相同的 72 段测试和 HTTP 计时。下表各轮取中位数，单位 ms。为了分开观察起步与连续输出，另列两段输出各自后半程的 p95，合计第 19–36、55–72 段。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">第 1 段</th>
+<th align="right">第 2 段</th>
+<th align="right">全程 p50</th>
+<th align="right">全程 p95</th>
+<th align="right">暂停后首段</th>
+<th align="right">两段后半程 p95</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">1505</td>
+<td align="right">1422</td>
+<td align="right">88</td>
+<td align="right">1251</td>
+<td align="right">473</td>
+<td align="right">117</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">122</td>
+<td align="right">36</td>
+<td align="right">67</td>
+<td align="right">150</td>
+<td align="right">430</td>
+<td align="right">114</td>
+</tr>
+</tbody></table></div>
+<p>计时精度为毫秒。若第一段恰好赶上已发出的请求，记录可能为 0 ms。第二段有助于判断后续等待。</p>
+<p><strong>原因推断</strong>　Electron 的会话在空闲时按 1,500 ms 轮询，活跃时可降至 120 ms。GPUI 对可见会话发送后安排下一次增量读取。若首批事件等待一次较长的轮询周期，全程 p95 会明显增大。时序差异不能解释为 GPU 绘制速度差异。</p>
+<h3 id="performance-13">怎么解读</h3>
+<ul>
+<li><strong>口径</strong>　开关会话连续采样使用 <code>proc_pid_rusage</code>，常规场景通过 macOS 的 <code>footprint</code> 读取各进程当前 <code>phys_footprint</code> 并求和。Electron 使用 <code>app.getAppMetrics()</code> 列出的浏览器、渲染、GPU 与工具进程。GPUI 网页场景还计入同资源组新建的 WebKit 子进程。Core 单独读取并加一次。进程依次读取，存在采样时间差和共享页归属差异。客户端对比未计入测试程序、终端 shell 及外部 Agent。</li>
+<li><strong>输入</strong>　同一版本真实 Core、临时数据库与 Git 项目，Agent 由仓库协议测试程序输出固定结果。120 轮含 120 次命令输出、30 个 Rust 代码块、中英文和表情。普通滚动各方向 75 步，每步 86 px。内嵌网页为本地两页各 400 项。终端使用实际 PTY，20 张 1,024 × 1,024 Kitty 直传图片。非浏览器场景不打开网页。首轮截图在最后一次内存读数之后采集。</li>
+<li><strong>构建</strong>　Electron 加载生产资源，通过 Playwright 驱动。GPUI 采集程序与客户端共用 Rust 视图与入口，通过独立驱动向窗口派发事件，运行过程中可读取交互状态。安装包启动另测。这里并未测量安装包用户的全天使用情况。</li>
+<li><strong>推断</strong>　常驻进程变少、会话按页回收、大图使用按行缩略图、终端按显示尺寸保留纹理，均可能贡献节省。这些测试衡量整个客户端的差异，无法单独归因给 Metal 或某一个优化。共享 Core 和外部 Agent 仍可能占据大量内存。</li>
+<li><strong>建议</strong>　把常见场景含 Core 中位数节省至少 40% 作为内存门槛。同时要求前台真实输入与滚动不退步、长会话不跳位、关键流程和视觉验收通过。满足内存门槛不等于可以切换默认客户端。</li>
+</ul>
+</article>
+<article id="ui"><h2>UI 还原度</h2>
+    <nav aria-label="UI 还原度"><a href="#ui-1">常用画面</a><a href="#ui-2">分组</a><a href="#workflows">Mac 操作验收</a><a href="#ui-4">优先核对</a><a href="#ui-5">Linux 桌面对照</a><a href="#ui-6">中文输入</a><a href="#ui-7">首句气泡</a><a href="#ui-8">短窗口设置</a><a href="#ui-9">样本与边界</a></nav>
+<blockquote>
+<p>此页保留重构前的历史测量。当前构建的实测结果与复测范围见<a href="transition.html">增量报告</a>。</p>
+</blockquote>
+<p><a href="compare.html">浏览 970 组对照</a>　·　<a href="compare.html?review=any">只看 19 组差异</a>　·　<a href="#performance">性能对比</a>　·　<a href="ui-data.json">全部数据与截图校验值</a></p>
+<p><strong>macOS 目标区域和整窗同时达标 875 / 893 组。</strong> 分开统计，目标区域 876 组、整窗 887 组达标。功能脚本通过 197 / 197，Electron 参照采集通过 192 / 192。这些数字只覆盖下列测试。不能把像素相似度换算为产品完成度。</p>
+<p><strong>增量验收</strong>　Mac 最新构建实跑 2 组，其余 195 组来自先前构建。画面对照中 8 组使用最新构建，885 组沿用。各批使用同一 Electron、Core 与参照提交。未复测的流程仍有回归风险。</p>
+<p><strong>Linux 增量</strong>　共 6 批。最新安装包解压后用 X11 实测 3 组，覆盖文件快速退出与重开、草稿快速关闭与重启、Shift 跨页扩选与中文宽字符。与 Electron 的 77 组像素对照及性能数据来自较早构建。两端新包均另测启动、Core 复用和退出。</p>
+<h3 id="ui-1">常用画面</h3>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>对照</th>
+<th align="right">目标区域 F1</th>
+<th align="right">变化像素</th>
+<th align="right">平均误差</th>
+<th align="right">整窗 F1</th>
+<th>目标区域</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="compare.html#board-light">浅色看板</a></td>
+<td align="right">97.94%</td>
+<td align="right">2.12%</td>
+<td align="right">1.73</td>
+<td align="right">97.94%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#board-dark">深色看板</a></td>
+<td align="right">98.20%</td>
+<td align="right">2.52%</td>
+<td align="right">2.21</td>
+<td align="right">98.20%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#board-progress">进行中的任务</a></td>
+<td align="right">96.81%</td>
+<td align="right">2.65%</td>
+<td align="right">2.17</td>
+<td align="right">96.81%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#session">首条消息</a></td>
+<td align="right">98.64%</td>
+<td align="right">1.35%</td>
+<td align="right">0.99</td>
+<td align="right">97.11%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#long-target">120 轮会话查找开头</a></td>
+<td align="right">96.45%</td>
+<td align="right">3.74%</td>
+<td align="right">2.98</td>
+<td align="right">96.27%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#stream-paused">流式回复第 36 段暂停</a></td>
+<td align="right">99.61%</td>
+<td align="right">1.33%</td>
+<td align="right">0.94</td>
+<td align="right">97.32%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#stream-resumed">收齐 72 段与最终回复</a></td>
+<td align="right">99.55%</td>
+<td align="right">4.60%</td>
+<td align="right">2.67</td>
+<td align="right">98.16%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#expanded">展开会话</a></td>
+<td align="right">98.95%</td>
+<td align="right">0.65%</td>
+<td align="right">0.54</td>
+<td align="right">98.04%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#topic">新建话题</a></td>
+<td align="right">93.48%</td>
+<td align="right">1.73%</td>
+<td align="right">1.60</td>
+<td align="right">93.48%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#search">搜索工作区</a></td>
+<td align="right">90.19%</td>
+<td align="right">1.37%</td>
+<td align="right">1.33</td>
+<td align="right">93.82%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#find">会话内搜索</a></td>
+<td align="right">99.11%</td>
+<td align="right">0.79%</td>
+<td align="right">0.67</td>
+<td align="right">98.40%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#photo-light">大图预览</a></td>
+<td align="right">100.00%</td>
+<td align="right">0.08%</td>
+<td align="right">0.27</td>
+<td align="right">100.00%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#chart-open">展开图表</a></td>
+<td align="right">93.82%</td>
+<td align="right">3.54%</td>
+<td align="right">2.72</td>
+<td align="right">94.92%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#return-wide">展开代码块</a></td>
+<td align="right">99.13%</td>
+<td align="right">1.44%</td>
+<td align="right">1.08</td>
+<td align="right">98.61%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#hunks">代码差异</a></td>
+<td align="right">99.17%</td>
+<td align="right">2.88%</td>
+<td align="right">1.86</td>
+<td align="right">98.84%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#task-terminal">会话终端</a></td>
+<td align="right">99.18%</td>
+<td align="right">1.12%</td>
+<td align="right">0.87</td>
+<td align="right">98.48%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#approval">请求审批</a></td>
+<td align="right">99.63%</td>
+<td align="right">1.26%</td>
+<td align="right">0.93</td>
+<td align="right">97.52%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#bot">首页</a></td>
+<td align="right">95.36%</td>
+<td align="right">1.29%</td>
+<td align="right">1.09</td>
+<td align="right">95.95%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#settings">通用</a></td>
+<td align="right">99.42%</td>
+<td align="right">1.05%</td>
+<td align="right">0.88</td>
+<td align="right">98.65%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#voice">语音输入</a></td>
+<td align="right">97.04%</td>
+<td align="right">2.05%</td>
+<td align="right">2.03</td>
+<td align="right">97.05%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#devices">当前设备</a></td>
+<td align="right">95.54%</td>
+<td align="right">1.39%</td>
+<td align="right">1.57</td>
+<td align="right">96.85%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#setup-light">环境检查 · 浅色</a></td>
+<td align="right">99.87%</td>
+<td align="right">1.20%</td>
+<td align="right">1.50</td>
+<td align="right">99.87%</td>
+<td>达标</td>
+</tr>
+</tbody></table></div>
+<h3 id="ui-2">分组</h3>
+<p>下表的 F1、变化像素和平均误差均取组内中位数。每对截图独立计一次，窄栏、展开态、深色等可能来自同一流程。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>分组</th>
+<th align="right">目标区域达标</th>
+<th align="right">边缘 F1</th>
+<th align="right">变化像素</th>
+<th align="right">平均误差</th>
+<th align="right">整窗达标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>网络与会话</td>
+<td align="right">13 / 13</td>
+<td align="right">98.88%</td>
+<td align="right">2.83%</td>
+<td align="right">2.40</td>
+<td align="right">13 / 13</td>
+</tr>
+<tr>
+<td>文件与工具</td>
+<td align="right">172 / 179</td>
+<td align="right">98.66%</td>
+<td align="right">1.89%</td>
+<td align="right">1.31</td>
+<td align="right">177 / 179</td>
+</tr>
+<tr>
+<td>中文输入</td>
+<td align="right">7 / 7</td>
+<td align="right">98.84%</td>
+<td align="right">2.10%</td>
+<td align="right">1.55</td>
+<td align="right">7 / 7</td>
+</tr>
+<tr>
+<td>工作台</td>
+<td align="right">34 / 34</td>
+<td align="right">97.83%</td>
+<td align="right">2.58%</td>
+<td align="right">2.18</td>
+<td align="right">34 / 34</td>
+</tr>
+<tr>
+<td>新建与分支</td>
+<td align="right">86 / 86</td>
+<td align="right">96.75%</td>
+<td align="right">1.81%</td>
+<td align="right">1.69</td>
+<td align="right">86 / 86</td>
+</tr>
+<tr>
+<td>会话</td>
+<td align="right">85 / 85</td>
+<td align="right">98.28%</td>
+<td align="right">2.49%</td>
+<td align="right">2.16</td>
+<td align="right">85 / 85</td>
+</tr>
+<tr>
+<td>消息与代码</td>
+<td align="right">65 / 66</td>
+<td align="right">98.20%</td>
+<td align="right">2.57%</td>
+<td align="right">1.83</td>
+<td align="right">65 / 66</td>
+</tr>
+<tr>
+<td>话题管理</td>
+<td align="right">56 / 56</td>
+<td align="right">98.08%</td>
+<td align="right">2.17%</td>
+<td align="right">1.72</td>
+<td align="right">55 / 56</td>
+</tr>
+<tr>
+<td>搜索与导航</td>
+<td align="right">47 / 47</td>
+<td align="right">98.85%</td>
+<td align="right">2.92%</td>
+<td align="right">2.56</td>
+<td align="right">47 / 47</td>
+</tr>
+<tr>
+<td>Cala Bot</td>
+<td align="right">90 / 90</td>
+<td align="right">96.80%</td>
+<td align="right">2.43%</td>
+<td align="right">2.03</td>
+<td align="right">90 / 90</td>
+</tr>
+<tr>
+<td>统计与资源</td>
+<td align="right">22 / 30</td>
+<td align="right">98.66%</td>
+<td align="right">1.94%</td>
+<td align="right">1.88</td>
+<td align="right">29 / 30</td>
+</tr>
+<tr>
+<td>首次配置</td>
+<td align="right">14 / 14</td>
+<td align="right">99.77%</td>
+<td align="right">1.43%</td>
+<td align="right">1.82</td>
+<td align="right">14 / 14</td>
+</tr>
+<tr>
+<td>常规设置</td>
+<td align="right">25 / 25</td>
+<td align="right">97.82%</td>
+<td align="right">1.33%</td>
+<td align="right">1.17</td>
+<td align="right">25 / 25</td>
+</tr>
+<tr>
+<td>语言切换</td>
+<td align="right">7 / 7</td>
+<td align="right">98.67%</td>
+<td align="right">1.39%</td>
+<td align="right">1.35</td>
+<td align="right">7 / 7</td>
+</tr>
+<tr>
+<td>账号与设备</td>
+<td align="right">77 / 78</td>
+<td align="right">97.83%</td>
+<td align="right">2.67%</td>
+<td align="right">2.16</td>
+<td align="right">77 / 78</td>
+</tr>
+<tr>
+<td>项目与扩展</td>
+<td align="right">58 / 58</td>
+<td align="right">98.76%</td>
+<td align="right">1.65%</td>
+<td align="right">1.69</td>
+<td align="right">58 / 58</td>
+</tr>
+<tr>
+<td>窄窗口</td>
+<td align="right">18 / 18</td>
+<td align="right">97.37%</td>
+<td align="right">2.99%</td>
+<td align="right">2.60</td>
+<td align="right">18 / 18</td>
+</tr>
+<tr>
+<td><strong>全部</strong></td>
+<td align="right"><strong>876 / 893</strong></td>
+<td align="right"><strong>98.07%</strong></td>
+<td align="right"><strong>2.19%</strong></td>
+<td align="right"><strong>1.83</strong></td>
+<td align="right"><strong>887 / 893</strong></td>
+</tr>
+</tbody></table></div>
+<p>整窗中位数为边缘 F1 97.57%、变化像素 2.00%、平均误差 1.80。大面积相同背景会降低整窗误差，弹层与局部交互应优先看目标区域。</p>
+<h4>滚动差异复查</h4>
+<p>在对照页切换「诊断」可查看原图和单独改变一个条件后的截图。只用原始对照计分。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">目标区域边缘 F1</th>
+<th align="right">诊断 F1</th>
+<th>动了哪一项</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="场景"><a href="compare.html#long-later">重开会话后继续下滚</a></td>
+<td data-title="目标区域边缘 F1" align="right">38.76%</td>
+<td data-title="诊断 F1" align="right">98.12%</td>
+<td data-title="动了哪一项">仅在诊断窗口关闭 Chromium 自动滚动锚定。两端各滚 43 次，共 3,698 px。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#term-scroll-images">终端上滚 20 次后</a></td>
+<td data-title="目标区域边缘 F1" align="right">77.42%</td>
+<td data-title="诊断 F1" align="right">99.82%</td>
+<td data-title="动了哪一项">只把 GPUI 输入改成 xterm 实际采用的步长。两端各滚 20 次，每次 50 px。</td>
+</tr>
+</tbody></table></div>
+<h3 id="workflows">Mac 操作验收</h3>
+<p>每组脚本只计一次。点流程名可以对照一个代表画面。画面评分与操作通过数分开统计。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>流程</th>
+<th align="right">脚本通过</th>
+<th>抽查内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="流程"><a href="compare.html#board-light">看板与导航</a></td>
+<td data-title="脚本通过" align="right">36 / 36</td>
+<td data-title="抽查内容">项目分组、拖动、搜索定位、归档、标题选择和快捷键</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#race-twenty">创建与竞赛</a></td>
+<td data-title="脚本通过" align="right">16 / 16</td>
+<td data-title="抽查内容">附件、长草稿、丢回包重试、分叉、分屏、20 组竞赛与采用</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#approval">会话与审批</a></td>
+<td data-title="脚本通过" align="right">23 / 23</td>
+<td data-title="抽查内容">首条消息、排队、切模型、历史翻页、审批和行内回复</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#context-meter">富文本与预览</a></td>
+<td data-title="脚本通过" align="right">29 / 29</td>
+<td data-title="抽查内容">上下文用量、文件、图片、图表、代码、跨块选中和复制</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#hunks">工具与终端</a></td>
+<td data-title="脚本通过" align="right">18 / 18</td>
+<td data-title="抽查内容">差异定位、文件编辑、网页、分栏、终端尺寸与重新折行</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#bot-summary">Cala Bot</a></td>
+<td data-title="脚本通过" align="right">21 / 21</td>
+<td data-title="抽查内容">进行中任务、历史定位、文件交付、计划与记忆</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#settings-4">设备与连接</a></td>
+<td data-title="脚本通过" align="right">12 / 12</td>
+<td data-title="抽查内容">设备切换、直连、离线、两跳访问和远端写入回执</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#settings">设置与扩展</a></td>
+<td data-title="脚本通过" align="right">28 / 28</td>
+<td data-title="抽查内容">初始配置、安装命令、账号、模型、输入法、快捷键、关窗重开、连接器与扩展</td>
+</tr>
+<tr>
+<td data-title="流程"><a href="compare.html#quota">监控与反馈</a></td>
+<td data-title="脚本通过" align="right">14 / 14</td>
+<td data-title="抽查内容">通知、资源用量、统计筛选、反馈来源和问题处理</td>
+</tr>
+</tbody></table></div>
+<p>未在真实账号上完成外部服务授权、云端扣费或实体麦克风录制。自动化测试覆盖可重复操作，不能代替多日实用或辅助功能完整验收。</p>
+<h4>操作结果与验证范围</h4>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>操作</th>
+<th>验证到哪一步</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="操作"><a href="compare.html#editing">文件编辑</a></td>
+<td data-title="验证到哪一步">GPUI 输入后立即关窗，另一次直接让系统退出应用。退出后从 Core 读回原文。发生写入冲突时，⌘Q 和系统退出请求都保留了编辑器，放弃草稿后相邻的差异标签仍在。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#again">草稿重启</a></td>
+<td data-title="验证到哪一步">GPUI 输入后立即按 ⌘Q，另起进程回到同一会话，逐字核对草稿。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#topic-draft-end">话题项目</a></td>
+<td data-title="验证到哪一步">GPUI 连接两个隔离的 Core。从非首位项目新建话题，切到另一设备再切回，草稿的项目 ID 和中文正文保持不变。</td>
+</tr>
+<tr>
+<td data-title="操作">话题提交键</td>
+<td data-title="验证到哪一步">GPUI 按 ⌘⇧Enter 和 ⌘⌥Enter，均未新建任务，保留 663 字草稿。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#api-edit">API 编辑</a></td>
+<td data-title="验证到哪一步">GPUI 更改保存过的服务地址后，密钥占位符消失，换回原地址后重新显示。未填新密钥时回车，Core 中的服务地址保持不变。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-tail">终端</a></td>
+<td data-title="验证到哪一步">GPUI 在真实终端输出 240 行编号和中文结尾，全选 966 字节。上翻一页仍为全部。局部选择滚出屏幕后，Shift 点击将 3 字节扩到 143 字节。另核对全屏程序收到的滚轮方向、控制键和鼠标坐标。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#stream-paused">流式回复</a></td>
+<td data-title="验证到哪一步">同一条回复在第 36 项暂停，再到<a href="compare.html#stream-resumed">第 72 项</a>。Electron 校验全文，GPUI 校验当前回复从 288 增至 595 字节、完成状态和底部锚点。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#topic-failed">新建话题丢回包</a></td>
+<td data-title="验证到哪一步">两端都在 Core 写入后断开响应。重试前后操作编号相同，各上传 1 次、提交 2 次，最终各有 <a href="compare.html#topic-created">1 个话题</a>。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#topic-restore">竞赛草稿</a></td>
+<td data-title="验证到哪一步">明确取消 20 组竞赛后重开，两端都清空。GPUI 另测进程中断恢复，未把恢复计为 Electron 桌面端的基准能力。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#cloning">慢速克隆</a></td>
+<td data-title="验证到哪一步">回环 Git 服务首次响应延迟 37 秒。按 Esc 未打断，两端均核对到仓库文件和 Core 登记。<a href="compare.html#clone-exists">重复克隆</a>保留输入，项目仍各 1 个。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#local-created">本地目录</a></td>
+<td data-title="验证到哪一步">GPUI 用拖入目录走完整建项流程，另查原生选择框的目录模式、多选和取消。Electron 测试在对话框接口返回隔离路径。未验证系统文件选择器的确认点击。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#install-hover">安装说明</a></td>
+<td data-title="验证到哪一步">两端验证悬停、移入、点击固定、Esc、回车、点外部和<a href="compare.html#install-batch">批量命令</a>。未执行安装命令。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#agent-unavailable">本地 Agent 路径失效</a></td>
+<td data-title="验证到哪一步">两端用 Core 注册临时命令并移走文件。聚焦搜索、过滤、<a href="compare.html#agent-unavailable-narrow">窄窗</a>、取消移除后保留，确认后查 Core，注册已消失。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#connector-confirm">连接器</a></td>
+<td data-title="验证到哪一步">在隔离 Core 安装两种连接器。取消卸载时 Slack 仍在，确认后只移除 Slack，飞书保留。未绑定外部账号。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#count-rise">拖动后数量变化</a></td>
+<td data-title="验证到哪一步">拖入待处理后，数量从 2 增至 3。等目标卡片出现，再等 95 ms 取图。相对各自稳定后的画面，计数区变化为 Electron、GPUI 依次 27.49%、25.74%。开启减少动态效果后拖回，变化为 0%、0%。两端取图时刻未逐帧同步。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#again">关窗与重开</a></td>
+<td data-title="验证到哪一步">两端各关窗重开 2 次。首次回到同一会话，核对 4 字草稿，第二次从菜单进入工作区设置，重开后退出设置。检查了绑定菜单，未绑定设备。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#ax-return">键盘与焦点</a></td>
+<td data-title="验证到哪一步">两端均验证 Tab、Shift-Tab、回车、空格、Esc 和竞赛开关状态。连按两次空格，焦点始终留在开关上。关闭弹窗、退出会话后，两端焦点均回到原入口。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#radar-launched">雷达发现转任务</a></td>
+<td data-title="验证到哪一步">筛选证据、归档再撤销，随后启动任务。两端分别回查 Core，均只创建一个关联话题、一个任务，且任务已经完成。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#bot-up">回看交付文件</a></td>
+<td data-title="验证到哪一步">从 60 条向上翻，两端均加载到 68 条。连续上滚 52 次后，两端首行都是第 1 条，距列表顶部 10.5 和 10 px。再上滚 36 次，两端都到达列表顶部。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#bot-loaded">补页后继续滚动</a></td>
+<td data-title="验证到哪一步">单独复测上滚 51 次、确认已加载 68 条，再上滚一格、反向一格。距列表顶部的读数依次为 Electron 96.5 → 10.5 → 96.5 px，GPUI 96 → 10 → 96 px。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-iip">终端动图</a></td>
+<td data-title="验证到哪一步">PNG 和 JPEG 均可见。Electron 在终端图层采样 32 次，GPUI 在独立截图中采样 8 次，均看到 GIF 的红蓝两帧。两端截图时刻未同步。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-scroll-images">终端上滚</a></td>
+<td data-title="验证到哪一步">上滚 20 次，在同一区域检测到的绿色像素，Electron 有 0 个，GPUI 有 2,076 个。再上滚 32 次，分别有 2,045 和 2,076 个。前 20 次 GPUI 收到 1,720 px，Electron 的 deltaY 绝对值合计 1,720，但 xterm 使用 wheelDeltaY，折合 20 格，每格 50 px。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-restored">终端图像重新显示</a></td>
+<td data-title="验证到哪一步">将 256 × 288 的棋盘图压到一格，再用同一编号放大到 16 × 8 格。取图内同一块 35 × 29 px 区域，灰度标准差分别为 0.0 和 74.1（0–255）。Electron 图块留白，GPUI 可见黑白纹理。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#account-reenter">删除后继续操作</a></td>
+<td data-title="验证到哪一步">在本次 Mac 自动化窗口中，移除账号后直接按回车。GPUI 打开了添加账号窗口。Electron 仍在列表，随后点击添加按钮才打开。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#emoji-last-picked">表情末项</a></td>
+<td data-title="验证到哪一步">滚到该分类的第 2,430 项，点击末项后核对 Core，再恢复原图标。可见高度分别为 177 和 177 px，列表总高为 11,795 和 11,794.5 px。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#language-end">短窗口选语言</a></td>
+<td data-title="验证到哪一步">两端对照 1050 × 488 窗口。GPUI 在跳到尾项、循环到首项和连续切换语言时，共 20 次核对当前选项完整可见。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#image-panned">文件预览</a></td>
+<td data-title="验证到哪一步">放大到 150%，两端各横向滚动 460 px 到最右，再反向回到最左。GPUI 还用鼠标拖动滚动条往返。每次距离目标均在 1 px 内。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#photo-zoomed">聊天大图</a></td>
+<td data-title="验证到哪一步">放大到 200%，移动到右下角再回到左上角。两端均核对两个方向，距离目标均在 1 px 内。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#chart-search">搜索与内嵌图表</a></td>
+<td data-title="验证到哪一步">先按 Esc 关闭搜索，两端均保留图表位置。重新打开搜索，再点右侧图表按钮。Electron 搜索仍显示，图表已收起。GPUI 搜索仍显示，图表已收起。GPUI 窗口缩到 1,050 px 时，两者重叠，原生图表暂停接收点击。该操作发生在截图后。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-zoom">终端分栏</a></td>
+<td data-title="验证到哪一步">中文组合输入后，连续三次 ⌘W。GPUI 用快捷键完成 3 次，Electron 自动化窗口用快捷键完成 0 次。另有 3 次改用按钮。此项保留输入焦点差异，不能据此断定手动按键也失败。</td>
+</tr>
+</tbody></table></div>
+<h4>键盘与语言</h4>
+<p>通过测试窗口的 AppKit 辅助功能树定位按钮，按 Tab 和 Shift-Tab 切换焦点，用 Enter 与空格打开表单，并按开关状态核对竞赛的开启和关闭。关闭后，按键再次打开了原来的表单。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>打开前</th>
+<th>Esc 退回后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/ax-create.png" alt="新建话题"></td>
+<td><img src="screens/ax-return.png" alt="焦点返回原按钮"></td>
+</tr>
+</tbody></table></div>
+<p>从会话卡按回车进入。第一次 Esc 收起输入预测，再按一次退出会话。核对焦点后按空格，重新打开的任务编号与原任务一致。用 GPUI 提交给 AccessKit 的焦点节点和焦点句柄作判断。非前台窗口不要求系统级焦点，未运行 VoiceOver。</p>
+<p><img src="screens/ax-task.png" alt="回到原会话卡"></p>
+<p>连续切换七种语言，并重启检查已选语言。把窗口缩到 1050 × 488 后，上下键、Home、End 和首尾回绕都保持当前选项完整可见。下图是 GPUI 的按键过程，未计入双端画面分数。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>End 到末项</th>
+<th>按 ↓ 回到首项</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/language-end.png" alt="跳到繁体中文"></td>
+<td><img src="screens/language-first.png" alt="回到英语"></td>
+</tr>
+</tbody></table></div>
+<h4>远端回执与三机联通</h4>
+<p>在同一台 Mac 上启动隔离的 Core，设备间走本机回环。网络中断由测试代理制造。每次都先等目标 Core 实际保存启动参数，再断开响应。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>注入的故障</th>
+<th>客户端行为</th>
+<th>核对结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="注入的故障">写入回包丢失</td>
+<td data-title="客户端行为">查询目标设备回执</td>
+<td data-title="核对结果">1 次写请求，本机参数未变</td>
+</tr>
+<tr>
+<td data-title="注入的故障">回包和首次查询都丢失</td>
+<td data-title="客户端行为">保留编辑框，点保存重试</td>
+<td data-title="核对结果">2 次写请求共用 1 个操作编号，仅目标设备更新</td>
+</tr>
+</tbody></table></div>
+<p>另将三台 Core 按 A ↔ B ↔ C 连接，A 和 C 没有直连。C 上新增工作区后，让刷新结果晚于键盘选择返回。A 的列表从 2 项变为 3 项，回车仍指向新建操作。A 读取到 C 的两条 Bot 消息。下图截取 GPUI 的相关区域。完整对照见<a href="compare.html#remote-spaces">空间列表</a>和<a href="compare.html#remote-mesh">跨设备记录</a>。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>刷新后的键盘位置</th>
+<th>跨两跳读取的对话</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/remote-spaces.png" alt="Space 列表"></td>
+<td><img src="screens/remote-mesh.png" alt="Bot 记录"></td>
+</tr>
+</tbody></table></div>
+<h4>增量记录</h4>
+<p>初版 <code>192c847ec42a</code>，首轮增量 <code>5b76bc3724d0</code>，最新 <code>4d4be8b24e09</code>。每张图与操作脚本的归属见原始数据中的 capture。</p>
+<p>仍使用首轮增量结果的流程有 <code>agents/compact</code>、<code>agents/components</code>、<code>agents/launch</code>、<code>agents/models</code>、<code>agents/offers</code>、<code>agents/registration</code>、<code>agents/screens</code>、<code>agents/tiers</code>、<code>agents/unavailable</code>、<code>bot/zone</code>、<code>install-info</code>、<code>race/adopt</code>、<code>requests/approval</code>、<code>setup</code>、<code>surfaces/empty</code>、<code>surfaces/settings</code>、<code>surfaces/sidebar</code>、<code>topic/titleTip</code>。</p>
+<p>补丁 <code>f54faddbfaaf</code> 有 22 组复测记录，覆盖 board、bot/anchoring、bot/client、bot/moved、bot/navigate、bot/paging、bot/reveal、bot/schedules、bubble、history/default、history/reduced、messaging/steer、messaging/streaming、monitor/unread、navigation/space、preferences/send、race/reverse、race/routing、race/twenty、remote/mesh、surfaces/home、topic/menu。</p>
+<p>补丁 <code>e36127918659</code> 有 2 组复测记录，覆盖 creation/fork、story/image。</p>
+<p>补丁 <code>415fc31ff083</code> 有 4 组复测记录，覆盖 story/artwork、story/chart、tools/web、visual。</p>
+<p>补丁 <code>68740deebe8e</code> 有 2 组复测记录，覆盖 resources/monitor、resources/stop。</p>
+<p>补丁 <code>e6d254cb7920</code> 有 5 组复测记录，覆盖 agents/accounts、agents/provider、connectors、tools/terminal、topic/drag。</p>
+<p>补丁 <code>0985fbf06fa4</code> 有 4 组复测记录，覆盖 creation/draft、creation/retry、host、tools/split。</p>
+<p>补丁 <code>7fb255016605</code> 有 2 组复测记录，覆盖 tools/reflow、tools/scrollback。</p>
+<p>补丁 <code>4d4be8b24e09</code> 有 2 组复测记录，覆盖 preferences/lifecycle、tools/files。</p>
+<h4>图片缩放与细纹</h4>
+<p>在<a href="compare.html#photo-expanded">展开大图</a>中，棋盘格图块的四条边最大偏差为 0 px。取同一块 290 × 159 px 的内部纹理，左上角 (630, 341)。以 28 色阶为阈值，Electron 检出 2,421 个边缘像素，GPUI 检出 2,813 个。缩略图采样方式会影响这些细纹，图块边界对齐也可能导致不同的边缘得分。原评分保留全部纹理。</p>
+<h4>长草稿</h4>
+<p>粘贴 24 行中英文，量取蓝色外框和每行深色字形上沿。外框目标偏差不超过 1 px，完整行数应一致。两端行高均为 19.5 px。GPUI 以实际窗口高度计算可见区域，末行光标须完整可见。外框和行数相同仍可能存在字形偏移，这些差异完整计入总分。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">外框上沿、下沿 Electron</th>
+<th align="right">外框上沿、下沿 GPUI</th>
+<th align="right">完整行数</th>
+<th align="right">字形上沿最大偏差</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="compare.html#topic-draft-start">长草稿回到开头</a></td>
+<td align="right">243、581</td>
+<td align="right">243、581</td>
+<td align="right">14</td>
+<td align="right">0 px</td>
+</tr>
+<tr>
+<td><a href="compare.html#topic-draft-end">长草稿末尾</a></td>
+<td align="right">243、581</td>
+<td align="right">243、581</td>
+<td align="right">14</td>
+<td align="right">0 px</td>
+</tr>
+<tr>
+<td><a href="compare.html#topic-draft-narrow">长草稿与光标 · 392 × 550</a></td>
+<td align="right">178、462</td>
+<td align="right">178、462</td>
+<td align="right">11</td>
+<td align="right">0 px</td>
+</tr>
+</tbody></table></div>
+<h4>终端</h4>
+<p>在真实 shell 中用 <code>stty size</code> 读取行列数。输出 001 至 240 后，拖动滚动条到顶再回到底部，逐像素比较数字栏。另用「核对 checkout/137 号的退款记录 · 中文 Rust 完成」验证分栏时的换行和选择。单行宽度取第一行深色字形的左右边缘，目标为两端差不超过 2 px，展开后回到原宽。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>系统</th>
+<th>客户端</th>
+<th>单栏、双栏、三栏的列 × 行</th>
+<th align="right">到顶变化</th>
+<th align="right">回到底部变化</th>
+<th align="right">分栏前 → 恢复后字宽</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>macOS</td>
+<td>Electron</td>
+<td>56 × 36、25 × 36、24 × 35</td>
+<td align="right">25.12%</td>
+<td align="right">0.00%</td>
+<td align="right">349 → 349 px</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>GPUI</td>
+<td>56 × 36、25 × 36、24 × 35</td>
+<td align="right">25.65%</td>
+<td align="right">0.00%</td>
+<td align="right">350 → 350 px</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>Electron</td>
+<td>53 × 36、24 × 36、23 × 35</td>
+<td align="right">28.61%</td>
+<td align="right">0.00%</td>
+<td align="right">364 → 364 px</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>GPUI</td>
+<td>53 × 36、24 × 36、23 × 35</td>
+<td align="right">20.80%</td>
+<td align="right">0.00%</td>
+<td align="right">364 → 365 px</td>
+</tr>
+</tbody></table></div>
+<p>macOS 的 GPUI 直接检查<a href="compare.html#term-selected">跨行选区</a>及<a href="compare.html#term-restored-width">恢复宽度</a>后的选区，共 60 字节。换行不能额外插入换行符。Linux 两端还在独立 X11 剪贴板上核对两次复制的内容，均与原文逐字相同。</p>
+<p>用同一客户端前十行的末位数字辨认终端行号，每次检查十个连续数字。下面是 240 行历史中窗口第一行的编号。Mac 两端都注入每次 50 px，Linux 用 X11 滚轮事件，另用剪贴板逐次复核。原始图像协议测试的每次 86 px 保留在上表，两个测试分开计分。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>平台</th>
+<th>客户端</th>
+<th align="right">起点</th>
+<th align="right">上滚 1 次</th>
+<th align="right">累计 18 次</th>
+<th align="right">反向 18 次</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Mac</td>
+<td>Electron</td>
+<td align="right">206</td>
+<td align="right"><a href="compare.html#term-wheel-one">203</a></td>
+<td align="right"><a href="compare.html#term-wheel-many">156</a></td>
+<td align="right"><a href="compare.html#term-wheel-back">206</a></td>
+</tr>
+<tr>
+<td>Mac</td>
+<td>GPUI</td>
+<td align="right">206</td>
+<td align="right"><a href="compare.html#term-wheel-one">203</a></td>
+<td align="right"><a href="compare.html#term-wheel-many">156</a></td>
+<td align="right"><a href="compare.html#term-wheel-back">206</a></td>
+</tr>
+<tr>
+<td>X11</td>
+<td>Electron</td>
+<td align="right">206</td>
+<td align="right"><a href="compare.html#linux-term-wheel-one">203</a></td>
+<td align="right"><a href="compare.html#linux-term-wheel-many">156</a></td>
+<td align="right"><a href="compare.html#linux-term-wheel-back">206</a></td>
+</tr>
+<tr>
+<td>X11</td>
+<td>GPUI</td>
+<td align="right">206</td>
+<td align="right"><a href="compare.html#linux-term-wheel-one">203</a></td>
+<td align="right"><a href="compare.html#linux-term-wheel-many">156</a></td>
+<td align="right"><a href="compare.html#linux-term-wheel-back">206</a></td>
+</tr>
+</tbody></table></div>
+<p>X11 <a href="compare.html#linux-install-copy">安装命令</a>跨行复制，两端各 46 字节，系统剪贴板内容逐字匹配 Core。未执行安装。</p>
+<h4>长会话翻页与重试</h4>
+<p>从 120 轮会话的末尾查找订单 001，关闭再重开。向下滚动 43 次，每次 86 像素。Electron 读取滚动容器的 scrollTop，GPUI 分段跟踪同一条可见消息的纵坐标，取重叠行位移的中位数再累加。两种测法都包含翻页中的位置修正。轮数分别数导航按钮和载入的用户消息，包含初始提问。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>动效</th>
+<th>客户端</th>
+<th align="right">前 8 次，目标 688 px</th>
+<th align="right">共 43 次，目标 3,698 px</th>
+<th align="right">载入轮数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="compare.html#long-later">默认</a></td>
+<td>Electron</td>
+<td align="right">688</td>
+<td align="right">3750</td>
+<td align="right">15 → 30</td>
+</tr>
+<tr>
+<td><a href="compare.html#long-later">默认</a></td>
+<td>GPUI</td>
+<td align="right">688</td>
+<td align="right">3698</td>
+<td align="right">16 → 30</td>
+</tr>
+<tr>
+<td><a href="compare.html#long-reduced">减少</a></td>
+<td>Electron</td>
+<td align="right">688</td>
+<td align="right">3698</td>
+<td align="right">15 → 30</td>
+</tr>
+<tr>
+<td><a href="compare.html#long-reduced">减少</a></td>
+<td>GPUI</td>
+<td align="right">688</td>
+<td align="right">3698</td>
+<td align="right">16 → 30</td>
+</tr>
+</tbody></table></div>
+<p>还在同一位置<a href="compare.html#long-checkpoint">查找订单 018</a>，单独检查确定位置上的排版。原始滚动和减少动效的结果均保留。默认动效下，GPUI 载入的会话消息估算从 29.3 KiB 增至 58.4 KiB。估算不含字体、图片和渲染缓存，整机进程指标见<a href="#performance">性能报告</a>。</p>
+<p>另用本地代理让<a href="compare.html#page-retry">第一次向后翻页</a>返回 HTTP 503。两端各发出两次请求，游标相同，点击<a href="compare.html#page-recovered">重试</a>后都能继续读。GPUI 首个可见事件保持不变，偏移变化 0 像素。</p>
+<h4>资源监视器</h4>
+<p>两端实时读取各自的进程、CPU 和内存。进程的名称、顺序、数值和数量会直接改变画面，所以另量取<a href="compare.html#resource-types">按类型分组</a>和<a href="compare.html#resource-process">展开 Cala</a>的弹窗边界。用白色面板区定位上沿、下沿，识别分组色点和缩进的文字行。每行增高取上下沿差值的变化除以实测行数。此处只核对布局，内存结论见<a href="#performance">性能报告</a>。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">收起上沿</th>
+<th align="right">展开上沿</th>
+<th align="right">下沿</th>
+<th align="right">进程行数</th>
+<th align="right">每行增高</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">390</td>
+<td align="right">240</td>
+<td align="right">809</td>
+<td align="right">5</td>
+<td align="right">30 px</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">390</td>
+<td align="right">330</td>
+<td align="right">809</td>
+<td align="right">2</td>
+<td align="right">30 px</td>
+</tr>
+</tbody></table></div>
+<p>保留两端实际进程结构和全部像素差异。macOS 的 GPUI 面板只计入主客户端和 Core 报告的进程，系统启动的 WebKit 辅助进程在网页专项实验中另行采样。</p>
+<h4>从任务摘要跳回原文</h4>
+<p>文件列表滚到末尾后，点顶部任务摘要，跨页展开早前的工作，再点返回。分别比较两个客户端各自<a href="compare.html#bot-summary">跳转前</a>和<a href="compare.html#bot-summary-return">返回后</a>的会话正文。取 704 × 560 像素，左上角 (494, 170)，逐像素比较 RGB，不设容差。Electron 有 0 个像素变化，GPUI 有 0 个。该附加检查不改变两端对照的评分。</p>
+<h4>文档查找定位</h4>
+<p>在 100 条中文回单中从<a href="compare.html#lookup-first">首处</a>跳到<a href="compare.html#lookup-last">最后一处</a>，回到页首，查找<a href="compare.html#lookup-middle">第 50 笔</a>。当前命中的橙色高亮中心距窗口顶部，Electron 为 575 像素，GPUI 为 575.5 像素，相差 0.5 像素。取正文区域内橙色像素上下界的中心，定位目标为相差不超过 2 像素。高亮条高度另计入原有像素差异。</p>
+<h3 id="ui-4">优先核对</h3>
+<p>macOS 有 17 组未过区域阈值。按核对重点归类，均保留原分数。<a href="compare.html?review">只看未过线画面</a>。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>核对重点</th>
+<th>画面</th>
+<th align="right">边缘 F1</th>
+<th align="right">变化像素</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>图像细节</td>
+<td><a href="compare.html#term-restored">重新显示原分辨率细节</a></td>
+<td align="right">40.47%</td>
+<td align="right">5.16%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-process">进程详情</a></td>
+<td align="right">61.49%</td>
+<td align="right">15.01%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-menu">进程菜单</a></td>
+<td align="right">94.37%</td>
+<td align="right">9.18%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-stopped">确认后刷新进程列表</a></td>
+<td align="right">95.15%</td>
+<td align="right">6.14%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-prompt">停止前确认</a></td>
+<td align="right">95.58%</td>
+<td align="right">5.42%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-run">终端中的运行进程</a></td>
+<td align="right">95.60%</td>
+<td align="right">5.50%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-types">进程类型</a></td>
+<td align="right">95.71%</td>
+<td align="right">7.24%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resource-memory">内存</a></td>
+<td align="right">95.78%</td>
+<td align="right">6.47%</td>
+</tr>
+<tr>
+<td>实时进程与用量</td>
+<td><a href="compare.html#resources">资源监视器</a></td>
+<td align="right">99.41%</td>
+<td align="right">5.82%</td>
+</tr>
+<tr>
+<td>滚动落点</td>
+<td><a href="compare.html#long-later">重开会话后继续下滚</a></td>
+<td align="right">38.76%</td>
+<td align="right">15.13%</td>
+</tr>
+<tr>
+<td>滚动落点</td>
+<td><a href="compare.html#term-scroll-images">终端上滚 20 次后</a></td>
+<td align="right">77.42%</td>
+<td align="right">4.31%</td>
+</tr>
+<tr>
+<td>终端提示符和路径</td>
+<td><a href="compare.html#term-deep-first">回到第一栏</a></td>
+<td align="right">82.36%</td>
+<td align="right">0.88%</td>
+</tr>
+<tr>
+<td>终端提示符和路径</td>
+<td><a href="compare.html#term-deep-mid">聚焦中间终端</a></td>
+<td align="right">82.36%</td>
+<td align="right">0.88%</td>
+</tr>
+<tr>
+<td>终端提示符和路径</td>
+<td><a href="compare.html#term-deep">第三个终端</a></td>
+<td align="right">89.47%</td>
+<td align="right">0.64%</td>
+</tr>
+<tr>
+<td>终端提示符和路径</td>
+<td><a href="compare.html#term-neighbor">关闭后选中相邻终端</a></td>
+<td align="right">89.55%</td>
+<td align="right">0.65%</td>
+</tr>
+<tr>
+<td>键盘焦点</td>
+<td><a href="compare.html#account-reenter">删除后按回车</a></td>
+<td align="right">9.81%</td>
+<td align="right">72.53%</td>
+</tr>
+<tr>
+<td>页面加载状态</td>
+<td><a href="compare.html#preview">会话内网页</a></td>
+<td align="right">87.70%</td>
+<td align="right">1.75%</td>
+</tr>
+</tbody></table></div>
+<h4>区域达标，整窗仍有差异</h4>
+<p>另有 1 组只在整窗未过线。点击画面可直接核对窗口其余部分。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>画面</th>
+<th align="right">整窗 F1</th>
+<th align="right">整窗变化像素</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="compare.html?full#count-rise">拖入待处理 · 数量上升</a></td>
+<td align="right">79.01%</td>
+<td align="right">4.70%</td>
+</tr>
+</tbody></table></div>
+<p>连续移除两份附件后缩至 320 px 宽，两端在<a href="compare.html#topic-tray-narrow">同一位置</a>保留 256 px 横向偏移。再横滚到<a href="compare.html#topic-tray-narrow-end">最后一份</a>，对照移除按钮和外层表单位置。</p>
+<h3 id="ui-5">Linux 桌面对照</h3>
+<p>目标区域 76 / 77 达标，整窗 76 / 77 达标。区域边缘 F1 中位数 99.10%，变化像素中位数 2.97%。</p>
+<p>Ubuntu arm64 虚拟机，Xvfb + Openbox，软件渲染。两个正式构建均通过 X11 键鼠事件操作，按 1440 × 868 的应用内容区直接读屏。Electron 菜单实测 29 像素，未计入内容区。区域和阈值沿用上表，单独统计。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>画面</th>
+<th align="right">区域 F1</th>
+<th align="right">变化像素</th>
+<th align="right">整窗 F1</th>
+<th>区域结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><a href="compare.html#linux-board-light">浅色看板</a></td>
+<td align="right">97.94%</td>
+<td align="right">2.95%</td>
+<td align="right">97.94%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-heading-mark">选中话题标题</a></td>
+<td align="right">99.94%</td>
+<td align="right">3.95%</td>
+<td align="right">97.97%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-heading-fold">收起话题</a></td>
+<td align="right">99.88%</td>
+<td align="right">3.32%</td>
+<td align="right">97.79%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-heading-long">过长的话题标题</a></td>
+<td align="right">99.89%</td>
+<td align="right">4.65%</td>
+<td align="right">97.87%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-heading-partial">复制长标题中的一段</a></td>
+<td align="right">99.89%</td>
+<td align="right">4.64%</td>
+<td align="right">97.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-board-dark">深色看板</a></td>
+<td align="right">94.88%</td>
+<td align="right">3.09%</td>
+<td align="right">94.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic">新建话题</a></td>
+<td align="right">96.18%</td>
+<td align="right">3.87%</td>
+<td align="right">96.18%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic-project">项目选择</a></td>
+<td align="right">95.98%</td>
+<td align="right">3.33%</td>
+<td align="right">95.98%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic-selected">选定项目</a></td>
+<td align="right">90.96%</td>
+<td align="right">2.99%</td>
+<td align="right">90.96%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic-draft-end">长草稿末尾</a></td>
+<td align="right">94.44%</td>
+<td align="right">2.82%</td>
+<td align="right">94.58%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic-draft-start">长草稿回到开头</a></td>
+<td align="right">94.86%</td>
+<td align="right">2.79%</td>
+<td align="right">94.99%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-topic-race">独立竞赛</a></td>
+<td align="right">94.32%</td>
+<td align="right">3.32%</td>
+<td align="right">94.32%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-notifications">动态通知</a></td>
+<td align="right">99.88%</td>
+<td align="right">4.29%</td>
+<td align="right">98.21%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-bot">首页</a></td>
+<td align="right">95.51%</td>
+<td align="right">1.73%</td>
+<td align="right">95.61%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-settings">通用</a></td>
+<td align="right">98.30%</td>
+<td align="right">1.58%</td>
+<td align="right">97.36%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-settings-2">快捷键</a></td>
+<td align="right">99.70%</td>
+<td align="right">2.17%</td>
+<td align="right">98.69%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-connectors">连接器</a></td>
+<td align="right">94.71%</td>
+<td align="right">0.72%</td>
+<td align="right">96.53%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-agents">Agent 列表</a></td>
+<td align="right">92.90%</td>
+<td align="right">2.79%</td>
+<td align="right">94.43%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-default">文件工作区初始比例</a></td>
+<td align="right">99.41%</td>
+<td align="right">1.96%</td>
+<td align="right">98.53%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-chat-end">主会话分隔线最大值</a></td>
+<td align="right">99.45%</td>
+<td align="right">1.90%</td>
+<td align="right">98.61%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-tree-home">文件树最窄宽度</a></td>
+<td align="right">99.32%</td>
+<td align="right">2.06%</td>
+<td align="right">98.52%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-changes-end">文件树最大高度</a></td>
+<td align="right">99.43%</td>
+<td align="right">2.01%</td>
+<td align="right">98.57%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-changes-home">改动列表最大高度</a></td>
+<td align="right">99.43%</td>
+<td align="right">1.96%</td>
+<td align="right">98.57%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-layout-reset">双击恢复分栏布局</a></td>
+<td align="right">98.06%</td>
+<td align="right">2.15%</td>
+<td align="right">97.50%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-search">搜索工作区</a></td>
+<td align="right">99.21%</td>
+<td align="right">3.68%</td>
+<td align="right">97.98%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-project">项目看板</a></td>
+<td align="right">97.70%</td>
+<td align="right">1.95%</td>
+<td align="right">97.70%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-session">首条消息</a></td>
+<td align="right">99.84%</td>
+<td align="right">1.87%</td>
+<td align="right">98.04%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-expanded">展开会话</a></td>
+<td align="right">99.83%</td>
+<td align="right">1.10%</td>
+<td align="right">98.05%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-chat-agent">模型菜单</a></td>
+<td align="right">98.68%</td>
+<td align="right">1.83%</td>
+<td align="right">97.75%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-workspace">工具区</a></td>
+<td align="right">99.20%</td>
+<td align="right">1.44%</td>
+<td align="right">98.19%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-fresh">新终端</a></td>
+<td align="right">99.20%</td>
+<td align="right">1.90%</td>
+<td align="right">98.32%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-half">双击恢复均分</a></td>
+<td align="right">99.77%</td>
+<td align="right">1.22%</td>
+<td align="right">98.42%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-ratio-drag">拖动终端分隔线</a></td>
+<td align="right">94.51%</td>
+<td align="right">1.49%</td>
+<td align="right">96.98%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-deep">第三个终端</a></td>
+<td align="right">90.68%</td>
+<td align="right">1.68%</td>
+<td align="right">95.70%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-many">20 组竞赛</a></td>
+<td align="right">96.14%</td>
+<td align="right">1.95%</td>
+<td align="right">96.04%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-roster">展开 20 组选项</a></td>
+<td align="right">96.68%</td>
+<td align="right">3.56%</td>
+<td align="right">96.52%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-tick1">滚轮向下 1 格</a></td>
+<td align="right">96.61%</td>
+<td align="right">3.52%</td>
+<td align="right">96.46%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-return">反向滚回开头</a></td>
+<td align="right">96.68%</td>
+<td align="right">3.56%</td>
+<td align="right">96.52%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-tick32">滚轮向下 32 格</a></td>
+<td align="right">96.53%</td>
+<td align="right">3.54%</td>
+<td align="right">96.39%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-last">滚动到最后一组</a></td>
+<td align="right">96.95%</td>
+<td align="right">3.54%</td>
+<td align="right">96.73%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-twenty">第 20 项对比</a></td>
+<td align="right">99.77%</td>
+<td align="right">4.95%</td>
+<td align="right">99.26%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-filter">筛选模型组合</a></td>
+<td align="right">99.36%</td>
+<td align="right">4.98%</td>
+<td align="right">98.90%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-tabs-end">显示末项标签</a></td>
+<td align="right">96.78%</td>
+<td align="right">3.77%</td>
+<td align="right">96.53%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-sheet">全部方案</a></td>
+<td align="right">99.88%</td>
+<td align="right">4.50%</td>
+<td align="right">99.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-tabs-start">键盘切回首项</a></td>
+<td align="right">95.39%</td>
+<td align="right">3.74%</td>
+<td align="right">95.44%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-sheet-query">筛选参赛组合</a></td>
+<td align="right">99.93%</td>
+<td align="right">4.92%</td>
+<td align="right">99.93%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-race-tabs-second">列表切换到第二项</a></td>
+<td align="right">97.35%</td>
+<td align="right">3.72%</td>
+<td align="right">96.97%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-syntax-read">Rust 源码</a></td>
+<td align="right">99.61%</td>
+<td align="right">2.96%</td>
+<td align="right">98.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-syntax-edit">Rust 切到编辑</a></td>
+<td align="right">99.60%</td>
+<td align="right">2.98%</td>
+<td align="right">98.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-syntax-change">Rust 修改与重新着色</a></td>
+<td align="right">99.60%</td>
+<td align="right">2.97%</td>
+<td align="right">98.87%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-syntax-return">Rust 撤销后回到源码</a></td>
+<td align="right">99.57%</td>
+<td align="right">2.96%</td>
+<td align="right">98.88%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-setup-light">环境检查 · 浅色</a></td>
+<td align="right">99.63%</td>
+<td align="right">1.81%</td>
+<td align="right">99.63%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-install-cli">悬停后移入命令</a></td>
+<td align="right">99.87%</td>
+<td align="right">2.99%</td>
+<td align="right">99.64%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-install-copy">跨行选择安装命令</a></td>
+<td align="right">99.67%</td>
+<td align="right">4.09%</td>
+<td align="right">99.62%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-install-batch">同时查看两条安装命令</a></td>
+<td align="right">99.90%</td>
+<td align="right">3.22%</td>
+<td align="right">99.64%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-setup-components">安装组件与版本</a></td>
+<td align="right">99.62%</td>
+<td align="right">1.83%</td>
+<td align="right">99.62%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-install-purpose">连接器用途</a></td>
+<td align="right">99.94%</td>
+<td align="right">4.23%</td>
+<td align="right">99.19%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-account-list">已接入账号</a></td>
+<td align="right">99.12%</td>
+<td align="right">3.47%</td>
+<td align="right">97.81%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-account-add">添加账号</a></td>
+<td align="right">99.53%</td>
+<td align="right">2.20%</td>
+<td align="right">99.53%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-account-remove">移除确认</a></td>
+<td align="right">98.69%</td>
+<td align="right">3.40%</td>
+<td align="right">97.51%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-account-removed">删除后列表</a></td>
+<td align="right">92.63%</td>
+<td align="right">3.64%</td>
+<td align="right">91.85%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-account-reenter">删除后按回车</a></td>
+<td align="right">19.03%</td>
+<td align="right">71.90%</td>
+<td align="right">9.06%</td>
+<td>待核对</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-tail">输出 240 行</a></td>
+<td align="right">99.10%</td>
+<td align="right">3.14%</td>
+<td align="right">98.50%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-top">拖到历史顶部</a></td>
+<td align="right">99.01%</td>
+<td align="right">3.06%</td>
+<td align="right">98.48%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-return">拖回历史底部</a></td>
+<td align="right">99.10%</td>
+<td align="right">3.14%</td>
+<td align="right">98.50%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-wheel-one">终端上滚一格</a></td>
+<td align="right">98.96%</td>
+<td align="right">2.92%</td>
+<td align="right">98.46%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-wheel-many">终端上滚十八格</a></td>
+<td align="right">98.95%</td>
+<td align="right">2.84%</td>
+<td align="right">98.46%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-wheel-back">终端反向滚回原处</a></td>
+<td align="right">99.10%</td>
+<td align="right">3.14%</td>
+<td align="right">98.50%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-long">中英文终端输出</a></td>
+<td align="right">99.76%</td>
+<td align="right">1.91%</td>
+<td align="right">98.65%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-wrapped">分栏后历史行自动换行</a></td>
+<td align="right">99.66%</td>
+<td align="right">1.95%</td>
+<td align="right">98.66%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-selected">跨软换行选中中英文</a></td>
+<td align="right">99.66%</td>
+<td align="right">1.94%</td>
+<td align="right">98.67%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-term-restored-width">恢复宽度后重排历史行</a></td>
+<td align="right">97.85%</td>
+<td align="right">2.77%</td>
+<td align="right">98.11%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-extension-edit">编辑扩展</a></td>
+<td align="right">93.20%</td>
+<td align="right">2.66%</td>
+<td align="right">94.86%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-extension-add">添加卡片扩展</a></td>
+<td align="right">96.77%</td>
+<td align="right">1.39%</td>
+<td align="right">96.77%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-extension-zip">ZIP 包预览</a></td>
+<td align="right">94.16%</td>
+<td align="right">3.57%</td>
+<td align="right">94.16%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-extension-inspect">本地扩展预览</a></td>
+<td align="right">94.09%</td>
+<td align="right">3.56%</td>
+<td align="right">94.09%</td>
+<td>达标</td>
+</tr>
+<tr>
+<td><a href="compare.html#linux-extension-installed">安装后默认停用</a></td>
+<td align="right">96.91%</td>
+<td align="right">2.73%</td>
+<td align="right">96.99%</td>
+<td>达标</td>
+</tr>
+</tbody></table></div>
+<h4>粘贴与滚动</h4>
+<p>在新建话题中粘贴 24 行，再从首行跳回末行。比较正文左侧 191 × 270 像素，含行号，避开闪烁光标。从末尾按 Ctrl + Shift + Home 反选，逐字核对系统剪贴板的 1,118 字节。另在三栏终端中拖动底部滚动条到最左，再拖回最右，读取滑块位置。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">粘贴后与跳回末行的差异</th>
+<th align="right">首行与末行的差异</th>
+<th>滑块横坐标 px</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">0.000%</td>
+<td align="right">33.620%</td>
+<td>866 → 735 → 866</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">0.000%</td>
+<td align="right">34.495%</td>
+<td>862 → 733 → 862</td>
+</tr>
+</tbody></table></div>
+<h4>20 组竞赛的末项</h4>
+<p>先下滚一格，再反向一格回到起点。连续滚动 32 格，停顿 740 ms，继续 7 格，再滚 5 格检查位置是否稳定。取名单内 321 × 480 px，排除滚动条和计时。用中部 295 × 230 px 定位同一批文字，测量单格位移和后 7 格触发的外层位移。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">单格</th>
+<th align="right">反向复位后差异</th>
+<th align="right">外层移动</th>
+<th align="right">第 32 → 39 格变化像素</th>
+<th align="right">第 39 → 44 格变化像素</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">120 px</td>
+<td align="right">0.000%</td>
+<td align="right">23 px</td>
+<td align="right">24.500%</td>
+<td align="right">0.000%</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">120 px</td>
+<td align="right">0.000%</td>
+<td align="right">23 px</td>
+<td align="right">22.991%</td>
+<td align="right">0.000%</td>
+</tr>
+</tbody></table></div>
+<h4>删除测试账号后再按回车</h4>
+<p>每轮独立启动，先点击「添加账号」留图，关闭后删除同一测试账号。用 Esc 和回车分别取消，再用 Tab 和回车确认删除。逐次向 Core 核对剩余的两个账号。再按回车，用同轮弹窗、列表两张截图判断焦点是否回到添加按钮。取弹窗所在的 465 × 281 px 区域，对应画面变化像素低于 2% 才认定结果，其他标为未判定。上表用第一轮截图。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>客户端</th>
+<th align="right">打开添加窗口</th>
+<th align="right">仍在列表</th>
+<th align="right">未判定</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td align="right">1 / 3</td>
+<td align="right">2</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td align="right">3 / 3</td>
+<td align="right">0</td>
+<td align="right">0</td>
+</tr>
+</tbody></table></div>
+<p><span title="仓库中的 ../../desktop/src/shared/settings/AgentModelsSettings.tsx">Electron 源码</span>在删除成功后调用 <code>finishEdit(&#39;new&#39;)</code>，尝试把焦点放回添加按钮。GPUI 保留这个键盘路径。若同一按键出现不同结果，按实际画面计分。</p>
+<h4>Linux 安装包增量验收</h4>
+<p>每行单独核对解压后的桌面程序和 Core。按实际测试批次列出，同一项可能多次验证。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>桌面程序 SHA-256 前缀</th>
+<th align="right">流程</th>
+<th>检查项</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>b8fd87da5905</code></td>
+<td data-title="流程" align="right">6</td>
+<td data-title="检查项">光标静置与恢复、图表展开、换肤、收起、PDF 翻页、缩放、关闭、监视器内存排序与分组菜单、深浅色连续切换、内嵌网页访问和打字</td>
+</tr>
+<tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>2775f15ed7be</code></td>
+<td data-title="流程" align="right">5</td>
+<td data-title="检查项">账号别名和排序、Slack 和飞书表单、API 校验和保存、全屏终端滚轮、终端键盘翻页</td>
+</tr>
+<tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>c5291315c0e0</code></td>
+<td data-title="流程" align="right">3</td>
+<td data-title="检查项">文件快速退出与重开、草稿快速关闭与重启、长按快捷键分栏和关闭</td>
+</tr>
+<tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>d789339b491a</code></td>
+<td data-title="流程" align="right">3</td>
+<td data-title="检查项">跨屏双向复制、分栏后先松修饰键、跨设备回切项目和提交键</td>
+</tr>
+<tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>89e2d928f7c8</code></td>
+<td data-title="流程" align="right">1</td>
+<td data-title="检查项">Shift 跨页扩选与中文宽字符</td>
+</tr>
+<tr>
+<td data-title="桌面程序 SHA-256 前缀"><code>aca49aa23089</code></td>
+<td data-title="流程" align="right">3</td>
+<td data-title="检查项">文件快速退出与重开、草稿快速关闭与重启、Shift 跨页扩选与中文宽字符</td>
+</tr>
+</tbody></table></div>
+<p>另有 28 组独立启动的交互检查，逐组核对构建哈希。没有程序断言的场景标为操作留图，和双端像素比较分开统计。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>操作</th>
+<th>验证</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="操作">跨表格、代码块与列表复制</td>
+<td data-title="验证">通过 5 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">100 次拼音选词、取消、撤销、重做和候选框定位</td>
+<td data-title="验证">通过 1 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">中文组词、取消、英文混输</td>
+<td data-title="验证">通过 1 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">光标静置与恢复</td>
+<td data-title="验证">通过 3 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">内嵌网页访问和打字</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">内嵌网页内存归属和关闭</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">终端命令、输出和长路径选中复制</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">快捷键恢复窗口</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">PDF 翻页、缩放、关闭</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">图表展开、换肤、收起</td>
+<td data-title="验证">通过 5 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">宽图表展开</td>
+<td data-title="验证">通过 1 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">125% 缩放后访问网页</td>
+<td data-title="验证">通过 3 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">深浅色连续切换</td>
+<td data-title="验证">通过 3 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">外部拖放、重启恢复、移除和取消</td>
+<td data-title="验证">通过 7 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">系统文件选择、取消、上次目录和附件</td>
+<td data-title="验证">通过 8 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">项目键盘导航、确认和焦点回归</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">文件查找、前进、回退和清空</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">源码跨行、换行符、键盘选择和全选</td>
+<td data-title="验证">通过 8 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">变更单行、多行、跨屏和全选</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">审批详情局部和完整复制</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">XWayland 内嵌网页访问和打字</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 内嵌网页访问和打字</td>
+<td data-title="验证">通过 5 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · PDF 翻页、缩放、关闭</td>
+<td data-title="验证">通过 5 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 图表展开、换肤、收起</td>
+<td data-title="验证">通过 6 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 宽图表展开</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 100 次拼音选词、取消、撤销、重做和候选框定位</td>
+<td data-title="验证">通过 2 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 快捷键协议（隔离 D-Bus，未授权系统热键）</td>
+<td data-title="验证">通过 4 项断言</td>
+</tr>
+<tr>
+<td data-title="操作">纯 Wayland · 2 倍缩放、中英文跨组件复制与剪切</td>
+<td data-title="验证">通过 9 项断言</td>
+</tr>
+</tbody></table></div>
+<h4>Wayland · 跨组件复制</h4>
+<p>在 Weston 中取消 Cala 进程的 DISPLAY，按 2880 × 1736、2 倍缩放实测。输入框的中文取自测试会话的下一句建议，追加 Cala，复制到网页已有的 Hello 后面。从网页剪切回聊天框，加上 Next，再粘回网页。网页报告的四次输入结果依次是 Hello、合并后的中英文、空字符串和带 Next 的全文。另检查标题栏高度、剪切前后字形和关闭状态。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>聊天框选中</th>
+<th>网页剪切后</th>
+<th>粘回聊天框</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/wayland-source.png" alt="复制"></td>
+<td><img src="screens/wayland-web-cut.png" alt="剪切"></td>
+<td><img src="screens/wayland-from-web.png" alt="粘贴"></td>
+</tr>
+</tbody></table></div>
+<p>X11 由外层测试驱动使用。四组 1 倍缩放的内嵌网页、PDF 和图表检查也用独立的 Wayland 连接。快捷键仅验收了隔离环境中的绑定、撤销、恢复及误触发检查。未实测真实桌面授权、跨应用切焦点、富文本剪贴板或实体显卡。</p>
+<h3 id="ui-6">中文输入</h3>
+<p><strong>Mac · GPUI 100 轮</strong>　通过 AppKit 设置拼音组合、更新成汉字并提交。逐轮检查带表情的两行混排、撤销、重做和取消，最终只发送一条，逐字核对 Core 收到的消息。将系统返回的标记范围与 Metal 画出的下划线对照，200 次定位中水平起点最大偏差 0.2、宽度最大偏差 0.2 个逻辑像素。未切换用户输入法，也未实测 Mac 系统候选面板。</p>
+<p><strong>Electron 100 轮</strong>　通过 Chromium 输入接口复测同组操作，核对撤销、重做、取消及单条回执。拼音阶段 Electron 有黄色底纹，GPUI 使用下划线。两种输入接口的候选面板表现不能据此推断。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Mac</th>
+<th><a href="compare.html#ime-spelling">拼音</a></th>
+<th><a href="compare.html#ime-converted">选词后</a></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Electron</td>
+<td><img src="screens/electron-ime-spelling.png" alt="拼音"></td>
+<td><img src="screens/electron-ime-converted.png" alt="汉字"></td>
+</tr>
+<tr>
+<td>GPUI</td>
+<td><img src="screens/native-ime-spelling.png" alt="拼音"></td>
+<td><img src="screens/native-ime-converted.png" alt="汉字"></td>
+</tr>
+</tbody></table></div>
+<p><strong>Linux X11 · 100 轮</strong>　真实 fcitx5 拼音输入法，通过 X11 逐键输入，在两行间变换选词位置。逐轮读屏确认候选框左边缘与光标最大横向偏差 1 px，候选框上缘位于光标底部下方 12–13 px。逐轮用剪贴板核对撤销、重做和取消后的内容。组词期间无误发，最终一条消息与 Core 记录逐字一致。样本交替输入「中文」和「输入」，不代表其他输入法、词库或语言的覆盖率。</p>
+<p><strong>Linux 原生 Wayland · 100 轮</strong>　Sway 1.10.1、wlroots 0.18.2 和 Fcitx 5.1.7。客户端和输入法都未设置 DISPLAY。用相同两行内容逐轮验收选词、撤销、重做、取消和最终一次发送。拼音直接显示在输入框内，候选框与拼音下划线起点的横向最大偏差 1 px，上缘距下划线 3–3 px。这个参照点和 X11 的光标底部不同。</p>
+<p><img src="screens/wayland-ime.png" alt="Wayland 拼音下划线与候选框"></p>
+<p>兼容性限制　同一份客户端在 Ubuntu 24.04 自带的 Sway 1.9 中能看见拼音，未能显示候选框。本项只计入支持候选窗口的组合，不外推到其他桌面环境。</p>
+<h3 id="ui-7">首句气泡</h3>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Electron 基准</th>
+<th>GPUI 修正前</th>
+<th>GPUI 本次</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/bubble-reference.png" alt="原版"></td>
+<td><img src="screens/bubble-before.png" alt="修正前"></td>
+<td><img src="screens/bubble-after.png" alt="修正后"></td>
+</tr>
+</tbody></table></div>
+<p>原来的 GPUI 标签用了 20 px 行高，气泡最小高度 40 px，多出的空间留在下方。现在行高为字号的 1.6 倍，上下各留 8 px 内边距。</p>
+<p>使用 2× 原图测量字形与气泡的像素边界，再缩至 1× 逐像素核对整窗中的相同位置。12 组样本中，GPUI 最大中心偏移 0.5 px，与 Electron 的偏移差最大 0.5 px。换字体和字形可能改变结果。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>字号或情景</th>
+<th align="right">Electron 上 / 下</th>
+<th align="right">GPUI 上 / 下</th>
+<th align="right">高度 E / G</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>13</td>
+<td align="right">12.5 / 12.5</td>
+<td align="right">12 / 12.5</td>
+<td align="right">37 / 37</td>
+</tr>
+<tr>
+<td>14</td>
+<td align="right">12.5 / 13</td>
+<td align="right">13 / 12.5</td>
+<td align="right">38.5 / 38.5</td>
+</tr>
+<tr>
+<td>15</td>
+<td align="right">13 / 13</td>
+<td align="right">13 / 13</td>
+<td align="right">40 / 40</td>
+</tr>
+<tr>
+<td>16</td>
+<td align="right">13.5 / 13.5</td>
+<td align="right">13 / 13.5</td>
+<td align="right">41.5 / 41.5</td>
+</tr>
+<tr>
+<td>17</td>
+<td align="right">14 / 13</td>
+<td align="right">14 / 13</td>
+<td align="right">43 / 43</td>
+</tr>
+<tr>
+<td>18</td>
+<td align="right">14 / 14</td>
+<td align="right">14 / 14</td>
+<td align="right">45 / 45</td>
+</tr>
+<tr>
+<td>20</td>
+<td align="right">15 / 14.5</td>
+<td align="right">15 / 14.5</td>
+<td align="right">48 / 48</td>
+</tr>
+<tr>
+<td>深色</td>
+<td align="right">13 / 13</td>
+<td align="right">13 / 13</td>
+<td align="right">40 / 40</td>
+</tr>
+<tr>
+<td>搜索高亮</td>
+<td align="right">13 / 13</td>
+<td align="right">13 / 13</td>
+<td align="right">40 / 40</td>
+</tr>
+<tr>
+<td>退出搜索</td>
+<td align="right">13 / 13</td>
+<td align="right">13 / 13</td>
+<td align="right">40 / 40</td>
+</tr>
+<tr>
+<td>自动换行</td>
+<td align="right">13 / 12</td>
+<td align="right">13 / 12.5</td>
+<td align="right">64 / 64</td>
+</tr>
+<tr>
+<td>手动换行</td>
+<td align="right">13 / 13</td>
+<td align="right">13.5 / 13</td>
+<td align="right">64 / 64</td>
+</tr>
+</tbody></table></div>
+<h3 id="ui-8">短窗口设置</h3>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>修正前</th>
+<th>修正后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/nav-before.png" alt="压缩的导航"></td>
+<td><img src="screens/nav-after.png" alt="滚动至底部"></td>
+</tr>
+</tbody></table></div>
+<p>1050 × 402 下，导航原先挤在一起，标题被裁切，项目入口无法点击。保留每行高度并允许独立滚动后，两端都能从<a href="compare.html#settings-short">首屏</a><a href="compare.html#settings-short-tail">滚到底部</a>，打开<a href="compare.html#settings-short-projects">项目设置</a>并返回。</p>
+<h3 id="ui-9">样本与边界</h3>
+<ul>
+<li>参照为 Cala Electron 桌面端，仓库基线 <code>68b9ac73</code>。GPUI 使用同一份 Core 协议、翻译与图标。采集端使用隔离的临时 Core、Git 仓库和可重复的 Agent 协议输入，未使用用户账户。</li>
+<li>macOS arm64，中文。默认窗口为 1440 × 868，另测 1030 × 810、392 × 550、320 × 650。两端均按实际尺寸的两倍采集。先依据截图嵌入的 ICC 配置转换至 sRGB，无配置的 GPUI 帧按 sRGB 读取。每组 2 × 2 像素取均值还原到逻辑尺寸，半数取偶。WebKit 和 PDF 原生子视图单独采集后按实际边界合入。</li>
+<li>同一场景使用同一固定矩形，范围见 <span title="仓库中的 ../../scripts/desktop/ui_scenes.py">画面清单</span>。没有平移配准、局部遮挡或差异掩码。临时目录、分支名、时钟、光标、模型大小和系统字体均会影响读数。</li>
+<li>目标为边缘 F1 ≥ 90% 且变化像素 ≤ 5%，按未四舍五入的值判断。边缘取 RGB 任一通道与左邻或上邻差 ≥ 28 的点，水平及垂直各容许 2 px，双向命中率求调和平均。任一通道差 &gt; 16 计入变化面积。平均误差为各像素各通道的绝对差均值，范围 0–255。</li>
+<li><span title="仓库中的 ../../scripts/desktop/screen_metrics.py">计算脚本</span> 对发布的无损 WebP 解码后比对 RGB 校验值。可以使用 <code>python3 scripts/desktop/ui-report.py --verify</code> 独立重算。</li>
+<li>功能脚本涉及 10 个采集程序构建。各次时间、二进制 SHA-256、失败及复测记录见数据文件。成功的 GPUI 用例中另有 22 张没有同名 Electron 对照，未计入分母。</li>
+<li>配对入口和链接页不随报告分发。单格纠错画面使用不足 8 位的测试数字。截图不能证明真实输入法候选窗、系统权限、远端账号、全天稳定性或平台兼容性。详见<a href="#delivery">交付说明</a>。</li>
+<li>本轮 macOS 采集按进程设定滚动条。Electron 实际记录为常显 192 组，悬浮 0 组，未记录或混合 0 组。GPUI 为常显 197 组，悬浮 0 组，未记录或混合 0 组。共 235 个采集窗口记录到原生辅助功能已启用。该计数不代表读屏器全流程验收。</li>
+<li>GPUI 在同一采集目录中曾失败、修正或重跑后通过的有 agents/accounts、surfaces/device、race/twenty、tools/diffSelection、tools/files、topic/titleTip。汇总采用各项最近一次的结果，历史记录保留在原始数据里。</li>
+<li>Electron 在同一采集目录中曾失败、修正或重跑后通过的有 projectAgent、goQuick、artwork。汇总采用各项最近一次的结果，历史记录保留在原始数据里。</li>
+</ul>
+<p>较早的采集里，GPUI tools/diffSelection、Electron projectAgent 在准备工作区时出现过 Git 错误。Core 执行竞赛检出时未能读取相邻工作树的 <code>commondir</code> 文件，客户端尚未启动。这里保留该失败记录，复测保持 Core 源码不变。</p>
+</article>
+<article id="delivery"><h2>使用说明</h2>
+    <nav aria-label="使用说明"><a href="#delivery-1">启动与回退</a><a href="#delivery-2">架构</a><a href="#delta">剩余差异</a><a href="#size">代码量和复用</a></nav><h3 id="delivery-1">启动与回退</h3>
+<p>本工作树的交付目录是 <code>.cala/delivery/</code>。解压时保留目录结构。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>环境</th>
+<th>入口</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="环境">Apple 芯片 Mac</td>
+<td data-title="入口"><code>Cala GPUI.app</code> 或 <code>Cala-GPUI-macOS-arm64.zip</code></td>
+<td data-title="注意">本地临时签名，未公证</td>
+</tr>
+<tr>
+<td data-title="环境">Linux arm64</td>
+<td data-title="入口"><code>Cala-GPUI-Linux-arm64.tar.gz</code> 内的 <code>bin/cala-desktop</code></td>
+<td data-title="注意">在 Ubuntu 24.04 验证，需系统动态库和桌面环境</td>
+</tr>
+<tr>
+<td data-title="环境">查看本次验收</td>
+<td data-title="入口"><code>Cala-GPUI-architecture-68b9ac73.html</code></td>
+<td data-title="注意">单文件，离线查看</td>
+</tr>
+<tr>
+<td data-title="环境">查看所有对照</td>
+<td data-title="入口"><code>Cala-GPUI-reports.zip</code> 内的 <code>index.html</code></td>
+<td data-title="注意">先解压整个目录，离线使用</td>
+</tr>
+</tbody></table></div>
+<p>启动时优先连接现有的本地 Core。默认地址为 <code>http://127.0.0.1:4318</code>。首次启动可能进入配置流程，偏好文件在 <code>~/.cala/desktop.json</code>。<strong>用默认配置启动会操作真实工作区。</strong> 切回 Electron 前保存未发送的草稿，两个客户端各自管理草稿和打开的标签。</p>
+<p><strong>语音</strong>　GPUI 与 Electron 分开管理模型。测试用 <span title="仓库中的 ../../crates/cala-desktop/src/speech.rs">Whisper.cpp Tiny 量化权重</span> 不随安装包分发。在 Mac 和 Linux 上，重新安装后都通过长度和 SHA-256 检查，文件为 43,537,433 字节。两端用同一段合成中文转写，均把「代码」听成了「代馬」。没有采集麦克风音频，未测试真实对话的识别率。</p>
+<h3 id="delivery-2">架构</h3>
+<div class="diagram" role="group" aria-label="桌面端与 Core 的关系">
+  <div class="clients">
+    <div><b>Electron</b><br><small>现有桌面入口</small>
+      <div class="branch">Chromium<br><small>页面、编辑器与浏览器</small></div>
+    </div>
+    <div><b>GPUI · Rust</b><br><small>看板、会话、输入、工具与终端</small>
+      <div class="surfaces">
+        <div class="branch">本地绘制<br><small>Mac · Metal<br>Linux · wgpu</small></div>
+        <div class="branch">网页与 PDF<br><small>WebKit 与 PDFKit<br>WebKitGTK 与 Poppler</small></div>
+      </div>
+    </div>
+  </div>
+  <div class="protocol"><span aria-hidden="true">↕　</span>HTTP · WebSocket<span aria-hidden="true">　↕</span></div>
+  <div class="core"><b>Cala Core</b><br><small>工作区、会话事件、Git 与设备连接</small></div>
+  <div class="arrow" aria-hidden="true">↕</div>
+  <div class="fork"><div>Agent 进程</div><div>终端与命令</div><div>任务浏览器</div></div>
+</div><ul>
+<li><span title="仓库中的 ../../crates/cala-desktop/src/api.rs">工作区与事件</span>沿用 Core 的接口。任务数据由 Core 管理，客户端负责读取、合并、输入和显示。</li>
+<li><span title="仓库中的 ../../crates/cala-desktop/src/api/remote.rs">跨设备访问</span>会合并直连和通过中间设备返回的工作区。远端写入回包丢失时先查操作回执，结果未知时保留操作编号供重试。</li>
+<li><span title="仓库中的 ../../crates/cala-desktop/src/transcript.rs">会话</span>按游标双向补页，用消息标识与屏内位置恢复阅读点。估算正文超过 16 MiB 或 1,024 个消息行时，优先移除屏外完整回合，目标为 10 MiB、640 行以内。这是软限额，单个超大回合、当前可见内容、原图和系统 Web 进程可能超过它。</li>
+<li><span title="仓库中的 ../../crates/cala-desktop/src/conversation.rs">输入与展示</span>共用桌面资源与翻译。<span title="仓库中的 ../../crates/cala-desktop/src/syntax.rs">代码</span>共用语法库，<span title="仓库中的 ../../crates/cala-desktop/src/rich/preview.rs">图片</span>在行内按显示尺寸解码，放大时读取原图。</li>
+<li><span title="仓库中的 ../../crates/cala-desktop/src/tools.rs">工具</span>按需打开。网页、HTML 附件和部分交互图表会启动系统 Web 引擎。Core 的任务浏览器另需 Node 和可用的 Chrome 或 Chromium。普通看板无需启动浏览器。</li>
+<li>Linux 有 DISPLAY 时优先使用 X11 或 XWayland。纯 Wayland 下，<span title="仓库中的 ../../crates/cala-desktop/src/wayland.rs">网页和 PDF</span>由 GTK 在离屏窗口绘制，画面变化才更新 GPUI 纹理。网页的中英文纯文本复制、剪切与粘贴通过快捷键衔接。</li>
+</ul>
+<h3 id="delta">剩余差异</h3>
+<p>以下统计来自重构前的版本。当前构建、增量结果和未复测范围见<a href="transition.html">增量报告</a>。</p>
+<p><strong>Mac 本轮修复</strong>　以 <code>68b9ac73</code> 为准，893 组画面中，目标区域和整窗都达标的从 <strong>859 组增至 875 组</strong>。这轮有 16 组通过了上次没过的检查，没有新增未达标场景。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>同一组对照</th>
+<th align="right">上轮</th>
+<th align="right">本轮</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>目标区域达标</td>
+<td align="right">868</td>
+<td align="right">876</td>
+</tr>
+<tr>
+<td>整窗达标</td>
+<td align="right">877</td>
+<td align="right">887</td>
+</tr>
+<tr>
+<td>任一项未达标，去重</td>
+<td align="right">34</td>
+<td align="right">18</td>
+</tr>
+</tbody></table></div>
+<p>重构前按改动复测了 43 个不同流程，更新 217 组 Mac 画面。197 个交互脚本累计通过，当时的构建只复测退出保存相关的 2 个流程和 8 组画面。Linux 的 6 批增量验证覆盖 18 个不同流程，最后一批单独复测 3 个。77 组 Linux 双端截图沿用前版，76 组同时达标。</p>
+<h4>对实际操作的影响</h4>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>操作</th>
+<th>修前复现</th>
+<th>修后实测</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="操作"><a href="compare.html#editing">编辑后立即退出</a></td>
+<td data-title="修前复现">Mac 关窗或直接请求退出时，Core 仍返回旧内容。</td>
+<td data-title="修后实测">关窗和直接退出都读回最后一次修改。冲突时保留编辑器，放弃该文件不影响旁边的差异标签。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#again">草稿重启</a></td>
+<td data-title="修前复现">输入后立刻退出会丢失草稿。</td>
+<td data-title="修后实测">Mac 按 ⌘Q 后重开原文完整。Linux 从开始输入到按 Ctrl+Q，文件用例为 65 毫秒，草稿用例为 85 毫秒，重启后逐字核对成功。这些时间不代表保存耗时。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#topic-draft-end">新建话题</a></td>
+<td data-title="修前复现">切回本机时，项目从指定仓库变成「灵感」。⌘⇧Enter 也会触发提交。</td>
+<td data-title="修后实测">两个隔离的 Core 上，回切后项目和中文草稿保持不变。Linux 的 Ctrl+Shift+Enter 未提交，Ctrl+Enter 只在原项目创建一个话题和一条任务。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-tail">跨屏选中</a></td>
+<td data-title="修前复现">240 行编号和「尾声」共 966 字节，Mac 全选只有 146 字节。</td>
+<td data-title="修后实测">Mac 全选为 966 字节，翻页仍保持。Shift 点击扩选从 3 字节变为 143 字节。Linux 实际复制了前后两个方向的跨页选区和中文宽字。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#term-split">终端分栏</a></td>
+<td data-title="修前复现">长按一次分栏快捷键会多开窗格，Shift+PageUp 不移动。</td>
+<td data-title="修后实测">Mac 每次翻 35 行，连续上下翻页回到原位。Linux 长按后只开一栏，先松修饰键也没有字符漏进新终端。</td>
+</tr>
+<tr>
+<td data-title="操作"><a href="compare.html#api-edit">API 与账号</a></td>
+<td data-title="修前复现">地址改变后仍能看到旧密钥的占位符。</td>
+<td data-title="修后实测">新地址隐藏旧占位符，换回时恢复。Linux 实测账号、API 和连接器共用的输入框为 38 px，外圈为 3 px。</td>
+</tr>
+</tbody></table></div>
+<p>测试覆盖正常退出，没有模拟断电或强制结束进程。终端普通文本选区会裁去行尾填充，显式输入的行尾空格也可能被裁掉。</p>
+<h4>画面对照</h4>
+<p><strong>竞赛卡片</strong>　两个会话都已结束时，旧版还显示「工作中」和 0/2。现在<a href="compare.html?full#topic-fork-result">卡片</a>移到「需要你」，显示实际标题和 2/2。整窗边缘 F1 从 48.9% 升到 95.6%。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>GPUI 修前</th>
+<th>Electron 基线</th>
+<th>GPUI 修后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/fork-before.png" alt="修前卡在工作中"></td>
+<td><img src="screens/fork-reference.png" alt="原版进入需要你"></td>
+<td><img src="screens/fork-after.png" alt="修后两项完成"></td>
+</tr>
+</tbody></table></div>
+<p><strong>流式回复</strong>　锁屏时，正文已有 36 项，旧版看板仍停在「思考中」。修后<a href="compare.html?full#stream-paused">同一阶段</a>已显示摘要，整窗边缘 F1 从 84.3% 升到 97.3%。最终收到 72 项和完成回执。这两张裁图来自独立复查，不能用来估算前台刷新延迟。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>GPUI 修前</th>
+<th>GPUI 修后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><img src="screens/board-stream-paused.png" alt="旧版只有思考中"></td>
+<td><img src="screens/board-stream-updated.png" alt="看板收到正文摘要"></td>
+</tr>
+</tbody></table></div>
+<h4>Mac 仍有差异的 18 组</h4>
+<p><a href="compare.html?review=any">逐项查看 Mac 与 Linux 的 19 组差异</a>。按实际画面计分，诊断实验不替换任何基准图。</p>
+<div class="scroll" tabindex="0"><table class="prose">
+<thead>
+<tr>
+<th>场景</th>
+<th align="right">组数</th>
+<th>看到的区别</th>
+</tr>
+</thead>
+<tbody><tr>
+<td data-title="场景"><a href="compare.html#resource-process">实时监视器</a></td>
+<td data-title="组数" align="right">8</td>
+<td data-title="看到的区别">数值和排序不同。展开 Cala 后 Electron 5 行、GPUI 2 行，每行均为 30 px，恰好差 90 px。分组菜单文字的横向偏差已从约 8.5 px 降至 0.5 px。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#term-deep-first">分栏终端</a></td>
+<td data-title="组数" align="right">4</td>
+<td data-title="看到的区别">Electron 画面出现两行提示符，GPUI 一行。隔离工作区路径也不同。终端行列、折行与复制单独核对。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#long-later">会话</a>与<a href="compare.html#term-scroll-images">终端滚动</a></td>
+<td data-title="组数" align="right">2</td>
+<td data-title="看到的区别">会话下滚 43 次后相差 52 px。仅关闭 Chromium 滚动锚定后，位置一致。终端以 xterm 实际采用的 50 px 步长复查后，边缘 F1 达 99.82%。在对照页切换「诊断」可看原图。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#term-restored">终端图片恢复</a></td>
+<td data-title="组数" align="right">1</td>
+<td data-title="看到的区别">将终端的单格缩略图放大到 16 × 8 格，Electron 对应区域留白，GPUI 显示原图细节。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#preview">网页预览</a></td>
+<td data-title="组数" align="right">1</td>
+<td data-title="看到的区别">两次 Electron 采集均观察到加载中止，GPUI 显示本地页面。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html#account-reenter">删除账号后回车</a></td>
+<td data-title="组数" align="right">1</td>
+<td data-title="看到的区别">Electron 留在列表，GPUI 回到添加按钮并弹出表单。Linux 复测三次，Electron 打开一次，GPUI 三次都打开。</td>
+</tr>
+<tr>
+<td data-title="场景"><a href="compare.html?full#count-rise">计数动画</a></td>
+<td data-title="组数" align="right">1</td>
+<td data-title="看到的区别">动画中途取样时，下一张卡的纵坐标不同。目标区域、结束状态与减少动效用例都达标。</td>
+</tr>
+</tbody></table></div>
+<h4>使用范围</h4>
+<p><strong>建议试用</strong>　从看板进入长会话，输入中文和代码，查看文件变更，关闭后再打开。Mac 关窗重开会回到全部项目，进入原会话可取回未提交的草稿。</p>
+<p><strong>迁移判断</strong>　建议先在 Apple 芯片 Mac 和 Linux arm64 试用 GPUI，保留 Electron 回退。没有交付 Windows 或 x86 构建。后端和任务能共用，原生排版、输入、交互与系统接口要单独维护。迁移期间建议同一功能共用 Core 协议和验收场景，避免两套桌面规则分叉。</p>
+<p>验收只对照任务起点 <code>68b9ac734ad91ca63d1e658dd47d71c31edd945e</code> 的 Electron 桌面端。对照使用独立临时工作区和真实 Core。测试协议程序只在脚本中启动，客户端没有演示数据入口。内存报告区分了客户端、Core、Agent 和网页辅助进程，页面分数与整窗分数分开计算。</p>
+<p><strong>“通过”仅代表表中的操作或画面已验证。</strong> 多设备用例在同一台机器上启动独立 Core，验证路由、回执和列表更新。没有代用户登录外部服务、批准真实设备、切换用户主机的输入法或操作真实任务。Linux 使用虚拟机和软件渲染。主流程在 X11 验收，XWayland 验证了内嵌网页，纯 Wayland 验证了网页、图表、PDF 和中英文剪贴板。拼音候选窗在 Sway 1.10.1 可用，1.9 未显示，见 <a href="https://github.com/swaywm/sway/issues/8276">Sway 维护者说明</a>。纯 Wayland 的 <span title="仓库中的 ../../crates/cala-desktop/src/application/portal.rs">Cala Bot 全局快捷键</span>走系统 <a href="https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html">GlobalShortcuts</a> 和 <a href="https://specifications.freedesktop.org/shortcuts/latest/">XDG 按键规范</a>。隔离 D-Bus 测试覆盖绑定、撤销、恢复和重复触发。未实测真实桌面授权及跨应用抢焦点。系统未提供或未允许时保留窗口内快捷键。实体 Linux GPU、其他架构、商业签名和长期稳定性仍需独立验证。</p>
+<h3 id="size">代码量和复用</h3>
+<p><strong>GPUI 产品源码有 80,332 行，约是原版的 2.01 倍。</strong> 把副本按相同的目标行宽排版后，差距缩小到 4.4%。这种对照能说明排版的影响，不能直接衡量功能、复杂度或人力。</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>统计口径</th>
+<th align="right">Electron</th>
+<th align="right">GPUI</th>
+<th align="right">变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>产品代码行</td>
+<td align="right">40,037</td>
+<td align="right">80,332</td>
+<td align="right">+100.6%</td>
+</tr>
+<tr>
+<td>副本按 100 列换行</td>
+<td align="right">77,106</td>
+<td align="right">80,528</td>
+<td align="right">+4.4%</td>
+</tr>
+<tr>
+<td>副本按 80 列换行</td>
+<td align="right">84,938</td>
+<td align="right">87,985</td>
+<td align="right">+3.6%</td>
+</tr>
+<tr>
+<td>副本按 120 列换行</td>
+<td align="right">72,666</td>
+<td align="right">73,986</td>
+<td align="right">+1.8%</td>
+</tr>
+<tr>
+<td>UTF-8 源文件字节</td>
+<td align="right">2,023,723</td>
+<td align="right">2,998,822</td>
+<td align="right">+48.2%</td>
+</tr>
+<tr>
+<td>去掉空白后的字节</td>
+<td align="right">1,713,540</td>
+<td align="right">1,713,310</td>
+<td align="right">-0.01%</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li><strong>排版</strong>　原版常把多条 CSS 声明或一组 JSX 属性合在一行。仅将原版副本排成 100 列，CSS 就多了 18,871 行，TypeScript 和 TSX 多了 17,547 行。GPUI 大量使用链式布局，单独以 <code>.方法(</code> 起行的有 14,950 行。行首缩进比原版多 873,116 字节。</li>
+<li><strong>新增实现</strong>　原版的<span title="仓库中的 ../../desktop/src/desktop/session/terminalImages.ts">终端图片</span>由 xterm 插件处理 Kitty 和 SIXEL。GPUI 在<span title="仓库中的 ../../crates/cala-desktop/src/terminal/graphics.rs">终端图层</span>中维护图像位置、解码和回收。100 列副本中，这部分自有代码分别为 149 和 906 行。两边的第三方库均未计入。</li>
+<li><strong>表单复用</strong>　<span title="仓库中的 ../../crates/cala-desktop/src/forms.rs">Form</span>按 11 种用途分派，项目、会话和 API 有各自的校验或保存分支。账号、API 和 Slack 共用<span title="仓库中的 ../../crates/cala-desktop/src/ui/form.rs">输入、回车处理、字段布局、聚焦效果和错误反馈</span>。登录、授权和保存仍按各自的 Core 接口处理。</li>
+<li><strong>迁移成本</strong>　Core、译文、图标和数据协议继续使用。移植时不能直接运行 JSX 组件。原版和 GPUI 并存期间，两份界面都需要维护，仓库净增约 80,170 行原生产品代码。</li>
+</ul>
+<p><a href="source-lines.csv">逐文件统计</a>依据 <code>68b9ac73</code> 的桌面构建入口、样式清单、主进程、预加载和类型引用，Electron 共 281 个文件。GPUI 统计独立 crate 的 <code>src/</code>，包含 Mac、Linux 平台适配及两端共用的 Swift 语音、图表运行时、终端配色与图表样式，共 134 个文件。四个共用文件各计入两侧一次，合计 162 行。未计入 Core、第三方依赖、翻译资源、构建与打包脚本、示例、外部测试与 Rust 的 <code>#[cfg(test)]</code> 代码块。编入产品源文件的状态观测函数仍计入。</p>
+<p>行数使用 cloc 2.06，去掉空行与注释。字节统计保留注释，去空白含字符串内的空格，仅作文本密度参考。排版使用 Prettier 3.9.10 处理网页源码、rustfmt 1.11 处理 Rust，C、Objective-C 和 Swift 保持原样。未改动两端产品的排版。</p>
+</article>
+</main>
+<footer><a href="#top">返回顶部 ↑</a></footer>
+<script>(function memoryTrace(capacity) {
+  const figure = document.getElementById('retention');
+  const pick = name => figure.querySelector(name);
+  const plot = pick('svg'), slider = pick('input');
+  const group = pick('[name=volume]'), trial = pick('[name=trial]'), kind = pick('[name=quantity]');
+  const counts = [...new Set(capacity.runs.map(r => r.count))].sort((a,b) => b-a);
+  for (const count of counts) group.add(new Option(count.toLocaleString("zh-CN") + " 个事件", count));
+  if (capacity.history) group.add(new Option(capacity.history.count+" 段不同会话", "history"));
+  const median = values => {
+    const a = values.sort((l,r) => l-r);
+    return (a[Math.floor(a.length/2)] + a[Math.floor((a.length-1)/2)]) / 2;
+  };
+  const clients = ['Electron','GPUI'];
+  let series, left, right, x, y, w;
+  const height = 198, axis = 44;
+  function prepare() {
+    const different = group.value === "history";
+    const dataset = different ? capacity.history : capacity;
+    if (trial.options.length !== dataset.trials) {
+      const previous = Math.max(1, +trial.value);
+      trial.replaceChildren();
+      for (let n = 1; n <= dataset.trials; n++) trial.add(new Option("第 " + n + " 轮", n));
+      trial.value = String(Math.min(previous,dataset.trials));
+    }
+    pick("figcaption span").textContent = different ? "预热取首次走完所有会话后的 5 秒。" : "预热取首次返回看板后的客户端内存中位数。";
+    series = clients.map(client => {
+      const run = dataset.runs.find(r => (different || r.count === +group.value) && r.trial === +trial.value && r.client === client);
+      const mks = run.markers;
+      const {warm, repeat, closed} = different
+        ? {warm: mks.start2 - 5000, repeat: mks.start2, closed: mks["closed" + dataset.passes]}
+        : mks;
+      const m = kind.value === 'change'
+        ? median(run.samples.filter(s => warm <= s.ms && s.ms < repeat).map(s => s.current)) : 0;
+      return run.samples.map(s => ({t:(s.ms - closed)/1000,
+        v:(s.current - m + (kind.value === 'total' ? s.core : 0)) / 1048576}));
+    });
+    const all = series.flat();
+    left = Math.floor(Math.min(...all.map(s=>s.t)));
+    right = Math.ceil(Math.max(...all.map(s=>s.t)));
+    slider.min = left;
+    slider.max = right;
+    slider.value = right;
+    draw();
+  }
+  function draw() {
+    if (!series) return;
+    w = plot.clientWidth;
+    const values = series.flat().map(s=>s.v);
+    const unit = kind.value === 'change' ? 20 : 100;
+    const low = Math.floor(Math.min(0,...values)/unit)*unit;
+    const high = Math.ceil(Math.max(unit,...values)/unit)*unit;
+    x = t => axis+(w-axis-20)*(t-left)/(right-left);
+    y = v => height-(height-18)*(v-low)/(high-low);
+    let svg = '<rect x="'+x(0)+'" y="18" width="'+(w-20-x(0))+'" height="180" fill="var(--accent)" opacity=".045"/>';
+    function line(x1,y1,x2,y2,stroke='var(--line)') {
+      return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+stroke+'"/>';
+    }
+    function label(a,b,anchor,text) {
+      return '<text fill="var(--muted)" x="'+a+'" y="'+b+'" text-anchor="'+anchor+'">'+text+'</text>';
+    }
+    for(let i=0;i<=4;i++){
+      const v=low+(high-low)*i/4;
+      svg += line(axis,y(v),w-20,y(v)) + label(axis-8,y(v)+4,'end',Math.round(v));
+    }
+    if (low < 0) svg += line(axis,y(0),w-20,y(0),'var(--muted)');
+    svg += line(x(0),18,x(0),height,'var(--muted)');
+    svg += label(axis-5,220,'start',left+' s') + label(w-18,220,'end','+'+right+' s');
+    if (x(0)>axis+45 && x(0)<w-67) svg+=label(x(0),220,'middle','关闭');
+    for (const [i,data] of series.entries()) {
+      const points = data.map(p=>x(p.t).toFixed(2)+','+y(p.v).toFixed(2)).join(' ');
+      svg += '<polyline points="'+points+'" fill="none" stroke="var(--c'+i+')" stroke-width="2.5" stroke-linejoin="round"/>';
+    }
+    plot.innerHTML = svg + '<g></g>';
+    inspect();
+  }
+  function inspect() {
+    const t = +slider.value;
+    const stamp = v => (v>0?'+':'') + v.toFixed(1) + ' s';
+    let svg = '<line x1="'+x(t)+'" x2="'+x(t)+'" y1="17" y2="'+height+'" stroke="var(--muted)" stroke-dasharray="3 3"/>';
+    const readings = series.map((a,i) => {
+      const p = a.reduce((near,s) => Math.abs(s.t-t)<Math.abs(near.t-t)?s:near);
+      const visible = Math.abs(p.t-t) <= 1.5;
+      if (visible) svg += '<circle cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="4.5" stroke="var(--paper)" stroke-width="1.5" fill="var(--c'+i+')"/>';
+      const value = visible ? p.v.toFixed(1)+' MiB' : '—';
+      pick('[data-series="'+i+'"] strong').textContent = value;
+      pick('[data-series="'+i+'"] small').textContent = visible ? stamp(p.t) : '';
+      return clients[i]+' '+value;
+    });
+    plot.querySelector('g').innerHTML=svg;
+    const label = t===0 ? '关闭时' : '关闭'+(t<0?'前 ':'后 ')+Math.abs(t)+' 秒';
+    slider.setAttribute('aria-valuetext',label+'，'+readings.join('，'));
+    pick('output').textContent=label;
+  }
+  for (const control of [group,trial,kind]) control.onchange=prepare;
+  slider.oninput=inspect;
+  plot.onpointermove = plot.onpointerdown = event => {
+    slider.value = Math.round(left+(event.clientX-plot.getBoundingClientRect().left-axis)*(right-left)/(w-axis-20));
+    inspect();
+  };
+  figure.hidden=false;
+  prepare();
+  new ResizeObserver(draw).observe(plot);
+})({"trials":1,"runs":[{"target":10000,"count":10005,"turns":1428,"trial":1,"client":"GPUI","markers":{"board":-87,"first":4214,"reading":5484,"back":9783,"warm":10982,"repeat":15283,"closed":70673,"end":130878},"samples":[{"ms":0,"core":22397552,"current":66684104,"processes":1},{"ms":1010,"core":22397552,"current":66684104,"processes":1},{"ms":2020,"core":22397552,"current":66684104,"processes":1},{"ms":3030,"core":22397552,"current":66634952,"processes":1},{"ms":4040,"core":22397552,"current":66634952,"processes":1},{"ms":5050,"core":22430320,"current":67552456,"processes":1},{"ms":6057,"core":22430320,"current":78316768,"processes":1},{"ms":7059,"core":22430320,"current":78316768,"processes":1},{"ms":8069,"core":22430320,"current":73073888,"processes":1},{"ms":9072,"core":22430320,"current":72336608,"processes":1},{"ms":10080,"core":22430320,"current":72565984,"processes":1},{"ms":11090,"core":22430320,"current":72565984,"processes":1},{"ms":12097,"core":22430320,"current":72565984,"processes":1},{"ms":13107,"core":22430320,"current":72565984,"processes":1},{"ms":14117,"core":22430320,"current":72565984,"processes":1},{"ms":15118,"core":22430320,"current":72565984,"processes":1},{"ms":16128,"core":22430320,"current":72697056,"processes":1},{"ms":17138,"core":22430320,"current":72713440,"processes":1},{"ms":18148,"core":22430320,"current":72713440,"processes":1},{"ms":19155,"core":22430320,"current":72713440,"processes":1},{"ms":20159,"core":22430320,"current":72713440,"processes":1},{"ms":21169,"core":22430320,"current":72828128,"processes":1},{"ms":22178,"core":22430320,"current":72860896,"processes":1},{"ms":23180,"core":22430320,"current":72877280,"processes":1},{"ms":24190,"core":22446704,"current":72959200,"processes":1},{"ms":25200,"core":22446704,"current":72959200,"processes":1},{"ms":26205,"core":22446704,"current":72975584,"processes":1},{"ms":27212,"core":22446704,"current":73008352,"processes":1},{"ms":28214,"core":22446704,"current":73204960,"processes":1},{"ms":29222,"core":22446704,"current":73204960,"processes":1},{"ms":30232,"core":22446704,"current":73237728,"processes":1},{"ms":31242,"core":22446704,"current":73254112,"processes":1},{"ms":32247,"core":22446704,"current":73254112,"processes":1},{"ms":33248,"core":22446704,"current":73270496,"processes":1},{"ms":34256,"core":22446704,"current":73270496,"processes":1},{"ms":35266,"core":22446704,"current":73270496,"processes":1},{"ms":36272,"core":22446704,"current":73270496,"processes":1},{"ms":37282,"core":22446704,"current":73270496,"processes":1},{"ms":38292,"core":22446704,"current":73270496,"processes":1},{"ms":39302,"core":22446704,"current":73303264,"processes":1},{"ms":40312,"core":22446704,"current":73303264,"processes":1},{"ms":41322,"core":22446704,"current":73303264,"processes":1},{"ms":42332,"core":22446704,"current":73303264,"processes":1},{"ms":43342,"core":22446704,"current":73303264,"processes":1},{"ms":44352,"core":22446704,"current":73303264,"processes":1},{"ms":45360,"core":22446704,"current":73336032,"processes":1},{"ms":46369,"core":22446704,"current":73336032,"processes":1},{"ms":47379,"core":22446704,"current":73336032,"processes":1},{"ms":48380,"core":22446704,"current":73336032,"processes":1},{"ms":49385,"core":22446704,"current":73336032,"processes":1},{"ms":50395,"core":22446704,"current":73417952,"processes":1},{"ms":51397,"core":22446704,"current":73417952,"processes":1},{"ms":52407,"core":22446704,"current":73417952,"processes":1},{"ms":53411,"core":22446704,"current":73434336,"processes":1},{"ms":54421,"core":22446704,"current":73434336,"processes":1},{"ms":55431,"core":22446704,"current":73434336,"processes":1},{"ms":56441,"core":22446704,"current":73434336,"processes":1},{"ms":57451,"core":22446704,"current":73434336,"processes":1},{"ms":58459,"core":22446704,"current":73434336,"processes":1},{"ms":59469,"core":22446704,"current":73450720,"processes":1},{"ms":60479,"core":22446704,"current":73450720,"processes":1},{"ms":61489,"core":22446704,"current":73450720,"processes":1},{"ms":62489,"core":22446704,"current":73450720,"processes":1},{"ms":63499,"core":22446704,"current":73467104,"processes":1},{"ms":64506,"core":22446704,"current":73467104,"processes":1},{"ms":65507,"core":22446704,"current":73499872,"processes":1},{"ms":66517,"core":22446704,"current":73499872,"processes":1},{"ms":67525,"core":22446704,"current":73499872,"processes":1},{"ms":68531,"core":22446704,"current":73499872,"processes":1},{"ms":69541,"core":22446704,"current":73499872,"processes":1},{"ms":70546,"core":22446704,"current":73516256,"processes":1},{"ms":71556,"core":22446704,"current":73516256,"processes":1},{"ms":72566,"core":22446704,"current":73516256,"processes":1},{"ms":73576,"core":22446704,"current":73516256,"processes":1},{"ms":74586,"core":22446704,"current":73516256,"processes":1},{"ms":75596,"core":22446704,"current":73499872,"processes":1},{"ms":76597,"core":22446704,"current":73499872,"processes":1},{"ms":77598,"core":22446704,"current":73499872,"processes":1},{"ms":78606,"core":22446704,"current":73499872,"processes":1},{"ms":79611,"core":22446704,"current":73499872,"processes":1},{"ms":80618,"core":22446704,"current":73499872,"processes":1},{"ms":81623,"core":22446704,"current":73499872,"processes":1},{"ms":82633,"core":22446704,"current":73499872,"processes":1},{"ms":83643,"core":22446704,"current":73499872,"processes":1},{"ms":84653,"core":22446704,"current":73499872,"processes":1},{"ms":85663,"core":22446704,"current":73499872,"processes":1},{"ms":86673,"core":22446704,"current":73499872,"processes":1},{"ms":87683,"core":22446704,"current":73499872,"processes":1},{"ms":88693,"core":22446704,"current":73499872,"processes":1},{"ms":89703,"core":22446704,"current":73499872,"processes":1},{"ms":90713,"core":22446704,"current":73499872,"processes":1},{"ms":91723,"core":22446704,"current":73499872,"processes":1},{"ms":92733,"core":22446704,"current":73499872,"processes":1},{"ms":93743,"core":22446704,"current":73499872,"processes":1},{"ms":94753,"core":22446704,"current":73499872,"processes":1},{"ms":95763,"core":22446704,"current":73499872,"processes":1},{"ms":96773,"core":22446704,"current":73499872,"processes":1},{"ms":97783,"core":22446704,"current":73499872,"processes":1},{"ms":98793,"core":22446704,"current":73499872,"processes":1},{"ms":99803,"core":22446704,"current":73499872,"processes":1},{"ms":100813,"core":22446704,"current":73499872,"processes":1},{"ms":101823,"core":22446704,"current":73499872,"processes":1},{"ms":102833,"core":22446704,"current":73499872,"processes":1},{"ms":103843,"core":22446704,"current":73499872,"processes":1},{"ms":104850,"core":22446704,"current":73499872,"processes":1},{"ms":105858,"core":22446704,"current":73499872,"processes":1},{"ms":106868,"core":22446704,"current":73499872,"processes":1},{"ms":107878,"core":22446704,"current":73499872,"processes":1},{"ms":108888,"core":22446704,"current":73499872,"processes":1},{"ms":109898,"core":22446704,"current":73499872,"processes":1},{"ms":110908,"core":22446704,"current":73499872,"processes":1},{"ms":111918,"core":22446704,"current":73499872,"processes":1},{"ms":112928,"core":22446704,"current":73499872,"processes":1},{"ms":113938,"core":22446704,"current":73499872,"processes":1},{"ms":114948,"core":22446704,"current":73499872,"processes":1},{"ms":115958,"core":22446704,"current":73499872,"processes":1},{"ms":116969,"core":22446704,"current":73499872,"processes":1},{"ms":117979,"core":22446704,"current":73499872,"processes":1},{"ms":118989,"core":22446704,"current":73499872,"processes":1},{"ms":119999,"core":22446704,"current":73499872,"processes":1},{"ms":121007,"core":22446704,"current":73499872,"processes":1},{"ms":122007,"core":22446704,"current":73499872,"processes":1},{"ms":123017,"core":22446704,"current":73499872,"processes":1},{"ms":124027,"core":22446704,"current":73499872,"processes":1},{"ms":125037,"core":22446704,"current":73499872,"processes":1},{"ms":126047,"core":22446704,"current":73516256,"processes":1},{"ms":127057,"core":22446704,"current":73516256,"processes":1},{"ms":128067,"core":22446704,"current":73516256,"processes":1},{"ms":129078,"core":22446704,"current":73516256,"processes":1},{"ms":130088,"core":22446704,"current":73516256,"processes":1}]},{"target":10000,"count":10005,"turns":1428,"trial":1,"client":"Electron","markers":{"board":-89,"first":4014,"reading":5179,"back":9282,"warm":10492,"repeat":14594,"closed":56232,"end":116235},"samples":[{"ms":0,"core":22676080,"current":693950464,"processes":4},{"ms":1008,"core":22676080,"current":697456640,"processes":4},{"ms":2018,"core":22676080,"current":610572288,"processes":4},{"ms":3022,"core":22676080,"current":618944536,"processes":4},{"ms":4031,"core":22676080,"current":679286808,"processes":4},{"ms":5041,"core":22676080,"current":778147888,"processes":4},{"ms":6047,"core":22692464,"current":780048432,"processes":4},{"ms":7057,"core":22692464,"current":753539120,"processes":4},{"ms":8064,"core":22692464,"current":751114288,"processes":4},{"ms":9074,"core":22692464,"current":758388784,"processes":4},{"ms":10075,"core":22692464,"current":708433968,"processes":4},{"ms":11080,"core":22692464,"current":708466736,"processes":4},{"ms":12090,"core":22905456,"current":702502960,"processes":4},{"ms":13101,"core":22905456,"current":702470192,"processes":4},{"ms":14111,"core":22905456,"current":681793584,"processes":4},{"ms":15118,"core":23020144,"current":773412912,"processes":4},{"ms":16128,"core":23020144,"current":754538544,"processes":4},{"ms":17133,"core":23020144,"current":805984304,"processes":4},{"ms":18143,"core":23020144,"current":769316912,"processes":4},{"ms":19149,"core":23020144,"current":843880496,"processes":4},{"ms":20156,"core":23020144,"current":758454320,"processes":4},{"ms":21164,"core":23020144,"current":841078832,"processes":4},{"ms":22172,"core":23036528,"current":785291312,"processes":4},{"ms":23182,"core":23036528,"current":833706032,"processes":4},{"ms":24191,"core":23036528,"current":828889136,"processes":4},{"ms":25197,"core":23036528,"current":763369520,"processes":4},{"ms":26201,"core":23036528,"current":797300784,"processes":4},{"ms":27211,"core":23200368,"current":755865648,"processes":4},{"ms":28214,"core":23200368,"current":794597424,"processes":4},{"ms":29224,"core":23200368,"current":753899568,"processes":4},{"ms":30234,"core":21529200,"current":790566936,"processes":4},{"ms":31244,"core":21529200,"current":729782296,"processes":4},{"ms":32254,"core":21529200,"current":828348440,"processes":4},{"ms":33256,"core":21529200,"current":728438808,"processes":4},{"ms":34266,"core":21529200,"current":789141552,"processes":4},{"ms":35276,"core":21529200,"current":727980080,"processes":4},{"ms":36281,"core":21529200,"current":790239280,"processes":4},{"ms":37289,"core":21529200,"current":727128112,"processes":4},{"ms":38297,"core":21529200,"current":788600880,"processes":4},{"ms":39303,"core":21529200,"current":727685168,"processes":4},{"ms":40306,"core":21529200,"current":791779400,"processes":4},{"ms":41306,"core":21529200,"current":768890952,"processes":4},{"ms":42316,"core":21643888,"current":825595952,"processes":4},{"ms":43325,"core":21643888,"current":785307696,"processes":4},{"ms":44335,"core":21643888,"current":836966472,"processes":4},{"ms":45339,"core":21643888,"current":794056776,"processes":4},{"ms":46347,"core":21643888,"current":732223560,"processes":4},{"ms":47347,"core":21643888,"current":788437064,"processes":4},{"ms":48356,"core":21643888,"current":730077256,"processes":4},{"ms":49364,"core":21643888,"current":794040392,"processes":4},{"ms":50372,"core":21643888,"current":730929224,"processes":4},{"ms":51383,"core":21643888,"current":793663560,"processes":4},{"ms":52389,"core":21643888,"current":737400904,"processes":4},{"ms":53398,"core":21643888,"current":793909320,"processes":4},{"ms":54406,"core":21643888,"current":735369288,"processes":4},{"ms":55414,"core":21643888,"current":794449992,"processes":4},{"ms":56423,"core":21643888,"current":722229320,"processes":4},{"ms":57431,"core":21643888,"current":712759368,"processes":4},{"ms":58441,"core":21643888,"current":712841288,"processes":4},{"ms":59448,"core":21643888,"current":712841288,"processes":4},{"ms":60449,"core":21643888,"current":690001944,"processes":4},{"ms":61452,"core":21643888,"current":625514520,"processes":4},{"ms":62452,"core":21643888,"current":605050904,"processes":4},{"ms":63456,"core":21643888,"current":604985368,"processes":4},{"ms":64466,"core":21643888,"current":604280856,"processes":4},{"ms":65476,"core":21643888,"current":604854296,"processes":4},{"ms":66481,"core":21643888,"current":605313048,"processes":4},{"ms":67486,"core":21643888,"current":563304472,"processes":4},{"ms":68489,"core":21643888,"current":604100632,"processes":4},{"ms":69498,"core":21643888,"current":605018136,"processes":4},{"ms":70506,"core":21643888,"current":605116440,"processes":4},{"ms":71515,"core":21643888,"current":605280280,"processes":4},{"ms":72523,"core":21578352,"current":604117016,"processes":4},{"ms":73533,"core":21578352,"current":562370584,"processes":4},{"ms":74539,"core":21578352,"current":604411928,"processes":4},{"ms":75548,"core":21578352,"current":604543000,"processes":4},{"ms":76557,"core":21578352,"current":603691032,"processes":4},{"ms":77567,"core":21578352,"current":604624920,"processes":4},{"ms":78577,"core":21578352,"current":604641304,"processes":4},{"ms":79581,"core":21578352,"current":562845720,"processes":4},{"ms":80583,"core":21578352,"current":603461656,"processes":4},{"ms":81590,"core":21578352,"current":604231704,"processes":4},{"ms":82600,"core":21578352,"current":604805144,"processes":4},{"ms":83610,"core":21578352,"current":604837912,"processes":4},{"ms":84615,"core":21578352,"current":604166168,"processes":4},{"ms":85623,"core":21578352,"current":562190360,"processes":4},{"ms":86633,"core":21578352,"current":604297240,"processes":4},{"ms":87640,"core":21578352,"current":604739608,"processes":4},{"ms":88648,"core":21578352,"current":601511960,"processes":4},{"ms":89656,"core":21578352,"current":604526616,"processes":4},{"ms":90665,"core":21578352,"current":604592152,"processes":4},{"ms":91673,"core":21578352,"current":604657688,"processes":4},{"ms":92681,"core":21578352,"current":603494424,"processes":4},{"ms":93690,"core":21578352,"current":604755992,"processes":4},{"ms":94695,"core":21578352,"current":604903448,"processes":4},{"ms":95700,"core":21578352,"current":604903448,"processes":4},{"ms":96706,"core":21578352,"current":604182552,"processes":4},{"ms":97715,"core":21578352,"current":604706840,"processes":4},{"ms":98723,"core":21578352,"current":604706840,"processes":4},{"ms":99731,"core":21578352,"current":604805144,"processes":4},{"ms":100740,"core":21578352,"current":604133400,"processes":4},{"ms":101750,"core":21578352,"current":604395544,"processes":4},{"ms":102756,"core":21578352,"current":604772376,"processes":4},{"ms":103766,"core":21578352,"current":604772376,"processes":4},{"ms":104773,"core":21578352,"current":603314200,"processes":4},{"ms":105783,"core":21578352,"current":604395544,"processes":4},{"ms":106793,"core":21578352,"current":604624920,"processes":4},{"ms":107800,"core":21578352,"current":604624920,"processes":4},{"ms":108810,"core":21578352,"current":605394968,"processes":4},{"ms":109817,"core":21578352,"current":605100056,"processes":4},{"ms":110821,"core":21578352,"current":605100056,"processes":4},{"ms":111831,"core":21578352,"current":605263896,"processes":4},{"ms":112840,"core":21578352,"current":603559960,"processes":4},{"ms":113850,"core":21578352,"current":604559384,"processes":4},{"ms":114856,"core":21578352,"current":605427736,"processes":4},{"ms":115865,"core":21578352,"current":605788184,"processes":4}]}]});(function processChart(groups) {
+  const figure = document.querySelector('#footprints');
+  const select = name => figure.querySelector('[name='+name+']');
+  const source = select('scenario'), phase = select('stage'), run = select('run');
+  const defaults = ['主进程', '网页', '独立 GPU', '辅助进程', 'Core'];
+  const clients = ['Electron', 'GPUI'];
+  const sum = row => row.bytes.reduce((a,b) => a+b, 0);
+  const size = bytes => (bytes / 1048576).toFixed(1);
+  function element(tag, label, style) {
+    const node = document.createElement(tag);
+    if (label !== undefined) node.textContent = label;
+    if (style) node.className = style;
+    return node;
+  }
+  function render() {
+    const group = groups[source.selectedIndex];
+    const roles = group.roles || defaults;
+    const rows = group.stages[phase.selectedIndex].rows;
+    const samples = clients.map(app => {
+      const list = rows.filter(r => r.app === app).sort((a,b) => sum(a)-sum(b));
+      return run.value === 'middle' ? list[Math.floor(list.length / 2)] : list.find(r => r.trial === +run.value);
+    });
+    const [e,g] = samples.map(sum);
+    const bars = figure.querySelector('.by-app');
+    bars.replaceChildren();
+    for (const row of samples) {
+      const header = element('div', undefined, 'foot-header');
+      header.append(element('strong', row.app), element('small', '第 '+row.trial+' 轮'),
+        element('b', size(sum(row))+' MiB'));
+      const bar = element('div', undefined, 'foot-bar');
+      bar.setAttribute('aria-hidden', 'true');
+      row.bytes.forEach((n,i) => {
+        const part = element('div', undefined, 'foot-'+i);
+        part.title = roles[i]+'　'+size(n)+' MiB';
+        part.style.width = 100 * n / Math.max(e,g) + '%';
+        bar.append(part);
+      });
+      bars.append(header,bar);
+    }
+    const table = figure.querySelector('.by-role');
+    table.replaceChildren();
+    function addRow(label, values, role) {
+      const node = element('div');
+      node.setAttribute('role', 'row');
+      for (const value of [label, ...values]) {
+        const cell = element('span', value);
+        cell.setAttribute('role', role);
+        node.append(cell);
+      }
+      table.append(node);
+    }
+    addRow('MiB',clients,'columnheader');
+    roles.forEach((label,i) => {
+      addRow(label,samples.map(s => s.bytes[i] ? size(s.bytes[i]) : '—'), 'cell');
+      const swatch = element('i',undefined,'foot-'+i);
+      table.lastChild.firstChild.prepend(swatch);
+    });
+    figure.querySelector('output').textContent = 'GPUI '+(e >= g ? '少 ' : '多 ')+size(Math.abs(e-g))+' MiB';
+  }
+  function updateRun() {
+    const saved = run.value;
+    const {rows} = groups[source.selectedIndex].stages[phase.selectedIndex];
+    const ids = [...new Set(rows.map(r => r.trial))].sort((a,b)=>a-b);
+    run.replaceChildren();
+    if (ids.length % 2) run.add(new Option('中位样本', 'middle'));
+    for (const id of ids) run.add(new Option('第 '+id+' 轮', id));
+    if ([...run.options].some(o=>o.value===saved)) run.value = saved;
+    render();
+  }
+  function updatePhases() {
+    const group = groups[source.selectedIndex];
+    phase.replaceChildren();
+    for (const p of group.stages) phase.add(new Option(p.label, p.name));
+    if (group.name === 'chat' || group.name === 'foreground') phase.value = 'session';
+    if (group.name === 'withDesktops') phase.value = 'sixActive';
+    updateRun();
+  }
+  for (const g of groups) source.add(new Option(g.label,g.name));
+  source.onchange = updatePhases;
+  phase.onchange = updateRun;
+  run.onchange = render;
+  updatePhases();
+  figure.hidden = false;
+})([{"name":"foreground","label":"120 轮会话 · 早期前台","stages":[{"name":"board","label":"看板","rows":[{"app":"GPUI","trial":1,"bytes":[179897568,0,0,0,18285192]},{"app":"Electron","trial":1,"bytes":[100648952,196855680,340706576,7717776,19071624]},{"app":"Electron","trial":2,"bytes":[100894688,194561920,352650488,7685008,19497608]},{"app":"GPUI","trial":2,"bytes":[151045344,0,0,0,19595912]},{"app":"GPUI","trial":3,"bytes":[150668512,0,0,0,19677832]},{"app":"Electron","trial":3,"bytes":[101107656,194529104,385402104,7586680,19759752]}]},{"name":"session","label":"打开长会话","rows":[{"app":"GPUI","trial":1,"bytes":[190481656,0,0,0,18399880]},{"app":"Electron","trial":1,"bytes":[101943288,248645528,454034704,7652240,19137160]},{"app":"Electron","trial":2,"bytes":[102074336,248039320,410305784,7619472,19595912]},{"app":"GPUI","trial":2,"bytes":[161088760,0,0,0,19595912]},{"app":"GPUI","trial":3,"bytes":[181454048,0,0,0,19677832]},{"app":"Electron","trial":3,"bytes":[102418376,246974312,423314680,7537528,19759752]}]},{"name":"scroll","label":"往返滚动","rows":[{"app":"GPUI","trial":1,"bytes":[186156280,0,0,0,18449032]},{"app":"Electron","trial":1,"bytes":[102533112,274630552,405964072,7668624,19137160]},{"app":"Electron","trial":2,"bytes":[102975456,266323864,397149456,7619472,19595912]},{"app":"GPUI","trial":2,"bytes":[162088184,0,0,0,19612296]},{"app":"GPUI","trial":3,"bytes":[182355168,0,0,0,19694216]},{"app":"Electron","trial":3,"bytes":[102991816,287082344,400262392,7537528,19169928]}]},{"name":"closed","label":"退出会话 3 秒","rows":[{"app":"GPUI","trial":1,"bytes":[186172664,0,0,0,18858632]},{"app":"Electron","trial":1,"bytes":[103008248,274941848,374572280,7668624,19268232]},{"app":"Electron","trial":2,"bytes":[103466976,266815384,368297208,7619472,19595912]},{"app":"GPUI","trial":2,"bytes":[162120952,0,0,0,19677832]},{"app":"GPUI","trial":3,"bytes":[182322400,0,0,0,19743368]},{"app":"Electron","trial":3,"bytes":[103057352,325355416,367690976,7537528,19169928]}]}]},{"name":"chat","label":"120 轮会话 · 锁屏","stages":[{"name":"board","label":"看板","rows":[{"app":"GPUI","trial":1,"bytes":[68617416,0,0,0,18334344]},{"app":"Electron","trial":1,"bytes":[97404872,196872064,345228584,7619448,18530952]},{"app":"Electron","trial":2,"bytes":[97339336,194234192,345097440,7668624,19169928]},{"app":"GPUI","trial":2,"bytes":[68584648,0,0,0,19186312]},{"app":"GPUI","trial":3,"bytes":[68469936,0,0,0,19038856]},{"app":"Electron","trial":3,"bytes":[98420656,193873768,349275360,7619448,19055240]}]},{"name":"session","label":"打开长会话","rows":[{"app":"GPUI","trial":1,"bytes":[78726368,0,0,0,18399880]},{"app":"Electron","trial":1,"bytes":[98633672,242894768,447251752,7570296,18858632]},{"app":"Electron","trial":2,"bytes":[98289608,247367552,415040736,7570320,19169928]},{"app":"GPUI","trial":2,"bytes":[78300360,0,0,0,19202696]},{"app":"GPUI","trial":3,"bytes":[78595296,0,0,0,19055240]},{"app":"Electron","trial":3,"bytes":[99354544,247678848,406455520,7553912,19055240]}]},{"name":"scroll","label":"往返滚动","rows":[{"app":"GPUI","trial":1,"bytes":[75367648,0,0,0,18481800]},{"app":"Electron","trial":1,"bytes":[99321800,274630576,386762048,7570296,18875016]},{"app":"Electron","trial":2,"bytes":[98879432,279332736,390169848,7570320,19169928]},{"app":"GPUI","trial":2,"bytes":[74761416,0,0,0,19202696]},{"app":"GPUI","trial":3,"bytes":[75023584,0,0,0,19055240]},{"app":"Electron","trial":3,"bytes":[99944368,280414080,397149432,7553912,18973320]}]},{"name":"closed","label":"退出会话 3 秒","rows":[{"app":"GPUI","trial":1,"bytes":[74777824,0,0,0,18481800]},{"app":"Electron","trial":1,"bytes":[99895240,320325600,374687040,7570296,18924168]},{"app":"Electron","trial":2,"bytes":[99289032,279676800,350749944,7570320,19186312]},{"app":"GPUI","trial":2,"bytes":[74171592,0,0,0,19202696]},{"app":"GPUI","trial":3,"bytes":[74450144,0,0,0,19055240]},{"app":"Electron","trial":3,"bytes":[100009904,323798960,358778104,7553912,18973320]}]}]},{"name":"board","label":"千条看板 · 锁屏","stages":[{"name":"board","label":"全部项目","rows":[{"app":"GPUI","trial":1,"bytes":[75072736,0,0,0,18711176]},{"app":"Electron","trial":1,"bytes":[102369224,206784384,202327312,7668624,19055240]},{"app":"Electron","trial":2,"bytes":[103532560,206997280,183862520,7668600,19317384]},{"app":"GPUI","trial":2,"bytes":[75777248,0,0,0,19317384]},{"app":"GPUI","trial":3,"bytes":[74974432,0,0,0,19350152]},{"app":"Electron","trial":3,"bytes":[102860744,207046456,179930312,7668624,17138312]}]},{"name":"search","label":"按完整标题搜索","rows":[{"app":"GPUI","trial":1,"bytes":[75924704,0,0,0,18776712]},{"app":"Electron","trial":1,"bytes":[102631368,235849624,353240336,7668624,19055240]},{"app":"Electron","trial":2,"bytes":[103942160,235865936,353813776,7668600,19317384]},{"app":"GPUI","trial":2,"bytes":[76416224,0,0,0,19317384]},{"app":"GPUI","trial":3,"bytes":[75875576,0,0,0,19350152]},{"app":"Electron","trial":3,"bytes":[103270344,235636560,336233672,7668624,17138312]}]},{"name":"project","label":"定位到所属项目","rows":[{"app":"GPUI","trial":1,"bytes":[71664864,0,0,0,18776712]},{"app":"Electron","trial":1,"bytes":[102991816,243206040,130712848,7603088,19055240]},{"app":"Electron","trial":2,"bytes":[101763088,241911656,130041104,7652216,19317384]},{"app":"GPUI","trial":2,"bytes":[72008928,0,0,0,19333768]},{"app":"GPUI","trial":3,"bytes":[71681272,0,0,0,19350152]},{"app":"Electron","trial":3,"bytes":[103106504,241010512,136168648,7586704,17138312]}]}]},{"name":"terminal","label":"终端 · 锁屏","stages":[{"name":"shell","label":"打开终端","rows":[{"app":"GPUI","trial":1,"bytes":[73598128,0,0,0,17744544]},{"app":"Electron","trial":1,"bytes":[97486744,229214080,555337120,7799696,18825840]},{"app":"Electron","trial":2,"bytes":[98437088,228558792,549750104,7750544,18842224]},{"app":"GPUI","trial":2,"bytes":[73647304,0,0,0,17679008]},{"app":"GPUI","trial":3,"bytes":[73647304,0,0,0,17695344]},{"app":"Electron","trial":3,"bytes":[99272672,216319944,545883432,7816104,18514544]}]},{"name":"history","label":"输出 1 万行","rows":[{"app":"GPUI","trial":1,"bytes":[82986160,0,0,0,17859232]},{"app":"Electron","trial":1,"bytes":[98125720,259409816,369706400,7881616,18956912]},{"app":"Electron","trial":2,"bytes":[99141600,258017248,378160472,7832464,18956912]},{"app":"GPUI","trial":2,"bytes":[77825224,0,0,0,17777312]},{"app":"GPUI","trial":3,"bytes":[82953416,0,0,0,17793648]},{"app":"Electron","trial":3,"bytes":[99665888,237635528,373605672,7898024,18612848]}]},{"name":"images","label":"20 张 Kitty 图","rows":[{"app":"GPUI","trial":1,"bytes":[80168112,0,0,0,17859232]},{"app":"Electron","trial":1,"bytes":[98387888,349358648,377783712,7898000,18973296]},{"app":"Electron","trial":2,"bytes":[99436512,357255784,370754904,7832464,18956912]},{"app":"GPUI","trial":2,"bytes":[80381128,0,0,0,17777312]},{"app":"GPUI","trial":3,"bytes":[80004296,0,0,0,17793648]},{"app":"Electron","trial":3,"bytes":[100239328,331614824,371361064,7914408,18612848]}]},{"name":"cleared","label":"清屏","rows":[{"app":"GPUI","trial":1,"bytes":[80184496,0,0,0,17859232]},{"app":"Electron","trial":1,"bytes":[98781104,268159088,364103072,7898000,19022448]},{"app":"Electron","trial":2,"bytes":[99911648,246827144,368624984,7832464,18989680]},{"app":"GPUI","trial":2,"bytes":[80397512,0,0,0,17777312]},{"app":"GPUI","trial":3,"bytes":[80020680,0,0,0,17793648]},{"app":"Electron","trial":3,"bytes":[98289656,261195936,362022184,7914408,18645616]}]},{"name":"closed","label":"关闭终端","rows":[{"app":"GPUI","trial":1,"bytes":[80151728,0,0,0,17810080]},{"app":"Electron","trial":1,"bytes":[98879408,268568688,409486752,7750544,18973296]},{"app":"Electron","trial":2,"bytes":[99895264,261326984,407471448,7685008,18956912]},{"app":"GPUI","trial":2,"bytes":[80413896,0,0,0,17728160]},{"app":"GPUI","trial":3,"bytes":[80020680,0,0,0,17744496]},{"app":"Electron","trial":3,"bytes":[98240504,260851872,409863464,7766952,18612848]}]}]}]);</script>
+</html>

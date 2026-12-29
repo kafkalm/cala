@@ -1,0 +1,919 @@
+use super::*;
+use gpui_component::{input::InputEvent, scroll::ScrollableElement};
+use std::path::PathBuf;
+mod attachments;
+mod creation;
+mod navigation;
+mod picker;
+mod preview;
+mod provider;
+use creation::Entries;
+pub(crate) use creation::{Creation, creation_state};
+pub(crate) use picker::effort;
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    #[default]
+    Topic,
+    Task,
+    Project,
+    Group,
+    Space,
+    Rename,
+    EditProject,
+    Session,
+    DefaultModel,
+    BotAgent,
+    Provider,
+}
+impl Kind {
+    /// These pickers are the entire panel. Other pickers return to a sheet.
+    pub(crate) fn picker_only(self) -> bool {
+        matches!(
+            self,
+            Self::Session | Self::DefaultModel | Self::BotAgent | Self::EditProject
+        )
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Pick {
+    Host,
+    Project,
+    Agent(usize),
+    Branch,
+    Fork,
+    RaceInfo,
+    Provider,
+    Speed,
+    ApiSource,
+    ApiProtocol,
+    Effort(String),
+}
+// Match the Electron max-height rule (14lh or 40dvh). Reserve only
+// complete rows for the minimum. The rest of the cap is still scrollable.
+const DRAFT_LINE: f32 = 13. * 1.5;
+fn draft_limit(w: &Window) -> Pixels {
+    px((f32::from(w.viewport_size().height) * 0.4).clamp(3. * DRAFT_LINE, 14. * DRAFT_LINE))
+}
+
+fn draft_rows(w: &Window) -> usize {
+    (f32::from(draft_limit(w)) / DRAFT_LINE) as usize
+}
+
+fn form_width(w: &Window) -> Pixels {
+    (w.viewport_size().width - px(32.)).clamp(px(0.), px(540.))
+}
+
+#[derive(Default)]
+pub struct Form {
+    pub kind: Kind,
+    pub picker: Option<Pick>,
+    pub target: String,
+    pub project: String,
+    initial_project: String,
+    pub(crate) host: String,
+    icon: String,
+    branch: String,
+    fork: String,
+    key: String,
+    draft_save: Option<Task<()>>,
+    auto_prompt: Option<String>,
+    staged: [Entries; 3],
+    prompts: Vec<Entity<TextareaState>>,
+    body_scroll: ScrollHandle,
+    roster: ScrollHandle,
+    targets: std::rc::Rc<std::cell::RefCell<HashMap<Pick, Bounds<Pixels>>>>,
+    picker_focus: Option<FocusHandle>,
+    detail_trigger: Option<WeakFocusHandle>,
+    destination_trigger: Option<WeakFocusHandle>,
+    fork_trigger: Option<FocusHandle>,
+    picker_search: Option<Entity<InputState>>,
+    dropdown: Option<Pick>,
+    highlighted: Option<usize>,
+    pub(super) cascade: Option<String>,
+    picker_scroll: ScrollHandle,
+    agent_strip: ScrollHandle,
+    detail_scroll: ScrollHandle,
+    submenu_timer: Option<std::time::Instant>,
+    commander_pending: bool,
+    receipt: Option<creation::Receipt>,
+    setup: navigation::ProjectSetup,
+    collab: bool,
+    race: bool,
+    pub choices: Vec<Value>, // each pair is the main agent and the optional commander
+    fields: HashMap<&'static str, Entity<InputState>>,
+    pub prompt: Option<Entity<TextareaState>>,
+    files: attachment::Selection,
+    tray: ScrollHandle,
+}
+impl Form {
+    fn body_gutter(&self, cx: &App) -> Pixels {
+        if self.body_scroll.max_offset().y > px(0.) {
+            px(scrollbar_gutter(cx))
+        } else {
+            px(0.)
+        }
+    }
+    fn value(&self, k: &str, cx: &App) -> String {
+        self.fields
+            .get(k)
+            .map(|s| s.read(cx).value().trim().to_owned())
+            .unwrap_or_default()
+    }
+    fn prompt(&self, cx: &App) -> String {
+        self.prompt
+            .as_ref()
+            .map(|s| s.read(cx).value().to_string())
+            .unwrap_or_default()
+    }
+    fn project_on_host(&self, host: &str, projects: &[Value]) -> String {
+        // Project IDs include their host. Prefer the opening project if it
+        // still exists, otherwise keep the first project in board order.
+        projects
+            .iter()
+            .filter(|p| p.s("hostId") == host)
+            .min_by_key(|p| p.s("id") != self.initial_project)
+            .map(|p| p.s("id").to_owned())
+            .unwrap_or_default()
+    }
+    pub(crate) fn project_choice(p: &Value) -> Value {
+        let mut v = json!({"agent":first(p.s("default_agent"),"codex")});
+        for k in ["provider_id", "model", "reasoning_effort", "service_tier"] {
+            if let Some(s) = p[format!("default_{k}")].as_str() {
+                v[k] = json!(s)
+            }
+        }
+        v
+    }
+    fn heading(&self) -> String {
+        tr(match self.kind {
+            Kind::Group => "newProjectGroup",
+            Kind::Space => "newSpace",
+            Kind::Rename => "renameTopic",
+            Kind::EditProject => "projectSettings",
+            Kind::Project => "newProject",
+            Kind::Task => "addTask",
+            Kind::Topic => "newTopic",
+            Kind::Session | Kind::BotAgent => "agentLabel",
+            Kind::DefaultModel => "defaultModel",
+            Kind::Provider => "addAPI",
+        })
+    }
+}
+pub(crate) fn prompt_title(prompt: &str) -> String {
+    let text = prompt.trim();
+    let prefix = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let marker = if prefix.len() < text.len() {
+        prefix.strip_prefix(['.', ')', '、'])
+    } else {
+        text.strip_prefix(['-', '*', '+'])
+    };
+    let body = marker
+        .filter(|m| m.starts_with(char::is_whitespace) && !m.trim().is_empty())
+        .map_or(text, str::trim_start);
+    let mut end = false;
+    body.chars()
+        .take_while(|c| {
+            if *c == '\n' || end && c.is_whitespace() {
+                return false;
+            }
+            end = ".!?。！？".contains(*c);
+            true
+        })
+        .take(64)
+        .collect()
+}
+pub(crate) fn native_id(id: &str) -> String {
+    if id.starts_with('[')
+        && let Ok([_, local]) = serde_json::from_str::<[String; 2]>(id)
+    {
+        return local;
+    }
+    id.to_string()
+}
+pub(crate) fn qualified(host: &str, id: &str) -> String {
+    if host.is_empty() {
+        id.into()
+    } else {
+        json!([host, id]).to_string()
+    }
+}
+impl Cala {
+    pub(crate) fn new_topic(&mut self, project: Option<String>, w: &mut Window, cx: &mut Cx) {
+        self.begin_form(Kind::Topic, "", project, "", w, cx)
+    }
+    pub(crate) fn add_task(&mut self, topic: &str, w: &mut Window, cx: &mut Cx) {
+        self.form_for(Kind::Task, topic, w, cx)
+    }
+    pub(crate) fn run_topic(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        let host = self.board.topic(id).s("hostId").to_string();
+        self.mutate(
+            "POST",
+            routed(&host, &format!("topics/{}/run", native_id(id))),
+            json!({}),
+            w,
+            cx,
+            move |a, v, w, cx| a.open_session(&qualified(&host, v.s("id")), false, w, cx),
+        )
+    }
+    pub(crate) fn show_form(&mut self, kind: Kind, w: &mut Window, cx: &mut Cx) {
+        self.form_for(kind, "", w, cx)
+    }
+    pub(crate) fn form_for(&mut self, kind: Kind, id: &str, w: &mut Window, cx: &mut Cx) {
+        if kind == Kind::EditProject {
+            return self.open_project_settings(id, 0, w, cx);
+        }
+        self.begin_form(kind, id, None, "", w, cx)
+    }
+    pub(crate) fn fork_task(&mut self, topic: &str, fork: &str, w: &mut Window, cx: &mut Cx) {
+        self.begin_form(Kind::Task, topic, None, fork, w, cx)
+    }
+    fn bind_form_field(
+        field: &Entity<InputState>,
+        kind: Kind,
+        key: &'static str,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        ui::form::bind(
+            field,
+            w,
+            cx,
+            move |a, s, w, cx| {
+                if a.form.fields.get(key) != Some(s) {
+                    return;
+                }
+                if key == "url" {
+                    match kind {
+                        Kind::Project => a.form.update_suggestion(w, cx),
+                        Kind::Provider if !a.form.target.is_empty() => a.update_key_hint(w, cx),
+                        _ => (),
+                    }
+                }
+                a.error.clear();
+            },
+            move |a, s, w, cx| {
+                if a.form.fields.get(key) == Some(s)
+                    && a.form.picker.is_none()
+                    && a.popup.emoji.is_none()
+                {
+                    a.submit_form(w, cx)
+                }
+            },
+        );
+    }
+    fn begin_form(
+        &mut self,
+        kind: Kind,
+        id: &str,
+        initial: Option<String>,
+        fork: &str,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        if kind == Kind::Provider {
+            return self.start_provider(id, w, cx);
+        }
+        let project = match kind {
+            Kind::Task => self.board.topic(id).s("project_id").into(),
+            Kind::Space | Kind::Group | Kind::Project => String::new(),
+            Kind::Session => self
+                .board
+                .topic(self.board.task(id).s("topic_id"))
+                .s("project_id")
+                .into(),
+            _ => initial.unwrap_or_else(|| self.prefs.project.clone()),
+        };
+        let mut form = Form {
+            kind,
+            target: id.into(),
+            fork: fork.into(),
+            fork_trigger: (kind == Kind::Task).then(|| cx.focus_handle().tab_stop(true)),
+            icon: match kind {
+                Kind::Space => "🏝️",
+                _ => "📁",
+            }
+            .into(),
+            ..Default::default()
+        };
+        if kind == Kind::Project {
+            form.setup.folder_focus = Some(cx.focus_handle().tab_stop(true));
+        }
+        let fields: &[(&str, &str)] = match kind {
+            Kind::Topic | Kind::Task | Kind::Session => &[],
+            Kind::Group => &[("name", "groupName")],
+            Kind::Space => &[("name", "spaceName")],
+            Kind::Rename => &[("name", "rename")],
+            Kind::Project => &[
+                ("name", "projectName"),
+                ("clone-name", ""),
+                ("url", "repoUrl"),
+            ],
+            Kind::DefaultModel | Kind::EditProject | Kind::BotAgent => &[],
+            Kind::Provider => unreachable!(),
+        };
+        for &(key, hint) in fields {
+            let initial = match (kind, key) {
+                (Kind::Rename, _) => self.board.topic(id).s("title"),
+                _ => "",
+            };
+            let hint = match (kind, key) {
+                (Kind::Project, "url") => "https://github.com/owner/repo.git".to_owned(),
+                (Kind::Project, _) => String::new(),
+                _ => tr(hint),
+            };
+            let field = cx.new(|cx| {
+                let field = InputState::new(w, cx)
+                    .placeholder(hint)
+                    .default_value(initial.to_owned());
+                if matches!(kind, Kind::Group | Kind::Project) && key != "url" {
+                    field.validate(|value, _| value.encode_utf16().count() <= 48)
+                } else {
+                    field
+                }
+            });
+            Self::bind_form_field(&field, kind, key, w, cx);
+            form.fields.insert(key, field);
+        }
+        if matches!(kind, Kind::Topic | Kind::Task) {
+            form.key = format!("new:{project}:{id}:{fork}");
+            let draft = self
+                .prefs
+                .creations
+                .get(&form.key)
+                .map(|saved| saved.text.clone())
+                .unwrap_or_default();
+            let prompt = cx.new(|cx| {
+                let mut cap = draft_rows(w);
+                cx.observe_window_bounds(w, move |input: &mut TextareaState, w, cx| {
+                    let rows = draft_rows(w);
+                    if rows != cap {
+                        cap = rows;
+                        input.set_auto_grow(2, rows, cx);
+                    }
+                })
+                .detach();
+                let input = TextareaState::new(w, cx)
+                    .placeholder(tr("topicPromptPlaceholder"))
+                    .auto_grow(2, cap)
+                    .default_value(draft);
+                #[cfg(target_os = "macos")]
+                let input = {
+                    let mut input = input;
+                    input.set_scrollbar_renderer(Some(std::rc::Rc::new(creation::draft_scrollbar)));
+                    input
+                };
+                input
+            });
+            cx.subscribe_in(&prompt, w, |a, s, event, w, cx| {
+                if matches!(event, InputEvent::Change) && a.form.prompt.as_ref() == Some(s) {
+                    a.composer_changed(w, cx);
+                    a.creation_changed(w, cx)
+                }
+            })
+            .detach();
+            form.prompt = Some(prompt)
+        }
+        self.form = form;
+        self.show(Panel::Form, w, cx);
+        if let Some(prompt) = &self.form.prompt {
+            prompt.update(cx, |s, cx| s.focus(w, cx));
+        } else if kind != Kind::Rename
+            && let Some(name) = self
+                .form
+                .fields
+                .get("name")
+                .or(self.form.fields.get("code"))
+        {
+            name.update(cx, |s, cx| s.focus(w, cx));
+        }
+        self.select_project(&project, w, cx);
+        if self.form.prompt.is_some() {
+            self.form.initial_project = project;
+            self.restore_creation(w, cx)
+        }
+        if matches!(kind, Kind::Rename) {
+            self.form.host = self.board.topic(id).s("hostId").to_string()
+        }
+        if kind == Kind::Session
+            && let Some(ch) = &self.chat
+        {
+            self.form.choices[0] = ch.config.value["selected"].clone();
+            self.pick(Pick::Agent(0), w, cx);
+        }
+    }
+    pub(crate) fn load_pickable_agents(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.load_agents_for(self.form.host.clone(), w, cx);
+    }
+    pub(crate) fn load_agents_for(&mut self, host: String, w: &mut Window, cx: &mut Cx) {
+        let key = "installed-agents";
+        let retry = !self.data(key).s("error").is_empty();
+        self.queries.remove(key);
+        self.latest_job(
+            key,
+            w,
+            cx,
+            move |core| core.get(&routed(&host, "agents/installations?executables_only=true")),
+            move |a, result, w, cx| {
+                let data = result.unwrap_or_else(|e| json!({"error":e.to_string()}));
+                if a.form.kind == Kind::Project && a.form.picker.is_none() {
+                    let mut available =
+                        data["agents"].items().iter().filter(|v| v.yes("installed"));
+                    if let Some(first) = available.clone().next()
+                        && !available.any(|v| v.s("id") == a.form.choices[0].s("agent"))
+                    {
+                        a.form.choices[0] = json!({"agent":first["id"]})
+                    }
+                }
+                a.queries.insert(key.into(), data);
+                if a.form.kind != Kind::DefaultModel
+                    && let Some(Pick::Agent(slot)) = a.form.picker
+                {
+                    a.prepare_catalog(slot, w, cx);
+                    if retry && let Some(parent) = &a.form.picker_focus {
+                        parent.focus(w, cx)
+                    }
+                }
+                cx.notify()
+            },
+        )
+    }
+    fn select_project(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        self.form.project = id.into();
+        let project = self.board.project(id);
+        self.form.host = project.s("hostId").into();
+        self.form.branch.clear();
+        self.form.choices = vec![Form::project_choice(project); 2];
+        self.form.staged = Default::default();
+        self.form.prompts.clear();
+        self.queries.remove("branches");
+        if !id.is_empty() && matches!(self.form.kind, Kind::Topic | Kind::Task) {
+            self.load(
+                "branches",
+                &routed(
+                    &self.form.host,
+                    &format!("projects/{}/branches", native_id(id)),
+                ),
+                w,
+                cx,
+            )
+        }
+        if !self.form.host.is_empty() {
+            self.load("task-agents", &routed(&self.form.host, "agents"), w, cx)
+        }
+        if matches!(
+            self.form.kind,
+            Kind::Task | Kind::Topic | Kind::Project | Kind::EditProject | Kind::Session
+        ) {
+            self.load_pickable_agents(w, cx);
+            if self.form.prompt.is_some() {
+                self.load_execution(w, cx)
+            }
+        }
+    }
+}
+
+impl Form {
+    fn valid(&self, cx: &App) -> bool {
+        let filled = |key| !self.value(key, cx).is_empty();
+        match self.kind {
+            Kind::Session | Kind::EditProject | Kind::BotAgent => true,
+            Kind::Topic | Kind::Task => {
+                !self.project.is_empty()
+                    && self.files.missing().is_empty()
+                    && !(self.collab && self.commander_pending)
+                    && (!self.prompt(cx).trim().is_empty()
+                        || (self.race
+                            && !self.fork.is_empty()
+                            && self.prompts.len() >= 2
+                            && self
+                                .prompts
+                                .iter()
+                                .all(|s| !s.read(cx).value().trim().is_empty())))
+                    && self.choices.len() >= if self.race { 4 } else { 2 }
+            }
+            Kind::DefaultModel => true,
+            Kind::Project => self.valid_project(cx),
+            Kind::Provider => self.valid_provider(cx),
+            _ => filled("name"),
+        }
+    }
+}
+impl Cala {
+    pub(crate) fn close_form(&mut self, cx: &App) {
+        self.save_creation(cx);
+        self.form = Form::default();
+    }
+    pub(crate) fn complete_form(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.form.prompt.is_some() && self.prefs.creations.remove(&self.form.key).is_some() {
+            self.prefs.save()
+        }
+        self.form = Form::default();
+        self.dismiss(w, cx)
+    }
+    pub(crate) fn change_space(&mut self, id: String, w: &mut Window, cx: &mut Cx) {
+        self.prefs.space = id;
+        self.navigation = Default::default();
+        self.board = Board::default();
+        self.sync.clear_failure();
+        self.selected_race.clear();
+        self.project("", w, cx);
+        self.poll_board(true, w, cx);
+    }
+    pub(crate) fn submit_form(&mut self, w: &mut Window, cx: &mut Cx) {
+        if !self.available_choices(cx) {
+            return;
+        }
+        let f = &self.form;
+        let kind = f.kind;
+        let host = f.host.clone();
+        let target = native_id(&f.target);
+        let name = f.value("name", cx);
+        let (method, route, body) = match kind {
+            Kind::Topic | Kind::Task => {
+                self.submit_creation(w, cx);
+                return;
+            }
+            Kind::Group => {
+                let project = f.target.clone();
+                let icon = f.icon.clone();
+                self.complete_form(w, cx);
+                self.create_group(name, icon, &project, w, cx);
+                return;
+            }
+            Kind::Space => ("POST", "spaces".into(), json!({"name":name,"icon":f.icon})),
+            Kind::EditProject => {
+                if let Some(Pick::Agent(slot)) = f.picker {
+                    self.commit_agent_choice(slot, false, w, cx)
+                }
+                return;
+            }
+            Kind::Project => (
+                "POST",
+                "projects".into(),
+                f.new_project(&self.prefs.space, cx),
+            ),
+            Kind::Rename => {
+                let topic = self.board.topic(&f.target);
+                (
+                    "PATCH",
+                    routed(&host, &format!("topics/{target}")),
+                    json!({"title":name,"previous":topic["title"],"project_id":native_id(topic.s("project_id"))}),
+                )
+            }
+            Kind::BotAgent | Kind::DefaultModel => {
+                return self.commit_agent_choice(0, false, w, cx);
+            }
+            Kind::Session => return self.dismiss(w, cx),
+            Kind::Provider => return self.save_provider(w, cx),
+        };
+        self.mutate_result(method, route, body, w, cx, move |a, result, w, cx| {
+            let v = match result {
+                Ok(v) => v,
+                Err(e) => {
+                    a.action_error(e.to_string());
+                    if kind == Kind::Project
+                        && a.form.setup.path_error(&a.error).is_some()
+                        && let Some(button) = &a.form.setup.folder_focus
+                    {
+                        button.focus(w, cx);
+                    }
+                    return;
+                }
+            };
+            a.complete_form(w, cx);
+            match kind {
+                Kind::Space => {
+                    if let Some(list) = a.spaces.as_array_mut() {
+                        list.push(v.clone())
+                    }
+                    a.change_space(v.s("id").into(), w, cx);
+                    a.job(
+                        w,
+                        cx,
+                        |core| core.spaces(),
+                        |a, result, _, cx| {
+                            if let Ok(v) = result {
+                                a.spaces = v;
+                                cx.notify()
+                            }
+                        },
+                    )
+                }
+                Kind::Project => a.project(&qualified(&host, v.s("id")), w, cx),
+                Kind::Provider => {
+                    a.load("agents", "agents", w, cx);
+                    a.page_data(w, cx)
+                }
+                _ => {}
+            }
+        });
+    }
+}
+pub fn permission_text(v: &str) -> String {
+    tr(match v {
+        "full_access" => "fullAccess",
+        "approve_for_me" => "approveForMe",
+        "ask_for_approval" => "askForApproval",
+        "" => "default",
+        s => s,
+    })
+}
+
+impl Cala {
+    fn footer(
+        &self,
+        c: Colors,
+        text: &str,
+        valid: bool,
+        cx: &Cx,
+        submit: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
+    ) -> Div {
+        let pending = if self
+            .form
+            .receipt
+            .as_ref()
+            .is_some_and(creation::Receipt::uploading)
+            && matches!(self.form.kind, Kind::Topic | Kind::Task)
+        {
+            "uploading"
+        } else if self.form.race {
+            "startingRace"
+        } else if text == "save" {
+            "saving"
+        } else {
+            "creating"
+        };
+        let submit = if self.busy {
+            let status = tr(pending);
+            row()
+                .id("submit")
+                .role(gpui::Role::Button)
+                .aria_label(status.clone())
+                .justify_center()
+                .px(px(12.))
+                .rounded(px(8.))
+                .bg(c.accent)
+                .child(icon("loader-circle", 16., c.ink))
+                .child(
+                    strong(status, 13., c.ink)
+                        .id("progress")
+                        .role(gpui::Role::Status),
+                )
+        } else {
+            ui::form::submit_button(tr(text), valid, c, cx, submit)
+        };
+        row()
+            .flex_none()
+            .h(px(71.))
+            .border_t_1()
+            .border_color(if cfg!(target_os = "linux") && !c.dark {
+                c.seam.opacity(0.72)
+            } else {
+                c.seam
+            })
+            .px(px(24.))
+            .justify_end()
+            .when(
+                self.form.prompt.is_some()
+                    && !self.form.project.is_empty()
+                    && self.form.fork.is_empty(),
+                |v| {
+                    v.child(self.branch_trigger(cx))
+                        .when(self.error.is_empty(), |v| v.child(spacer()))
+                },
+            )
+            .when(!self.error.is_empty(), |v| {
+                v.child(
+                    div()
+                        .id("form-error")
+                        .role(gpui::Role::Alert)
+                        .flex_1()
+                        .min_w_0()
+                        .mx(px(8.))
+                        .text_size(px(12.))
+                        .line_height(px(15.))
+                        .text_color(c.attention)
+                        .max_h(px(60.))
+                        .overflow_y_scroll()
+                        .child(self.error.clone()),
+                )
+            })
+            .child(
+                submit
+                    .h(px(38.))
+                    .min_w(px(if self.form.race { 184. } else { 128. }))
+                    .gap(px(10.))
+                    .when(!self.busy, |v| {
+                        v.child(
+                            row()
+                                .h(px(18.))
+                                .px(px(4.))
+                                .gap(px(4.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(c.ink.opacity(0.13))
+                                .when(cfg!(target_os = "macos"), |v| {
+                                    v.child(icon("command", 11., c.ink.opacity(0.85)))
+                                })
+                                .when(!cfg!(target_os = "macos"), |v| {
+                                    v.child(strong("Ctrl", 11., c.ink.opacity(0.85)))
+                                })
+                                .child(icon("corner-down-left", 14., c.ink.opacity(0.85))),
+                        )
+                    }),
+            )
+    }
+    fn choice_button(&self, slot: usize, c: Colors, cx: &Cx) -> Stateful<Div> {
+        let f = &self.form;
+        let choice = &f.choices[slot];
+        let flat = f.race || f.collab;
+        let id = choice.s("agent");
+        let agent = self.data(if f.host.is_empty() {
+            "agents"
+        } else {
+            "task-agents"
+        })["agents"]
+            .items()
+            .iter()
+            .find(|v| v.s("id") == id)
+            .unwrap_or(&Value::Null);
+        let installed = &self.data("installed-agents")["agents"];
+        let missing = installed.is_array() && !self.has_agent(slot);
+        let mut parts = vec![
+            if id == "claude" {
+                "Claude".to_owned()
+            } else {
+                first(agent.s("name"), agent_name(id)).to_owned()
+            },
+            first(choice.s("model"), &tr("default")).to_owned(),
+        ];
+        if let Some(v) = choice["reasoning_effort"].as_str() {
+            parts.push(picker::effort(v))
+        }
+        let mode = first(
+            choice.s("permission_mode"),
+            agent["defaults"].s("permission_mode"),
+        );
+        let model = parts.join(" · ");
+        let permission = (!matches!(f.kind, Kind::Project | Kind::EditProject) && !mode.is_empty())
+            .then(|| permission_text(mode));
+        let tone = if mode == "full_access" {
+            c.red
+        } else if flat {
+            c.sub
+        } else {
+            c.text
+        };
+        action(("agent", slot), cx, move |a, w, cx| {
+            a.pick(Pick::Agent(slot), w, cx)
+        })
+        .aria_label(match &permission {
+            Some(access) => format!("{model} · {access}"),
+            None => model.clone(),
+        })
+        .h(px(40.))
+        .px(px(12.))
+        .gap(px(10.))
+        .flex_none()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(if f.picker.is_some() {
+            c.seam
+        } else {
+            c.control_border()
+        })
+        .bg(c.control_surface())
+        .hover(move |s| {
+            if flat {
+                s.bg(c.selected)
+            } else {
+                s.border_color(c.muted)
+            }
+        })
+        .when(f.race || f.collab, |v| {
+            v.h(px(if f.collab { 35. } else { 40. }))
+                .px(px(8.))
+                .gap(px(8.))
+                .bg(transparent_black())
+                .border_color(transparent_black())
+        })
+        .relative()
+        .child(f.target_view(Pick::Agent(slot)))
+        .when(f.picker == Some(Pick::Agent(slot)), |v| {
+            if flat {
+                v.bg(c.selected)
+            } else {
+                v.border_color(c.focus()).shadow(c.focus_ring(2., 0.20))
+            }
+        })
+        .when(missing, |v| {
+            v.child(
+                label(
+                    tr(if installed.items().iter().any(|r| r.yes("installed")) {
+                        "chooseAgent"
+                    } else {
+                        "noInstalledAgentsDetected"
+                    }),
+                    13.,
+                    c.text,
+                )
+                .flex_1(),
+            )
+        })
+        .when(!missing, |v| {
+            v.child(agent_mark(id, 20., c)).child(
+                row()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .relative()
+                    .top(px(-0.5))
+                    .when(flat, |v| v.flex_wrap())
+                    .child(model_label(model, 13., c.text).min_w_0())
+                    .children(speed_mark(choice.s("service_tier"), c.text))
+                    .when_some(permission, |v, access| {
+                        v.child(model_label(format!(" · {access}"), 13., tone).flex_none())
+                    }),
+            )
+        })
+        .child(icon("chevron-down", 15., c.sub))
+    }
+    fn form_fields(&self, _cx: &Cx) -> Div {
+        col()
+            .flex_none()
+            .when_some(self.form.fields.get("name"), |v, f| {
+                v.child(Input::new(f).h(px(40.)))
+            })
+    }
+    pub(crate) fn form_view(&self, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let f = &self.form;
+        if matches!(
+            f.kind,
+            Kind::Group | Kind::Space | Kind::Project | Kind::Rename
+        ) {
+            return self.navigation_sheet(w, cx);
+        }
+        if f.kind == Kind::Provider {
+            return self.provider_dialog(w, cx);
+        }
+        let fields = if f.prompt.is_some() {
+            self.draft_fields(w, cx)
+        } else {
+            self.form_fields(cx)
+        };
+        let caption = match f.kind {
+            _ if f.race => "startRace",
+            Kind::Rename | Kind::EditProject | Kind::Session | Kind::BotAgent => "save",
+            Kind::Provider => "add",
+            _ => "create",
+        };
+        let gutter = f.body_gutter(cx);
+        let scroll = f.body_scroll.clone();
+        dialog("form", f32::from(form_width(w)), c)
+            // The native shadow is drawn under the entire sheet.
+            .bg(if self.popup.frost.is_some() {
+                c.card.opacity(0.96)
+            } else {
+                c.card
+            })
+            // Chromium rounds a centered half-device-pixel origin up. GPUI
+            // rounds ties toward zero. A one-device-pixel leading margin
+            // only shifts sheets whose centered origin falls between pixels.
+            .when(f.kind == Kind::Task, |v| v.mt(px(1. / w.scale_factor())))
+            .child(heading(f.heading(), c, cx))
+            .child(
+                col()
+                    .relative()
+                    .on_children_prepainted(move |_, w, cx| {
+                        if scrollbar_gutter(cx) > 0.
+                            && (scroll.max_offset().y > px(0.)) != (gutter > px(0.))
+                        {
+                            w.request_animation_frame();
+                        }
+                    })
+                    .child(
+                        col()
+                            .id("form-body")
+                            .track_scroll(&f.body_scroll)
+                            .overflow_y_scroll()
+                            .restrict_scroll_to_axis()
+                            .max_h((w.viewport_size().height - px(159.)).max(px(90.)))
+                            .pt(px(20.))
+                            .pb(px(if f.race { 12. } else { 16. }))
+                            .pl(px(24.))
+                            .pr(px(24.) + gutter)
+                            .child(fields),
+                    )
+                    .vertical_scrollbar(&f.body_scroll),
+            )
+            .child(self.footer(
+                c,
+                caption,
+                self.available_choices(cx),
+                cx,
+                Self::submit_form,
+            ))
+    }
+}

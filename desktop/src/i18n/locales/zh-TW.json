@@ -291,6 +291,7 @@
   "mainChat": "主要對話",
   "sideChat": "側邊對話",
   "sideAttachments": "請先移除附件再開始側邊對話。",
+  "sideQuestionTooLong": "問題太長，請縮短後重試。",
   "chatMessage": "輸入訊息…",
   "chatSend": "發送",
   "chatStop": "停止",

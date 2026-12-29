@@ -1,6 +1,6 @@
 # Cala 前端
 
-前端只有桌面和 iOS 两套 UI。桌面端只面向 Electron App。`/app` 仍可加载桌面构建产物，独立浏览器不作为兼容目标。iOS App 从安装包加载自己的页面。两端都连接真实 Core。
+桌面原生开发见 [Cala GPUI](../crates/cala-desktop/README.md)。本目录维护 Electron 桌面页面及共享资源。`/app` 仍可加载桌面构建产物，独立浏览器不作为兼容目标。iOS App 从安装包加载自己的页面。两端都连接真实 Core。
 
 ## 页面归属
 
@@ -20,6 +20,8 @@
 - `npm --prefix desktop test` 检查页面依赖方向、平台判断和样式边界。
 
 ## 运行
+
+桌面新功能优先通过 `bash scripts/desktop/dev.sh run` 开发。GPUI 使用独立的 Rust 工作区，复用 Cala Core。参见[开发指南](../crates/cala-desktop/README.md)、[交付与实测](../docs/desktop-gpui/README.md)。原有 Electron 启动命令保留。
 
 - `npm --prefix desktop run build` 分别构建桌面和 iOS。
 - `npm --prefix desktop run build:desktop` 生成 Electron 和 Core 共用的 `desktop/dist/index.html`。

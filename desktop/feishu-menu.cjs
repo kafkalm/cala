@@ -4,6 +4,25 @@ const {Menu, dialog, clipboard} = require('electron');
 const {hostToken} = require('./host-token.cjs');
 const path = require('node:path');
 
+// Core's 128 KiB limit applies to the entire JSON body. Count each pair
+// once and stop at the first gap so the retained context is contiguous.
+function recentSideHistory({prompt,history}) {
+  const limit=128*1024;
+  const bytes=value=>Buffer.byteLength(JSON.stringify(value));
+  let remaining=prompt.length>limit ? -1 : limit-bytes({prompt,history:[]});
+  if(remaining<0)throw Error(uiText('sideQuestionTooLong'));
+  let start=history.length;
+  while(start>0){
+    const pair=history[start-1];
+    if(pair[0].length+pair[1].length>remaining)break;
+    const cost=bytes(pair)+(start<history.length?1:0);
+    if(cost>remaining)break;
+    remaining-=cost;
+    start--;
+  }
+  return history.slice(start);
+}
+
 function installFeishuMenu() {
   const old = Menu.getApplicationMenu();
   const menu = old || new Menu();
@@ -65,6 +84,7 @@ function installFeishuMenu() {
     if(op==='sshAliases')return require('./ssh-aliases.cjs').aliases();
     if(op==='connectGmail')return require('./gmail-connect.cjs').connectGmail((route,method,payload)=>require('./remote-operation.cjs').remoteOperation(api,{target:hostId?'/v1/hosts/'+segment(hostId)+route.slice(3):route,method:method||'GET',payload,hostId}),url=>require('electron').shell.openExternal(url));
     const [route,method='GET',payload]=operations[op](body);
+    if(op==='sideAsk')payload.history=recentSideHistory(payload);
     if(op==='resourceUsage') {
       const {processes,sessions} = await api(route);
       return {...require('./resource-usage.cjs').snapshot(processes),sessions};

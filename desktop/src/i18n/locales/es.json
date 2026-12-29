@@ -291,6 +291,7 @@
   "mainChat": "Chat principal",
   "sideChat": "Chat secundario",
   "sideAttachments": "Quita los archivos adjuntos antes de iniciar un chat secundario.",
+  "sideQuestionTooLong": "La pregunta es demasiado larga. Acórtala e inténtalo de nuevo.",
   "chatMessage": "Mensaje…",
   "chatSend": "Enviar",
   "chatStop": "Detener",

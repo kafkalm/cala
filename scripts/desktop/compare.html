@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' data:;style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>Cala · 桌面对照</title>
+<style>
+:root{color-scheme:light dark;--ink:#202126;--muted:#636871;--line:#dedfe2;--paper:#fff;--base:#f6f7f8;--soft:#e6f0ff;--accent:#165fc6;--ok:#08794c;--warn:#ae5208}
+@media(prefers-color-scheme:dark){:root{--ink:#ecedf0;--muted:#acb1bc;--line:#3b3d41;--paper:#222328;--base:#18191c;--soft:#24334b;--accent:#8bb9ff;--ok:#64d6a0;--warn:#ffb365}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--base);font-variant-numeric:tabular-nums}
+button,input,select{color:inherit;font:inherit;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+input,select{width:100%}
+button,select{cursor:pointer}
+button:hover:not(:disabled),[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+button:disabled{opacity:.38;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,p{margin:0}
+h1{font-size:19px;letter-spacing:-.3px}
+h2{font-size:21px;letter-spacing:-.3px;line-height:1.4}
+small,.muted,#summary{font-size:12px;color:var(--muted)}
+header,nav,.tools,.score,.pair,.switch,.row,.heading{display:flex;align-items:center;gap:10px}
+header,.heading,.row{justify-content:space-between}
+header{padding:14px 24px;background:var(--paper);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{text-decoration:none;font:italic 700 23px Georgia,serif;color:var(--accent);margin-right:10px}
+#summary{font-size:13px}
+body{display:grid;grid-template-rows:auto 1fr;height:100dvh}
+main{min-height:0;display:grid;grid-template-columns:276px 1fr}
+aside{background:var(--paper);border-right:1px solid var(--line);min-height:0;display:flex;flex-direction:column;padding:15px 12px 0;gap:9px}
+aside input,aside select{font-size:13px}
+#list{overflow:auto;min-height:0;padding:3px;scrollbar-width:thin}
+#list button{display:flex;align-items:center;gap:10px;justify-content:space-between;text-align:left;width:100%;border:0;padding:9px;margin:0 0 2px}
+#list small{display:block;font-size:11px;line-height:1.4;margin-top:2px}
+#list .entry{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#list [aria-current=true]{background:var(--soft);color:var(--accent)}
+#list strong{font-size:12px;font-weight:500}
+#list .entry b{font-size:13px;font-weight:500}
+#mobile{display:none}
+.pass{color:var(--ok)}
+.review{color:var(--warn)}
+#work{min-width:0;overflow:auto}
+article{padding:20px clamp(16px,3vw,48px) 32px;max-width:1620px;margin:auto}
+.heading{margin-bottom:16px}
+#address{word-break:break-all}
+nav button{padding:5px 11px;font-size:19px;line-height:1.2}
+.tools{justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+.switch{padding:3px;gap:2px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.switch button{border:0;padding:4px 11px;font-size:13px;border-radius:6px;white-space:nowrap}
+.switch [aria-pressed=true]{font-weight:600}
+.score{align-items:baseline;flex-wrap:wrap;gap:8px 24px;padding:11px 0}
+.score strong{font-size:17px;font-weight:600;margin-left:5px}
+.score span{white-space:nowrap}
+#viewport{border:1px solid var(--line);border-radius:10px;overflow:auto;background:var(--paper);max-height:74dvh}
+#frame{position:relative;isolation:isolate;overflow:hidden;margin:auto;width:100%;background:#fff;line-height:1}
+#viewport.exact #frame{width:var(--pixels)}
+#frame>div{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#frame img{position:absolute;display:block;width:var(--scale);left:var(--x);top:var(--y);height:auto;max-width:none;user-select:none}
+#frame[data-view=split] #top{clip-path:inset(0 0 0 var(--cut))}
+#frame[data-view=delta] #top{mix-blend-mode:difference}
+#frame[data-view=gpui] #bottom,#frame[data-view=electron] #top,#frame:not([data-view=split]) #range,#frame:not([data-view=split]) #bar{display:none}
+#bar{position:absolute;top:0;bottom:0;left:var(--cut);width:2px;transform:translateX(-50%);background:#256ddd;pointer-events:none}
+#bar::after{content:'‹  ›';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#256ddd;color:white;white-space:pre;font:bold 17px/27px -apple-system,sans-serif;box-shadow:0 2px 8px #0002;width:29px;text-align:center;border-radius:50%}
+#range{position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:ew-resize}
+#frame:focus-within{outline:3px solid #418bfa;outline-offset:-3px}
+#frame:focus-within #bar::after{outline:3px solid #fff}
+.legend{margin:7px 1px;font-size:12px;color:var(--muted)}
+#failed{padding:18px;color:var(--warn)}
+#detail{margin:8px 0 14px;font-size:13px;line-height:1.7}
+footer{border-top:1px solid var(--line);margin-top:8px;padding-top:13px;font-size:12px;color:var(--muted)}
+details{margin-top:8px}
+summary{cursor:pointer}
+#zoom{font-size:12px}
+#variant[hidden]{display:none}
+#variant{width:max-content;margin-bottom:10px}
+@media(max-width:900px){
+body{height:auto;display:block}
+header{padding:12px 15px;gap:3px 14px}
+main{display:block}
+aside{border:0;border-bottom:1px solid var(--line);padding:10px 14px;display:grid;grid-template-columns:minmax(118px,1fr) minmax(134px,1fr);gap:6px}
+#list,#count{display:none}
+#mobile{display:block;grid-column:1/-1}
+#work{overflow:visible}
+article{padding:14px}
+.heading{gap:6px}
+h2{font-size:18px}
+nav{gap:5px;flex:none}
+.switch button{font-size:12px;padding:5px 9px}
+.score{gap:4px 13px;font-size:12px}
+.score strong{font-size:15px}
+#viewport{max-height:80dvh}
+}
+@media(max-width:400px){
+article{padding:10px}
+header{padding:9px 12px}
+#summary{font-size:12px}
+aside{padding:8px 10px}
+input,select{padding:6px}
+nav button{padding:5px 9px}
+}
+</style>
+<header>
+  <h1><a class="logo" href="index.html" aria-label="返回验收报告">Cala</a>桌面对照</h1>
+  <div id="summary"></div>
+</header>
+<main>
+  <aside aria-label="筛选场景">
+    <input type="search" id="search" placeholder="搜索场景" aria-label="搜索场景">
+    <select id="group" aria-label="功能分组"><option value="">全部分组</option></select>
+    <select id="gate" aria-label="筛选结果"><option value="">全部结果</option><option value="any">任一未达标</option><option value="review">当前项未达标</option><option value="pass">达标</option></select>
+    <select id="order" aria-label="排序"><option value="">分组顺序</option><option value="edge">边缘 F1 最低优先</option><option value="changed">变化像素最多优先</option><option value="mae">平均误差最大优先</option></select>
+    <div class="row" id="count"><span class="muted" id="matches"></span><small>边缘 F1</small></div>
+    <div id="list"></div>
+    <select id="mobile" aria-label="选择场景"></select>
+  </aside>
+  <section id="work">
+    <article id="details">
+      <div class="heading">
+        <div><small id="address"></small><h2 id="title" aria-live="polite"></h2></div>
+        <nav aria-label="切换画面"><button id="prev" aria-label="上一组" title="上一组（←）">‹</button><span id="counter"></span><button id="next" aria-label="下一组" title="下一组（→）">›</button></nav>
+      </div>
+      <div class="tools">
+        <div class="switch" id="mode" role="group" aria-label="对照方式">
+          <button value="split">滑动对照</button><button value="electron">Electron</button><button value="gpui">GPUI</button><button value="delta">差异</button>
+        </div>
+        <div class="pair">
+          <div class="switch" id="area" role="group" aria-label="度量范围">
+            <button value="local">目标区域</button><button value="full">整窗</button>
+          </div>
+          <button id="zoom" aria-pressed="false" title="按一个逻辑像素对应一个页面像素显示">1 ∶ 1</button>
+        </div>
+      </div>
+      <div id="variant" class="switch" role="group" aria-label="实验条件" hidden>
+        <button value="scored">原始对照</button><button value="control">诊断 · 不计分</button>
+      </div>
+      <div id="viewport">
+        <div id="frame" data-view="split">
+          <div id="bottom"><img id="el" alt="Electron 画面" draggable="false"></div>
+          <div id="top"><img id="gp" alt="GPUI 画面" draggable="false"></div>
+          <span id="bar"></span>
+          <input type="range" id="range" min="0" max="100" value="50" aria-label="两侧画面的分界线">
+        </div>
+        <div id="failed" hidden>没有找到画面。请将本页与 screens 文件夹放在一起。</div>
+      </div>
+      <div class="legend row"><span id="left"></span><span id="resolution"></span><span id="right"></span></div>
+      <div class="score" aria-live="polite">
+        <span id="result"></span><span>边缘 F1<strong id="edge"></strong></span>
+        <span>变化像素<strong id="changed"></strong></span><span>平均误差<strong id="mae"></strong></span>
+      </div>
+      <p id="detail" hidden></p>
+      <footer>
+        <p>边缘 F1 ≥ 90% 且变化像素 ≤ 5% 为达标。两项分别反映结构和像素差异。</p>
+        <details><summary>测量方式</summary>
+          <p>各组按相同窗口的逻辑像素对照，默认 1440 × 868。目标区域使用相同的固定矩形，不移动或遮盖图像。边缘按相邻 RGB 最大通道差 ≥ 28 提取，双向匹配容差为水平、垂直各 2 像素。任一通道相差超过 16 即为变化像素。平均误差为全通道绝对差的均值，范围 0–255。</p>
+          <p>差异视图用原图逐通道取绝对差，黑色代表相同。计时、测试目录、工作树名和光标均会影响结果。分数仅描述此状态的画面。</p>
+        </details>
+      </footer>
+    </article>
+    <article id="empty" hidden><h2>没有匹配的画面</h2><button id="clear">重置筛选</button></article>
+  </section>
+</main>
+<script>
+'use strict';
+const rows=/*DATA*/[];
+const $=id=>document.getElementById(id);
+const pct=n=>n.toFixed(2)+'%';
+const measure=r=>scope==='local'?r:r.whole;
+const missed=r=>!r.pass||!r.whole.pass;
+const reviewScope=r=>r.pass?'full':'local';
+const params=new URLSearchParams(location.search);
+let scope=params.has('full')||params.get('review')==='full'?'full':'local';
+let mode='split', selected=location.hash.slice(1), results=[], focused;
+for(const group of new Set(rows.map(r=>r.group))) $('group').add(new Option(group,group));
+function text(id,content){$(id).textContent=content}
+function toggleGroup(id,active){for(const b of $(id).children)b.setAttribute('aria-pressed',String(b.value===active))}
+function filter(){
+ const q=$('search').value.trim().toLowerCase(), group=$('group').value, gate=$('gate').value, order=$('order').value;
+ const any=gate==='any';
+ const metric=any ? (r=>r.pass ? r.whole : r) : measure;
+ const count=rows.filter(r=>metric(r).pass).length;
+ text('summary',(any?'区域与整窗':scope==='local'?'目标区域':'整窗')+'　'+rows.length+' 组　·　'+count+' 达标　·　'+(rows.length-count)+' 待核对');
+ results=rows.filter(r=>(!group||group===r.group)&&(!gate||metric(r).pass===(gate==='pass'))&&[r.name,r.caption,r.group,r.detail].join(' ').toLowerCase().includes(q));
+ if(order)results.sort((a,b)=>(order==='edge'?1:-1)*(metric(a)[order]-metric(b)[order]));
+ const list=$('list'), mobile=$('mobile');
+ list.replaceChildren();mobile.replaceChildren();
+ text('matches',results.length+' 组');
+ for(const r of results){
+   const m=metric(r);
+   const b=document.createElement('button'), label=document.createElement('span'), n=document.createElement('strong');
+   const caption=document.createElement('b'), group=document.createElement('small');
+   label.className='entry';caption.textContent=r.caption;group.textContent=r.group+(any?(r.pass?' · 整窗':r.whole.pass?' · 区域':' · 两项'):'');
+   label.append(caption,group);n.textContent=pct(m.edge);n.className=m.pass?'pass':'review';
+   b.title=r.group+' / '+r.caption+' · '+(m.pass?'达标':'待核对');
+   b.append(label,n); b.onclick=()=>select(r.name);list.appendChild(b);
+   mobile.add(new Option(group.textContent+' · '+r.caption+'　'+n.textContent,r.name));
+ }
+ $('details').hidden=!results.length;$('empty').hidden=!!results.length;
+ if(results.length)select(results.some(r=>r.name===selected)?selected:results[0].name);
+}
+function select(id,control=false,manual=false){
+ const i=results.findIndex(r=>r.name===id);
+ if(i<0)return;
+ const scene=results[i];
+ if($('gate').value==='any'&&!control&&!manual)scope=reviewScope(scene);
+ const r=control?scene.control:scene, m=measure(r);
+ $('variant').hidden=!scene.control;
+ toggleGroup('variant',control?'control':'scored');
+ selected=id;
+ if(location.hash.slice(1)!==id)history.replaceState(null,'','#'+id);
+ $('mobile').value=id;
+ if(focused)focused.removeAttribute('aria-current');
+ focused=$('list').children[i];focused.setAttribute('aria-current','true');
+ if(focused.offsetParent)focused.scrollIntoView({block:'nearest'});
+ $('prev').disabled=i===0;$('next').disabled=i===results.length-1;
+ text('counter',(i+1)+' / '+results.length);text('title',r.caption);
+ $('detail').hidden=!r.detail;
+ text('detail',r.detail||'');
+ text('address',r.group+'　/　'+r.name);
+ text('edge',pct(m.edge));text('changed',pct(m.changed));text('mae',m.mae.toFixed(2));
+ text('result',control?'诊断':m.pass?'达标':'待核对');$('result').className=control?'muted':m.pass?'pass':'review';
+ const [width,height]=r.size;
+ const [x,y,a,b]=scope==='local'?r.box:[0,0,width,height],w=a-x,h=b-y;
+ const s=$('frame').style;s.aspectRatio=w+' / '+h;
+ for(const [prop,n]of Object.entries({scale:width/w,x:-x/w,y:-y/h}))s.setProperty('--'+prop,n*100+'%');
+ s.setProperty('--pixels',w+'px');
+ text('resolution',w+' × '+h+'　('+x+', '+y+')');
+ if($('el').getAttribute('src')!=='screens/electron-'+r.name+'.webp'){
+   $('failed').hidden=true;
+   $('el').src='screens/electron-'+r.name+'.webp';$('gp').src='screens/native-'+r.name+'.webp';
+ }
+ $('viewport').scrollTo(0,0);
+ toggleGroup('area',scope);
+}
+function renderMode(next){
+ mode=next;$('frame').dataset.view=mode;toggleGroup('mode',mode);
+ text('left',mode==='delta'?'差异':mode==='gpui'?'GPUI':'Electron');text('right',mode==='split'?'GPUI':'');
+}
+function cut(){
+ $('frame').style.setProperty('--cut',$('range').value+'%');
+ $('range').setAttribute('aria-valuetext','Electron '+$('range').value+'%');
+}
+function adjacent(by){
+ const i=results.findIndex(r=>r.name===selected);
+ if(results[i+by])select(results[i+by].name);
+}
+for(const id of ['el','gp'])$(id).onerror=()=>{$('failed').hidden=false};
+for(const id of ['group','gate','order','search'])$(id).oninput=filter;
+$('mobile').onchange=e=>select(e.target.value);
+$('prev').onclick=()=>adjacent(-1);$('next').onclick=()=>adjacent(1);
+$('clear').onclick=()=>{for(const id of ['group','gate','order','search'])$(id).value='';filter()};
+$('variant').onclick=e=>{if(e.target.value)select(selected,e.target.value==='control')};
+$('area').onclick=e=>{
+ if(!e.target.value)return;
+ scope=e.target.value;
+ if($('gate').value==='any')select(selected,false,true);
+ else filter();
+};
+$('mode').onclick=e=>{if(e.target.value)renderMode(e.target.value)};
+$('zoom').onclick=e=>e.target.setAttribute('aria-pressed',String($('viewport').classList.toggle('exact')));
+$('range').oninput=cut;
+addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey||/INPUT|SELECT/.test(e.target.tagName))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();adjacent(e.key==='ArrowLeft'?-1:1)}
+});
+addEventListener('hashchange',()=>{
+ const id=location.hash.slice(1);
+ if(results.some(r=>r.name===id))select(id);
+ else if(rows.some(r=>r.name===id)){selected=id;$('clear').click()}
+});
+const linked=rows.find(r=>r.name===selected);
+if(params.get('review')==='any'&&(!linked||missed(linked))){
+ $('gate').value='any';
+ $('order').value='edge';
+}else if(params.has('review') && (!linked||!measure(linked).pass)){
+ $('gate').value='review';
+ $('order').value='edge';
+}
+cut();renderMode(mode);filter();
+</script>
+</html>

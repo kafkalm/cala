@@ -291,6 +291,7 @@
   "mainChat": "メインチャット",
   "sideChat": "サイドチャット",
   "sideAttachments": "サイドチャットを始める前に添付ファイルを削除してください。",
+  "sideQuestionTooLong": "質問が長すぎます。短くしてからもう一度お試しください。",
   "chatMessage": "メッセージ…",
   "chatSend": "送信",
   "chatStop": "停止",

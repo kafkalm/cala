@@ -225,6 +225,10 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         return 'next agent saved'
     if '仅输出文本' in prompt:
         return '<client>{"action":"set","key":"theme","value":"dark"}</client>'
+    if '把发布清单按完成情况列出来。' in prompt:
+        return ('**发布清单**\n\n- [x] 合入登录修复\n- [ ] 检查退款流程\n\n'
+                '![回归截图](./refund.png) · [本地日志](./report.txt) · [文档](https://example.com/docs)\n'
+                '保留 <em>原文</em> 和 `[x]`，次日复查。')
     if '按项目列出本周的进度。' in prompt:
         return '**本周进度**\n\n- Tide 已合入 6 项\n- Orbit 已完成回归\n\n用 `cala project list` 查详情。\n\n[查看说明](https://example.com/guide)'
     if '无窗口' in prompt:

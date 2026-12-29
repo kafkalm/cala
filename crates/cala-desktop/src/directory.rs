@@ -1,0 +1,952 @@
+use super::*;
+use forms::native_id;
+use gpui_component::scroll::ScrollableElement;
+
+// Chromium stores line boxes in 1/64 px increments. Quantize 12px ×
+// 1.45 once, then snap absolute row positions to avoid drift on long cards.
+const PREVIEW_LINE: f32 = 17.390625;
+const TASK_HEIGHT: f32 = 42. + PREVIEW_LINE;
+
+fn rank(t: &Value) -> i8 {
+    if t.s("race_state") == "inactive" {
+        return 5;
+    }
+    match status(t) {
+        "waiting_for_approval" | "needs_input" => 0,
+        "failed" | "interrupted" => 1,
+        _ if unread(t) => 2,
+        "running" if t.s("status") == "running" => 3,
+        "queued" | "starting" | "running" => 4,
+        _ => 5,
+    }
+}
+// The comparison view closes on adoption. The entry badge still belongs
+// to the task, including when reopened from the board or a search result.
+pub(super) fn session_title(task: &Value, topic: &Value) -> (Option<usize>, String) {
+    let entry = topic["races"].items().iter().find_map(|race| {
+        let id = native_id(task.s("id"));
+        race["roots"].items().iter().position(|root| {
+            root.as_str()
+                .is_some_and(|value| value == id || native_id(value) == id)
+        })
+    });
+    (entry, session_heading(task, topic, entry))
+}
+
+pub(super) fn session_heading(task: &Value, topic: &Value, entry: Option<usize>) -> String {
+    let name = title(task);
+    if entry.is_none()
+        && (name != topic.s("title") || native_id(task.s("id")) != topic.s("entry_task_id"))
+    {
+        return name.into();
+    }
+    let prompt = first(
+        task.s("prompt_heading"),
+        task.s("prompt").trim().lines().next().unwrap_or("").trim(),
+    );
+    if !prompt.is_empty() && !prompt.starts_with("Cala attachment: ") {
+        return prompt.chars().take(64).collect();
+    }
+    let prefix = entry
+        .map(|i| format!("{} · ", race::letter(i)))
+        .unwrap_or_default();
+    name.strip_prefix(&prefix).unwrap_or(name).to_owned()
+}
+fn parent(t: &Value) -> String {
+    native_id(first(
+        t.s("parent_task_id"),
+        if t.yes("orchestrate") {
+            ""
+        } else {
+            t.s("orchestration_id")
+        },
+    ))
+}
+/// The flat viewport stores only ids and depth. The board keeps the single
+/// authoritative task, so a busy topic does not copy transcripts on scroll.
+#[derive(Debug, PartialEq)]
+pub(super) struct Row {
+    key: String,
+    round: Option<usize>,
+    depth: usize,
+    count: usize,
+    done: usize,
+    closing: usize,
+    pending: Option<String>,
+}
+#[derive(Default)]
+struct Plan {
+    rows: Vec<Row>,
+    large: bool,
+}
+struct Node {
+    key: String,
+    round: Option<usize>,
+    rank: i8,
+    parent: String,
+    done: bool,
+}
+impl Plan {
+    fn make(board: &Board, topic: &Value, expanded: &HashSet<String>, held: &[Row]) -> Self {
+        let topic_id = topic.s("id");
+        let races = topic["races"].items();
+        let mut entries = HashMap::new();
+        let mut rounds = HashSet::new();
+        for (i, race) in races.iter().enumerate() {
+            for root in race["roots"].items().iter().filter_map(Value::as_str) {
+                entries.insert(native_id(root), i);
+            }
+        }
+        let mut nodes = Vec::new();
+        for t in board.tasks(topic_id) {
+            let id = t.s("id");
+            if let Some(&i) = entries.get(&native_id(id)) {
+                if !rounds.insert(i) {
+                    continue;
+                }
+                let race = &races[i];
+                let round = board.round(topic, race);
+                let winner = round
+                    .groups
+                    .iter()
+                    .find(|g| native_id(g.root.s("id")) == race.s("decision"));
+                let priority = if round.decided {
+                    winner.map_or(5, |g| rank(g.root))
+                } else if race["needs_decision"]
+                    .as_bool()
+                    .unwrap_or(!round.pending && !race.yes("automatic"))
+                {
+                    -1
+                } else {
+                    round
+                        .groups
+                        .iter()
+                        .flat_map(|g| g.members())
+                        .map(rank)
+                        .min()
+                        .unwrap_or(3)
+                        .min(3)
+                };
+                nodes.push(Node {
+                    key: round.key,
+                    round: Some(i),
+                    parent: native_id(race.s("commander")),
+                    rank: priority,
+                    done: round.decided,
+                });
+            } else if t.s("race_state").is_empty() {
+                nodes.push(Node {
+                    key: id.into(),
+                    round: None,
+                    parent: parent(t),
+                    rank: rank(t),
+                    done: status(t) == "completed",
+                });
+            }
+        }
+        let parents = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.round.is_none())
+            .map(|(i, n)| (native_id(&n.key), i))
+            .collect::<HashMap<_, _>>();
+        let mut children = vec![Vec::new(); nodes.len()];
+        let mut roots = Vec::new();
+        for (i, n) in nodes.iter().enumerate() {
+            if let Some(&p) = parents.get(&n.parent) {
+                children[p].push(i)
+            } else {
+                roots.push(i)
+            }
+        }
+        let large = roots.len() > 4 || children.iter().any(|v| v.len() > 4);
+        if large {
+            fn urgency(i: usize, nodes: &[Node], children: &[Vec<usize>]) -> i8 {
+                children[i]
+                    .iter()
+                    .fold(nodes[i].rank, |r, &j| r.min(urgency(j, nodes, children)))
+            }
+            let order = held
+                .iter()
+                .enumerate()
+                .map(|(i, row)| (&row.key, i))
+                .collect::<HashMap<_, _>>();
+            roots.sort_by_key(|i| {
+                (
+                    order.get(&nodes[*i].key).copied().unwrap_or(usize::MAX),
+                    urgency(*i, &nodes, &children),
+                )
+            });
+        }
+        let mut rows = Vec::new();
+        let mut pending = roots.into_iter().rev().map(|i| (i, 0)).collect::<Vec<_>>();
+        while let Some((i, depth)) = pending.pop() {
+            let n = &nodes[i];
+            let sub = &children[i];
+            let attention = sub
+                .iter()
+                .copied()
+                .filter(|&i| nodes[i].round.is_none() && nodes[i].rank < 2)
+                .min_by_key(|&i| nodes[i].rank)
+                .map(|i| nodes[i].key.clone());
+            rows.push(Row {
+                key: n.key.clone(),
+                round: n.round,
+                depth,
+                closing: 0,
+                pending: attention,
+                count: sub.len(),
+                done: sub.iter().filter(|&&j| nodes[j].done).count(),
+            });
+            if expanded.contains(&n.key) {
+                pending.extend(sub.iter().rev().map(|&j| (j, depth + 1)))
+            }
+        }
+        for i in 0..rows.len() {
+            rows[i].closing = rows[i]
+                .depth
+                .saturating_sub(rows.get(i + 1).map_or(0, |r| r.depth))
+        }
+        Self { rows, large }
+    }
+}
+pub(super) struct Stack {
+    list: ListState,
+    rows: Vec<Row>,
+    hovered: bool,
+}
+impl Stack {
+    fn held(&self) -> bool {
+        let top = self.list.logical_scroll_top();
+        self.hovered || top.item_ix > 0 || top.offset_in_item > px(0.)
+    }
+}
+impl Cala {
+    pub(super) fn refresh_stacks(&mut self) {
+        self.stacks.retain(|k, _| !self.board.topic(k).is_null());
+        for topic in self.board.data["topics"].items() {
+            let id = topic.s("id");
+            if self.board.tasks(id).nth(4).is_none() {
+                self.stacks.remove(id);
+                continue;
+            }
+            let held = self
+                .stacks
+                .get(id)
+                .filter(|s| s.held())
+                .map_or(&[][..], |s| s.rows.as_slice());
+            let plan = Plan::make(&self.board, topic, &self.expanded, held);
+            if !plan.large {
+                self.stacks.remove(id);
+                continue;
+            }
+            let s = self.stacks.entry(id.into()).or_insert_with(|| Stack {
+                rows: Vec::new(),
+                hovered: false,
+                list: ListState::new(0, ListAlignment::Top, px(90.)),
+            });
+            let prefix = s
+                .rows
+                .iter()
+                .zip(&plan.rows)
+                .take_while(|(a, b)| a == b)
+                .count();
+            if prefix < s.rows.len() || prefix < plan.rows.len() {
+                // Seed unseen rows too. The scrollbar must represent all
+                // sessions before the first scroll, not just measured rows.
+                if prefix == 0 && s.rows.is_empty() {
+                    s.list
+                        .reset_with_uniform_height(plan.rows.len(), px(TASK_HEIGHT));
+                } else {
+                    s.list
+                        .splice(prefix..s.rows.len(), plan.rows.len() - prefix);
+                    s.list.clone().with_uniform_item_height(px(TASK_HEIGHT));
+                }
+                s.rows = plan.rows;
+            } else {
+                s.list.remeasure()
+            }
+        }
+    }
+    fn branch_meta(&self, t: &Value, topic: &Value) -> Div {
+        let c = self.colors;
+        let mut meta = row()
+            .gap(px(10.))
+            .h(px(22.))
+            .pl(px(32.))
+            .pr(px(10.))
+            .mt(px(6.))
+            .mb(px(-6.))
+            .flex_none();
+        let order = &self.board.project(topic.s("project_id"))["card_extensions"];
+        let keys = if order.is_array() {
+            order.items().iter().filter_map(Value::as_str).collect()
+        } else {
+            extensions::BUILTIN.to_vec()
+        };
+        for key in keys {
+            if matches!(key, "timing" | "usage")
+                && let Some(item) = extensions::Item::native(key, t, &[t])
+            {
+                meta = meta.child(
+                    row()
+                        .gap(px(4.))
+                        .child(icon(item.icon, 12., c.sub))
+                        .child(label(item.value, 11., c.sub)),
+                )
+            }
+        }
+        if let Some((_, level)) = cards::agent_info(t).split_once(" · ") {
+            meta = meta.child(spacer()).child(
+                row()
+                    .gap(px(4.))
+                    .child(icon("brain", 12., c.sub))
+                    .child(label(level.to_owned(), 11., c.sub)),
+            )
+        }
+        meta.pb(px(8.))
+    }
+    fn group_row(
+        &self,
+        topic: &Value,
+        (index, r): (usize, &Row),
+        size: Size<f32>,
+        multi: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        let mut container = col().flex_none();
+        let c = self.colors;
+        let depth = r.depth.min(4) as f32;
+        if r.depth > 0 {
+            container = container
+                .relative()
+                .pl(px(depth * 20.))
+                .pr(px(depth * 6.))
+                .pb(px((r.closing.min(4) * 6) as f32))
+                .bg(c.weak)
+                .when(r.closing > 0, |v| v.rounded_b(px(9.)))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(depth * 20. - 8.))
+                        .top_0()
+                        .h(px(17.))
+                        .w(px(8.))
+                        .border_l_1()
+                        .border_b_1()
+                        .rounded_bl(px(4.))
+                        .border_color(c.seam),
+                )
+                .when(r.closing == 0, |v| {
+                    v.child(
+                        div()
+                            .absolute()
+                            .left(px(depth * 20. - 8.))
+                            .top_0()
+                            .bottom(px(-6.))
+                            .w(px(1.))
+                            .bg(c.seam),
+                    )
+                })
+        }
+        if let Some(i) = r.round {
+            let race = &topic["races"][i];
+            container.child(self.race_row(topic, race, size, w, cx).id(r.key.clone()))
+        } else {
+            let t = self.board.task(&r.key);
+            let mut tile = self.task_row(
+                t,
+                if multi || r.count > 0 || t.yes("orchestrate") || title(t) != title(topic) {
+                    cards::TaskLabel::Title
+                } else {
+                    cards::TaskLabel::Direct
+                },
+                r.done,
+                r.count,
+                row_leading(w, PREVIEW_LINE, index),
+                cx,
+            );
+            if r.depth > 0 {
+                tile = tile.bg(c.selected)
+            }
+            container = container.child(tile);
+            if let Some(id) = r.pending.clone() {
+                let task = self.board.task(&id);
+                let text = first(task["attention"].s("title"), title(task)).to_owned();
+                container = container.child(
+                    action(format!("pending-{id}"), cx, move |a, w, cx| {
+                        a.open_session(&id, false, w, cx)
+                    })
+                    .mx(px(6.))
+                    .px(px(8.))
+                    .gap(px(6.))
+                    .h(px(32.))
+                    .rounded(px(7.))
+                    .bg(c.attention.opacity(0.1))
+                    .child(icon("diamond", 14., c.attention))
+                    .child(label(text, 12., c.attention).flex_1())
+                    .child(icon("arrow-right", 13., c.attention)),
+                )
+            }
+            if r.count > 0 && self.expanded.contains(&r.key) {
+                container = container
+                    .rounded_t(px(9.))
+                    .bg(c.weak)
+                    .child(self.branch_meta(t, topic))
+            }
+            container
+        }
+    }
+    pub(super) fn session_tree(
+        &self,
+        topic: &Value,
+        total: usize,
+        width: f32,
+        height: f32,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        let id = topic.s("id");
+        if total == 0 && topic["races"].items().is_empty() {
+            return col();
+        }
+        let c = self.colors;
+        let Some(s) = self.stacks.get(id) else {
+            let plan = Plan::make(&self.board, topic, &self.expanded, &[]);
+            return col().px(px(10.)).gap(px(6.)).pb(px(8.)).children(
+                plan.rows
+                    .iter()
+                    .enumerate()
+                    .map(|r| self.group_row(topic, r, size(width, height), total > 1, w, cx)),
+            );
+        };
+        let key = id.to_string();
+        let focus = id.to_string();
+        let target = id.to_string();
+        let limit = (height * 0.4).min(320.);
+        let mut cap = 0.;
+        for row in &s.rows {
+            cap += if row.round.is_some() {
+                limit
+            } else if cards::task_summary(self.board.task(&row.key)).is_empty() {
+                40.
+            } else {
+                TASK_HEIGHT
+            };
+            if cap >= limit {
+                break;
+            }
+        }
+        let pane = list(
+            s.list.clone(),
+            cx.processor(move |a, i: usize, w, cx| {
+                let Some(r) = a.stacks.get(&key).and_then(|s| s.rows.get(i)) else {
+                    return div().into_any_element();
+                };
+                let topic = a.board.topic(&key);
+                a.group_row(topic, (i, r), size(width, height), true, w, cx)
+                    .w_full()
+                    .pr(px(scrollbar_gutter(cx)))
+                    .pb(px(6.))
+                    .into_any_element()
+            }),
+        )
+        .w_full()
+        .h_full();
+        col()
+            .flex_none()
+            .child(
+                col()
+                    .id("stack")
+                    .relative()
+                    .mx(px(10.))
+                    .h(px(limit.min(cap + 2.)))
+                    .overflow_hidden()
+                    .on_hover(cx.listener(move |a, on: &bool, _, cx| {
+                        if let Some(s) = a.stacks.get_mut(&focus) {
+                            s.hovered = *on;
+                            if !s.held() {
+                                a.refresh_stacks();
+                                cx.notify()
+                            }
+                        }
+                    }))
+                    .child(pane)
+                    .when(s.list.logical_scroll_top().item_ix > 0, |v| {
+                        v.child(div().absolute().top_0().left_0().right_0().h(px(14.)).bg(
+                            linear_gradient(
+                                180.,
+                                linear_color_stop(c.card, 0.),
+                                linear_color_stop(c.card.opacity(0.), 1.),
+                            ),
+                        ))
+                    })
+                    .when(s.list.is_scrolled_to_end() != Some(true), |v| {
+                        v.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(12.))
+                                .bg(linear_gradient(
+                                    180.,
+                                    linear_color_stop(c.card.opacity(0.), 0.),
+                                    linear_color_stop(c.card, 1.),
+                                )),
+                        )
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .w(px(11.))
+                            .vertical_scrollbar(&s.list),
+                    ),
+            )
+            .child(
+                action("directory", cx, move |a, w, cx| {
+                    a.show(Panel::Directory(target.clone()), w, cx)
+                })
+                .aria_label(format!("{} {total}", tr("allSessions")))
+                .h(px(34.))
+                .mt(px(4.))
+                .mb(px(10.))
+                .mx(px(12.))
+                .gap(px(6.))
+                .px(px(8.))
+                .rounded(px(9.))
+                .bg(c.accent.opacity(0.08))
+                .hover(move |s| s.bg(c.accent.opacity(0.14)))
+                .child(icon("list", 15., c.accent))
+                .child(strong(tr("allSessions"), 12., c.accent))
+                .child(strong(total.to_string(), 12., c.accent))
+                .child(spacer())
+                .child(icon("chevron-right", 15., c.accent)),
+            )
+    }
+}
+
+struct ResultRow {
+    id: String,
+    name: String,
+    context: String,
+    agent: String,
+    filter: usize,
+    rank: i8,
+    search: String,
+}
+pub(super) struct Directory {
+    topic: String,
+    field: Entity<InputState>,
+    filter: usize,
+    counts: [usize; 3],
+    rows: Vec<ResultRow>,
+    shown: Vec<usize>,
+    active: usize,
+    list: ListState,
+}
+impl Directory {
+    fn current(&self) -> Option<&ResultRow> {
+        self.shown.get(self.active).and_then(|&i| self.rows.get(i))
+    }
+    fn filter(&mut self, term: &str, focus: Option<&str>) {
+        let term = term.trim().to_lowercase();
+        self.shown.clear();
+        self.active = 0;
+        self.counts = [0; 3];
+        for (i, r) in self.rows.iter().enumerate() {
+            if !term.is_empty() && !r.search.contains(&term) {
+                continue;
+            }
+            self.counts[0] += 1;
+            if r.filter != 0 {
+                self.counts[r.filter] += 1
+            }
+            if self.filter != 0 && self.filter != r.filter {
+                continue;
+            }
+            if focus == Some(r.id.as_str()) {
+                self.active = self.shown.len()
+            }
+            self.shown.push(i)
+        }
+        self.list
+            .reset_with_uniform_height(self.shown.len(), px(54.));
+        if focus.is_none() {
+            self.list.scroll_to(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            })
+        }
+    }
+    fn index(&mut self, board: &Board) {
+        let topic = board.topic(&self.topic);
+        let mut entries = HashMap::new();
+        for race in topic["races"].items() {
+            let label = match race.s("kind") {
+                "worker" => tr("workerRace"),
+                kind => format!(
+                    "{} · {}",
+                    tr("race"),
+                    tr(if kind == "team" {
+                        "collaborate"
+                    } else {
+                        "solo"
+                    })
+                ),
+            };
+            let round = board.round(topic, race);
+            for (i, group) in round.groups.iter().enumerate() {
+                let path = format!("{label} / {}", race::letter(i));
+                for (j, t) in group.members().enumerate() {
+                    entries.insert(t.s("id"), (path.clone(), (j == 0).then_some(i)));
+                }
+            }
+        }
+        let host = owner(&self.topic);
+        self.rows = board
+            .tasks(&self.topic)
+            .map(|t| {
+                let s = &t["session"];
+                let config = &s["effective_config"];
+                let agent = agent_name(first(config.s("agent"), s.s("agent"))).to_string();
+                let rank = rank(t);
+                let filter = match rank {
+                    0 | 1 => 1,
+                    3 | 4 => 2,
+                    _ => 0,
+                };
+                let entry = entries.get(t.s("id"));
+                let name = session_heading(t, topic, entry.and_then(|e| e.1));
+                let mut context = Vec::new();
+                if let Some((path, _)) = entry {
+                    context.push(path.clone())
+                }
+                let parent = parent(t);
+                if !parent.is_empty() {
+                    context.push(title(board.task(&forms::qualified(&host, &parent))).into())
+                } else if entry.is_none() && t.yes("orchestrate") {
+                    context.push(tr("collaborate"))
+                }
+                if !s.s("model").is_empty() {
+                    context.push(s.s("model").into())
+                }
+                let context = context.join(" · ");
+                let search = format!(
+                    "{name} {context} {agent} {} {} {}",
+                    config.s("model"),
+                    cards::agent_info(t),
+                    title(t)
+                )
+                .to_lowercase();
+                ResultRow {
+                    id: t.s("id").into(),
+                    name,
+                    context,
+                    agent,
+                    rank,
+                    filter,
+                    search,
+                }
+            })
+            .collect();
+        self.rows.sort_by_key(|r| r.rank)
+    }
+}
+impl Cala {
+    pub(super) fn directory_state(&self, state: &mut Value) {
+        state["directory"] = json!(self.popup.directory.is_some());
+        if let Some(v) = &self.popup.directory {
+            state["directory_rows"] = json!(v.shown.len());
+            state["directory_selected"] = json!(v.active);
+            state["directory_filter"] = json!(v.filter);
+            state["directory_top"] = json!(v.list.logical_scroll_top().item_ix);
+        }
+        state["stack_offset"] = json!(
+            self.stacks
+                .values()
+                .map(|s| s.list.logical_scroll_top().item_ix)
+                .max()
+                .unwrap_or(0)
+        )
+    }
+    pub(super) fn open_directory(&mut self, topic: String, w: &mut Window, cx: &mut Cx) {
+        let field = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchSessions")));
+        cx.subscribe_in(&field, w, |a, input, event, _, cx| {
+            let Some(v) = a.popup.directory.as_mut().filter(|v| v.field == *input) else {
+                return;
+            };
+            if matches!(event, InputEvent::Change) {
+                v.filter(&input.read(cx).value(), None);
+                cx.notify()
+            }
+        })
+        .detach();
+        let mut dir = Directory {
+            topic,
+            field,
+            filter: 0,
+            counts: [0; 3],
+            rows: Vec::new(),
+            shown: Vec::new(),
+            active: 0,
+            list: ListState::new(0, ListAlignment::Top, px(216.)),
+        };
+        dir.index(&self.board);
+        dir.filter("", None);
+        dir.field.update(cx, |s, cx| s.focus(w, cx));
+        self.popup.directory = Some(dir);
+    }
+    pub(super) fn refresh_directory(&mut self, w: &mut Window, cx: &mut Cx) {
+        if let Some(v) = &mut self.popup.directory {
+            if self.board.topic(&v.topic).is_null() {
+                self.dismiss(w, cx);
+                return;
+            }
+            let id = v.current().map(|r| r.id.clone());
+            v.index(&self.board);
+            v.filter(&v.field.read(cx).value(), id.as_deref())
+        }
+    }
+    fn choose_directory(&mut self, i: usize, full: bool, w: &mut Window, cx: &mut Cx) {
+        let Some(d) = &self.popup.directory else {
+            return;
+        };
+        let Some(&r) = d.shown.get(i) else { return };
+        let task = d.rows[r].id.clone();
+        self.open_session(&task, full, w, cx)
+    }
+    pub(super) fn directory_key(&mut self, k: &Keystroke, w: &mut Window, cx: &mut Cx) -> bool {
+        let Some(v) = &mut self.popup.directory else {
+            return false;
+        };
+        if v.field.read(cx).is_composing() {
+            return false;
+        }
+        let count = v.shown.len();
+        if count == 0 {
+            return false;
+        }
+        match k.key.as_str() {
+            "up" => v.active = (v.active + count - 1) % count,
+            "down" => v.active = (v.active + 1) % count,
+            "enter" => {
+                let i = v.active;
+                self.choose_directory(i, false, w, cx);
+                return true;
+            }
+            _ => return false,
+        }
+        v.list.scroll_to_reveal_item(v.active);
+        true
+    }
+    fn directory_row(&self, i: usize, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let v = self.popup.directory.as_ref().unwrap();
+        let r = &v.rows[v.shown[i]];
+        let task = self.board.task(&r.id);
+        let (glyph, tone) = match r.filter {
+            1 => ("diamond", c.attention),
+            _ if status(task) == "running" => ("circle-dashed", c.work),
+            _ if status(task) == "completed" => ("circle-check", c.done),
+            _ => ("circle", c.sub),
+        };
+        let caption = if r.filter == 1 {
+            if task["attention"].s("kind") == "unknown" {
+                tr("pendingVerification")
+            } else {
+                related::task_state(task)
+            }
+        } else {
+            r.agent.clone()
+        };
+        row()
+            .id(("session", i))
+            .role(gpui::Role::ListBoxOption)
+            .aria_label(format!("{} · {}", r.name, caption))
+            .aria_selected(i == v.active)
+            .when(i == v.active, |s| s.aria_active_descendant())
+            .cursor_pointer()
+            .w_full()
+            .h(px(54.))
+            .gap(px(10.))
+            .px(px(8.))
+            .rounded(px(10.))
+            .on_click(cx.listener(move |a, event: &ClickEvent, w, cx| {
+                a.choose_directory(i, a.prefs.clicked("fullscreen", &event.modifiers()), w, cx);
+                cx.stop_propagation()
+            }))
+            .when(i == v.active, |x| x.bg(c.selected))
+            .hover(move |x| x.bg(c.selected))
+            .child(icon(glyph, 15., tone))
+            .child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        label(r.name.clone(), 13., c.text)
+                            .font_weight(FontWeight::MEDIUM)
+                            .line_height(px(19.)),
+                    )
+                    .when(!r.context.is_empty(), |v| {
+                        v.child(label(r.context.clone(), 12., c.sub).line_height(px(17.)))
+                    }),
+            )
+            .child(
+                label(caption, 12., if r.filter == 1 { tone } else { c.sub }).max_w(relative(0.35)),
+            )
+    }
+    pub(super) fn directory_view(&self, w: &Window, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let v = self.popup.directory.as_ref().unwrap();
+        let active = v.field.focus_handle(cx).is_focused(w);
+        let head = row()
+            .h(px(52.))
+            .flex_none()
+            .mx(px(20.))
+            .pt(px(4.))
+            .gap(px(12.))
+            .child(
+                strong(title(self.board.topic(&v.topic)).to_owned(), 17., c.text)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex_1(),
+            )
+            .child(
+                tool("dismiss", "x", c, cx, Self::back)
+                    .tool_label(tr("close"))
+                    .mr(px(-6.))
+                    .size(px(32.)),
+            );
+        let search = row()
+            .h(px(38.))
+            .mx(px(20.))
+            .pl(px(11.))
+            .pr(px(4.))
+            .bg(c.weak)
+            .flex_none()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(if active { c.accent } else { c.seam })
+            .child(icon("search", 16., c.sub))
+            .child(
+                Input::new(&v.field)
+                    .flex_1()
+                    .text_size(px(13.))
+                    .appearance(false)
+                    .focus_bordered(false)
+                    .bordered(false)
+                    .cleanable(true),
+            );
+        let tabs = row()
+            .h(px(45.))
+            .flex_none()
+            .mx(px(20.))
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(c.line)
+            .children(
+                ["all", "sessionsAttention", "sessionsWorking"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, name)| {
+                        let tone = if v.filter == i { c.accent } else { c.sub };
+                        action(name, cx, move |a, w, cx| {
+                            let d = a.popup.directory.as_mut().unwrap();
+                            d.filter = i;
+                            d.filter(&d.field.read(cx).value(), None);
+                            d.field.update(cx, |s, cx| s.focus(w, cx));
+                        })
+                        .h_full()
+                        .gap(px(4.))
+                        .px(px(8.))
+                        .border_b_2()
+                        .border_color(if i == v.filter {
+                            tone
+                        } else {
+                            transparent_black()
+                        })
+                        .child(label(tr(name), 12., tone).font_weight(FontWeight::MEDIUM))
+                        .child(label(v.counts[i].to_string(), 12., tone))
+                    }),
+            );
+        let results = col()
+            .id("session-results")
+            .role(gpui::Role::ListBox)
+            .aria_label(tr("allSessions"))
+            .flex_1()
+            .relative()
+            .pt(px(6.))
+            .pl(px(12.))
+            .pr(px(23.))
+            .pb(px(10.))
+            .when(!v.shown.is_empty(), |x| {
+                x.child(
+                    list(
+                        v.list.clone(),
+                        cx.processor(|a, i: usize, _, cx| {
+                            a.directory_row(i, cx).into_any_element()
+                        }),
+                    )
+                    .flex_1()
+                    .w_full(),
+                )
+                .vertical_scrollbar(&v.list)
+            })
+            .when(v.shown.is_empty(), |x| {
+                x.items_center()
+                    .pt(px(41.))
+                    .child(label(tr("noResults"), 13., c.sub))
+            });
+        dialog("session-directory", 470., c)
+            .h((w.viewport_size().height * 0.85).min(px(520.)))
+            .bg(c.card)
+            .child(head)
+            .child(search)
+            .child(tabs)
+            .child(results)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+    #[test]
+    fn a_chosen_entry_keeps_its_badge_without_repeating_the_prefix() {
+        let topic = json!({"title":"Topic","races":[{"roots":["one","two"],"decision":"two"}]});
+        let mut t = json!({"id":"[\"host\",\"two\"]","title":"B · Check the diff"});
+        assert_eq!(
+            session_title(&t, &topic),
+            (Some(1), "Check the diff".to_owned())
+        );
+        t["prompt_heading"] = json!("核对金额");
+        assert_eq!(session_title(&t, &topic), (Some(1), "核对金额".to_owned()));
+        t["id"] = json!("child");
+        assert_eq!(
+            session_title(&t, &topic),
+            (None, "B · Check the diff".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_highest_priority_child_lifts_its_team_but_preserves_a_held_order() {
+        let mut tasks = (0..6)
+            .map(|i| json!({"id":format!("t{i}"),"topic_id":"topic","status":"completed"}))
+            .collect::<Vec<_>>();
+        tasks.push(
+            json!({"id":"urgent","parent_task_id":"t4","topic_id":"topic","status":"needs_input"}),
+        );
+        let board = Board::index(json!({"topics":[{"id":"topic"}],"tasks":tasks}));
+        let open = HashSet::from(["t4".into()]);
+        let mut p = Plan::make(&board, board.topic("topic"), &open, &[]);
+        assert!(p.large);
+        assert_eq!(p.rows[0].key, "t4");
+        assert_eq!(p.rows[1].key, "urgent");
+        p.rows.swap(0, 5);
+        let held = Plan::make(&board, board.topic("topic"), &open, &p.rows);
+        assert_eq!(held.rows[0].key, p.rows[0].key);
+    }
+}

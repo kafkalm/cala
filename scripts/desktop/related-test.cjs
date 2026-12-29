@@ -1,0 +1,58 @@
+const assert=require('node:assert/strict');
+if(require.main===module)process.env.CALA_DESKTOP_BENCH='1';
+const {withCore}=require('./core.cjs');
+const {native}=require('./native.cjs');
+const {longSession}=require('./performance.cjs');
+async function branch(ctx){
+ const {api,until}=ctx;
+ const t=(await api("snapshot")).tasks.find(t=>t.title==="核对退款金额");
+ const fork=await api("tasks",{topic_id:t.topic_id,agent:"codex",fork_from:t.id,title:"分叉核对",prompt:"单独确认订单状态"});
+ await api('tasks/'+fork.id+'/run',{});
+ await until(async()=>(await api("snapshot")).tasks.find(q=>q.id===fork.id)?.status==="completed");
+ return {parent:t,fork};
+}
+async function children(ctx){
+ const {api,until}=ctx;
+ const t=(await api("snapshot")).tasks.find(t=>t.title==="核对退款金额");
+ const rows=async()=>(await api('snapshot')).tasks.filter(row=>row.parent_task_id===t.id);
+ await api('tasks/'+t.id+'/reply',{prompt:'fixture-children'});
+ await until(async()=>(await rows()).length===2);
+ const tasks=await rows();
+ await api('tasks/'+tasks[0].id+'/run',{});
+ await until(async()=>(await rows()).some(t=>t.status==='completed'));
+ return {parent:t,tasks};
+}
+async function fork(c){
+  await branch(c);
+  await native(c,'wait=615 wait=1850 click=58,355 move=5,3 wait=420 fork-board click=1339,269 move=5,3 wait=430 fork-group click=1149,352 move=5,3 wait=920 fork expect=ancestor:true,parent_open:false,turns:1 click=1085,198 move=5,3 wait=780 fork-history expect=parent_open:true,parent_loading:false,parent_turns:1,parent_more:false,parent_cutoff:true click=1377,198 move=5,3 wait=690 fork-parent expect=ancestor:false,related:1 click=998,88 wait=680 expect=ancestor:true,related:0 click=998,88 wait=320 expect=session:false'.split(" "));
+  console.log('Opened the fold, jumped to parent, returned to fork and dismissed.');
+}
+async function forkHistory(c){
+  await longSession(c,40);
+  const {parent}=await branch(c);
+  await c.api("tasks/"+parent.id+"/reply",{prompt:"核对退款记录 #41",expected_idle:true});
+  await c.until(async()=> (await c.api("snapshot")).tasks.find(t=>t.id===parent.id)?.status==="completed");
+}
+async function cutoff(c){
+  await forkHistory(c);
+  await native(c,"wait=645 wait=2140 click=58,355 move=5,3 wait=370 click=1339,269 move=5,3 wait=460 cutoff-group tap=分叉核对~·~已完成 move=5,3 until=ancestor:true,parent_open:false wait=340 click=1061,196 move=5,3 until=parent_open:true,parent_loading:false,parent_more:true,parent_cutoff:true wait=410 fork-old scroll=4,1200,451 wait=710 scroll=8,1200,451 wait=710 scroll=12,1200,451 wait=710 scroll=20,1200,451 wait=710 scroll=20,1200,451 wait=710 scroll=52,1200,451 wait=690 fork-paged expect=parent_turns:41,parent_more:false,parent_cutoff:true,turns:1,error:false".split(" "));
+  console.log('All 41 parent prompts paged to the cutoff. Omitted a later parent reply.');
+}
+async function split(c){
+  const {parent,tasks}=await children(c);
+  await native(c,"wait=570 wait=1820 click=58,355 move=5,3 wait=390 children-board click=753,271 move=5,3 wait=720 children expect=child_events:1,turns:2 click=1400,87 move=5,3 wait=840 children-wide click=645,450 move=3,2 wait=910 children-pane expect=split_session:true,split_main:false,other_turns:2,turns:1,split_ratio:56 click=475,535 move=3,2 wait=730 children-other expect=status:queued,other_turns:2 click=441,497 move=4,3 wait=620 expect=turns:1 click=1377,765 text=右侧草稿 wait=390 click=795,765 text=主会话草稿 wait=540 children-typed expect=split_main:true,draft:5,other_draft:4 click=467,537 move=5,3 wait=760 expect=status:queued,other_draft:5 click=462,496 move=3,2 wait=650 children-back expect=draft:4,turns:1 key=enter click=400,762 wait=1750 wait=410 children-sent expect=split_main:true,draft:5,other_draft:0,other_turns:2,other_status:completed drag=916,472,752,471 wait=690 children-resized expect=split_ratio:42 click=1403,146 move=5,3 wait=610 children-closed expect=split_session:false,turns:2,draft:5,error:false".split(' '));
+  const events=async t=>JSON.stringify((await c.api("events?task_id="+t.id+"&after=0")).events);
+  const main=await events(parent),child=await events(tasks[0]);
+  assert.ok(!main.includes("右侧草稿")&&!main.includes("主会话草稿"));
+  assert.ok(child.includes("右侧草稿")&&!child.includes("主会话草稿"));
+  assert.equal((await c.api("tasks/"+tasks[1].id)).status,"queued");
+  console.log("Only the addressed child received the text. Parent draft retained across focus changes, switch, resize and closing.");
+}
+module.exports={branch,children,forkHistory};
+if(require.main===module)(async()=>{
+ for(const [name,test]of Object.entries({fork,cutoff,split})){
+   if(process.argv.length>2&&!process.argv.includes(name))continue;
+   await withCore(test);
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});
+

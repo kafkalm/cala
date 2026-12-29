@@ -30,6 +30,31 @@ test('side questions and stop use an independent request on the session executor
   assert.deepEqual(calls.map(c=>c.method),['POST','GET','DELETE']);
   assert.deepEqual(JSON.parse(calls[0].body),input);
 });
+for(const sample of require('../../scripts/desktop/side-cases.json')){
+  test('desktop side request · '+sample.name,async()=>{
+    const {run,calls}=bridge();
+    const prompt=sample.prompt.repeat(sample.copies??1);
+    const history=[];
+    for(const {count,text,repeat} of sample.answers){
+      for(let i=0;i<count;i++)history.push(['第'+(history.length+1)+'问',text.repeat(repeat)]);
+    }
+    const recent=history.slice(history.length-sample.keep);
+    const original=JSON.stringify(history);
+    for(const hostId of ['', 'mini']){
+      const send=()=>run('sideAsk',{id:'task',request:'question',hostId,prompt,history});
+      if(sample.bytes===null){
+        await assert.rejects(send,/too long/);
+        assert.equal(calls.length,0);
+      }else{
+        await send();
+        const {body}=calls.at(-1);
+        assert.equal(Buffer.byteLength(body),sample.bytes);
+        assert.deepEqual(JSON.parse(body),{prompt,history:recent});
+      }
+      assert.equal(JSON.stringify(history),original);
+    }
+  });
+}
 test('Topic and independent workspace reviews use their own executor routes',async()=>{
   const {run,calls}=bridge();
   await run('topicChanges',{hostId:'mini',id:'parent'});

@@ -1,0 +1,207 @@
+// Only writes to the ephemeral fixture workspace.
+const assert=require('node:assert/strict');
+const {withCore}=require('./core.cjs');
+const {native}=require('./native.cjs');
+const board=c=>c.api('workspace/spaces/personal/snapshot?cards=true');
+const entry='wait=720 wait=1880 click=612,204 wait=340 click=461,280 move=5,3 wait=785';
+const longTitle='验证局域网设备配对后连续重连，处理 Checkout/支付与离线设备的重复回调';
+async function extendTitle(c,extend=true){
+  const short='验证局域网设备配对';
+  const previous=extend?short:longTitle;
+  const topic=(await board(c)).topics.find(t=>t.title===previous);
+  await c.api('topics/'+topic.id,{previous,title:extend?longTitle:short,project_id:topic.project_id},'PATCH');
+}
+async function slide(c){
+  const state=await native(c,[
+    'wait=720 wait=1880 click=65,354 wait=450 reduce-motion=false',
+    'click=1150,302 wait=0 wait=43 spot=opening wait=460 spot=open',
+    'click=1403,87 wait=0 wait=64 spot=growing wait=340 spot=wide',
+    'click=1403,87 wait=0 wait=40 spot=shrinking click=1403,87 wait=0 wait=64 spot=back wait=310 spot=wideAgain',
+    'click=1362,88 wait=0 wait=62 spot=toolsIn wait=320 expect=tools:true click=1362,88 wait=340 expect=tools:false',
+    'click=1403,87 wait=360 spot=small',
+    'click=995,86 wait=0 wait=85 spot=leaving wait=270 expect=session:false',
+    'click=1150,302 wait=0 wait=28 spot=partial key=cmd-w wait=0 wait=78 spot=reverse',
+    // A second open before the close timer fires must not lose the new chat.
+    'click=781,238 wait=0 wait=530 expect=session:true spot=reopened',
+    'click=995,86 wait=260 expect=session:false reduce-motion=true click=1150,302 wait=0 spot=immediate',
+    'click=1403,87 wait=0 spot=instantWide click=1403,87 wait=0 spot=instantSmall',
+    'click=995,86 wait=0 expect=session:false'
+  ].join(' ').split(' '));
+  const x=Object.fromEntries(Object.entries(state).filter(([,s])=>s.sessionLeft!=null).map(([k,s])=>[k,s.sessionLeft]));
+  console.log('Session viewport left',JSON.stringify(x));
+  const clip = name => state[name].clip;
+  console.log('Session clip',JSON.stringify(Object.fromEntries(Object.keys(state).filter(k=>clip(k)!=null).map(k=>[k,clip(k)]))));
+  assert(x.wide<400 && x.wide>0);
+  assert(clip('growing')>461 && clip('growing')<1431-x.wide);
+  assert(clip('shrinking')>461 && clip('shrinking')<1431-x.wide);
+  assert(clip('back')>clip('shrinking') && clip('back')<1431-x.wide);
+  assert.equal(x.growing,x.wide);
+  assert.equal(x.shrinking,x.open);
+  assert.equal(x.wideAgain,x.wide);
+  assert.equal(x.small,x.open);
+  assert(clip('toolsIn')>1000);
+  assert.equal(clip('instantWide'),null);
+  assert.equal(x.instantWide,x.wide);
+  assert.equal(x.instantSmall,x.open);
+  assert(x.open>900 && x.open<1040);
+  assert(x.opening>x.open && x.opening<1432);
+  assert(x.leaving>x.open && x.leaving<1432);
+  assert(x.partial>x.open && x.reverse>x.partial);
+  assert.equal(x.reopened,x.open);
+  assert.equal(x.immediate,x.open);
+  console.log('PASS session open, close, reversal, interrupted close and reduced motion');
+}
+async function disclosure(c){
+  // Draw the first frame immediately, including on an occluded Mac window.
+  const samples=await native(c,('wait=600 wait=1810 spot=expanded reduce-motion=false '+
+    'click=383,230 wait=0 wait=48 spot=closing click=380,228 wait=0 wait=402 spot=restored '+
+    'click=391,235 wait=0 wait=420 spot=folded click=386,232 wait=0 wait=53 spot=opening wait=454 spot=reopened '+
+    'reduce-motion=true click=382,234 wait=0 wait=25 spot=instantFold click=308,233 wait=0 wait=25 spot=instantExpand').split(' '));
+  const h=Object.fromEntries(Object.entries(samples).filter(([,v])=>v.boardFirst!=null).map(([k,v])=>[k,v.boardFirst]));
+  console.log('Topic disclosure heights',h);
+  assert(h.expanded>h.closing && h.closing>h.folded);
+  assert(h.folded<h.opening && h.opening<h.expanded);
+  assert.equal(h.restored,h.expanded);
+  assert.equal(h.reopened,h.expanded);
+  assert.equal(h.instantFold,h.folded);
+  assert.equal(h.instantExpand,h.expanded);
+  console.log('PASS Topic collapse, reverse in flight and reduced motion');
+}
+async function heading(c){
+  const steps='wait=640 wait=1860 drag=321,233,456,233 wait=265 selected=验证局域网设备配对 heading-mark '+
+    'right=410,233 wait=430 expect=copy_menu:text,card_menu:false key=escape wait=320 '+
+    'click=420,232 wait=0 move=5,3 wait=540 expect=folded:1 heading-fold '+
+    'click=483,232 wait=0 wait=360 expect=folded:0 click=494,204 wait=0 wait=360 expect=folded:1 '+
+    'click=306,234 wait=0 wait=360 expect=folded:0 click=330,204 wait=0 move=5,3 wait=440 expect=folded:1 '+
+    'probe=extend button=Topic~·~'+longTitle.replaceAll(' ','~')+' wait=380 heading-long '+
+    'drag=321,233,381,233 move=5,3 wait=290 selected=验证局域 expect=folded:1 heading-partial '+
+    'click=420,232 wait=0 move=5,3 wait=440 expect=folded:0';
+  await native(c,steps.split(' '),async() => extendTitle(c));
+  console.log('PASS Topic selection, copy menu, heading toggles and long title');
+}
+async function menu(c){
+  await native(c,("wait=800 wait=1700 click=612,204 move=5,3 wait=460 expect=card_menu:true card-menu click=449,317 move=5,3 wait=580 card-rename key=escape wait=400 right=403,228 wait=480 move=5,3 wait=200 card-context key=escape wait=400 click=1382,203 wait=510 move=5,3 wait=200 card-done-menu click=1301,354 move=5,3 until=receipts:1 wait=360 card-undo"+
+    " click=1384,275 wait=390 key=end key=enter until=receipts:2,error:false wait=360 probe=two"+
+    " tap=撤销~·~恢复工具标签页 until=receipts:1,error:false wait=360 card-undo-last probe=one"+
+    " tap=撤销~·~核对退款金额 until=receipts:0,error:false probe=none").split(' '), async stage=>{
+    const visible=(await board(c)).topics.filter(t=>t.status!=='archived').length;
+    assert.equal(visible,({two:4,one:5,none:6})[stage]);
+  });
+  console.log('Archived two adjacent cards and restored both independently.');
+}
+async function background(c){
+  const topic=(await board(c)).topics.find(t=>t.title.startsWith('排查重复'));
+  const original=topic.title,changed='同步到账单核对';
+  const steps='wait=600 wait=1600 click=61,355 wait=400 click=1150,302 wait=780 move=5,3 expect=session:true window=state board-behind probe=rename button=Topic~·~同步到账单核对 wait=310 board-updated probe=restore button=Topic~·~排查重复的支付回调 wait=350 expect=session:true,error:false board-restored click=996,86 wait=520 expect=session:false';
+  await native(c,steps.split(' '),async phase=>{
+    const [previous,title]=phase==='rename'?[original,changed]:[changed,original];
+    await c.api('topics/'+topic.id,{previous,title,project_id:topic.project_id},'PATCH');
+    assert.equal((await board(c)).topics.find(t=>t.id===topic.id).title,title);
+  });
+  // Compare the title itself, ignoring activity timers and status badges.
+  require('node:child_process').execFileSync('python3',['-c',`
+from PIL import Image, ImageChops
+from pathlib import Path
+import sys
+def area(name):
+    path=Path(sys.argv[1])/('native-board-'+name+'.png')
+    with Image.open(path) as src:
+        s=src.width/1440
+        return src.crop(tuple(round(v*s) for v in (690,191,940,217))).convert('RGB')
+a,b,c=map(area,['behind','updated','restored'])
+assert ImageChops.difference(a,b).getbbox(), 'The board did not update behind the session'
+assert not ImageChops.difference(a,c).getbbox(), 'The board did not restore its original title'
+`,c.out]);
+  console.log('Core rename and restore reached the visible board while the chat stayed open.');
+}
+async function rename(c){
+  const id=(await board(c)).topics.find(t=>t.title.includes('局域网')).id;
+  await native(c,"wait=740 wait=1980 right=334,226 wait=330 key=end key=up key=enter wait=735 expect=form:true click=712,425 key=cmd-a text=中文标题🍏 key=enter wait=1060 expect=form:false,error:false".split(" "));
+  assert.equal((await board(c)).topics.find(t=>t.id===id).title,'中文标题🍏');
+  console.log('Right click, keyboard selection, and UTF-8 title persisted.');
+}
+async function sources(c){
+  const t=(await board(c)).topics.find(t=>t.title.includes('局域网'));
+  const get=()=>c.api('workspace/topics/'+t.id+'/sources?offset=0');
+  await native(c,"wait=720 wait=1880 click=612,204 wait=300 click=461,280 move=5,3 wait=690 expect=links_open:true,source_count:0,source_error:false card-sources click=810,394 move=5,3 wait=465 expect=adding_source:true source-form text=https://github.com/example/cala/issues/257 key=enter wait=920 expect=source_count:1,adding_source:false source-one click=813,363 wait=335 text=https://example.invalid/documents/report key=enter move=5,3 wait=940 expect=source_count:2,adding_source:false source-two key=escape wait=720 source-board click=424,317 move=5,3 wait=770 expect=session:true source-session click=1386,173 move=5,3 wait=870 expect=links_open:true,source_count:2 source-popover click=1388,405 wait=940 expect=source_count:1,source_error:false key=escape wait=580 source-removed".split(' '));
+  const data=await get();
+  assert.equal(data.target_count,1);
+  assert.equal(data.items[0].label,'cala #257');
+  assert.equal((await board(c)).topics.find(row=>row.id===t.id).source_summary.target_count,1);
+  console.log('Added two independent sources, removed one through the session, verified the board summary.');
+}
+async function paging(c){
+  const t=(await board(c)).topics.find(t=>t.title.includes('局域网'));
+  for(let i=0;i<25;i++)await c.api('topics/'+t.id+'/sources',{url:'https://example.invalid/report/'+i});
+  await native(c,(entry+' expect=source_count:20,source_more:true source-page scroll=-28,738,552 wait=890 expect=source_count:25,source_more:false source-more').split(' '));
+  console.log('All 25 links loaded in two pages.');
+}
+async function directorySeed(ctx,n=119){
+ const t=(await ctx.api('snapshot')).topics.find(t=>t.title.startsWith("排查重复"));
+ const tasks=[];
+ for(let i=1;i<=n;i++){
+    const title="验收会话 "+String(i).padStart(3,"0");
+    tasks.push(await ctx.api("tasks",{topic_id:t.id,title,prompt:"检查支付回调 "+i,agent:"codex",model:i%2===0?"fixture-lead":"fixture-worker"}));
+ }
+ return tasks;
+}
+async function directory(c){
+  const tasks=await directorySeed(c);
+  const steps="wait=710 wait=1860 click=59,353 move=5,3 wait=660 directory-board scroll=-32,832,406 wait=760 directory-scroll scroll=42,832,406 until=stack_offset:0 wait=250 click=801,561 move=5,3 wait=655 expect=directory:true,directory_rows:120 directory text=验收会话_11 wait=486 expect=directory_rows:10 directory-match key=down wait=350 expect=directory_selected:1 directory-next click=615,284 move=5,3 wait=375 expect=directory_rows:0,directory_filter:1 directory-empty click=682,283 move=5,3 wait=480 expect=directory_rows:10,directory_filter:2 directory-working key=up wait=580 expect=directory_selected:9 key=enter wait=1100 expect=directory:false,session:true,status:queued directory-result";
+  await native(c,(steps+" click=1018,260 until=status:completed,error:false wait=350 directory-started").split(" ").map(x=>x.replace("会话_11","会话 11")));
+  const records=(await board(c)).tasks.filter(t=>tasks.some(q=>q.id===t.id));
+  assert.equal(records.filter(t=>t.status==='queued').length,118);
+  assert.equal(records.find(t=>t.status==='completed').id,tasks.at(-1).id);
+  console.log('Only the requested last session 119 ran after scrolling, filtering and keyboard wrap.');
+}
+async function changes(c){
+  await native(c,"wait=740 wait=1880 click=1377,525 move=5,3 wait=485 expect=git_menu:true git-task key=escape wait=360 right=1180,532 move=5,3 wait=485 expect=git_menu:true git-context key=escape wait=360 click=1369,297 move=5,3 wait=485 expect=git_menu:true git-team key=escape wait=360 click=1096,264 move=5,3 wait=485 expect=git_menu:true git-clean key=escape wait=360 right=430,277 move=5,3 wait=485 expect=git_menu:true git-blocked key=escape wait=360 click=1101,481 move=5,3 wait=485 expect=git_menu:true git-whole click=1140,551 move=5,3 wait=740 expect=changes:true,changed_files:1,change_rows:1 git-change click=420,230 move=5,3 wait=730 git-file expect=patch_lines:8 click=422,280 wait=380 expect=patch_folded:true move=5,3 git-patch key=escape wait=390 click=612,204 wait=400 click=472,246 move=5,3 wait=770 expect=changes:true,changed_files:0 git-empty".split(' '));
+  console.log("Shared vs individual menus, denied commands, actual Git additions, hunk disclosure and empty changes verified.");
+}
+async function drag(c){
+  const item=async()=> (await board(c)).tasks.find(t=>t.title==='核对退款金额');
+  const t=await item();
+  assert.ok(t.completed_event);
+  await native(c,("wait=720 wait=1890 window=state reduce-motion=false git-drag-start drag_button=核对退款金额~·~已完成:411,713 "+
+    "button=核对退款金额~·~稍后回复 wait=95 count-rise wait=1170 git-drag probe=needs "+
+    "reduce-motion=true drag_button=核对退款金额~·~稍后回复:1210,720 button=核对退款金额~·~已完成 wait=95 count-reduced wait=1120 git-back probe=done").split(' '),async stage=>{
+      const task=await item();
+      assert.equal(task.attention.kind,'reply');
+      assert.equal(!!task.attention.dismissed,stage==='done');
+      assert.equal((await board(c)).topics.find(x=>x.id===task.topic_id).status,stage==='done'?'done':'needs_you');
+  });
+  console.log('Dragged the completed session to Needs You and back. Both updates accepted by the Core.');
+}
+async function command(c){
+  const task=(await board(c)).tasks.find(t=>t.title==='核对退款金额');
+  const events=async()=>JSON.stringify((await c.api("events?task_id="+task.id+"&after=0")).events);
+  const scope='请只处理本次会话的改动';
+  assert.ok(!(await events()).includes(scope));
+  await native(c,"wait=735 wait=1900 click=1377,523 wait=580 expect=git_menu:true click=1247,677 wait=1800 expect=error:false,git_menu:false".split(" "));
+  assert.ok((await events()).includes(scope));
+  console.log('Passed the session-scoped Git prompt to the isolated fixture only.');
+}
+const sessionTitle='核对已退款订单在跨月结算后重新支付时的账单明细';
+async function titleSeed(c){
+  const b=await board(c);
+  const project_id=b.projects.find(p=>p.name==='Checkout').id;
+  await c.api('topics/start',{project_id,title:sessionTitle,prompt:sessionTitle,agent:'codex'});
+  return c.until(async()=>(await board(c)).tasks.find(t=>t.title===sessionTitle&&t.status==='completed'));
+}
+async function titleTip(c){
+  const t=await titleSeed(c);
+  await native(c,[
+    'wait=720','wait=1650','tap='+sessionTitle+'~·~已完成','until=session:true,task_id:'+t.id,
+    'move=5,3','wait=790','title-clipped','move=1092,127','wait=930','title-tip',
+    'move=5,3','wait=460','click=1403,87','wait=710','move=814,86','wait=890','title-full',
+    'expect=session:true,task_id:'+t.id+',session_full:true',
+  ]);
+}
+module.exports={directorySeed,extendTitle,longTitle,titleSeed,sessionTitle};
+if(require.main===module)(async()=>{
+ for(const [name,test] of Object.entries({heading,titleTip,disclosure,slide,menu,rename,background,sources,paging,changes,drag,command,directory})){
+   if(process.argv.length>2&&!process.argv.includes(name))continue;
+   await withCore(test);
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});
+

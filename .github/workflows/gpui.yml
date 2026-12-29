@@ -1,0 +1,83 @@
+name: GPUI desktop
+on:
+  push:
+    paths: &sources
+      - '.github/workflows/gpui.yml'
+      - '.cargo/**'
+      - 'rust-toolchain.toml'
+      - 'crates/cala-desktop/**'
+      - 'scripts/desktop/**'
+      - '!scripts/desktop/**/*.md'
+      - 'scripts/readme/workspace.cjs'
+      - 'scripts/fixtures/readme_board.py'
+      - 'scripts/fixtures/codex.py'
+      - 'assets/desktop/**'
+      - 'assets/shared/**'
+      - 'desktop/package*.json'
+      - 'desktop/build.mjs'
+      - 'desktop/asset-build.cjs'
+      - 'desktop/AppleSpeech.swift'
+      - 'desktop/computer-use.cjs'
+      - 'desktop/emoji-data.cjs'
+      - 'desktop/src/i18n/**'
+      - 'desktop/src/shared/session/mermaidRuntime.ts'
+      - 'desktop/src/shared/session/terminalThemes.ts'
+      - 'desktop/src/shared/session/visualization.css'
+      - 'desktop/feishu-menu.cjs'
+      - 'desktop/remote-operation.cjs'
+      - 'desktop/workspace-routes.cjs'
+      - 'desktop/tests/i18n.test.cjs'
+      - 'desktop/tests/workspace-operations.test.cjs'
+  pull_request:
+    paths: *sources
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install desktop assets without downloading Electron
+        run: npm ci --ignore-scripts --prefix desktop
+      - name: Check the daily runner and side chat request limits
+        run: |
+          bash -n scripts/desktop/dev.sh
+          for file in scripts/desktop/{creation,drafts,race,remote,side,preferences,agents,connectors}-test.cjs; do
+            node --check "$file"
+          done
+          node --test scripts/desktop/check.test.cjs
+          node --test --test-name-pattern='side request|side questions|every locale' \
+            desktop/tests/workspace-operations.test.cjs desktop/tests/i18n.test.cjs
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang libclang-dev cmake pkg-config libasound2-dev libssl-dev \
+            libfontconfig-dev libx11-dev libx11-xcb-dev libxcb1-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libpoppler-glib-dev libjson-glib-dev libxcomposite-dev
+      - name: Build the desktop app and capture driver
+        run: |
+          bash scripts/desktop/gpui-cargo.sh build --locked \
+            --manifest-path crates/cala-desktop/Cargo.toml --target-dir target \
+            --bin cala-desktop --example capture
+      - name: Verify embedded previews are linked
+        if: runner.os == 'Linux'
+        run: ldd target/debug/cala-desktop | grep -F 'libwebkit2gtk-4.1'
+      - name: Test desktop state and interaction rules
+        run: |
+          bash scripts/desktop/dev.sh test \
+            api::receipts:: api::remote:: attachment:: forms:: race:: configuration:: \
+            delivery:: requests:: session:: side:: workspace::queries:: workspace::sync:: \
+            board::layout:: board::motion:: terminal::tests::keyboard_sequences

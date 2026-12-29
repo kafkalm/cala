@@ -87,8 +87,9 @@ class Model(http.server.BaseHTTPRequestHandler):
         if self.headers.get('Content-Encoding') == 'zstd':
             data = subprocess.check_output(['zstd', '-d', '-q'], input=data)
         body = json.loads(data)
-        # Some clients separately request titles and summaries.
-        action, text = None, 'Title'
+        # The attention review runs separately from ordinary turns and titles.
+        review = 'Classify a finished Cala task turn' in str(body)
+        action, text = None, '{"state":"clear"}' if review else 'Title'
         if body.get('tools') and 'Cala Skill (' in str(body):
             action = self.model_request(body)
             text = 'FRONTEND_OK'

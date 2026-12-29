@@ -1,0 +1,1981 @@
+//! Session reading, turn navigation and local focus handling.
+use super::*;
+use gpui_component::{
+    label::Label,
+    scroll::{ScrollableElement, ScrollbarHandle},
+    text::{TextView, TextViewStyle},
+};
+use session::Chat;
+use transcript::{Message, Role};
+
+#[derive(IntoElement)]
+struct Heading(String, Colors);
+
+struct TitleTip {
+    bounds: Bounds<Pixels>,
+    clipped: bool,
+    open: bool,
+    focus: FocusHandle,
+    delay: Option<Task<()>>,
+}
+
+impl TitleTip {
+    fn show(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.delay = None;
+        if open != self.open {
+            self.open = open;
+            cx.notify();
+        }
+    }
+    fn hover(&mut self, over: &bool, w: &mut Window, cx: &mut Context<Self>) {
+        self.delay = None;
+        if (self.focus.is_focused(w) && w.last_input_was_keyboard()) || *over == self.open {
+            return;
+        }
+        let over = *over;
+        let ms = if over { 240 } else { 120 };
+        self.delay = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(ms))
+                .await;
+            let _ = this.update(cx, |s, cx| s.show(over, cx));
+        }));
+    }
+}
+
+impl RenderOnce for Heading {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self(name, c) = self;
+        let state = w.use_keyed_state(
+            format!("session-heading-{name}"),
+            cx,
+            |w, cx: &mut Context<TitleTip>| {
+                let focus = cx.focus_handle().tab_stop(true);
+                cx.on_focus(&focus, w, |s, w, cx| {
+                    s.show(w.last_input_was_keyboard(), cx)
+                })
+                .detach();
+                cx.on_blur(&focus, w, |s, _, cx| s.show(false, cx)).detach();
+                TitleTip {
+                    focus,
+                    bounds: Bounds::default(),
+                    clipped: false,
+                    open: false,
+                    delay: None,
+                }
+            },
+        );
+        let tip = state.read(cx);
+        let (bounds, clipped, open, focus) = (tip.bounds, tip.clipped, tip.open, tip.focus.clone());
+        let text = StyledText::new(name.clone());
+        let layout = text.layout().clone();
+        let measure = state.clone();
+        let heading = div()
+            .id("session-title")
+            .role(gpui::Role::Label)
+            .aria_label(name.clone())
+            .min_w_0()
+            .relative()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(18.))
+            .line_height(px(24.))
+            .text_color(if c.dark { rgb(0xeeeef0).into() } else { c.text })
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(clipped, |s| {
+                s.track_focus(&focus)
+                    .on_hover(w.listener_for(&state, TitleTip::hover))
+                    .on_key_down(w.listener_for(&state, |s, e: &KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "escape" && s.open {
+                            s.show(false, cx);
+                            cx.stop_propagation()
+                        }
+                    }))
+            })
+            .child(
+                div()
+                    .when(han_label(&name), |s| {
+                        s.font_family(cjk_family())
+                            .relative()
+                            .top(han_baseline(w, 18., 24.))
+                    })
+                    .child(text),
+            )
+            .child(
+                canvas(
+                    move |rect, w, cx| {
+                        let overflow = layout.line_layout_for_index(0).is_some_and(|line| {
+                            line.unwrapped_layout.width > rect.size.width + px(0.5)
+                        });
+                        if bounds != rect || overflow != clipped {
+                            measure.update(cx, |s, cx| {
+                                s.bounds = rect;
+                                s.clipped = overflow;
+                                if !overflow {
+                                    s.show(false, cx);
+                                }
+                            });
+                            if overflow != clipped || open {
+                                w.request_animation_frame();
+                            }
+                        }
+                        overflow
+                    },
+                    move |rect, overflow, w, _| {
+                        if !overflow {
+                            return;
+                        }
+                        let width = px(28.8).min(rect.size.width);
+                        let gradient = linear_gradient(
+                            90.,
+                            linear_color_stop(c.surface.opacity(0.), 0.),
+                            linear_color_stop(c.surface, 1.),
+                        );
+                        let area = Bounds::new(
+                            point(rect.right() - width, rect.top()),
+                            size(width, rect.size.height),
+                        );
+                        w.paint_quad(fill(area, gradient));
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            );
+        if !open || !clipped {
+            return heading;
+        }
+        let body = div()
+            .id("session-tip")
+            .role(gpui::Role::Label)
+            .aria_label(name.clone())
+            .on_hover(w.listener_for(&state, TitleTip::hover))
+            .max_w(px(360.).min(w.viewport_size().width - px(24.)))
+            .max_h(w.viewport_size().height - px(24.))
+            .overflow_y_scroll()
+            .px(px(12.))
+            .py(px(8.))
+            .border_1()
+            .border_color(c.seam)
+            .rounded(px(9.))
+            .shadow_lg()
+            .bg(c.card)
+            .text_size(px(13.))
+            .line_height(px(20.15))
+            .text_color(c.text)
+            .font_weight(FontWeight(365.))
+            .whitespace_normal()
+            .child(
+                div()
+                    .when(han_label(&name), |s| {
+                        s.font_family(cjk_family())
+                            .relative()
+                            .top(han_baseline(w, 13., 20.15) + px(0.5))
+                    })
+                    .child(name),
+            );
+        let layer = gpui_base::Positioner::side(bounds)
+            .placement(gpui_base::Placement::Bottom)
+            .align(gpui_base::Align::Start)
+            .offset(px(7.))
+            .margin(px(12.))
+            .occlude()
+            .child(body);
+        heading.child(
+            deferred(layer).with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY)),
+        )
+    }
+}
+
+pub(super) const AUTHOR_HEIGHT: f32 = 11. * 1.6;
+pub(super) fn agent_line(agent: &str, turn: usize, c: Colors, w: &Window) -> Div {
+    // CSS advances by 17.6 px. Rounding each author's height independently
+    // moves the conversation by a full line after enough turns.
+    row()
+        .h(row_leading(w, AUTHOR_HEIGHT, turn))
+        .mb(px(8.))
+        .gap(px(8.))
+        .child(icon(agent_icon(agent), 16., c.sub))
+        .child(label(agent_name(agent).to_owned(), 11., c.sub))
+}
+pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut App) -> Div {
+    let question = m.role == Role::User;
+    row()
+        .h(px(28.))
+        .gap(px(4.))
+        .when(!question, |v| {
+            v.ml(px(-4.)).mb(px(-4.)).mt(px(if m.text.is_empty() {
+                0.
+            } else if ends_with_code(&m.text) {
+                12.
+            } else {
+                4.
+            }))
+        })
+        .when(!m.text.is_empty(), |v| {
+            v.child(copy_button(
+                m.event as usize,
+                if question {
+                    CopyKind::Question
+                } else {
+                    CopyKind::Answer
+                },
+                m.text.clone().into(),
+                c,
+                w,
+                cx,
+            ))
+        })
+        .child(label(m.time.clone(), 11., c.sub))
+}
+pub(super) fn question_row(
+    m: &Message,
+    bubble: Div,
+    files: bool,
+    c: Colors,
+    w: &mut Window,
+    cx: &mut App,
+) -> Div {
+    col()
+        .group("chat-question")
+        .max_w(relative(0.94))
+        .items_end()
+        .when(!m.text.is_empty() || files, |v| v.child(bubble))
+        .child(message_actions(m, c, w, cx))
+}
+// Label otherwise applies a fixed 1.25rem line box, even inside chat
+// text. Give selectable text the same leading as its Markdown sibling.
+#[track_caller]
+pub(super) fn question_label(
+    text: impl Into<SharedString>,
+    size: f32,
+    c: Colors,
+    w: &Window,
+) -> Label {
+    let text = text.into();
+    let han = han_label(&text);
+    Label::new(text)
+        .selectable(true)
+        .text_size(px(size))
+        .line_height(px(size * 1.6))
+        .font_weight(FontWeight(365.))
+        .when(han, |v| {
+            v.font_family(cjk_family())
+                .relative()
+                .top(han_baseline(w, size, size * 1.6))
+        })
+        .text_color(c.text)
+}
+fn ends_with_code(text: &str) -> bool {
+    let mut lines = text.trim_end().lines().rev();
+    let Some(last) = lines.next() else {
+        return false;
+    };
+    let Some(mark) = last
+        .trim()
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '~' | '\u{60}'))
+    else {
+        return false;
+    };
+    let last = last.trim();
+    if last.len() < 3 || !last.chars().all(|c| c == mark) {
+        return false;
+    }
+    let Some(lang) = lines.find_map(|l| {
+        let line = l.trim_start();
+        let body = line.trim_start_matches(mark);
+        (line.len() - body.len() >= 3).then(|| {
+            body.split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+        })
+    }) else {
+        return false;
+    };
+    !matches!(lang.as_str(), "md" | "markdown" | "mermaid" | "visualize")
+}
+#[derive(Default)]
+pub struct Find {
+    pub open: bool,
+    pub(super) term: String,
+    results: Vec<(i64, usize)>,
+    current: usize,
+    count: usize,
+    pending: bool,
+    jump: Option<i64>,
+    pub(super) align: Option<i64>,
+    revision: u64,
+    target: Option<i64>,
+}
+impl Find {
+    pub(super) fn local_hit(&self) -> usize {
+        let mut at = self.current;
+        for (_, n) in &self.results {
+            if at < *n {
+                return at;
+            }
+            at -= *n
+        }
+        0
+    }
+    pub fn hit(&self) -> Option<i64> {
+        if !self.open {
+            return self.target;
+        }
+        let mut at = self.current;
+        for (event, n) in &self.results {
+            if at < *n {
+                return Some(*event);
+            }
+            at -= *n
+        }
+        None
+    }
+}
+impl Chat {
+    fn previous_message(&self, i: usize) -> Option<&Message> {
+        i.checked_sub(self.prefix())
+            .and_then(|end| self.transcript.rows.get(..end))
+            .and_then(|rows| rows.iter().rev().find(|m| !self.live_receipt(m)))
+    }
+    // After the virtual row mounts, position the matching *text* a third
+    // down the reading area, as SessionFrame does. Never pin it on re-paint.
+    pub(super) fn align_hit(
+        &self,
+        field: &Entity<gpui_base::TextViewState>,
+        at: usize,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        let Some(event) = self.find.align else { return };
+        let id = self.input.entity_id();
+        // Chromium's inline mark follows the glyph box, while GPUI
+        // exposes the full line. Exclude the extra leading from its top.
+        let ordinal = self.find.current;
+        let field = field.clone();
+        cx.defer_in(w, move |a, _, cx| {
+            let size = px(a.prefs.chat_size as f32);
+            let Some(ch) = a
+                .chat_by_field(id)
+                .filter(|ch| ch.find.align == Some(event) && ch.find.current == ordinal)
+            else {
+                return;
+            };
+            let Some(hit) = field
+                .read(cx)
+                .bounds_for_source_offset(at, gpui_base::text::CaretAffinity::Downstream)
+            else {
+                return;
+            };
+            let rect = ch.list.viewport_bounds();
+            if rect.size.height <= px(0.) {
+                return;
+            }
+            ch.find.align = None;
+            ch.list
+                .scroll_by(hit.center().y - size * 0.625 - rect.top() - rect.size.height / 3.);
+            cx.notify()
+        });
+    }
+    pub(super) fn message_top(&self, i: usize, comparing: bool) -> f32 {
+        // A window into older history has no start-of-chat margin. Reserve
+        // the minimum gap until the preceding message is known.
+        if i == 0 && self.transcript.older {
+            return 2.;
+        }
+        let gap = if self.full { 24. } else { 20. };
+        let prev = self.previous_message(i);
+        if let Some(index) = i.checked_sub(self.prefix())
+            && self
+                .transcript
+                .rows
+                .get(index)
+                .is_some_and(|row| row.role == Role::Image)
+        {
+            return if prev.is_some_and(|m| m.role == Role::User) {
+                2.
+            } else {
+                gap
+            };
+        }
+        if i == self.prefix() && i != 0 {
+            24.
+        } else if i == 0 || i == 1 && comparing && self.transcript.prompts.first() == Some(&0) {
+            gap
+        } else if prev.is_some_and(|p| matches!(p.role, Role::User | Role::Children | Role::Image))
+        {
+            2.
+        } else {
+            24.
+        }
+    }
+}
+impl Cala {
+    pub(crate) fn predict(&mut self, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        let t = self.board.task(&ch.id);
+        let turn = ch.transcript.prediction_turn.clone();
+        if ch.predicting == turn {
+            return;
+        }
+        if !turn.is_empty() && t.s("status") != "completed" {
+            return;
+        }
+        ch.predicting = turn.clone();
+        ch.suggestion.clear();
+        ch.dismissed = false;
+        ch.input
+            .update(cx, |s, cx| s.set_placeholder(tr("chatMessage"), w, cx));
+        if turn.is_empty()
+            || t["session"].s("agent") != "codex"
+            || !t.s("race_state").is_empty()
+            || !t.s("orchestration_id").is_empty()
+        {
+            return;
+        }
+        let id = ch.input.entity_id();
+        let route = resource("tasks", &ch.id, "session/prediction");
+        let payload = json!({"turn":turn});
+        self.job(
+            w,
+            cx,
+            move |api| api.request("POST", &route, payload),
+            move |a, r, w, cx| {
+                if let Some(ch) = a.chat_by_field(id).filter(|c| c.predicting == turn)
+                    && let Ok(result) = r
+                {
+                    ch.suggestion = result.s("text").to_owned();
+                    if !ch.suggestion.is_empty() && !ch.dismissed {
+                        ch.input.update(cx, |s, cx| s.set_placeholder("", w, cx));
+                        cx.notify();
+                    }
+                }
+            },
+        )
+    }
+    pub(crate) fn open_match(&mut self, event: i64, term: &str, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        // Go To already identified the exact event. Keep it highlighted
+        // without a second search or an in-session toolbar until Cmd/Ctrl+F.
+        ch.find = Find {
+            term: term.to_owned(),
+            target: Some(event),
+            jump: Some(event),
+            revision: ch.find.revision + 1,
+            ..Default::default()
+        };
+        ch.search
+            .update(cx, |s, cx| s.set_value(term.to_owned(), w, cx));
+        self.seek_history(event, 0., w, cx)
+    }
+    pub(crate) fn toggle_find(&mut self, open: bool, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        ch.find.open = open;
+        if open {
+            ch.search.update(cx, |s, cx| {
+                s.focus(w, cx);
+                s.select_all(w, cx)
+            });
+            let term = ch.search.read(cx).value().trim().to_string();
+            self.find_messages(term, w, cx)
+        } else {
+            ch.find.jump = None;
+            ch.find.align = None;
+            ch.find.pending = false;
+            ch.input.update(cx, |s, cx| s.focus(w, cx));
+        }
+        cx.notify()
+    }
+    pub(crate) fn find_messages(&mut self, term: String, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        if !ch.find.open || (ch.find.pending && ch.find.term == term) {
+            return;
+        }
+        let revision = ch.find.revision + 1;
+        let entity = ch.search.entity_id();
+        let route = resource(
+            "tasks",
+            &ch.id,
+            &format!("session/history?q={}", enc(&term)),
+        );
+        ch.find = Find {
+            open: true,
+            pending: !term.is_empty(),
+            revision,
+            term,
+            ..Default::default()
+        };
+        cx.notify();
+        if !ch.find.pending {
+            return;
+        }
+        cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(120))
+                .await;
+            let _ = this.update_in(cx, |a, w, cx| {
+                if !a.chat.as_ref().is_some_and(|ch| {
+                    ch.find.revision == revision && ch.find.open && ch.search.entity_id() == entity
+                }) {
+                    return;
+                }
+                a.job(
+                    w,
+                    cx,
+                    move |core| core.get(&route),
+                    move |a, r, w, cx| {
+                        let Some(ch) = a.chat.as_mut().filter(|ch| {
+                            ch.find.revision == revision
+                                && ch.find.open
+                                && ch.search.entity_id() == entity
+                        }) else {
+                            return;
+                        };
+                        ch.find.pending = false;
+                        match r {
+                            Ok(v) => {
+                                ch.find.results = v["matches"]
+                                    .items()
+                                    .iter()
+                                    .map(|m| (m.n("event"), m.n("count") as usize))
+                                    .collect();
+                                ch.find.count = ch.find.results.iter().map(|(_, n)| n).sum();
+                                a.next_hit(0, w, cx)
+                            }
+                            Err(e) => a.error = e.to_string(),
+                        }
+                        cx.notify()
+                    },
+                )
+            });
+        })
+        .detach();
+    }
+    pub(crate) fn next_hit(&mut self, step: i32, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        if ch.find.count == 0 {
+            return;
+        }
+        ch.find.current = (ch.find.current as i32 + step).rem_euclid(ch.find.count as i32) as usize;
+        ch.find.jump = ch.find.hit();
+        self.focus_hit(w, cx);
+        cx.notify()
+    }
+    pub(crate) fn focus_hit(&mut self, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = self.chat.as_mut() else { return };
+        let Some(event) = ch.find.jump else { return };
+        if let Some(i) = ch.transcript.rows.iter().position(|r| r.contains(event)) {
+            let m = &ch.transcript.rows[i];
+            let i = if m.activity() {
+                let start = ch.transcript.group_start(i);
+                ch.groups.insert(ch.transcript.rows[start].event);
+                ch.expanded.insert(m.event);
+                start
+            } else {
+                if m.event != event && m.source != event {
+                    ch.expanded.insert(m.event);
+                    if let Some(step) = m.steps.iter().find(|step| step.contains(event)) {
+                        ch.expanded.insert(step.event);
+                    }
+                }
+                i
+            };
+            ch.list
+                .remeasure_items(i + ch.prefix()..i + ch.prefix() + 1);
+            ch.find.jump = None;
+            ch.find.align = Some(event);
+            ch.list.pause_following_tail();
+            ch.list.scroll_to(ListOffset {
+                item_ix: i + ch.prefix(),
+                offset_in_item: px(0.),
+            });
+            ch.turn_index = ch.transcript.turn_at(i);
+        } else if (ch.transcript.older && event < ch.transcript.first)
+            || (ch.later && event > ch.transcript.last)
+        {
+            self.seek_history(event, 0., w, cx)
+        } else if ch.transcript.older && event >= ch.transcript.first && event <= ch.transcript.last
+        {
+            self.previous(w, cx)
+        } else {
+            ch.find.jump = None
+        }
+    }
+    fn find_bar(&self, ch: &Chat, w: &Window, cx: &Cx) -> Div {
+        let c = self.colors;
+        let f = &ch.find;
+        let info = if f.pending {
+            "…".into()
+        } else if f.term.is_empty() {
+            String::new()
+        } else {
+            format!("{}/{}", (f.current + 1).min(f.count), f.count)
+        };
+        find_controls(
+            &ch.search,
+            "find",
+            (info, f.count),
+            c,
+            w,
+            cx,
+            |a, step, w, cx| {
+                if step == 0 {
+                    a.toggle_find(false, w, cx)
+                } else {
+                    a.next_hit(step, w, cx)
+                }
+            },
+        )
+        .mx(px(16.))
+        .mt(px(4.))
+        .mb(px(8.))
+    }
+    fn turn_nav(&self, ch: &Chat, w: &mut Window, cx: &mut Cx) -> Div {
+        let c = self.colors;
+        let count = ch.transcript.prompts.len();
+        let active = if ch.list.is_following_tail() {
+            count - 1
+        } else {
+            ch.turn_index.min(count - 1)
+        };
+        let room = (f32::from(ch.list.viewport_bounds().size.height) * 0.76 - 8.).max(24.);
+        let step = (room / count as f32).clamp(9., 12.);
+        let chat_key = ch.id.clone();
+        let state = w.use_keyed_state(
+            SharedString::from(format!("turn-rail-{chat_key}")),
+            cx,
+            |_, _| (UniformListScrollHandle::new(), std::cell::Cell::new(None)),
+        );
+        let (scroll, index) = state.read(cx);
+        let position = Some((count, active, room as u32));
+        if index.replace(position) != position {
+            scroll.scroll_to_item(active, ScrollStrategy::Center)
+        }
+        let nav = uniform_list(
+            "turns",
+            count,
+            cx.processor(move |a, range: std::ops::Range<usize>, _, cx| {
+                let Some(ch) = a.entry(&chat_key) else {
+                    return vec![];
+                };
+                let rows = &ch.transcript.rows;
+                let starts = &ch.transcript.prompts;
+                range
+                    .filter_map(|i| {
+                        let target = *starts.get(i)?;
+                        let end = starts.get(i + 1).copied().unwrap_or(rows.len());
+                        let msg = &rows[target];
+                        let question = if msg.text.trim().is_empty() {
+                            msg.attachments.join(", ")
+                        } else {
+                            msg.text.chars().take(160).collect()
+                        };
+                        let answer = rows[target + 1..end]
+                            .iter()
+                            .rev()
+                            .find(|m| m.role == Role::Agent && !m.text.trim().is_empty())
+                            .map(|m| m.text.chars().take(180).collect::<String>())
+                            .unwrap_or_default();
+                        Some(
+                            action(("turn", i), cx, move |a, w, cx| {
+                                let Some(ch) = a.chat.as_mut() else { return };
+                                ch.list.pause_following_tail();
+                                ch.list.scroll_to(ListOffset {
+                                    item_ix: target + ch.prefix(),
+                                    offset_in_item: px(0.),
+                                });
+                                ch.turn_index = i;
+                                if i < 4 {
+                                    a.previous(w, cx)
+                                }
+                            })
+                            .aria_label(question.clone())
+                            .group("turn")
+                            .justify_end()
+                            .pr(px(4.))
+                            .w_full()
+                            .h(px(step))
+                            .rounded_sm()
+                            .tooltip(move |_, cx| {
+                                let question = question.clone();
+                                let answer = answer.clone();
+                                cx.new(move |_| TurnPreview {
+                                    question,
+                                    answer,
+                                    colors: c,
+                                })
+                                .into()
+                            })
+                            .child(
+                                div()
+                                    .rounded_full()
+                                    .w(px(if i == active { 17. } else { 11. }))
+                                    .h(px(2.))
+                                    .bg(c.text.opacity(if i == active { 0.95 } else { 0.43 }))
+                                    .group_hover("turn", move |s| s.w(px(20.)).bg(c.text)),
+                            ),
+                        )
+                    })
+                    .collect()
+            }),
+        )
+        .w(px(26.))
+        .h(px((step * count as f32).min(room)))
+        .track_scroll(scroll);
+        col()
+            .absolute()
+            .right(px(4.))
+            .top_0()
+            .bottom_0()
+            .justify_center()
+            .child(nav)
+    }
+    fn session_meta(&self, ch: &Chat, cx: &Cx) -> Div {
+        let c = self.colors;
+        let task = self.board.task(&ch.id);
+        let topic = self.board.topic(task.s("topic_id"));
+        let (glyph, _, base) = cards::task_style(task, c);
+        let restoring = !session::active(task) && self.outbox.show_restore(&ch.id);
+        let (status_text, tone) = if restoring {
+            (tr("restoringSession"), c.work)
+        } else {
+            match status(task) {
+                "queued" => (tr("chatReady"), c.sub),
+                "completed" => (
+                    tr(match task.s("status") {
+                        "failed" => "taskFailed",
+                        "interrupted" => "interrupted",
+                        _ => "sessionCompleted",
+                    }),
+                    base,
+                ),
+                "needs_input" if task["attention"].s("kind") == "unknown" => {
+                    (tr("pendingVerification"), c.attention)
+                }
+                "failed" | "interrupted" | "waiting_for_approval" | "needs_input" => {
+                    (tr("boardNeedsYou"), c.attention)
+                }
+                _ => (tr("boardWorking"), c.work),
+            }
+        };
+        let glyph = if restoring { "loader-circle" } else { glyph };
+        let dot = !restoring && !matches!(status(task), "running" | "starting");
+        let pill = row()
+            .px(px(8.))
+            .h(px(24.))
+            .gap(px(4.))
+            .rounded(px(6.))
+            .bg(tone.opacity(0.09))
+            .when(dot, |v| v.child(div().size(px(5.)).rounded_full().bg(tone)))
+            .when(!dot, |v| v.child(icon(glyph, 13., tone)))
+            .child(label(status_text, 12., tone));
+        let mut meta = row().min_w_0().gap(px(6.)).child(pill);
+        let git = &topic["git"];
+        if !matches!(git.s("state"), "" | "checking") && task.s("race_state").is_empty() {
+            let key = topic.s("id").to_owned();
+            let (glyph, tone) = match git.s("state") {
+                "dirty" => ("pen-line", c.attention),
+                "pending" => ("git-branch", c.attention),
+                "merged" => ("git-merge", c.done),
+                "unpushed" => ("arrow-up-from-line", c.attention),
+                _ => ("circle-help", c.sub),
+            };
+            let text = if git.s("state") == "dirty" {
+                tr("codeUncommitted")
+            } else {
+                navigation::git_detail(git)
+            };
+            let oid = git.s("oid").chars().take(7).collect::<String>();
+            meta = meta.child(
+                trigger("git", cx, move |a, w, cx| {
+                    a.show(Panel::Git(key.clone()), w, cx)
+                })
+                .gap(px(4.))
+                .px(px(8.))
+                .h(px(24.))
+                .rounded(px(6.))
+                .bg(tone.opacity(0.09))
+                .when(ch.full, |v| v.max_w(px(114.)))
+                .when(!ch.full, |v| v.max_w(px(188.)))
+                .child(icon(glyph, 14., tone))
+                .child(label(text, 12., tone))
+                .when(!oid.is_empty(), |v| {
+                    v.child(
+                        selectable_label("git-oid", oid, 11., c.sub)
+                            .font_family(MONO)
+                            .flex_none(),
+                    )
+                }),
+            );
+        }
+        meta
+    }
+    fn session_header(&self, ch: &Chat, width: f32, cx: &Cx) -> Div {
+        let c = self.colors;
+        let t = self.board.task(&ch.id);
+        let topic = self.board.topic(t.s("topic_id"));
+        let p = self.board.project(topic.s("project_id"));
+        let (entry, name) = directory::session_title(t, topic);
+        let full = ch.full;
+        let mark = &t["attention"];
+        let can_review = t.s("race_state") != "inactive"
+            && (t.s("status") == "completed" && t.n("completed_event") != 0
+                || mark.s("kind") == "issue");
+        let needs_review =
+            matches!(mark.s("kind"), "issue" | "reply" | "unknown") && !mark.yes("dismissed");
+        let key = ch.id.clone();
+        let close = action("back", cx, |a, w, cx| {
+            a.release_child(cx);
+            a.leave_session(w, cx)
+        })
+        .aria_label(tr("chatClose"))
+        .size(px(32.))
+        .flex_none()
+        .rounded(px(7.))
+        .justify_center()
+        .hover(move |s| s.bg(c.selected))
+        .child(icon("x", 21., c.sub));
+        let left = row().gap(px(8.)).flex_1().child(close).child(
+            label(
+                if entry.is_some() || name != title(topic) {
+                    title(topic).to_owned()
+                } else {
+                    self.project_label(p)
+                },
+                12.,
+                c.sub,
+            )
+            .flex_1(),
+        );
+        let mut actions = row().gap(px(4.)).justify_end().when(full, |v| {
+            v.flex_1().child(self.session_meta(ch, cx).mr(px(8.)))
+        });
+        if can_review {
+            actions = actions.child(
+                action("reminder", cx, move |a, w, cx| a.review(&key, w, cx))
+                    .aria_label(tr(if !needs_review {
+                        "addNeedsYou"
+                    } else if mark.s("kind") == "issue" {
+                        "markAsHandled"
+                    } else {
+                        "noReplyNeeded"
+                    }))
+                    .justify_center()
+                    .rounded(px(7.))
+                    .hover(move |s| s.bg(c.selected))
+                    .child(icon(
+                        if needs_review {
+                            "diamond-filled"
+                        } else {
+                            "diamond"
+                        },
+                        16.,
+                        if needs_review { c.attention } else { c.sub },
+                    ))
+                    .size(px(32.))
+                    .when(needs_review, |v| v.bg(c.attention.opacity(0.13))),
+            );
+        }
+        if full {
+            let open = ch.show_tools;
+            actions = actions.child(
+                tool(
+                    "tools",
+                    if open {
+                        "panel-right-close"
+                    } else {
+                        "panel-right"
+                    },
+                    c,
+                    cx,
+                    move |a, w, cx| {
+                        a.release_child(cx);
+                        a.toggle_tools(w, cx)
+                    },
+                )
+                .tool_label(tr(if open { "hideTools" } else { "showTools" }))
+                .size(px(32.))
+                .when(open, |v| v.bg(c.selected)),
+            );
+        }
+        actions = actions.child(
+            tool(
+                "expand",
+                if full { "minimize-2" } else { "maximize-2" },
+                c,
+                cx,
+                |a, w, cx| {
+                    a.resize_session(w, cx);
+                    a.close_bot(w, cx);
+                    a.release_child(cx);
+                    let ch = a.chat.as_mut().unwrap();
+                    ch.full = !ch.full;
+                    if !ch.full {
+                        ch.show_tools = false;
+                        if let Some(r) = a.race.as_mut() {
+                            r.comparing = false
+                        }
+                    }
+                    ch.list.remeasure();
+                },
+            )
+            .tool_label(tr(if full { "chatCollapse" } else { "chatExpand" }))
+            .size(px(32.)),
+        );
+        let heading = row()
+            .min_w_0()
+            .gap(px(8.))
+            .when(full, |v| v.justify_center())
+            .children(entry.map(|index| {
+                strong(race::letter(index), 12., c.info)
+                    .flex_none()
+                    .min_w(px(20.))
+                    .line_height(px(20.))
+                    .text_center()
+                    .px(px(4.))
+                    .bg(c.selected)
+                    .rounded(px(6.))
+            }))
+            .child(Heading(name, c));
+        let head = col().flex_none();
+        if full {
+            let inner = (width - 32.).max(0.);
+            let track = (inner - 672.).clamp(inner * 0.25, inner * 0.5);
+            let head = head.child(
+                row()
+                    .h(px(56.))
+                    .px(px(16.))
+                    .gap(px(16.))
+                    .child(left)
+                    .child(heading.w(px(track)).flex_none())
+                    .child(actions),
+            );
+            if self.race.is_some() {
+                return head;
+            }
+            let sources = self.topic_source_line(topic, cx);
+            let team = self.delegations(ch, cx);
+            head.border_b_1()
+                .border_color(c.line)
+                .when_some(sources, |v, s| v.child(s.mx(px(16.)).mb(px(12.))))
+                .when_some(team, |v, team| v.child(team.mx(px(16.)).mb(px(12.))))
+        } else {
+            let sources = self.topic_source_line(topic, cx);
+            let team = self.delegations(ch, cx);
+            head.border_b_1()
+                .border_color(c.line)
+                .pt(px(10.))
+                .pb(px(16.))
+                .gap(px(12.))
+                .child(row().h(px(32.)).px(px(12.)).child(left).child(actions))
+                .child(
+                    row()
+                        .px(px(20.))
+                        .gap(px(12.))
+                        .h(px(24.))
+                        .child(heading.flex_1())
+                        .child(self.session_meta(ch, cx)),
+                )
+                .when_some(sources, |v, s| v.child(s.mx(px(20.)).mt(px(8.))))
+                .when_some(team, |v, team| v.child(team.mx(px(20.))))
+        }
+    }
+    pub(crate) fn markdown(&self, view: TextView, source: i64, width: f32, cx: &Cx) -> TextView {
+        let c = self.colors;
+        let owner = cx.weak_entity();
+        let size = self.prefs.chat_size as f32;
+        let code_size = (size * 0.92).max(12.);
+        let mut table = StyleRefinement::default()
+            .rounded(px(12.))
+            .border_color(c.seam)
+            .bg(c.surface);
+        table.overflow.x = Some(Overflow::Scroll);
+        let theme = TextViewStyle::default()
+            .code_block(code_style(code_size, code_size * 1.55, c))
+            .paragraph_gap(rems(
+                if cfg!(target_os = "linux") {
+                    (size * 0.9).ceil()
+                } else {
+                    size * 0.9
+                } / 16.,
+            ))
+            .table(table)
+            .table_head(
+                StyleRefinement::default()
+                    .text_color(c.text)
+                    .bg(c.text.opacity(0.045))
+                    .font_weight(FontWeight(550.)),
+            )
+            .table_cell(
+                StyleRefinement::default()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .text_size(px((size - 1.).max(13.)))
+                    .line_height(px(21.)),
+            )
+            .heading_font_size(move |level, _| {
+                px(size
+                    * match level {
+                        1 => 1.4,
+                        2 => 1.2,
+                        3 => 1.07,
+                        _ => 1.,
+                    })
+            });
+        view.on_link_click(links::on_click(owner, String::new(), Some(source)))
+            .style(theme)
+            .blockquote_style(
+                StyleRefinement::default()
+                    .border_color(c.text)
+                    .pl(px(16.))
+                    .text_color(c.sub),
+            )
+            .list_style(
+                StyleRefinement::default()
+                    .text_color(c.text)
+                    // CSS places ordered markers outside the 1.5em text indent.
+                    // Extra digits hang left without moving the item body.
+                    .min_w_0()
+                    .w(px(size * 1.5))
+                    .whitespace_nowrap()
+                    .pr(px(size * 0.25))
+                    .pb(rich::marker_pad(size)),
+            )
+            .selectable(true)
+            .scrollable(false)
+            .code_block_actions(code_bar(width, source as usize, c, false))
+    }
+    pub(crate) fn open_link(&mut self, url: &str, external: bool, w: &mut Window, cx: &mut Cx) {
+        if url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:") {
+            if external || url.starts_with("mailto:") {
+                cx.open_url(url)
+            } else {
+                self.add_browser(url, w, cx)
+            }
+        } else if !url.contains("://") || url.starts_with("file://") {
+            let path = url.trim_start_matches("file://");
+            if external {
+                cx.open_url(&format!("file://{path}"))
+            } else if self.chat.is_some() {
+                self.open_file(path, w, cx)
+            }
+        }
+    }
+    pub(super) fn message_body(&self, m: &Message) -> Div {
+        let size = self.prefs.chat_size as f32;
+        col()
+            .flex_none()
+            .w_full()
+            .text_size(px(size))
+            .font_weight(if m.role == Role::Agent {
+                FontWeight(365.)
+            } else {
+                FontWeight::NORMAL
+            })
+            .when(
+                cfg!(target_os = "macos") && m.role == Role::Agent && contains_han(&m.text),
+                |v| {
+                    v.font(prose_font()).when(!self.colors.dark, |s| {
+                        s.text_color(self.colors.text.opacity(0.95))
+                    })
+                },
+            )
+            .line_height(px(size * 1.6))
+    }
+    pub(super) fn question_bubble(
+        &self,
+        m: &Message,
+        search: Option<&Chat>,
+        available: f32,
+        c: Colors,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        let size = self.prefs.chat_size as f32;
+        let event = m.event;
+        let text = &m.text;
+        let mut bubble = col()
+            .max_w_full()
+            .py(px(8.))
+            .px(px(12.))
+            .bg(c.selected)
+            .rounded(px(12.))
+            .rounded_br(px(4.));
+        if search.is_some()
+            || text.contains(['*', '[', '`', '#', '~', '\n', '<', '_'])
+            || text.contains("://")
+        {
+            let view = rich::search_view(format!("question-{event}"), text, search, w, cx);
+            bubble = bubble.font_weight(FontWeight(365.)).child(self.markdown(
+                view,
+                m.source,
+                available * 0.94 - 24.,
+                cx,
+            ));
+        } else if !text.is_empty() {
+            bubble = bubble.child(question_label(text.clone(), size, c, w))
+        }
+        bubble
+    }
+    pub(crate) fn chat_message(
+        &self,
+        ch: &Chat,
+        m: &Message,
+        i: usize,
+        width: f32,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        let c = self.colors;
+        let nav = ch.transcript.prompts.len() > 1;
+        let inset = if self.split.is_some() || self.comparing() {
+            scrollbar_gutter(cx) + if nav { 30. } else { 16. }
+        } else if ch.full {
+            if nav { 30. } else { 16. }
+        } else {
+            20.
+        };
+        let last = i + 1 == ch.prefix() + ch.transcript.rows.len() && ch.requests.is_empty();
+        let gap = if last && ch.later {
+            ch.message_top(i + 1, self.comparing())
+        } else if ch.full {
+            24.
+        } else {
+            20.
+        };
+        if ch.live_receipt(m) {
+            return col();
+        }
+        let parent = i < ch.prefix();
+        let mut body = self
+            .message_body(m)
+            .when(parent, |v| v.text_color(c.sub))
+            .px(px(inset))
+            .when(nav && !ch.full && self.split.is_none(), |v| v.pr(px(30.)))
+            .pt(px(ch.message_top(i, self.comparing())))
+            .pb(px(if last { gap } else { 0. }));
+        if m.question.is_some() && ch.requests.iter().any(|q| q.is_async(m.event)) {
+            return col();
+        }
+        let available = width
+            - inset
+            - if nav && !ch.full && self.split.is_none() {
+                30.
+            } else {
+                inset
+            };
+        if m.role == Role::Image {
+            return body
+                .pb(px(if last { gap } else { 22. }))
+                .child(self.message_picture(ch, m, i, available, w, cx));
+        }
+        let event = m.event;
+        if m.role == Role::User {
+            let search = ch.find.hit().is_some_and(|id| m.contains(id)).then_some(ch);
+            let ink = if parent {
+                Colors { text: c.sub, ..c }
+            } else {
+                c
+            };
+            let mut bubble = self.question_bubble(m, search, available, ink, w, cx);
+            let mut pictures = row()
+                .flex_wrap()
+                .justify_end()
+                .gap(px(6.))
+                .max_w(relative(0.94))
+                .mb(px(12.));
+            let mut files = row().flex_wrap().gap(px(8.)).mt(px(6.));
+            let (mut has_pictures, mut has_files) = (false, false);
+            for (j, path) in m.attachments.iter().enumerate() {
+                if document::picture(path) {
+                    has_pictures = true;
+                    pictures = pictures.child(self.message_picture(ch, m, j, available, w, cx));
+                    continue;
+                }
+                has_files = true;
+                let link = path.clone();
+                files = files.child(
+                    row()
+                        .id(("attachment", j))
+                        .tooltip(move |w, cx| {
+                            gpui_component::tooltip::Tooltip::new(link.clone()).build(w, cx)
+                        })
+                        .gap(px(4.))
+                        .h(px(20.))
+                        .child(icon("file-text", 14., c.sub))
+                        .child(label(
+                            path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned(),
+                            12.,
+                            c.sub,
+                        )),
+                );
+            }
+            if has_pictures {
+                body = body.items_end().child(pictures)
+            }
+            if has_files {
+                bubble = bubble.child(files)
+            }
+            if parent {
+                // The parent transcript is a block inside the fork disclosure.
+                // Its actions float below the bubble without reserving a row.
+                return body.child(
+                    col()
+                        .relative()
+                        .group("chat-question")
+                        .w(relative(0.94))
+                        .mb(px(6.))
+                        .when(!m.text.is_empty() || has_files, |v| {
+                            v.child(bubble.w_full())
+                        })
+                        .child(message_actions(m, c, w, cx).absolute().top_full().right_0()),
+                );
+            }
+            return body
+                .items_end()
+                .child(question_row(m, bubble, has_files, c, w, cx));
+        }
+        if matches!(m.role, Role::Tool | Role::Diff) {
+            if i > ch.prefix() && ch.previous_message(i).is_some_and(Message::activity) {
+                return col();
+            }
+            return body.child(self.action_group(ch, m, i, w, cx));
+        }
+        if m.role == Role::Receipt {
+            return body.child(self.receipt_view(m, false));
+        }
+        if m.role == Role::Plan {
+            return body.child(self.plan_view(ch, m));
+        }
+        if m.role == Role::Children {
+            return body.pb(px(22.)).child(self.children_view(ch, m, i, cx));
+        }
+        if matches!(m.role, Role::File | Role::Browser) {
+            let target = first(&m.path, &m.text).to_string();
+            let snapshot =
+                (m.role == Role::File && !m.text.is_empty()).then(|| (m.event, m.text.clone()));
+            let session = ch.id.clone();
+            return body.child(
+                action("open", cx, move |a, w, cx| {
+                    a.activate_pane(&session, w, cx);
+                    if let Some((event, text)) = &snapshot {
+                        a.open_snapshot(&target, *event, text, w, cx)
+                    } else {
+                        a.open_link(&target, false, w, cx)
+                    }
+                })
+                .py(px(10.))
+                .px(px(12.))
+                .gap(px(8.))
+                .border_1()
+                .border_color(c.seam)
+                .rounded(px(8.))
+                .child(icon(
+                    if m.role == Role::Browser {
+                        "globe"
+                    } else {
+                        "file-text"
+                    },
+                    16.,
+                    c.sub,
+                ))
+                .child(label(m.heading.clone(), 11., c.text).flex_1())
+                .child(icon("maximize-2", 14., c.sub)),
+            );
+        }
+        if m.role != Role::Agent {
+            return body.child(
+                label(first(&m.text, &m.heading).to_owned(), 12., c.sub)
+                    .text_center()
+                    .line_height(px(18.))
+                    .whitespace_normal(),
+            );
+        }
+        let agent = first(&m.agent, self.board.task(&ch.id)["session"].s("agent"));
+        let field = ch.input.entity_id();
+        let expanded = ch.expanded.contains(&event);
+        let turn = ch.message_turn(i);
+        let mut author = agent_line(agent, turn, c, w);
+        if m.elapsed.is_some() || !m.steps.is_empty() {
+            let summary = m.elapsed.map_or_else(
+                || tr("sessionActivity"),
+                |ms| {
+                    let elapsed = if ms < 1000 {
+                        format!("<{}", duration(1000))
+                    } else {
+                        duration(ms)
+                    };
+                    tr("workedFor").replace("{duration}", &elapsed)
+                },
+            );
+            author = author.child(label("·", 11., c.muted)).child(
+                action("details", cx, move |a, w, cx| {
+                    a.toggle_activity(field, event, i, w, cx)
+                })
+                .gap(px(4.))
+                .child(label(summary, 11., c.sub))
+                .child(icon(
+                    if expanded {
+                        "chevron-down"
+                    } else {
+                        "chevron-right"
+                    },
+                    14.,
+                    c.sub,
+                )),
+            );
+        }
+        body = body.child(author);
+        if expanded {
+            body = body.child(self.execution(ch, m, i, available, w, cx))
+        }
+        body = body.child(self.rich_answer(ch, m, available, Some(turn), w, cx));
+        if !last || ch.transcript.ended {
+            body = body.child(message_actions(m, c, w, cx));
+        }
+        if !m.files.is_empty() {
+            body = body.child(self.patch_group(ch, m, i, false, cx).mt(px(24.)))
+        }
+        body
+    }
+    fn session_tail(&self, ch: &Chat, w: &Window, cx: &Cx) -> Option<Div> {
+        if ch.later {
+            let tail = row()
+                .w_full()
+                .justify_center()
+                .pb(px(if ch.full { 24. } else { 20. }));
+            return Some(if let Some(error) = &ch.later_error {
+                let id = ch.id.clone();
+                tail.child(
+                    action("later-retry", cx, move |a, w, cx| {
+                        a.fetch_for(id.clone(), false, w, cx);
+                        cx.notify();
+                    })
+                    .aria_label(tr("retry"))
+                    .child(
+                        label(format!("{error} · {}", tr("retry")), 16., self.colors.text)
+                            .line_height(px(24.)),
+                    ),
+                )
+            } else {
+                // Retrying at the bottom must not shorten the scroll range.
+                tail.child(
+                    row()
+                        .h(px(24.))
+                        .child(icon("loader-circle", 16., self.colors.text)),
+                )
+            });
+        }
+        if ch.pending_requests() > 0 {
+            return None;
+        }
+        let task = self.board.task(&ch.id);
+        let pending = task.s("status") == "queued";
+        let inactive = task.s("race_state") == "inactive";
+        let start = pending
+            || !inactive
+                && task.s("status") == "failed"
+                && task["session"].s("native_session_id").is_empty()
+                && !ch.transcript.cleared;
+        let review = &task["attention"];
+        let mark = !inactive
+            && task.s("status") == "completed"
+            && !review["id"].is_null()
+            && matches!(review.s("kind"), "reply" | "unknown");
+        if !start && !mark {
+            return None;
+        }
+        let c = self.colors;
+        let id = ch.id.clone();
+        let mut wrap = col()
+            .w_full()
+            .items_start()
+            .px(px(if ch.full { 16. } else { 20. }))
+            .pt(px(12.))
+            .pb(px(28.));
+        if start {
+            if ch.transcript.rows.is_empty() && !ch.transcript.cleared {
+                let detail = self.data("task-detail");
+                let text = if detail.s("id") == forms::native_id(&id) {
+                    detail.s("prompt")
+                } else {
+                    task.s("prompt_heading")
+                };
+                if !text.is_empty() {
+                    let size = self.prefs.chat_size as f32;
+                    wrap = wrap.child(
+                        row()
+                            .pt(px(if ch.full { 12. } else { 8. }))
+                            .pb(px(30.))
+                            .w_full()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .max_w(relative(0.87))
+                                    .py(px(8.))
+                                    .px(px(12.))
+                                    .bg(c.selected)
+                                    .rounded(px(12.))
+                                    .rounded_br(px(4.))
+                                    .child(question_label(text.to_owned(), size, c, w)),
+                            ),
+                    )
+                }
+            }
+            let verb = tr(if pending { "spaceRun" } else { "retry" });
+            let run = action("run", cx, move |a, w, cx| {
+                a.task_action(&id, "run", json!({}), w, cx)
+            })
+            .role(gpui::Role::Button)
+            .aria_label(verb.clone())
+            .px(px(16.))
+            .h(px(34.))
+            .bg(c.text)
+            .rounded(px(8.))
+            .hover(move |v| v.bg(c.sub))
+            .child(label(verb, 12., c.card));
+            return Some(wrap.child(run.when(self.busy, |v| v.tab_stop(false).opacity(0.5))));
+        }
+        let dismissed = review.yes("dismissed");
+        let text = if dismissed {
+            tr("noReplyNeeded")
+        } else if review.yes("manual") {
+            tr("replyLater")
+        } else {
+            first(review.s("title"), &tr("pendingVerification")).to_owned()
+        };
+        let tone = if dismissed { c.sub } else { c.attention };
+        let change = action("review", cx, move |a, w, cx| a.review(&id, w, cx))
+            .px(px(8.))
+            .h(px(30.))
+            .rounded(px(7.))
+            .hover(move |s| s.bg(c.selected))
+            .when(self.busy, |v| v.child(icon("loader-circle", 14., c.sub)))
+            .child(strong(
+                tr(if dismissed {
+                    "undoMove"
+                } else {
+                    "noReplyNeeded"
+                }),
+                13.,
+                c.sub,
+            ));
+        wrap = wrap.child(
+            row()
+                .w_full()
+                .pl(px(12.))
+                .pr(px(6.))
+                .py(px(4.))
+                .gap(px(8.))
+                .rounded(px(10.))
+                .bg(tone.opacity(0.08))
+                .child(icon("message-square", 15., tone))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(14.))
+                        .line_height(px(21.))
+                        .child(text),
+                )
+                .child(change),
+        );
+        Some(wrap)
+    }
+    pub(crate) fn session_view(&self, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
+        let ch = self.main_chat().unwrap();
+        let c = self.colors;
+        if self.comparing() {
+            return self.race_view(w, cx);
+        }
+        let width = self.session_width(ch.full, w);
+        let (clip, right, opacity) = self
+            .session_motion
+            .as_ref()
+            .map_or((width, 0., 1.), |motion| motion.frame(width, w));
+        let shell = col()
+            .id("session")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(right))
+            .max_w(relative(1.))
+            .bg(c.surface)
+            .occlude()
+            .overflow_hidden()
+            .w(px(clip))
+            .when(ch.full && clip == width, |v| v.w_full())
+            .when(!ch.full, |v| {
+                v.shadow_lg()
+                    .rounded_tl(px(16.))
+                    .border_l_1()
+                    .border_color(c.seam)
+            });
+        let content = col()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w_full()
+            .opacity(opacity)
+            .when(clip != width, |v| {
+                v.w(px(width - if ch.full { 0. } else { 1. }))
+            })
+            .child(self.session_header(ch, width, cx))
+            .children(self.race_nav(cx));
+        let mut body = row().flex_1().min_h_0().w_full().items_start();
+        if let Some(width) = self.main_chat_width(w)
+            && let Some(other) = self.child_chat()
+        {
+            let parent_header = row()
+                .px(px(20.))
+                .gap(px(8.))
+                .h(px(46.))
+                .flex_none()
+                .child(icon("message-square", 16., c.sub))
+                .child(strong(tr("mainChat"), 13., c.text));
+            let child_header = row()
+                .pl(px(20.))
+                .pr(px(12.))
+                .gap(px(8.))
+                .h(px(46.))
+                .flex_none()
+                .child(strong(title(self.board.task(&other.id)).to_owned(), 13., c.text).flex_1())
+                .child(
+                    tool("close-child", "x", c, cx, Self::close_child)
+                        .tool_label(tr("chatClose"))
+                        .size(px(32.)),
+                );
+            let main = col()
+                .id("main-chat")
+                .h_full()
+                .flex_none()
+                .w(px(width))
+                .child(parent_header)
+                .child(self.timeline(ch, w, cx));
+            let mut pane = col()
+                .id("child-chat")
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(child_header);
+            if other.show_tools && self.tools_visible() {
+                pane = pane
+                    .child(button(
+                        "return-chat",
+                        tr("back"),
+                        false,
+                        c,
+                        cx,
+                        Self::hide_tools,
+                    ))
+                    .child(self.tools_view(w, cx).w_full().flex_1().min_h_0())
+            } else {
+                pane = pane.child(self.timeline(other, w, cx))
+            }
+            body = body.relative().child(main).child(pane.ml(px(1.))).child(
+                self.splitter(tools::Resize::Child, w, cx)
+                    .absolute()
+                    .top_0()
+                    .left(px(width)),
+            )
+        } else {
+            body = body
+                .child(self.timeline(ch, w, cx))
+                .when(ch.show_tools, |v| v.child(self.tools_view(w, cx)))
+        }
+        shell.child(content.child(body)).when(
+            self.session_motion.as_ref().is_some_and(|s| s.closing()),
+            |panel| panel.child(div().absolute().inset_0().occlude()),
+        )
+    }
+    fn messages(&self, ch: &Chat, track: &HistoryTrack, w: &mut Window, cx: &mut Cx) -> Div {
+        let id = ch.id.clone();
+        // A list's bounds still describe its previous frame during expand/collapse.
+        // Size media and code headers against this frame's chat pane.
+        let limit = if ch.full && ch.transcript.prompts.len() > 1 {
+            796.
+        } else {
+            768.
+        };
+        let width = if self.split.is_some() {
+            f32::from(ch.list.viewport_bounds().size.width)
+        } else if !ch.full {
+            self.session_width(false, w) - 1.
+        } else {
+            self.stage_width(w)
+                - if ch.show_tools {
+                    self.session_tool_width(w)
+                } else {
+                    0.
+                }
+        };
+        let gutter = if ch.full && self.split.is_none() {
+            scrollbar_gutter(cx)
+        } else {
+            0.
+        };
+        let side_gutter = if ch.full { 0. } else { scrollbar_gutter(cx) };
+        let scrollbar = if ch.list.max_offset_for_scrollbar().y > px(0.) {
+            side_gutter
+        } else {
+            0.
+        };
+        let width = (width - 2. * gutter - scrollbar).min(limit);
+        let footer = self.session_tail(ch, w, cx).is_some();
+        let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
+        if ch.list.item_count() != bottom + usize::from(footer) {
+            let pinned = ch.list.is_following_tail();
+            ch.list
+                .splice(bottom..ch.list.item_count(), usize::from(footer));
+            if pinned {
+                ch.list.scroll_to_end()
+            }
+        }
+        let feed = list(
+            ch.list.clone(),
+            cx.processor(move |a, i: usize, w, cx| {
+                let Some(ch) = a.entry(&id) else {
+                    return div().into_any_element();
+                };
+                let content = if i < ch.prefix() {
+                    a.ancestry_row(ch, i, width, w, cx)
+                        .id(("parent-message", i))
+                        .into_any_element()
+                } else if let Some(m) = ch.transcript.rows.get(i - ch.prefix()) {
+                    a.chat_message(ch, m, i, width, w, cx)
+                        .id(("message", m.event as usize))
+                        .into_any_element()
+                } else if let Some((index, req)) = i
+                    .checked_sub(ch.prefix() + ch.transcript.rows.len())
+                    .and_then(|n| ch.requests.get(n).map(|q| (n, q)))
+                {
+                    a.request_row(index, req, width, w, cx)
+                        .id(("request", index))
+                        .into_any_element()
+                } else if let Some(tail) = a.session_tail(ch, w, cx) {
+                    tail.id("session-tail").into_any_element()
+                } else {
+                    div().into_any_element()
+                };
+                // Keep the viewport wide for wide-mode artifacts and wheel events.
+                // Ordinary text and prompts retain the centered reading measure.
+                if ch.full {
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .child(div().w_full().max_w(px(limit)).child(content))
+                        .into_any_element()
+                } else {
+                    content
+                }
+            }),
+        )
+        .flex_1()
+        .w_full();
+        let state = ch.list.clone();
+        let old_width = state.viewport_bounds().size.width;
+        let estimate = session::message_height(&self.prefs);
+        let later = (ch.later && !ch.loading && ch.later_error.is_none())
+            .then(|| (cx.weak_entity(), ch.id.clone()));
+        let content = col()
+            .h_full()
+            .w_full()
+            .pl(px(gutter))
+            .pr(px(gutter + scrollbar))
+            .relative()
+            .child(feed)
+            .on_children_prepainted(move |_, w, cx| {
+                // The next page begins at the measured footer, not the
+                // scrollbar estimate. Recheck after layout in case a page
+                // only added events to an already collapsed tool group.
+                if let Some((owner, id)) = &later
+                    && !state.is_scrollbar_dragging()
+                    && state
+                        .bounds_for_item(bottom)
+                        .is_some_and(|b| b.top() <= state.viewport_bounds().bottom() + px(240.))
+                {
+                    let owner = owner.clone();
+                    let id = id.clone();
+                    w.defer(cx, move |w, cx| {
+                        let _ = owner.update(cx, |a, cx| {
+                            if a.entry(&id).is_some_and(|ch| {
+                                ch.later && !ch.loading && ch.later_error.is_none()
+                            }) {
+                                a.fetch_for(id, false, w, cx);
+                            }
+                        });
+                    });
+                }
+                // GPUI drops every offscreen hint when the viewport changes
+                // width (including the first frame with a scrollbar gutter).
+                let resized =
+                    state.item_count() > 0 && state.viewport_bounds().size.width != old_width;
+                if resized {
+                    state.clone().with_uniform_item_height(estimate);
+                }
+                // An embedded page can make the transcript overflow after its
+                // first layout, even when the viewport width hasn't changed.
+                let gutter_changed = side_gutter > 0.
+                    && (state.max_offset_for_scrollbar().y > px(0.)) != (scrollbar > 0.);
+                if resized || gutter_changed {
+                    let view = w.current_view();
+                    cx.defer(move |cx| cx.notify(view));
+                }
+            })
+            .vertical_scrollbar(track);
+        let mut reading = row()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .justify_center()
+            .child(content);
+        if ch.transcript.prompts.len() > 1 {
+            reading = reading.child(self.turn_nav(ch, w, cx))
+        }
+        reading
+    }
+
+    fn timeline(&self, ch: &Chat, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
+        let target = ch.id.clone();
+        col()
+            .id(format!("timeline-{target}"))
+            .track_focus(&ch.pane)
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .size_full()
+            .when(self.split.is_some(), |v| {
+                v.capture_any_mouse_down(
+                    cx.listener(move |a, _, w, cx| a.activate_pane(&target, w, cx)),
+                )
+            })
+            .when(ch.find.open, |v| v.child(self.find_bar(ch, w, cx)))
+            .child(
+                ch.messages
+                    .clone()
+                    .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .justify_center()
+                    .flex_none()
+                    .child(self.composer(ch, w, cx).w_full().max_w(px(768.))),
+            )
+    }
+}
+// ListState only reports wheel events. The scrollbar writes offsets directly.
+// Process both after the offset has changed and defer pagination until release
+// so that inserting a page cannot move the thumb out from under the pointer.
+#[derive(Clone)]
+struct HistoryTrack {
+    list: ListState,
+    changed: std::rc::Rc<std::cell::Cell<bool>>,
+}
+impl ScrollbarHandle for HistoryTrack {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.list.viewport_bounds()
+    }
+    fn offset(&self) -> Point<Pixels> {
+        self.list.offset()
+    }
+    fn content_size(&self) -> Size<Pixels> {
+        self.list.content_size()
+    }
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.list.set_offset(offset);
+        self.changed.set(true);
+    }
+    fn start_drag(&self) {
+        self.list.start_drag()
+    }
+    fn end_drag(&self) {
+        self.list.end_drag()
+    }
+}
+
+// Keep the visible messages when typing or blinking the caret. GPUI invalidates
+// this view on scroll, child updates, size changes (including wrapped input)
+// and notifications from Cala such as deltas, approvals and theme changes.
+pub(super) struct Messages {
+    owner: WeakEntity<Cala>,
+    id: String,
+    track: HistoryTrack,
+}
+impl Messages {
+    pub(super) fn new(id: &str, list: ListState, cx: &mut Cx) -> Entity<Self> {
+        let owner = cx.entity();
+        cx.new(|cx| {
+            cx.observe(&owner, |_, _, cx| cx.notify()).detach();
+            let changed = std::rc::Rc::new(std::cell::Cell::new(false));
+            let wheel = changed.clone();
+            list.set_scroll_handler(move |_, _, _| wheel.set(true));
+            Self {
+                owner: owner.downgrade(),
+                id: id.to_owned(),
+                track: HistoryTrack { list, changed },
+            }
+        })
+    }
+}
+impl Render for Messages {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.owner
+            .update(cx, |a, cx| {
+                if !self.track.list.is_scrollbar_dragging() && self.track.changed.replace(false) {
+                    a.scrolled(&self.id, w, cx);
+                }
+                a.entry(&self.id)
+                    .map(|ch| a.messages(ch, &self.track, w, cx).size_full())
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(div)
+    }
+}
+struct TurnPreview {
+    question: String,
+    answer: String,
+    colors: Colors,
+}
+impl Render for TurnPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let c = self.colors;
+        col()
+            .w(px(288.))
+            .gap(px(4.))
+            .p(px(16.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(c.seam)
+            .shadow_lg()
+            .bg(c.card)
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .child(
+                div()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .text_color(c.text)
+                    .child(self.question.clone()),
+            )
+            .when(!self.answer.is_empty(), |v| {
+                v.child(
+                    div()
+                        .line_clamp(3)
+                        .text_ellipsis()
+                        .text_color(c.sub)
+                        .child(self.answer.clone()),
+                )
+            })
+    }
+}
+#[derive(Clone, Copy)]
+pub(super) enum CopyKind {
+    Question,
+    Answer,
+    Code,
+}
+
+pub(super) fn code_style(code_size: f32, height: f32, c: Colors) -> StyleRefinement {
+    let mut code = StyleRefinement::default()
+        .px(px(12.))
+        .pt(px(49.))
+        .pb(px(12.))
+        .text_size(px(code_size))
+        .line_height(px(height))
+        .rounded(px(9.))
+        .bg(c.panel)
+        .border_color(c.seam)
+        .whitespace_nowrap();
+    code.overflow.x = Some(Overflow::Scroll);
+    code
+}
+pub(super) fn code_bar(
+    width: f32,
+    key: usize,
+    c: Colors,
+    failed: bool,
+) -> impl Fn(&gpui_base::text::CodeBlock, &mut Window, &mut App) -> Div + Send + Sync + 'static {
+    move |block, w, cx| {
+        let text = block.code();
+        let mut title = block.lang().unwrap_or_else(|| "text".into());
+        if failed {
+            title = format!("{title} · {}", tr("unableToRender")).into();
+        }
+        row()
+            .w(px((width - 3.).max(90.)))
+            .mt(px(-7.))
+            .mr(px(-7.))
+            .bg(c.panel)
+            .rounded_t(px(8.))
+            .h(px(37.))
+            .px(px(12.))
+            .border_b_1()
+            .border_color(c.seam)
+            .child(label(title, 11., c.sub))
+            .child(spacer())
+            .child(copy_button(key, CopyKind::Code, text, c, w, cx))
+    }
+}
+
+pub(super) fn copy_button(
+    key: usize,
+    kind: CopyKind,
+    text: SharedString,
+    c: Colors,
+    w: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    let status = w.use_keyed_state(("copy-feedback", key), cx, |_, _| 0u64);
+    let copied = *status.read(cx) != 0;
+    let color = if copied { c.done } else { c.sub };
+    let hint = tr(if copied { "copied" } else { "copy" });
+    let part = row()
+        .id("copy")
+        .key_button(c.focus())
+        .aria_label(hint.clone())
+        .cursor_pointer()
+        .justify_center()
+        .rounded(px(7.))
+        .hover(move |v| v.bg(c.selected))
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+            status.update(cx, |counter, cx| {
+                *counter += 1;
+                let target = *counter;
+                cx.notify();
+                cx.spawn(async move |state, cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let _ = state.update(cx, |counter, cx| {
+                        if *counter == target {
+                            *counter = 0;
+                            cx.notify()
+                        }
+                    });
+                })
+                .detach()
+            })
+        });
+    if matches!(kind, CopyKind::Code) {
+        return part.px(px(8.)).py(px(3.)).child(label(hint, 11., color));
+    }
+    let user = matches!(kind, CopyKind::Question);
+    part.size(px(28.))
+        .flex_none()
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx))
+        .when(user && !copied, |v| {
+            v.invisible()
+                .focus(|s| s.visible())
+                .group_hover("chat-question", |s| s.visible())
+        })
+        .child(icon(
+            if copied { "check" } else { "copy" },
+            if user { 14. } else { 17. },
+            color,
+        ))
+}

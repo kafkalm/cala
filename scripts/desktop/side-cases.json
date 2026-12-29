@@ -1,0 +1,12 @@
+[
+  {"name":"21 Chinese replies","prompt":"继续","answers":[{"count":21,"text":"文","repeat":2000}],"keep":21,"bytes":126358},
+  {"name":"22 Chinese replies","prompt":"继续","answers":[{"count":22,"text":"文","repeat":2000}],"keep":21,"bytes":126359},
+  {"name":"exact limit including separator","prompt":"问\"\\\n😀","answers":[{"count":2,"text":"x","repeat":65502}],"keep":2,"bytes":131072},
+  {"name":"one byte over including separator","prompt":"问\"\\\n😀","answers":[{"count":1,"text":"x","repeat":65503},{"count":1,"text":"x","repeat":65502}],"keep":1,"bytes":65555},
+  {"name":"escaped middle reply breaks context","prompt":"继续","answers":[{"count":1,"text":"旧","repeat":1},{"count":1,"text":"😀\u0001\"\n\\","repeat":8300},{"count":1,"text":"保留","repeat":1}],"keep":1,"bytes":52},
+  {"name":"oversized latest reply","prompt":"继续","answers":[{"count":1,"text":"旧","repeat":1},{"count":1,"text":"文","repeat":45000}],"keep":0,"bytes":32},
+  {"name":"prompt fills body","prompt":"x","copies":131046,"answers":[{"count":1,"text":"旧","repeat":1}],"keep":0,"bytes":131072},
+  {"name":"prompt exceeds limit by one byte","prompt":"x","copies":131047,"answers":[],"keep":0,"bytes":null},
+  {"name":"escaped prompt too large","prompt":"\u0001","copies":23000,"answers":[],"keep":0,"bytes":null},
+  {"name":"giant prompt","prompt":"x","copies":200000,"answers":[],"keep":0,"bytes":null}
+]

@@ -1,0 +1,427 @@
+//! Freeze the operation before the first upload. A retry can reuse an upload
+//! and its idempotency key even after the application has been restarted.
+use super::{Creation, Receipt};
+use crate::api::routed;
+use crate::forms::{native_id, prompt_title, qualified};
+use serde_json::{Value, json};
+
+pub(super) struct Submission {
+    pub(super) receipt: Receipt,
+    pub(super) host: String,
+    action: Action,
+}
+
+enum Action {
+    AddTask,
+    StartTopic(String),
+    StartRace(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Created {
+    Task {
+        id: String,
+        run: String,
+        run_key: String,
+    },
+    Topic {
+        project: String,
+        task: String,
+    },
+    Race {
+        project: String,
+        topic: String,
+        round: String,
+    },
+}
+
+fn options(body: &mut Value) -> &mut Value {
+    if body.get("race").is_some() {
+        &mut body["race"]
+    } else {
+        body
+    }
+}
+
+impl Receipt {
+    fn take_fork_at(&mut self) -> Option<Value> {
+        options(&mut self.body).as_object_mut()?.remove("fork_at")
+    }
+
+    pub(super) fn renew_key(&mut self) {
+        self.key = uuid::Uuid::new_v4().to_string();
+        self.run_key = None;
+        self.take_fork_at();
+    }
+
+    pub(super) fn payload(&self) -> Value {
+        let mut body = self.body.clone();
+        if let Some(files) = &self.uploaded {
+            body["attachments"] = Value::Array(files.clone());
+        }
+        body
+    }
+}
+
+impl Creation {
+    fn race_options(&self) -> Value {
+        let entries = self
+            .choices
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, pair)| {
+                let mut entry = if self.collab {
+                    json!({"agent":pair[1],"worker":pair[0]})
+                } else {
+                    json!({"agent":pair[0]})
+                };
+                if !self.fork.is_empty()
+                    && let Some(prompt) = self.prompts.get(i)
+                    && !prompt.trim().is_empty()
+                {
+                    entry["prompt"] = json!(prompt)
+                }
+                entry
+            })
+            .collect::<Vec<_>>();
+        json!({"kind":if self.collab{"team"}else{"individual"},"contestants":entries})
+    }
+
+    pub(super) fn submission(&self, topic: Option<&str>, fork_at: &Value) -> Option<Submission> {
+        let text = self.text.trim();
+        let mut body = json!({"prompt":text});
+        if topic.is_none() || !self.race {
+            body["title"] = json!(prompt_title(text));
+        }
+        if topic.is_none() {
+            body["project_id"] = json!(native_id(&self.project));
+            body["auto_title"] = json!(true);
+        }
+        let (route, action) = if self.race {
+            body["race"] = self.race_options();
+            let path = match topic {
+                Some(id) => format!("topics/{}/races", native_id(id)),
+                None => "topics/start".into(),
+            };
+            (path, Action::StartRace(self.project.clone()))
+        } else {
+            body.as_object_mut()?
+                .extend(self.choices.first()?.as_object()?.clone());
+            if self.collab {
+                body["commander"] = self.choices.get(1)?.clone();
+            }
+            if let Some(id) = topic {
+                body["topic_id"] = json!(native_id(id));
+                body["collaborate"] = json!(self.collab);
+                ("tasks".into(), Action::AddTask)
+            } else {
+                body["orchestrate"] = json!(self.collab);
+                (
+                    "topics/start".into(),
+                    Action::StartTopic(self.project.clone()),
+                )
+            }
+        };
+        if !self.fork.is_empty() {
+            options(&mut body)["fork_from"] = json!(native_id(&self.fork));
+        } else if !self.branch.is_empty() {
+            options(&mut body)["base_branch"] = json!(self.branch);
+        }
+        let route = routed(&self.host, &route);
+        // The parent can advance between retries. Compare only the user's
+        // choices, then reuse the event pinned to the original operation.
+        let saved = self
+            .receipt
+            .as_ref()
+            .filter(|r| r.route == route && r.files == self.files)
+            .cloned()
+            .and_then(|mut receipt| {
+                let event = receipt.take_fork_at();
+                (receipt.body == body).then_some((receipt, event))
+            });
+        let (mut receipt, event) = saved.unwrap_or_else(|| {
+            (
+                Receipt {
+                    route,
+                    body,
+                    files: self.files.clone(),
+                    key: uuid::Uuid::new_v4().to_string(),
+                    run_key: None,
+                    uploaded: None,
+                },
+                None,
+            )
+        });
+        if !self.fork.is_empty() {
+            options(&mut receipt.body)["fork_at"] = event.unwrap_or_else(|| fork_at.clone());
+        }
+        // /tasks and /run have separate receipts. Save both keys before
+        // dispatch, including when reopening a draft from an older client.
+        if matches!(action, Action::AddTask) && receipt.run_key.is_none() {
+            receipt.run_key = Some(uuid::Uuid::new_v4().to_string());
+        }
+        Some(Submission {
+            receipt,
+            host: self.host.clone(),
+            action,
+        })
+    }
+}
+
+impl Submission {
+    pub(super) fn created(self, answer: &Value) -> Option<Created> {
+        fn id(value: &Value) -> Option<&str> {
+            value.as_str().filter(|s| !s.trim().is_empty())
+        }
+        // /tasks returns a queued task. Both start routes already run the
+        // task and return it alongside the topic, including the first racer.
+        fn started(answer: &Value) -> Option<(&str, &str)> {
+            Some((id(&answer["topic"]["id"])?, id(&answer["task"]["id"])?))
+        }
+        let local = |id| qualified(&self.host, id);
+        Some(match self.action {
+            Action::AddTask => {
+                let task = id(&answer["id"])?;
+                Created::Task {
+                    id: local(task),
+                    run: routed(&self.host, &format!("tasks/{task}/run")),
+                    run_key: self.receipt.run_key?,
+                }
+            }
+            Action::StartTopic(project) => {
+                let (_, task) = started(answer)?;
+                Created::Topic {
+                    project,
+                    task: local(task),
+                }
+            }
+            Action::StartRace(project) => {
+                let (topic, _) = started(answer)?;
+                Created::Race {
+                    project,
+                    topic: local(topic),
+                    round: local(id(&answer["race"])?),
+                }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft() -> Creation {
+        Creation {
+            text: "  核对退款。  ".into(),
+            host: "peer".into(),
+            project: qualified("peer", "checkout"),
+            branch: "refs/remotes/origin/main".into(),
+            fork: String::new(),
+            files: vec!["notes.md".into()],
+            race: false,
+            collab: false,
+            choices: vec![json!({"agent":"codex"}), json!({"agent":"claude"})],
+            prompts: vec![],
+            staged: Default::default(),
+            receipt: None,
+        }
+    }
+
+    #[test]
+    fn unknown_reuses_the_saved_request_and_only_rejection_renews_its_key() {
+        let mut draft = draft();
+        let mut receipt = draft.submission(None, &Value::Null).unwrap().receipt;
+        assert!(receipt.uploading());
+        receipt.uploaded = Some(vec![json!({"id":"upload"})]);
+        let payload = receipt.payload();
+        let first = receipt.key.clone();
+        draft.receipt = Some(receipt);
+        let mut restored: Creation = serde_json::from_value(json!(draft)).unwrap();
+        let same = restored.submission(None, &Value::Null).unwrap().receipt;
+        assert_eq!(same.key, first);
+        assert_eq!(same.payload(), payload);
+        assert!(!same.uploading());
+
+        restored.receipt.as_mut().unwrap().renew_key();
+        let retried = restored.submission(None, &Value::Null).unwrap().receipt;
+        assert_ne!(retried.key, first);
+        assert_eq!(retried.payload(), payload);
+
+        let mut changed = draft.clone();
+        changed.text.push('改');
+        let mut moved = draft.clone();
+        moved.host.clear();
+        let mut replaced = draft;
+        replaced.files = vec!["replacement.md".into()];
+        for edited in [changed, moved, replaced] {
+            let next = edited.submission(None, &Value::Null).unwrap().receipt;
+            assert_ne!(next.key, first);
+            assert!(next.uploading());
+        }
+    }
+
+    #[test]
+    fn only_a_task_uses_the_submitted_host_to_run_after_upload() {
+        let mut draft = draft();
+        let topic = qualified("peer", "topic");
+        let task = draft.submission(Some(&topic), &Value::Null).unwrap();
+        let run_key = task.receipt.run_key.clone().unwrap();
+        assert_eq!(task.receipt.route, "hosts/peer/tasks");
+        assert_eq!(task.receipt.body["topic_id"], "topic");
+        assert_eq!(task.receipt.body["prompt"], "核对退款。");
+        assert_eq!(task.receipt.body["base_branch"], draft.branch);
+        draft.race = true;
+        draft.host.clear();
+        assert_eq!(
+            task.created(&json!({"id":"session"})),
+            Some(Created::Task {
+                id: qualified("peer", "session"),
+                run: "hosts/peer/tasks/session/run".into(),
+                run_key,
+            })
+        );
+    }
+
+    #[test]
+    fn a_reopened_task_reuses_both_operation_keys_and_upgrades_old_receipts() {
+        let mut draft = draft();
+        let submit = |draft: &Creation| {
+            draft
+                .submission(Some("topic"), &Value::Null)
+                .unwrap()
+                .receipt
+        };
+        let mut legacy = submit(&draft);
+        legacy.run_key = None;
+        let key = legacy.key.clone();
+        draft.receipt = Some(legacy);
+        let restored: Creation = serde_json::from_value(json!(draft)).unwrap();
+        let first = submit(&restored);
+        assert_eq!(first.key, key);
+        let run_key = first.run_key.clone().unwrap();
+        assert_ne!(run_key, key);
+        draft.receipt = Some(first);
+        let restored: Creation = serde_json::from_value(json!(draft)).unwrap();
+        let second = submit(&restored);
+        assert_eq!(second.key, key);
+        assert_eq!(second.run_key, Some(run_key.clone()));
+        draft.receipt.as_mut().unwrap().renew_key();
+        assert_ne!(submit(&draft).run_key, Some(run_key));
+        assert!(
+            draft
+                .submission(None, &Value::Null)
+                .unwrap()
+                .receipt
+                .run_key
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_fork_keeps_its_event_until_rejection_or_an_edit() {
+        let submit = |draft: &Creation, event: u64| {
+            draft
+                .submission(Some("topic"), &json!(event))
+                .unwrap()
+                .receipt
+        };
+        for race in [false, true] {
+            let mut draft = draft();
+            draft.race = race;
+            draft.fork = qualified("peer", "parent");
+            if race {
+                draft.choices.extend_from_within(..2);
+            }
+            let mut first = submit(&draft, 7);
+            first.uploaded = Some(vec![json!({"id":"upload"})]);
+            draft.receipt = Some(first.clone());
+            let mut restored: Creation = serde_json::from_value(json!(draft)).unwrap();
+            let same = submit(&restored, 9);
+            assert_eq!(same.key, first.key);
+            assert_eq!(same.payload(), first.payload());
+
+            restored.receipt.as_mut().unwrap().renew_key();
+            let mut retry = submit(&restored, 9);
+            assert_ne!(retry.key, first.key);
+            assert_eq!(options(&mut retry.body)["fork_at"], 9);
+            assert_eq!(retry.uploaded, first.uploaded);
+
+            draft.text.push('改');
+            let mut edited = submit(&draft, 9);
+            assert_ne!(edited.key, first.key);
+            assert_eq!(options(&mut edited.body)["fork_at"], 9);
+        }
+    }
+
+    #[test]
+    fn team_race_keeps_its_own_agents_fork_and_destination() {
+        let mut draft = draft();
+        draft.race = true;
+        draft.collab = true;
+        draft.choices.extend_from_within(..2);
+        draft.fork = qualified("peer", "parent");
+        draft.prompts = vec!["第一组".into(), "第二组".into()];
+        let race = draft
+            .submission(Some(&qualified("peer", "topic")), &json!(7))
+            .unwrap();
+        assert_eq!(race.receipt.route, "hosts/peer/topics/topic/races");
+        assert!(race.receipt.body.get("title").is_none());
+        let options = &race.receipt.body["race"];
+        assert_eq!(options["fork_from"], "parent");
+        assert_eq!(options["fork_at"], 7);
+        assert!(options.get("base_branch").is_none());
+        assert_eq!(options["kind"], "team");
+        assert_eq!(
+            options["contestants"][1],
+            json!({
+                "agent":{"agent":"claude"}, "worker":{"agent":"codex"}, "prompt":"第二组"
+            })
+        );
+        draft.race = false;
+        draft.project.clear();
+        assert_eq!(
+            race.created(&json!({"topic":{"id":"topic"},"task":{"id":"task"},"race":"round"})),
+            Some(Created::Race {
+                project: qualified("peer", "checkout"),
+                topic: qualified("peer", "topic"),
+                round: qualified("peer", "round"),
+            })
+        );
+    }
+
+    #[test]
+    fn pending_and_incomplete_success_never_open_or_start_a_session() {
+        let mut draft = draft();
+        let task = || draft.submission(Some("topic"), &Value::Null).unwrap();
+        assert!(
+            task()
+                .created(&json!({"state":"pending","operation_id":"key"}))
+                .is_none()
+        );
+        assert!(task().created(&json!({"id":"  "})).is_none());
+        let topic = || draft.submission(None, &Value::Null).unwrap();
+        assert_eq!(topic().receipt.route, "hosts/peer/topics/start");
+        assert!(topic().created(&json!({"topic":{"id":"topic"}})).is_none());
+        assert!(topic().created(&json!({"task":{"id":"task"}})).is_none());
+        let started = json!({"topic":{"id":"topic"},"task":{"id":"task"}});
+        assert_eq!(
+            topic().created(&started),
+            Some(Created::Topic {
+                project: qualified("peer", "checkout"),
+                task: qualified("peer", "task"),
+            })
+        );
+        draft.race = true;
+        draft.choices.extend_from_within(..2);
+        let race = || draft.submission(None, &Value::Null).unwrap();
+        assert!(race().created(&started).is_none());
+        assert!(
+            race()
+                .created(&json!({"race":"round","topic":{"id":"topic"}}))
+                .is_none()
+        );
+    }
+}

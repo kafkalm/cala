@@ -291,6 +291,7 @@
   "mainChat": "Chat principal",
   "sideChat": "Chat parallèle",
   "sideAttachments": "Retirez les pièces jointes avant de démarrer un chat parallèle.",
+  "sideQuestionTooLong": "Cette question est trop longue. Raccourcissez-la et réessayez.",
   "chatMessage": "Message…",
   "chatSend": "Envoyer",
   "chatStop": "Arrêter",
