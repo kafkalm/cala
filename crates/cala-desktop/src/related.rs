@@ -241,6 +241,7 @@ impl Cala {
                 action(format!("child-{id}"), cx, move |a, w, cx| {
                     a.open_child(&id, w, cx)
                 })
+                .aria_label(format!("{} · {}", tr("collaborate"), title(t)))
                 .when(selected, |v| v.bg(c.selected))
                 .flex_none()
                 .h(px(44.))

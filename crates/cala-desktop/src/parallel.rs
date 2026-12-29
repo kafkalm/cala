@@ -120,9 +120,12 @@ impl Cala {
         self.resize_session(w, cx);
         let share = self.split.as_ref().map_or(0.56, |p| p.share);
         self.release_child(cx);
+        // The held parent won't receive layout updates until it becomes active again.
+        self.sync_default_explorer(false, w, cx);
         self.save_pane(cx);
         let next = self.make_chat(id, true, w, cx);
         let mut parent = self.chat.replace(next).unwrap();
+        parent.tools.opening = None;
         parent.show_tools = false;
         parent.list.remeasure();
         self.split = Some(Split {

@@ -92,6 +92,18 @@ fn remap(path: &str, edits: &[Value]) -> Option<String> {
     }
     Some(path.into())
 }
+// save_pane captured these paths before the background operation committed.
+fn remap_saved_tabs(prefs: &mut Preferences, task: &str, done: &[Value]) {
+    if let Some(paths) = prefs.tabs.get_mut(task) {
+        *paths = paths.iter().filter_map(|p| remap(p, done)).collect();
+        if paths.is_empty() {
+            prefs.tabs.remove(task);
+        }
+    }
+    if let Some(path) = prefs.active_file.remove(task).and_then(|p| remap(&p, done)) {
+        prefs.active_file.insert(task.into(), path);
+    }
+}
 fn destination(change: &Value) -> &str {
     first(change.s("to"), change.s("path"))
 }
@@ -277,6 +289,7 @@ impl Cala {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + use<> {
         let app = cx.weak_entity();
         let tree = self.explorer().unwrap();
+        let owner = tree.id();
         let root = path.is_empty();
         let multi = tree.picked.len() > 1 && tree.picked.contains(&path);
         let edit = self.writable_tree() && !tree.pending;
@@ -301,7 +314,11 @@ impl Cala {
                         let p = p.clone();
                         let app = app.clone();
                         w.defer(cx, move |w, cx| {
-                            let _ = app.update(cx, |a, cx| a.tree_action(key, &p, w, cx));
+                            let _ = app.update(cx, |a, cx| {
+                                if a.explorer().is_some_and(|t| t.id() == owner) {
+                                    a.tree_action(key, &p, w, cx)
+                                }
+                            });
                         });
                     });
                 let glyph = match key {
@@ -582,11 +599,12 @@ impl Cala {
         let Some(t) = self.explorer_mut().filter(|t| !t.pending) else {
             return;
         };
-        let token = t.query.clone();
+        let token = t.id();
         let files = paths.0.clone();
         let dir = dir.to_string();
         let too_large = tr("fileTooLarge");
         t.pending = true;
+        let task = self.chat.as_ref().unwrap().id.clone();
         cx.notify();
         self.job(
             w,
@@ -607,12 +625,12 @@ impl Cala {
                 Ok(edits)
             },
             move |a, r, w, cx| {
-                let Some(t) = a.explorer_mut().filter(|t| t.query == token) else {
+                let Some(t) = a.original_tree(&task, token) else {
                     return;
                 };
                 t.pending = false;
                 match r {
-                    Ok(edits) => a.apply_edits(edits, false, w, cx),
+                    Ok(edits) => a.apply_tree_edits(task, edits, false, w, cx),
                     Err(e) => t.action_error = e.to_string(),
                 }
                 cx.notify()
@@ -620,19 +638,33 @@ impl Cala {
         )
     }
     fn apply_edits(&mut self, edits: Vec<Value>, undo: bool, w: &mut Window, cx: &mut Cx) {
-        if edits.is_empty() || !self.writable_tree() {
+        if let Some(ch) = &self.chat {
+            self.apply_tree_edits(ch.id.clone(), edits, undo, w, cx)
+        }
+    }
+    fn apply_tree_edits(
+        &mut self,
+        task: String,
+        edits: Vec<Value>,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        if edits.is_empty() || self.board.task(&task).s("race_state") == "inactive" {
             return;
         }
-        let task = self.chat.as_ref().unwrap().id.clone();
-        let Some(tree) = self.explorer_mut().filter(|t| !t.pending) else {
+        let Some(ch) = self.chat_mut(&task) else {
+            return;
+        };
+        let Some(tree) = ch.tools.explorer.as_mut().filter(|t| !t.pending) else {
             return;
         };
         tree.pending = true;
         tree.action_error.clear();
         tree.notice.clear();
-        let token = tree.query.clone();
-        let affected = self
-            .desk()
+        let token = tree.id();
+        let affected = ch
+            .tools
             .tabs
             .iter()
             .filter_map(|tab| {
@@ -651,15 +683,14 @@ impl Cala {
             })
         }
         cx.notify();
+        let focus = w.focused(cx);
         cx.spawn_in(w, async move |weak, cx| {
             // An edit can already be saving on blur. Wait for that same save,
             // then verify its result before moving its path.
             loop {
                 let state = weak
                     .update(cx, |a, cx| {
-                        if !a.explorer().is_some_and(|t| t.query == token) {
-                            return None;
-                        }
+                        a.original_tree(&task, token)?;
                         Some((
                             affected.iter().any(|e| e.read(cx).saving),
                             affected.iter().any(|e| e.read(cx).dirty(cx)),
@@ -676,7 +707,7 @@ impl Cala {
                     }
                     Some((false, false, Some(core))) => {
                         let route = resource("tasks", &task, "files");
-                        let (edits, result) = cx
+                        let result = cx
                             .background_spawn(async move {
                                 let mut changes = vec![];
                                 let mut error = String::new();
@@ -706,7 +737,7 @@ impl Cala {
                                     }
                                     start = end;
                                 }
-                                (edits, (changes, error))
+                                (edits, changes, error)
                             })
                             .await;
                         let _ = weak.update_in(cx, |a, w, cx| {
@@ -716,8 +747,8 @@ impl Cala {
                                     cx.notify()
                                 })
                             }
-                            if a.explorer().is_some_and(|t| t.query == token) {
-                                a.edited_files(edits, undo, result, w, cx)
+                            if a.original_tree(&task, token).is_some() {
+                                a.edited_files(task, undo, result, w.focused(cx) == focus, w, cx)
                             }
                         });
                         return;
@@ -732,7 +763,7 @@ impl Cala {
                         cx.notify()
                     })
                 }
-                if let Some(t) = a.explorer_mut().filter(|t| t.query == token) {
+                if let Some(t) = a.original_tree(&task, token) {
                     t.pending = false;
                     t.action_error = tr("fileUnsaved");
                     cx.notify()
@@ -743,13 +774,21 @@ impl Cala {
     }
     fn edited_files(
         &mut self,
-        edits: Vec<Value>,
+        task: String,
         undo: bool,
-        (changes, error): (Vec<Value>, String),
+        (edits, changes, error): (Vec<Value>, Vec<Value>, String),
+        same_focus: bool,
         w: &mut Window,
         cx: &mut Cx,
     ) {
-        let t = self.explorer_mut().unwrap();
+        let current = self.chat.as_ref().is_some_and(|ch| ch.id == task);
+        let foreground = current
+            && same_focus
+            && self.tools_visible()
+            && self.panel.is_none()
+            && !self.full_bot();
+        let tools = &mut self.chat_mut(&task).unwrap().tools;
+        let t = tools.explorer.as_mut().unwrap();
         t.pending = false;
         t.action_error = error;
         cx.notify();
@@ -795,13 +834,11 @@ impl Cala {
             t.anchor = path.into();
             t.expand_to(path);
             t.scope.clear();
-            if t.searching {
-                self.reset_explorer_query(w, cx)
-            }
         }
+        let clear_search = !removed && t.searching && foreground;
         let mut close = vec![];
         let mut reload = false;
-        for (i, tab) in self.desk().tabs.iter().enumerate() {
+        for (i, tab) in tools.tabs.iter().enumerate() {
             let Tab::File(doc) = tab else { continue };
             let current = &doc.read(cx).path;
             let Some(next) = remap(current, done) else {
@@ -809,20 +846,52 @@ impl Cala {
                 continue;
             };
             if next != *current {
-                let address = self.explorer().unwrap().absolute(&next);
+                let address = t.absolute(&next);
                 doc.update(cx, |d, cx| d.relocate(next, address, cx));
-                reload |= i == self.desk().active;
+                reload |= i == tools.active;
             }
         }
+        let mut forgotten = vec![];
         for i in close.into_iter().rev() {
-            self.finish_close(i, w, cx)
+            if let Tab::File(doc) = tools.take_tab(i) {
+                forgotten.push(doc)
+            }
         }
-        self.save_tabs(cx);
-        self.refresh_explorer(w, cx);
-        if reload {
-            self.focus_tool(w, cx)
+        let closed = !forgotten.is_empty();
+        if !foreground
+            && (reload || closed)
+            && let Some(Tab::File(doc)) = tools.selected()
+        {
+            doc.update(cx, |d, _| d.refresh_pending = true);
         }
-        if !undo && done[0].s("action") == "file" && done[0]["data"].is_null() {
+        for doc in forgotten {
+            self.forget_document(&doc, cx)
+        }
+        if current {
+            self.save_tabs(cx);
+            if clear_search {
+                self.reset_explorer_query(w, cx)
+            }
+            if closed && foreground {
+                self.focus_after_close(w, cx)
+            } else if closed
+                && let Some(ch) = &mut self.chat
+                && ch.tools.tabs.is_empty()
+            {
+                ch.show_tools &= ch.tools.auto_explorer();
+                ch.list.remeasure();
+            } else if foreground && reload {
+                self.focus_tool(w, cx)
+            }
+        } else if done
+            .iter()
+            .any(|e| matches!(e.s("action"), "move" | "trash"))
+        {
+            remap_saved_tabs(&mut self.prefs, &task, done);
+            self.prefs.save()
+        }
+        self.refresh_tree(task, w, cx);
+        if foreground && !undo && done[0].s("action") == "file" && done[0]["data"].is_null() {
             self.load_document(path, 0, None, w, cx)
         }
     }
@@ -854,6 +923,30 @@ mod tests {
             remap("src/sub/a", &[json!({"action":"trash","path":"src"})]),
             None
         );
+    }
+    #[test]
+    fn background_move_and_trash_only_update_the_owning_session() {
+        let mut prefs = Preferences::default();
+        for id in ["parent", "child"] {
+            prefs.tabs.insert(id.into(), vec!["src/a".into()]);
+            prefs.active_file.insert(id.into(), "src/a".into());
+        }
+        remap_saved_tabs(
+            &mut prefs,
+            "parent",
+            &[json!({"action":"move","path":"src","to":"lib"})],
+        );
+        assert_eq!(prefs.tabs["parent"], ["lib/a"]);
+        assert_eq!(prefs.active_file["parent"], "lib/a");
+        remap_saved_tabs(
+            &mut prefs,
+            "parent",
+            &[json!({"action":"trash","path":"lib"})],
+        );
+        assert!(!prefs.tabs.contains_key("parent"));
+        assert!(!prefs.active_file.contains_key("parent"));
+        assert_eq!(prefs.tabs["child"], ["src/a"]);
+        assert_eq!(prefs.active_file["child"], "src/a");
     }
     #[test]
     fn reverse_only_committed_changes() {

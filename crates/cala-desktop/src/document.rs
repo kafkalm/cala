@@ -547,8 +547,11 @@ impl Document {
         if !self.refresh_pending || self.loading || self.saving || self.dirty {
             return;
         }
+        if !self.loaded {
+            return self.reload(w, cx);
+        }
         self.refresh_pending = false;
-        if self.loaded && self.origin == Origin::Workspace {
+        if self.origin == Origin::Workspace {
             self.read_file(true, w, cx)
         }
     }

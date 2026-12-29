@@ -50,6 +50,9 @@ impl Drop for Explorer {
     }
 }
 impl Explorer {
+    fn id(&self) -> EntityId {
+        self.query.as_ref().unwrap().entity_id()
+    }
     fn flatten(&mut self) {
         fn visit(
             parent: &str,
@@ -165,6 +168,15 @@ impl Cala {
     pub(super) fn explorer_mut(&mut self) -> Option<&mut Explorer> {
         self.chat.as_mut()?.tools.explorer.as_mut()
     }
+    // A split keeps the inactive chat alive. Reopening the same task, however,
+    // creates a different tree and must not inherit an old request.
+    fn original_tree(&mut self, task: &str, query: EntityId) -> Option<&mut Explorer> {
+        self.chat_mut(task)?
+            .tools
+            .explorer
+            .as_mut()
+            .filter(|tree| tree.id() == query)
+    }
     pub(crate) fn init_explorer(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = self.chat.as_mut() else { return };
         let query = cx.new(|cx| InputState::new(w, cx).placeholder(tr("searchFileContents")));
@@ -210,14 +222,20 @@ impl Cala {
     }
     pub(crate) fn refresh_explorer(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = self.chat.as_ref() else { return };
-        let id = ch.id.clone();
+        self.refresh_tree(ch.id.clone(), w, cx)
+    }
+    fn refresh_tree(&mut self, task: String, w: &mut Window, cx: &mut Cx) {
+        let id = task.clone();
         let ignored = self.prefs.hide_ignored;
-        let Some(tree) = self.explorer_mut() else {
+        let Some(tree) = self
+            .chat_mut(&task)
+            .and_then(|ch| ch.tools.explorer.as_mut())
+        else {
             return;
         };
         tree.generation += 1;
         let generation = tree.generation;
-        let entity = tree.query.clone();
+        let entity = tree.id();
         let passive = std::mem::take(&mut tree.passive);
         let mut dirs = tree.expanded.iter().cloned().collect::<Vec<_>>();
         dirs.push(String::new());
@@ -253,9 +271,10 @@ impl Cala {
                 Ok((root, folders, changes))
             },
             move |a, r, w, cx| {
+                let current = a.chat.as_ref().is_some_and(|ch| ch.id == task);
                 let Some(tree) = a
-                    .explorer_mut()
-                    .filter(|t| t.query == entity && t.generation == generation)
+                    .original_tree(&task, entity)
+                    .filter(|t| t.generation == generation)
                 else {
                     return;
                 };
@@ -281,9 +300,9 @@ impl Cala {
                         tree.flatten();
                         tree.reveal_row();
                         if tree.searching {
-                            a.search_files(w, cx)
+                            a.search_tree(task, w, cx)
                         }
-                        if scope_changed {
+                        if scope_changed && current {
                             a.sync_change_scope(w, cx)
                         }
                     }
@@ -295,8 +314,10 @@ impl Cala {
     }
     fn search_files(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = self.chat.as_ref() else { return };
-        let id = ch.id.clone();
-        let Some(tree) = self.explorer_mut() else {
+        self.search_tree(ch.id.clone(), w, cx)
+    }
+    fn search_tree(&mut self, id: String, w: &mut Window, cx: &mut Cx) {
+        let Some(tree) = self.chat_mut(&id).and_then(|ch| ch.tools.explorer.as_mut()) else {
             return;
         };
         tree.cancel.store(true, Ordering::Relaxed);
@@ -350,7 +371,8 @@ impl Cala {
                 let more = this
                     .update(cx, |a, cx| {
                         let Some(tree) = a
-                            .explorer_mut()
+                            .chat_mut(&id)
+                            .and_then(|ch| ch.tools.explorer.as_mut())
                             .filter(|t| Arc::ptr_eq(&t.cancel, &cancelled))
                         else {
                             return false;

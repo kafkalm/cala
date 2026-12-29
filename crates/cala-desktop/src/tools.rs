@@ -42,6 +42,19 @@ impl Tools {
             }
         }
     }
+    pub(super) fn take_tab(&mut self, i: usize) -> Tab {
+        let tab = self.tabs.remove(i);
+        if i < self.active {
+            self.active -= 1
+        }
+        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+        if self.tabs.is_empty() {
+            self.files = true;
+        } else {
+            self.scroll.scroll_to_item(self.active);
+        }
+        tab
+    }
     pub fn selected(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
     }
@@ -207,6 +220,8 @@ impl Cala {
                 self.init_explorer(w, cx);
                 self.restore_side(w, cx);
                 self.restore_tabs(w, cx)
+            } else {
+                self.sync_change_scope(w, cx)
             }
         } else {
             self.page = Page::Tools;
@@ -244,6 +259,8 @@ impl Cala {
                 self.init_explorer(w, cx);
                 self.restore_side(w, cx);
                 self.restore_tabs(w, cx)
+            } else {
+                self.sync_change_scope(w, cx)
             }
             cx.notify();
         } else if !enabled && was_auto && ch.show_tools && ch.tools.tabs.is_empty() {
@@ -349,7 +366,7 @@ impl Cala {
         if let Tab::Browser(page) = &tools.tabs[i] {
             page.hide()
         }
-        let closed = tools.tabs.remove(i);
+        let closed = tools.take_tab(i);
         let closed_side = matches!(closed, Tab::Side);
         match closed {
             Tab::File(doc) => self.forget_document(&doc, cx),
@@ -360,25 +377,7 @@ impl Cala {
             }
             _ => (),
         }
-        let tools = self.desk_mut();
-        if i < tools.active {
-            tools.active -= 1
-        }
-        tools.active = tools.active.min(tools.tabs.len().saturating_sub(1));
-        if tools.tabs.is_empty() {
-            tools.files = true;
-            if tools.default_explorer && !tools.dismissed {
-                if let Some(ch) = &self.chat {
-                    ch.list.remeasure();
-                    ch.input.update(cx, |s, cx| s.focus(w, cx))
-                }
-            } else {
-                self.hide_tools(w, cx)
-            }
-        } else {
-            tools.scroll.scroll_to_item(tools.active);
-            self.focus_tool(w, cx)
-        }
+        self.focus_after_close(w, cx);
         if closed_side {
             // An inactive window may not receive a blur when removing the input.
             // Commit both changes together, before the draft timer fires.
@@ -388,6 +387,21 @@ impl Cala {
             self.save_tabs(cx);
         }
         cx.notify()
+    }
+    pub(super) fn focus_after_close(&mut self, w: &mut Window, cx: &mut Cx) {
+        let tools = self.desk();
+        if tools.tabs.is_empty() {
+            if tools.auto_explorer() {
+                if let Some(ch) = &self.chat {
+                    ch.list.remeasure();
+                    ch.input.update(cx, |s, cx| s.focus(w, cx))
+                }
+            } else {
+                self.hide_tools(w, cx)
+            }
+        } else {
+            self.focus_tool(w, cx)
+        }
     }
     pub(crate) fn toggle_terminal(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.tools_visible() && self.desk().terminal().is_some() {
