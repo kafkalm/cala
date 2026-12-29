@@ -44,14 +44,27 @@
   display:grid;grid-template-columns:minmax(260px,var(--chat-track)) 1px minmax(260px,var(--tool-track)) max-content;
   container-type:inline-size;overflow:auto;
 }
+.desktop-app .session-page[data-expanded=true][data-tools-open=true][data-tools-mode=explorer] .session-work-area {
+  grid-template-columns:minmax(260px,1fr) max-content;
+}
 .desktop-app .session-page[data-expanded=true][data-tools-open=true] .session-divider {display:block}
+.desktop-app .session-page[data-expanded=true][data-tools-open=true][data-tools-mode=explorer] .session-divider {display:none}
 .desktop-app .session-page[data-expanded=true][data-tools-open=true] .session-tools {
   display:grid;grid-column:3/-1;grid-template-columns:subgrid;grid-template-rows:minmax(0,1fr) auto;
+}
+.desktop-app .session-page[data-expanded=true][data-tools-open=true][data-tools-mode=explorer] .session-tools {
+  grid-column:2;
 }
 .desktop-app .session-tools .session-tool-layout {
   display:grid;grid-column:1/-1;grid-template-columns:subgrid;grid-template-rows:minmax(0,1fr);container-type:normal;
 }
+.desktop-app .session-page[data-expanded=true][data-tools-open=true][data-tools-mode=explorer] .tool-tabs-root {
+  display:none;
+}
 .desktop-app .session-tools .session-explorer {width:clamp(208px,var(--explorer-width,min(22cqw,320px)),100cqw - 521px)}
+.desktop-app .session-page[data-expanded=true][data-tools-mode=explorer] .session-tools .session-explorer {
+  width:clamp(220px,var(--explorer-width,clamp(240px,24cqw,320px)),100cqw - 360px);
+}
 .desktop-app .session-tools>.tool-error {grid-column:1/-1}
 .desktop-app .session-page[data-expanded=true] .session-scroll {scrollbar-gutter:stable both-edges}
 .desktop-app .chat-pictures {margin-bottom:-12px}

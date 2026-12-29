@@ -174,7 +174,7 @@
 .workspace-app[data-theme=dark] .diff-removed {color:#ef9aa7}
 
 /* Snapshot the changing panel, leaving the board live behind it. */
-[data-session-motion] {view-transition-name:none;--session-duration:240ms}
+[data-session-motion] {view-transition-name:none}
 [data-session-motion=open] {--session-duration:250ms}
 [data-session-motion=close] {--session-duration:180ms;--session-easing:cubic-bezier(.4,0,.8,.2)}
 [data-session-motion]>.session-page {view-transition-name:session-panel}
@@ -185,12 +185,6 @@
 [data-session-motion]::view-transition-old(session-panel),
 [data-session-motion]::view-transition-new(session-panel) {width:100%;height:100%;object-fit:none;object-position:right top}
 [data-session-motion]::view-transition-group(session-panel) {overflow:clip}
-/* Keep the surface opaque while the two text layouts trade places. */
-.session-layer::view-transition-group(session-panel) {background:var(--session-surface)}
-.session-layer::view-transition-old(session-panel) {animation:session-layout-out 75ms ease-out both}
-.session-layer::view-transition-new(session-panel) {animation:session-layout-in 140ms 75ms ease-out both}
-@keyframes session-layout-out {to{opacity:0}}
-@keyframes session-layout-in {from{opacity:0}}
 [data-session-motion]::view-transition-new(session-panel):only-child {animation-name:session-slide-in;animation-fill-mode:both}
 [data-session-motion]::view-transition-old(session-panel):only-child {animation-name:session-slide-out;animation-fill-mode:both}
 @keyframes session-slide-in {from{transform:translateX(100%)}to{transform:translateX(0)}}

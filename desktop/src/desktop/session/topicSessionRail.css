@@ -774,6 +774,31 @@ button.topic-rail-git:is(:hover,:focus-visible) {
   transition:background .15s,color .15s;
 }
 .session-action-btn:hover {background:var(--selected);color:var(--text-main)}
+.session-action-btn.session-new-tool {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  width:auto;
+  padding:0 6px;
+}
+.session-action-btn.session-new-tool[data-popup-open] {
+  background:var(--selected);
+  color:var(--text-main);
+}
+.session-tool-caret {opacity:.65}
+.session-header-sep {
+  flex:none;
+  width:1px;
+  height:14px;
+  margin-inline:2px;
+  background:var(--qt-border-soft);
+}
+.tool-add-menu [role=separator] {
+  height:1px;
+  margin:4px 8px;
+  background:var(--seam);
+}
 .session-rail-toggle {position:relative}
 .session-rail-toggle[data-badge]::after {
   content:"";

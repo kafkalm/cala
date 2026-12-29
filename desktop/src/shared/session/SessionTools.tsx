@@ -16,7 +16,7 @@ import {newId} from '../../ui/newId';
 import React,{useEffect,useRef,useState} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {Menu} from '@base-ui/react/menu';
-import {Check,GitBranch,Server,LoaderCircle,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightOpen} from 'lucide-react';
+import {Check,GitBranch,Server,LoaderCircle,Copy,RefreshCw,Terminal,Globe,FileText,FolderOpen,Plus,X,Image as ImageIcon,Minus,PanelRightClose,PanelRightOpen} from 'lucide-react';
 import {ArtifactView,type ContentProps} from './SessionContent';
 import type {SessionArtifact} from './transcript';
 import {SessionBrowser} from './SessionBrowser';
@@ -109,21 +109,47 @@ export function NewToolMenu({
   browser,
   openFile,
   sideChat,
+  explorer,
+  triggerClassName = 'tool-add',
+  label,
+  icon,
 }: {
   terminal: () => void;
   browser: () => void;
   openFile?: () => void;
   sideChat?: () => void;
+  explorer?: {
+    open: boolean;
+    hasTabs: boolean;
+    toggle: () => void;
+  };
+  triggerClassName?: string;
+  label?: string;
+  icon?: React.ReactNode;
 }) {
   const keys = useShortcuts();
+  const triggerLabel = label ?? uiText('newToolTab');
+  const explorerLabel = explorer
+    ? uiText(explorer.hasTabs ? (explorer.open ? 'hideTools' : 'showTools') : (explorer.open ? 'hideExplorer' : 'showExplorer'))
+    : undefined;
   return (
     <Menu.Root>
-      <Menu.Trigger className="tool-add" aria-label={uiText('newToolTab')}>
-        <Plus size={16} />
+      <Menu.Trigger className={triggerClassName} aria-label={triggerLabel} title={triggerLabel}>
+        {icon ?? <Plus size={16} />}
       </Menu.Trigger>
       <Menu.Portal container={document.querySelector('.workspace-app')}>
         <Menu.Positioner className="base-positioner" align="end" sideOffset={6}>
           <Menu.Popup className="agent-picker-menu base-popup tool-add-menu">
+            {explorer && (
+              <>
+                <Menu.Item nativeButton render={<button type="button" />} onClick={explorer.toggle}>
+                  {explorer.open ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
+                  {explorerLabel}
+                  {keys.tools && <kbd>{shortcutLabel(keys.tools)}</kbd>}
+                </Menu.Item>
+                <Menu.Separator />
+              </>
+            )}
             <Menu.Item nativeButton render={<button type="button" />} onClick={terminal}>
               <Terminal size={16} />
               {uiText('terminal')}
@@ -253,7 +279,7 @@ function FileTabLoader({artifact, active, resolveFile, loaded}: {
   </>;
 }
 
-export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty}:{
+export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sideRequest,renderSide,rootCache,renderTerminal,toolRequest,onTerminalActive,appearance,artifact,contentProps,api,taskId,visible,onAnnotate,changeVersion,commandVersion,editVersion,onEmpty,onHasTabsChange,onCollapseEmpty,openFileRef,onFilePicked}:{
   restoredPanel?:boolean;filePanel?:FilePanel;resolveFile:ResolveFile;
   sideRequest:number;renderSide?:(active:boolean)=>React.ReactNode;
   rootCache:React.RefObject<RootInfo|null>;
@@ -261,7 +287,7 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
   renderTerminal?:(active:boolean,number:number,open:ContentProps['open'],directory?:string)=>React.ReactNode;
   toolRequest?:{action:ToolAction};onTerminalActive:(active:boolean)=>void;
   api:WorkspaceApi;taskId:string;artifact?:SessionArtifact;contentProps:ContentProps;appearance:Appearance;
-  onEmpty:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
+  onEmpty:()=>void;onHasTabsChange?:(hasTabs:boolean)=>void;onCollapseEmpty?:()=>void;openFileRef?:React.RefObject<(() => void) | null>;onFilePicked?:()=>void;changeVersion:string;commandVersion:number;editVersion:number;visible:boolean;onAnnotate?:(feedback:string)=>void;
 }){
   const {t}=appearance,file=useRef<HTMLInputElement>(null),root=useRef<HTMLDivElement>(null);
   const [tabs,setTabs]=useState<ToolTab[]>([]),[active,setActive]=useState<string|null>(null),[error,setError]=useState('');
@@ -272,6 +298,7 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
   const selected=tabs.find(tab=>tab.id===active)?.artifact;
   const fileVersion=changeVersion+':'+commandVersion+':'+refreshCount;
   const [filesOpen,setFilesOpen]=useState(true);
+  const hasTabs=tabs.length>0;
   const layout=useRef<HTMLDivElement>(null);
   const [explorerWidth,setExplorerWidth]=useState<number>();
   const [filePercent,setFilePercent]=useState(200/3);
@@ -281,8 +308,12 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
   }
   const start=useRef({x:0,width:0});
   function resizeExplorer(width:number){
-    setExplorerWidth(Math.max(208,Math.min(layout.current!.clientWidth-260,Math.round(width))));
+    const area=hasTabs?layout.current:(layout.current?.closest<HTMLElement>('.session-work-area')??layout.current);
+    const minSibling=hasTabs?260:360;
+    const maxWidth=Math.max(208,(area?.clientWidth??520)-minSibling);
+    setExplorerWidth(Math.max(208,Math.min(maxWidth,Math.round(width))));
   }
+  React.useLayoutEffect(()=>{onHasTabsChange?.(hasTabs)},[hasTabs,onHasTabsChange]);
   React.useLayoutEffect(()=>{if(visible&&!renderTerminal)setFilesOpen(true)},[visible,renderTerminal]);
   useEffect(()=>{if(visible && (filesOpen||artifact?.path)) setFilesVisited(true)},[visible,filesOpen,artifact?.path]);
   const [discard,setDiscard]=useState<(()=>void)|null>(null);
@@ -401,8 +432,9 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
   useEffect(()=>onTerminalActive(inTerminal),[inTerminal,onTerminalActive]);
   function browser(){const id=newId();setTabs(list=>[...list,{id,name:uiText('newTab')}]);setActive(id)}
   const openFile=()=>file.current?.click();
+  if(openFileRef)openFileRef.current=openFile;
   return <aside className="session-tools" aria-label={t('toolsWorkspace')}>
-    <div className="session-tool-layout" ref={layout} data-files-open={filesOpen}>
+    <div className="session-tool-layout" ref={layout} data-files-open={filesOpen} data-has-tabs={hasTabs || undefined}>
     <Tabs.Root ref={root} value={active} onValueChange={value=>setActive(value as string|null)} className="tool-tabs-root">
       <div className="session-tool-strip">
         <ToolTabList visible={visible} label={t('toolsWorkspace')} tabs={tabs} active={active} close={close}/>
@@ -444,7 +476,8 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
           if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'&&e.key!=='Home'&&e.key!=='End')return;
           e.preventDefault();
           const width=e.currentTarget.parentElement!.offsetWidth;
-          resizeExplorer(e.key==='Home'?208:e.key==='End'?layout.current!.clientWidth:width+(e.key==='ArrowLeft'?16:-16));
+          const area=hasTabs?layout.current:(layout.current?.closest<HTMLElement>('.session-work-area')??layout.current);
+          resizeExplorer(e.key==='Home'?208:e.key==='End'?(area?.clientWidth??width):width+(e.key==='ArrowLeft'?16:-16));
         }}/>
 
       <div className="explorer-panes">
@@ -452,7 +485,7 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
           desktop={!contentProps.readOnlyFiles} local={localFiles} changes={changes}
           edit={!contentProps.readOnlyFiles&&onAnnotate?editFiles:undefined} terminal={renderTerminal?addTerminal:undefined}
           visible={visible&&filesOpen} changeVersion={changeVersion+':'+commandVersion} root={fileRoot} setRoot={info=>{rootCache.current=info;setFileRoot(info)}} api={api} taskId={taskId} selected={selected?.path} onRefresh={()=>setRefreshCount(n=>n+1)}
-          collapse={()=>setFilesOpen(false)} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
+          collapse={()=>{if(hasTabs)setFilesOpen(false);else if(onCollapseEmpty)onCollapseEmpty();else setFilesOpen(false)}} open={(path,line)=>{setError('');contentProps.open({kind:'file',name:path.split('/').pop()||path,path,location:line?{line}:undefined},setError)}}/>}
         {filesVisited && <div className="changes-divider" role="separator" aria-orientation="horizontal"
           aria-label={uiText('changedFiles')} aria-valuemin={20} aria-valuemax={88} aria-valuenow={Math.round(filePercent)}
           tabIndex={0}
@@ -497,10 +530,10 @@ export function SessionTools({restoredPanel,localFiles,filePanel,resolveFile,sid
     </Dialog.Root>
     <input ref={file} type="file" hidden onChange={async e=>{
       const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(!f)return;
-      try{setError('');if(f.type.startsWith('image/')||f.type==='application/pdf'){const src=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f)});openArtifact({kind:f.type==='application/pdf'?'pdf':'image',name:f.name,src})}else{
+      try{setError('');if(f.type.startsWith('image/')||f.type==='application/pdf'){const src=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f)});openArtifact({kind:f.type==='application/pdf'?'pdf':'image',name:f.name,src});onFilePicked?.()}else{
         const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
         if(text.includes('\0'))throw new Error(uiText('binary'));
-        openArtifact({kind:/\.(md|markdown)$/i.test(f.name)?'markdown':'file',name:f.name,text});
+        openArtifact({kind:/\.(md|markdown)$/i.test(f.name)?'markdown':'file',name:f.name,text});onFilePicked?.();
       }}catch(e){setError(String(e))}
     }}/>{error&&<p role="alert" className="tool-error">{error}</p>}
   </aside>;

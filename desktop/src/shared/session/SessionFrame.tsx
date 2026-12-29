@@ -65,7 +65,6 @@ import {
   pasteImages,
   useAttachmentTray,
 } from '../../ui/AttachmentTray';
-import { sessionMotion } from '../../ui/sessionMotion';
 import { needsReplyStart, responseReceipt, transcript, workspaceRevision, type SessionTask, type SessionEvent, type ChatEntry } from './transcript';
 
 import { entryLabel, taskHeading, type Race } from '../topics/raceDraft';
@@ -157,6 +156,9 @@ type Interaction = {
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
   renderTerminal?: (active: boolean, number: number, open: ContentProps['open'], directory?: string) => React.ReactNode;
   focusOnSend?: boolean;
+  keepExplorerOnEmpty?: boolean;
+  onToolTabs?: (hasTabs: boolean) => void;
+  onExplorerClose?: () => void;
 };
 function ForkHistory({task,related,api,content}:{
   task: SessionTask; related: RelatedSessions; api: SessionProps['api']; content: ContentProps;
@@ -329,6 +331,7 @@ export function useSession(
   const context = entry == null && topic.title === taskName ? project : topic.title;
   const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [hasToolTabs, setHasToolTabs] = useState(false);
   const [restoredPanel, setRestoredPanel] = useState(false);
   const [side, setSide] = useState<'closed' | 'main' | 'side'>('closed');
   const switches = side !== 'closed' && !toolsOpen;
@@ -373,7 +376,7 @@ export function useSession(
   const { beforeLayout } = interaction;
   const resizeSession = useCallback((update: () => void) => {
     if (scroller.current) beforeLayout?.(scroller.current, stick.current);
-    sessionMotion(update, 'resize');
+    update();
   }, [beforeLayout]);
   const [toolRequest, setToolRequest] = useState<{ action: ToolAction }>();
   const [terminalActive, setTerminalActive] = useState(false);
@@ -1666,6 +1669,13 @@ export function useSession(
       )
     );
   }
+  const onToolTabsRef = useRef(interaction.onToolTabs);
+  onToolTabsRef.current = interaction.onToolTabs;
+  const openLocalFileRef = useRef<(() => void) | null>(null);
+  const handleToolTabs = useCallback((hasTabs: boolean) => {
+    setHasToolTabs(hasTabs);
+    onToolTabsRef.current?.(hasTabs);
+  }, []);
   function tools(afterAnnotate: () => void) {
     return (
       <SessionTools
@@ -1681,6 +1691,20 @@ export function useSession(
         ) : undefined}
         toolRequest={toolRequest}
         onTerminalActive={setTerminalActive}
+        onHasTabsChange={handleToolTabs}
+        onCollapseEmpty={() => {
+          interaction.onExplorerClose?.();
+          hideTools();
+        }}
+        openFileRef={openLocalFileRef}
+        onFilePicked={() => {
+          resizeSession(() => {
+            setExpanded(true);
+            setToolsOpen(true);
+            setInspecting(undefined);
+            setRestoredPanel(false);
+          });
+        }}
         api={api}
         taskId={task.id}
         artifact={artifact}
@@ -1688,7 +1712,7 @@ export function useSession(
         appearance={appearance}
         onEmpty={() =>
           resizeSession(() => {
-            setToolsOpen(false);
+            if (!interaction.keepExplorerOnEmpty) setToolsOpen(false);
             requestAnimationFrame(() => scroller.current?.focus({ preventScroll: true }));
           })
         }
@@ -1734,7 +1758,10 @@ export function useSession(
     resizeSession,
     toolsOpen,
     setToolsOpen,
+    hasToolTabs,
+    setRestoredPanel,
     hideTools,
+    openLocalFile: () => openLocalFileRef.current?.(),
     openArtifact,
     showTool,
     taskName,
@@ -1822,7 +1849,7 @@ export function SessionFrame({
   tools: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const { page, visible, appearance, expanded, toolsOpen, metadata, image } = session;
+  const { page, visible, appearance, expanded, toolsOpen, hasToolTabs, metadata, image } = session;
   const { t } = appearance;
   const { sideChat, parallel, showingSide, switches, setSide, returnToMain } = session;
   const [toolSplit, setToolSplit] = useState(initialSplit),
@@ -1848,6 +1875,7 @@ export function SessionFrame({
       className="session-page"
       data-expanded={expanded}
       data-tools-open={toolsOpen}
+      data-tools-mode={toolsOpen ? (hasToolTabs ? 'tabs' : 'explorer') : undefined}
       data-parallel={parallel}
       aria-label={t('chatSession')}
       onKeyDown={(e) => {

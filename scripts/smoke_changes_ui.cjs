@@ -53,7 +53,7 @@ async function run() {
     await page.getByRole('button', { name: '配对', exact: true }).click();
     await page.locator('[data-board-task="' + task + '"]').first().click();
     await page.locator('.session-expand').click();
-    await page.locator('.session-tools-toggle').click();
+    await page.locator('.session-page[data-tools-open=true]').waitFor();
     const buttons = page.locator('.changes-scope button');
     await buttons.last().locator('small').waitFor();
     async function checkSelection(selected) {

@@ -83,8 +83,21 @@ async function test(){
   await page.locator('.space-workspace').waitFor();
   await page.getByText('File Review',{exact:true}).first().click();
   await page.locator('[data-board-task="'+task.id+'"]').first().click();
+  const transcript=await page.locator('.session-chat-pane .session-transcript').elementHandle();
+  const transitions=await page.locator('.session-layer').evaluateHandle(layer=>{
+    let count=0;
+    const observer=new MutationObserver(()=>count++);
+    observer.observe(layer,{attributeFilter:['data-session-motion']});
+    return ()=>{observer.disconnect();return count};
+  });
   await page.locator('.session-expand').click();
-  await page.locator('.session-tools-toggle').click();
+  await page.locator('.session-page[data-tools-open=true][data-tools-mode=explorer]').waitFor();
+  await page.locator('.files-row').first().waitFor();
+  await page.locator('.files-heading .files-icon').last().click();
+  await page.locator('.session-page[data-tools-open=false]').waitFor();
+  await page.locator('.session-new-tool').click();
+  await page.getByRole('menuitem',{name:'显示目录'}).click();
+  await page.locator('.session-page[data-tools-open=true][data-tools-mode=explorer]').waitFor();
   const row=name=>page.locator('.files-row').filter({has:page.getByText(name,{exact:true})});
   const menu=name=>page.locator('[role=menuitem]').filter({has:page.getByText(name,{exact:true})});
   const action=async (file,label)=>{
@@ -113,16 +126,12 @@ async function test(){
   await toggleRail.click();
   await railDevice.waitFor();
   assert.equal(await fileDevice.isVisible(),false);
-  const transitions=await page.locator('.session-layer').evaluateHandle(layer=>{
-    let count=0;
-    const observer=new MutationObserver(()=>count++);
-    observer.observe(layer,{attributeFilter:['data-session-motion']});
-    return ()=>{observer.disconnect();return count};
-  });
   await row('index.ts').click();
   await page.locator('.session-tool-tabs [aria-selected=true]').filter({hasText:'index.ts'}).waitFor();
-  assert.equal(await transitions.evaluate(stop=>stop()),0,'opening a file must not animate the whole session');
+  assert.equal(await transitions.evaluate(stop=>stop()),0,'resizing, toggling tools and opening files must leave the session live');
   await transitions.dispose();
+  assert(await transcript.evaluate(node=>node.isConnected),'chat must remain mounted');
+  await transcript.dispose();
   await row('index test.ts').click({modifiers:['ControlOrMeta']});
   await row('index.ts').dragTo(draft,{steps:12});
   await page.waitForFunction(()=>document.querySelector('.compose-field textarea').value.includes('@index.ts'));

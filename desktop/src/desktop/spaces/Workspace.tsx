@@ -37,6 +37,7 @@ const RAIL_DEFAULT = 240;
 const RAIL_MIN = 188;
 const RAIL_MAX = 300;
 const RAIL_KEY = 'cala.topicRailWidth';
+const EXPLORER_KEY = 'cala.topicExplorerOpen';
 function readRailWidth() {
   const saved = localStorage.getItem(RAIL_KEY);
   if (!saved) return RAIL_DEFAULT;
@@ -81,6 +82,7 @@ function DesktopSpace(
   const [raceComparing, setRaceComparing] = useState(false);
   const [railOpen, setRailOpen] = useState(true);
   const [autoCollapsedRail, setAutoCollapsedRail] = useState(false);
+  const [explorerPreferred, setExplorerPreferred] = useState(() => localStorage.getItem(EXPLORER_KEY) !== 'false');
   const [railWidth, setRailWidth] = useState(readRailWidth);
   const [draggingRail, setDraggingRail] = useState(false);
   const [bodyWidth, setBodyWidth] = useState(1440);
@@ -187,7 +189,14 @@ function DesktopSpace(
     }
   }, [tightForTools]);
   const railVisible = topicFullscreen && !raceComparing && (topicRail?.emptyFullscreen || (railOpen && !autoCollapsedRail));
+  const defaultExplorer = topicFullscreen && explorerPreferred && bodyWidth >= 1000 && !paired && !raceComparing;
   const railBadge = topicRail ? siblingRailStatus(topicRail.tasks, activeTask) : undefined;
+  const setExplorerPreference = useCallback((open: boolean) => {
+    setExplorerPreferred(open);
+    try {
+      localStorage.setItem(EXPLORER_KEY, String(open));
+    } catch {}
+  }, []);
   const toggleTopicRail = useCallback(() => {
     if (railVisible) {
       setRailOpen(false);
@@ -520,6 +529,8 @@ function DesktopSpace(
                         open: railVisible,
                         badge: railBadge,
                         toggle: toggleTopicRail,
+                        defaultExplorer,
+                        onExplorerPreference: setExplorerPreference,
                         onExpandedChange: setSessionExpanded,
                         onComparingChange: setRaceComparing,
                       }}
