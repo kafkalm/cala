@@ -7,7 +7,7 @@ pub(crate) struct Pending {
     item: Queued,
     turn: Option<String>,
     paths: Vec<PathBuf>,
-    // Attachments already uploaded when the user pressed Send.
+    // Prefix of item.uploads represented as IDs in the composer.
     existing: usize,
     pub(crate) edited: bool,
     files_edited: bool,
@@ -74,6 +74,46 @@ impl Pending {
             self.paths != paths || self.item.uploads.get(..self.existing) != Some(uploads);
     }
 
+    // Once uploaded, a path is no longer the identity of the attachment.
+    // Move the comparison baseline with the draft so this isn't seen as an edit.
+    fn pin_uploads(&mut self, prefs: &mut Preferences) -> bool {
+        if self.files_edited || self.paths.is_empty() {
+            return false;
+        }
+        let id = &self.item.task;
+        prefs.draft_files.remove(id);
+        prefs
+            .draft_uploads
+            .insert(id.clone(), self.item.uploads.clone());
+        self.paths.clear();
+        self.existing = self.item.uploads.len();
+        true
+    }
+
+    fn refresh_saved(&mut self, prefs: &Preferences) {
+        let id = &self.item.task;
+        self.note_changes(
+            prefs.drafts.get(id).map_or("", String::as_str),
+            prefs.draft_files.get(id).map_or(&[], Vec::as_slice),
+            prefs.draft_uploads.get(id).map_or(&[], Vec::as_slice),
+        );
+    }
+
+    fn retry_after_rejection(&self, live: bool, error: &str) -> Option<Delivery> {
+        if !live || !self.item.uploads.is_empty() {
+            return None;
+        }
+        if self.turn.is_some()
+            && conflict(
+                error,
+                &["No active turn", "No live session", "Active turn changed"],
+            )
+        {
+            return Some(Delivery::Reply);
+        }
+        busy(error).then_some(Delivery::Queue)
+    }
+
     fn refresh(&mut self, app: &Cala, cx: &App) {
         let id = &self.item.task;
         if let Some(chat) = app
@@ -88,12 +128,21 @@ impl Pending {
                 &chat.uploads,
             );
         } else {
-            self.note_changes(
-                app.prefs.drafts.get(id).map_or("", String::as_str),
-                app.prefs.draft_files.get(id).map_or(&[], Vec::as_slice),
-                app.prefs.draft_uploads.get(id).map_or(&[], Vec::as_slice),
-            );
+            self.refresh_saved(&app.prefs);
         }
+    }
+}
+
+impl Preferences {
+    // Older pending writes still have local paths. Resolve them before a
+    // composer checks for missing files or the user dismisses an unknown receipt.
+    pub(super) fn recover_pending_uploads(&mut self) {
+        let mut pending = std::mem::take(&mut self.unknown);
+        for message in pending.values_mut().filter(|p| !p.paths.is_empty()) {
+            message.refresh_saved(self);
+            message.pin_uploads(self);
+        }
+        self.unknown = pending;
     }
 }
 
@@ -115,6 +164,12 @@ impl Cala {
     pub(super) fn issue_message(&mut self, mut pending: Pending, w: &mut Window, cx: &mut Cx) {
         pending.refresh(self, cx);
         let id = pending.item.task.clone();
+        if pending.pin_uploads(&mut self.prefs)
+            && let Some(chat) = self.chat_mut(&id)
+        {
+            chat.files = attachment::Selection::default();
+            chat.uploads.clone_from(&pending.item.uploads);
+        }
         let send = pending.item.clone();
         let key = send.id.clone();
         let turn = pending.turn.clone();
@@ -215,22 +270,15 @@ impl Cala {
             }
             Err(e) => {
                 let error = e.to_string();
-                // A refused steer may become a reply only in the original
-                // send flow. A background receipt never initiates a new send.
-                if live
-                    && pending.turn.is_some()
-                    && conflict(
-                        &error,
-                        &["No active turn", "No live session", "Active turn changed"],
-                    )
-                {
+                if let Some(mode) = pending.retry_after_rejection(live, &error) {
                     pending.item.id = uuid::Uuid::new_v4().to_string();
-                    pending.turn = None;
-                    self.outbox.sending.insert(id.to_owned());
-                    self.issue_message(pending, w, cx);
-                } else if live && busy(&error) {
-                    pending.item.id = uuid::Uuid::new_v4().to_string();
-                    self.enqueue_message(pending, w, cx);
+                    if mode == Delivery::Reply {
+                        pending.turn = None;
+                        self.outbox.sending.insert(id.to_owned());
+                        self.issue_message(pending, w, cx);
+                    } else {
+                        self.enqueue_message(pending, w, cx);
+                    }
                 } else if pending.edited || pending.files_edited {
                     // Keep the rejected original available without replacing any new draft.
                     pending.item.stage = Stage::Paused;
@@ -266,7 +314,12 @@ impl Cala {
                     self.poll_board(true, w, cx);
                 }
             }
-            Err(e) => self.prefs.queue[idx].settle_failure(&e),
+            Err(e) if api::is_rejected(&e) => self.prefs.queue[idx].reject(e.to_string()),
+            Err(e) => {
+                let item = &mut self.prefs.queue[idx];
+                item.stage = Stage::Unconfirmed;
+                item.error = e.to_string();
+            }
         }
         self.persist_drafts(cx);
         cx.notify()
@@ -319,8 +372,124 @@ impl Cala {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pending, Preferences, Queued};
+    use super::{Delivery, Pending, Preferences, Queued, attachment};
     use serde_json::json;
+
+    fn uploaded() -> (Preferences, Pending) {
+        let pending = Pending {
+            item: Queued {
+                task: "host@task".into(),
+                id: "operation".into(),
+                uploads: vec![
+                    json!({"id":"recalled","name":"one.png"}),
+                    json!({"id":"original","name":"two.png"}),
+                ],
+                ..Default::default()
+            },
+            existing: 1,
+            paths: vec!["missing/two.png".into()],
+            ..Default::default()
+        };
+        let mut prefs = Preferences::default();
+        let id = pending.item.task.clone();
+        prefs.draft_files.insert(id.clone(), pending.paths.clone());
+        prefs
+            .draft_uploads
+            .insert(id, pending.item.uploads[..1].to_vec());
+        (prefs, pending)
+    }
+
+    #[test]
+    fn live_upload_replaces_paths_without_changing_the_edit_baseline() {
+        let (mut prefs, mut pending) = uploaded();
+        pending.refresh_saved(&prefs);
+        assert!(pending.pin_uploads(&mut prefs));
+        pending.refresh_saved(&prefs);
+        assert!(!pending.edited && !pending.files_edited);
+        assert!(pending.paths.is_empty());
+        assert_eq!(prefs.draft_uploads["host@task"], pending.item.uploads);
+        assert!(!pending.pin_uploads(&mut prefs));
+        assert_eq!(prefs.draft_uploads["host@task"].len(), 2);
+    }
+
+    #[test]
+    fn restart_uses_uploaded_ids_even_if_the_original_path_disappeared() {
+        let (mut prefs, pending) = uploaded();
+        let id = "host@task";
+        prefs.unknown.insert(id.into(), pending);
+        for _ in 0..2 {
+            prefs = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+            prefs.recover_queue();
+            let files = attachment::Selection::restore(
+                prefs.draft_files.get(id).cloned().unwrap_or_default(),
+                false,
+            );
+            assert!(files.paths().is_empty() && files.missing().is_empty());
+            assert_eq!(prefs.draft_uploads[id], prefs.unknown[id].item.uploads);
+            assert!(!prefs.unknown[id].files_edited);
+            assert!(prefs.queue.is_empty());
+        }
+        prefs.unknown.remove(id);
+        assert_eq!(prefs.draft_uploads[id][1]["id"], "original");
+    }
+
+    #[test]
+    fn restored_draft_does_not_read_a_replacement_at_the_same_path() {
+        let (mut prefs, mut pending) = uploaded();
+        let id = "host@task";
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("two.png");
+        std::fs::write(&file, b"original").unwrap();
+        pending.paths = vec![file.clone()];
+        prefs.draft_files.insert(id.into(), pending.paths.clone());
+        prefs.unknown.insert(id.into(), pending);
+        std::fs::write(&file, b"replacement").unwrap();
+        prefs.recover_queue();
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert!(!prefs.draft_files.contains_key(id));
+        assert_eq!(prefs.draft_uploads[id][1]["id"], "original");
+        assert_eq!(prefs.unknown[id].existing, 2);
+    }
+
+    #[test]
+    fn recovery_preserves_edits_and_keeps_original_uploads_separate() {
+        let (mut prefs, pending) = uploaded();
+        let id = "host@task";
+        prefs.unknown.insert(id.into(), pending);
+        prefs.drafts.insert(id.into(), "new text".into());
+        prefs.draft_files.insert(id.into(), vec!["new.png".into()]);
+        prefs.draft_uploads.remove(id);
+        prefs.recover_queue();
+        let pending = &prefs.unknown[id];
+        assert!(pending.edited && pending.files_edited);
+        assert_eq!(pending.item.uploads[1]["id"], "original");
+        assert_eq!(prefs.drafts[id], "new text");
+        assert_eq!(prefs.draft_files[id][0], std::path::Path::new("new.png"));
+        assert!(!prefs.draft_uploads.contains_key(id));
+    }
+
+    #[test]
+    fn attachment_conflicts_never_fall_back_to_another_write() {
+        let (_, mut pending) = uploaded();
+        pending.turn = Some("turn".into());
+        for (reason, mode) in [
+            ("Task is still active", Delivery::Queue),
+            ("Session compaction in progress", Delivery::Queue),
+            ("Active turn changed", Delivery::Reply),
+            ("No live session", Delivery::Reply),
+        ] {
+            let error = format!("HTTP 409 · {reason}");
+            for live in [true, false] {
+                assert_eq!(pending.retry_after_rejection(live, &error), None);
+            }
+            let mut text = pending.clone();
+            text.item.uploads.clear();
+            assert_eq!(text.retry_after_rejection(true, &error), Some(mode));
+            assert_eq!(text.retry_after_rejection(false, &error), None);
+        }
+    }
     #[test]
     fn legacy_unconfirmed_ids_block_replay_without_issuing_lookups() {
         let prefs: Preferences =

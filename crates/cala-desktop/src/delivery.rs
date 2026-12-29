@@ -57,6 +57,7 @@ fn busy(error: &str) -> bool {
 }
 impl Preferences {
     pub(crate) fn recover_queue(&mut self) {
+        self.recover_pending_uploads();
         for item in &mut self.queue {
             if item.stage == Stage::Sending {
                 item.stage = Stage::Unconfirmed;
@@ -86,18 +87,13 @@ impl Queued {
         )
     }
 
-    fn settle_failure(&mut self, err: &anyhow::Error) {
-        let message = err.to_string();
-        if busy(&message) {
+    fn reject(&mut self, message: String) {
+        if self.uploads.is_empty() && busy(&message) {
             self.id = uuid::Uuid::new_v4().to_string();
             self.stage = Stage::Waiting;
             self.error.clear();
         } else {
-            self.stage = if api::is_rejected(err) {
-                Stage::Paused
-            } else {
-                Stage::Unconfirmed
-            };
+            self.stage = Stage::Paused;
             self.error = message;
         }
     }
@@ -597,6 +593,25 @@ mod tests {
             vec![Stage::Waiting, Stage::Unconfirmed, Stage::Paused]
         );
         assert_eq!(p.queued("b").count(), 0)
+    }
+    #[test]
+    fn busy_attachment_stays_paused_until_recalled() {
+        let mut item = Queued {
+            id: "key".into(),
+            uploads: vec![serde_json::json!({"id":"original","name":"report.pdf"})],
+            stage: Stage::Sending,
+            ..Default::default()
+        };
+        let error = "HTTP 409 · Task is still active";
+        item.reject(error.into());
+        assert_eq!(item.stage, Stage::Paused);
+        assert_eq!(item.id, "key");
+        assert_eq!(item.uploads[0]["id"], "original");
+        assert_eq!(item.error, error);
+        item.uploads.clear();
+        item.reject(error.into());
+        assert_eq!(item.stage, Stage::Waiting);
+        assert_ne!(item.id, "key");
     }
     #[test]
     fn delivery_conflicts_have_distinct_meanings() {
