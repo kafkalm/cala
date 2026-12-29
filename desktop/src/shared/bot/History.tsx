@@ -14,7 +14,7 @@ import {
 import { uiText as t } from '../../i18n';
 import { literal } from '../../ui/textMatches';
 import { workspaceApi as api } from '../../api/workspace';
-import { DecisionDetails, decision, type Entry } from './Surface';
+import { DecisionDetails, decision, type Entry } from './BotMessage';
 import { ProjectLabel } from '../../ui/ProjectLabel';
 import { type Controls, type Navigation, stamp, target } from './model';
 import { End, SearchBox, useList } from './lists';

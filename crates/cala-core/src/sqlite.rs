@@ -81,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 22, "Unsupported Cala database schema");
+        ensure!(version <= 23, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -253,6 +253,7 @@ impl Db {
             UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
               WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')
               AND flow IN (SELECT id FROM bot_flows WHERE state!='waiting');
+            UPDATE bot_flows SET token=NULL WHERE state='waiting';
             UPDATE bot_flows SET state='interrupted' WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending);
             UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
         crate::pricing::init(&tx, path)?;
@@ -337,6 +338,9 @@ impl Db {
                 CREATE INDEX IF NOT EXISTS turns_by_schedule ON schedule_turns(schedule,start);
                 PRAGMA user_version=22;",
             )?;
+        }
+        if version < 23 {
+            tx.execute_batch(include_str!("sqlite/bot_messages.sql"))?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

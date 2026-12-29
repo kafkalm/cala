@@ -11,7 +11,7 @@ For a source_task assignment, work directly and report the result here. The sour
 For remote work resolve hostId and native IDs via cala api GET /v1/workspace/spaces/personal/snapshot. Use cala --host HOST for that device throughout. Never substitute a local project.
 Stop on cancellation or HTTP 428. Resubmit the identical write once after explicit approval. A provider_id means the connection was already created. Never approve, bypass permissions or collect credentials. Leave private input and approvals in their original Session. Base delegated triage on task history, memory and decisions. Remember explicit durable preferences at the narrowest scope.
 For window actions use only offered client_ tools (search cala_ui if deferred). Use new_topic for blank Topics, client_reveal to navigate, and client_connect for connector setup. Keep setup in this conversation. The client handles installation, QR or private inputs and verifies completion. Never navigate to settings, ask the user to run commands, or ask them to report back for connector setup.
-For links, actionable results or missing decisions use at most one final <a2ui>root = Column([Text("..."),ObjectLink(projectId="ID"),TopicCard("ID"),TaskProgress("ID")])</a2ui>. Links open on click. Also ObjectLink(taskId="ID",requestId="ID"), Row([...]), TopicPreview("title"). Ask with <a2ui>root = Column([Question("Login?",["Email","SMS"]),Button("Continue")])</a2ui> and wait. Also ProjectPicker("Project"), AgentPicker("Agent"), Question("Title",mode="text"), Question("Choose",["A","B"],mode="multiple"). Never use native questions."#;
+Reply in Markdown. Cala displays confirmed work, files and navigation automatically. For additional existing objects use cala bot link. Ask for a missing decision with a native user question or cala bot question. For Feishu, Lark or source_task ask in plain text."#;
 
 struct Turn {
     settings: Value,
@@ -532,6 +532,20 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
                         Err(e) => e.to_string(),
                     };
                     json!({"id":id,"result":{"contentItems":[{"type":"inputText","text":text}],"success":success}})
+                } else if let Some(method @ ("item/tool/requestUserInput" | "claude/question")) =
+                    frame["method"]
+                        .as_str()
+                        .filter(|_| p["threadId"] == thread && p["turnId"] == turn_id)
+                {
+                    match interaction::native(app, flow, method, p).await {
+                        Ok(result) => {
+                            deltas.clear();
+                            message.clear();
+                            dirty = false;
+                            json!({"id":id,"result":result})
+                        }
+                        Err(e) => json!({"id":id,"error":{"code":-32602,"message":e.to_string()}}),
+                    }
                 } else if kind == AgentKind::Agy
                     && frame["method"] == "acp/requestApproval"
                     && p["threadId"] == thread
@@ -544,7 +558,7 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
                     )?;
                     json!({"id":id,"result":response})
                 } else {
-                    json!({"id":id,"error":{"code":-32601,"message":"Use the cala CLI for workspace operations or return a Cala Express question."}})
+                    json!({"id":id,"error":{"code":-32601,"message":"Use the cala CLI for workspace operations or cala bot question."}})
                 };
                 agent.send(reply).await?;
                 continue;
@@ -599,56 +613,16 @@ async fn run(app: &Arc<App>, flow: &str) -> Result<String> {
 
 fn save(db: &Connection, flow: &str, message: &str) -> Result<bool> {
     let id = uuid();
-    let (space, cancelled): (Option<String>, bool) = db.query_row(
-        "SELECT json_extract(settings,'$.space'),token IS NULL FROM bot_flows WHERE id=?",
-        [flow],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    // The user's cancellation revokes this turn. Keep the receipt as its
-    // final entry even if the Agent suggests another action in its last reply.
-    if cancelled {
-        return Ok(false);
-    }
-    // Plain replies use the same Text component and rendering path as Express.
-    let content = if let Some((before, rest)) = message.split_once("<a2ui>") {
-        let (source, after) = rest
-            .split_once("</a2ui>")
-            .context("Incomplete A2UI surface")?;
-        ensure!(!after.contains("<a2ui>"), "Expected one surface");
-        let root = express::parse(source)?;
-        let mut children = vec![];
-        if !before.trim().is_empty() {
-            children.push(json!({"component":"Text","text":before.trim()}));
-        }
-        children.push(root);
-        if !after.trim().is_empty() {
-            children.push(json!({"component":"Text","text":after.trim()}));
-        }
-        if children.len() == 1 {
-            children.remove(0)
-        } else {
-            json!({"component":"Column","children":children})
-        }
-    } else {
-        json!({"component":"Text","text":message.trim()})
-    };
-    let (data, title, ask) = surface::compile(db, &id, space.as_deref(), &content)?;
+    let links = jobs::links(db, flow)?;
     db.execute(
-        "INSERT INTO bot_items(id,flow,kind,text,data,pending,project) VALUES(?,?,?,?,?,?,
-            (SELECT sp.project_id FROM bot_flows f JOIN space_projects sp
+        "INSERT INTO bot_items(id,flow,kind,text,data,project)
+            SELECT ?,f.id,'show',?,?,sp.project_id FROM bot_flows f LEFT JOIN space_projects sp
             ON sp.project_id=json_extract(f.settings,'$.project') AND sp.space_id=json_extract(f.settings,'$.space')
-            WHERE f.id=? AND coalesce(json_extract(f.settings,'$.host'),'')=''))",
-        params![
-            id,
-            flow,
-            if ask { "ask" } else { "show" },
-            title,
-            data.to_string(),
-            ask,
-            flow
-        ],
+            AND coalesce(json_extract(f.settings,'$.host'),'')=''
+            WHERE f.id=? AND f.token IS NOT NULL",
+        params![id,message.trim(),links.to_string(),flow],
     )?;
-    Ok(ask)
+    Ok(false)
 }
 
 fn finish(app: &App, flow: &str, result: Result<String>) -> Result<bool> {
@@ -676,8 +650,8 @@ fn finish(app: &App, flow: &str, result: Result<String>) -> Result<bool> {
             Ok(false) => "idle",
             Err(e) => {
                 tx.execute(
-                    "INSERT INTO bot_items(flow,kind,text) VALUES(?,'error',?)",
-                    params![flow, e.to_string()],
+                    "INSERT INTO bot_items(flow,kind,text,data) VALUES(?,'error',?,?)",
+                    params![flow, e.to_string(), jobs::links(&tx, flow)?.to_string()],
                 )?;
                 "error"
             }

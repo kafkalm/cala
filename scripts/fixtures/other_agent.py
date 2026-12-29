@@ -320,6 +320,14 @@ for line in sys.stdin:
             if trace:=os.getenv('CALA_TEST_BOT_PROCESSES'):
                 with open(trace,'a') as f:
                     print(os.getpid(), data['context']['flow'], Path(os.environ['CALA_CLI_DIR']).resolve(), file=f)
+            if claude and prompt=='fixture-native-question':
+                question=dict(question='环境？',header='环境',multiSelect=False,options=[dict(label='预发布'),dict(label='线上')])
+                send(dict(type='control_request',request_id='choice',request=dict(subtype='can_use_tool',
+                    tool_name='AskUserQuestion',input=dict(questions=[question]),tool_use_id='choice-1')))
+                reply=json.loads(next(sys.stdin))['response']['response']
+                assert reply['updatedInput']['answers']=={'环境？':'预发布'},reply
+                finish(text='same turn answered')
+                continue
             finish(text=with_frontend(session,prompt,data,frontend))
             continue
         if guide.startswith('Triage product feedback'):

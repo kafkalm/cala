@@ -19,6 +19,8 @@ const GROUPS:&[(&str,&[Rule])] = &[
         ("GET","/v1/bot/files","Find delivered files. Filters: q, project, type, series, before, limit"),
         ("GET","/v1/bot/files/{id}","Read a delivered version. Use ?text=true for text"),
         ("POST","/v1/bot/files","Deliver name and text, or name, task and workspace-relative path. Set previous to the prior file ID only when revising it"),
+        ("POST","/v1/bot/question","Ask questions with text, options, mode or picker, then end this turn"),
+        ("POST","/v1/bot/link","Reference an existing projectId, topicId or taskId and optional requestId"),
         ("POST","/v1/bot/progress","title, step, optional completed, total, next[] for your current job"),
         ("POST","/v1/bot/delegate","title, prompt for an independent part of the current user request"),
         ("POST","/v1/bot/jobs/{id}/forward","Relay this user message to a running job once"),

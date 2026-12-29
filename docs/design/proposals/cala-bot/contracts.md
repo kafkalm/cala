@@ -13,22 +13,21 @@
 | `race_id + root_task_id` | 与执行机和 Topic 一起指向一轮竞赛内的候选。候选字母只是 `roots` 顺序上的显示标签。子会话另存自己的 `task_id` 和 `request_id` |
 | `flow_id` | 一次委托或独立操作的 UUID。各步骤及其后续事件共用。新指令开新 flow，`parent_ref` 关联原记录 |
 | `operation_id` | 一步实际写入对应的 UUID。网络重传不换键，业务上新的尝试另开键 |
-| `surfaceId + revision` | 客户端临时界面与版本。每批修改递增。切换入口可以复用，关闭后失效 |
 | `ref` | 当前界面内的短引用。Core 映射到完整对象，客户端或模型不能把字符串拼成请求地址 |
 
 设备名称来自认证信息。客户端可声明 `origin`，用于区分 `quick.voice`、`quick.text`（均为管家浮层）、`bot`（面板）、`goto`、`cli`（终端直接发起）、`board`、`session.mobile`、`session.desktop` 等入口。Core 认定 `actor` 为 user、agent、rule、system、external 或 unknown。管家调用 CLI 仍保留管家来源，不能重复记一条终端动作。设备不等于独立账户。转发时只携带有权传递的来源和关联 ID。
 
-## 2　HTTP、Cala CLI 与 A2UI 分工
+## 2　HTTP、Cala CLI 与客户端分工
 
 以下为扩展协议草案。首版已实现的路由和消息请以[实现记录](implementation/README.md)为准。
 
-桌面、Web 和手机的管家页面只发送 A2UI 动作、查询委托进度和回报界面结果。Bot 通过[真实 Cala CLI](cli.md)读取、改变工作区。界面动作直达管家会话。CLI 只处理业务数据。Go To 的输入不创建 surface 或 flow。
+桌面和手机发送用户消息、回答问题、查看任务并回报窗口操作结果。管家通过 [Cala CLI](cli.md) 读写工作区。
 
 | 方法与拟议路由 | 语义 |
 | --- | --- |
-| `POST /v1/bot/actions` | 接收一次已提交的 A2UI 动作或宿主回执。返回有序的 A2UI 消息和新版本。打开历史、翻页与筛选由 Bot 执行对应 CLI 读取，不生成操作历史 |
+| `POST /v1/bot/actions` | 按问题 ID 提交回答或取消。仅首个有效答复会继续执行 |
 | `GET /v1/bot/flows/{flow_id}` | 取已接受的动作、待补项、步骤、结果引用。慢调用或断线后按需恢复，按当前目录重建 UI |
-| `POST /v1/bot/send` | 发送管家指令。Agent 的界面描述随会话回复返回，详见[选择与续办](a2ui.md) |
+| `POST /v1/bot/send` | 发送管家指令。回复使用 Markdown |
 | `GET /v1/activity`、`GET /v1/activity/{seq}` | 本机历史摘要和单条详情。允许的一跳代理只访问执行机本地的可共享业务记录 |
 | `GET /v1/workspace/activity`、`GET /v1/workspace/activity/{host_id}/{seq}` | 工作区合并列表和详情，权限和设备状态沿用 [统一读取](../../../api.md#unified-workspace-reads) |
 | `POST /v1/activity` | 只补报程序无法看到的已完成客户端行为，例如成功到达、设备本地偏好变化。不能写入决策、批准、任务成功等业务事实 |
@@ -37,33 +36,8 @@
 
 新增路由复用现有鉴权。语义指令和写动作带 `Idempotency-Key`。新路径需显式接入去重逻辑，当前 [receipts 中间件](../../../../crates/cala-core/src/api/receipts.rs) 只覆盖特定代理路径。动作接收键与实际执行步骤键分开。客户端生成动作键，服务端按键与请求指纹保存接收结果和 `flow_id`。同键同内容返回同一 flow。同键不同动作或参数返回 409。指纹不含随重连变化的时间和界面版本。密钥不进历史。
 
-### 一次新指令
-
-下例的 `message` 才是 A2UI 上行消息。外层是 Cala 会话上下文。记录、Task、请求短引用沿用[消息示例](history.jsonl)。示例 ID 在正文中缩写。
-
-```json
-{
-  "revision": 3,
-  "catalogId": "urn:cala:workspace:v1",
-  "origin": "bot",
-  "message": {
-    "version":"1.0",
-    "action":{
-      "surfaceId":"bot-42",
-      "sourceComponentId":"reply",
-      "name":"command",
-      "timestamp":"2026-12-16T14:37:08+08:00",
-      "context":{"text":"再加一种手机号登录","contextRef":"mini:423"}
-    }
-  }
-}
-```
-
-- 首次请求随预置首帧的版本、当前页面引用和终端能力一起送达。Core 根据同版初始声明建立绑定。后续动作只传变更和所需引用。涉及写入时以服务端最近一次下发的组件、有效动作与最新目标状态为准。
-- 快速完成用 200 返回 `{flow_id,base_revision,revision,messages[]}`。慢路径先持久化指令，202 返回同结构与当前等待状态。客户端在此 flow 未结时短轮询，关闭后停止轮询，Core 继续处理。已受理的原始文本只归入一个命令。
-- 同一 surface 串行应用消息批次。接收端校验基础版本并一次提交界面。发现缺口用最新 flow 重建。过期或已关闭 surface 的结果照常记录但不抢焦点。新的设备打开同一条记录会获得新 surface。
-- 新提交遇到版本冲突返回 409 和当前对象引用。请求已回答或过期时收为只读。422 返回需修正的字段，无法访问执行机沿用 503，结果不明沿用 `delivery_unknown`。失败不清空输入。
-- 在决定详情里继续时，Core 解析 `mini:423` → 原问题 → 原 Task。先拉取当前目标并校验归档、竞赛状态和会话可写性。只读时原位显示可选目标，用户选定前不发送。原会话可写且已空闲时经 `cala task reply` 提交 并设 `expected_idle:true`。若已转入运行，明确需要追加到当前轮次才按能力携带 `expected_turn_id` 使用 `steer`。冲突时让用户选择现有可用方式，不偷偷改成新一轮。
+### 用户提问与回答
+Agent 发起原生提问，或调用 `cala bot question` 提交问题。Core 生成问题 ID，保存问题选项。用户用 `{"id":"…","reply":{"kind":"question","answers":[{"question_id":"q1","option_ids":["A"]}]}}` 回答，也可以用 `{"id":"…","cancel":true}` 取消。
 
 ## 3　历史读写
 
@@ -151,23 +125,5 @@
 - 用户指定一次性提醒时，同一目标与同一条件只保留一条活动规则。先读执行机水位，再核对任务状态并消费之后的事件。目标已满足时直接给结果。改条件时关闭原规则并以新水位注册，关闭不终止任务。命中和取消用条件更新竞争。通知与游标同事务。重连跳过回填产生的旧事实，需覆盖断线期间真实发生的事件。
 - Task 跟进用 `turn_ref` 绑定指定执行轮次。未拿到提供方轮次号时可用本轮启动事件引用。尚未开始的任务绑定下一次启动。相同任务的不同轮次各自处理。Topic 跟进使用真实聚合状态。归档终止跟进。中断与失败按条件匹配，不能显示完成。需等待用户操作时优先回到原请求。
 
-## 5　组件目录与消息
-
-[目录草案](catalog.json) 遵循 [A2UI 1.0 Catalog Definition](https://a2ui.org/specification/v1_0/catalog_definition.json)。目录在客户端与 Core 一同发布，协议兼容版本内只增可选字段。破坏性变化使用新目录 ID。构建时固定协议定义，运行不依赖访问文档站。
-
-| 组件 | 绑定与允许的操作 |
-| --- | --- |
-| Column、Row、Text、Button | 组合与文字。按钮只分派已知界面操作，不能直接调用任意 API |
-| CommandInput | 管家浮层、面板、继续三种呈现，共用 command。Go To 独立。本地实际收音状态覆盖装饰 |
-| HistoryFilter、ActivityList | 过滤、搜索、滚动续载、按引用打开记录 |
-| DecisionCard、DecisionDetail | 只读，分别允许 openRecord、reveal。继续使用独立 CommandInput |
-| ProjectPicker、TopicCard、TaskProgress | 选定真实项目、打开 Topic 或 Task。变化只更新绑定数据 |
-| RequestForm | 只接受活跃、可公开的普通问题。临时选择留在本机，明确提交才发 answer。按服务端绑定分发给原管家或原 Task，两条路径互斥 |
-| ReminderSelect、OperationRow | 设置条件，核对、查看、重试或回原对象。根据实际步骤状态只暴露适用动作 |
-| ObjectLink、Feedback | 导航、等待、空态、失败、陈旧与旧版本降级 |
-
-[choice.jsonl](choice.jsonl) 展示一次管家追问、选择回传和只读决定。短示例中的 `q7` 代表唯一问题 ID，与界面 ID 和 Task 原生请求 ID 各自独立。
-
-[history.jsonl](history.jsonl) 是独立的 16 条双向协议示例。第 1–5 行从时间线筛选并打开登录决策，第 6–7 行组装只读详情，第 8–12 行新增一条继续指令和回执，第 13–16 行定位原题后关闭。为便于检查，仅保留 Tide 一组数据。绑定编辑先在本机完成，示例省略 HTTP 外层和逐字输入。
-
-目录定义控件的消息结构和允许的事件名，领域对象与动作参数由 Core 的类型校验和状态判断约束。只依赖 JSON Schema 不能证明目标仍有效。旧版 [surface.jsonl](surface.jsonl) 是第二版基础控件拆解，使用不同目录，保留作成本对照。
+## 5　对象引用
+Core 从成功回执生成项目、草稿和会话入口。同一次创建返回 Topic 和首个 Session 时，只展示会话入口。Agent 可以用 `cala bot link` 引用其他对象。Core 查询并保存真实目标，客户端负责导航。

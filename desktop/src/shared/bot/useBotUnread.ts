@@ -2,7 +2,7 @@ import { displayPaused } from '../spaces/workspacePolling';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { ownerOf } from '../../api/mesh';
 import { workspaceApi as api } from '../../api/workspace';
-import type { Entry } from './Surface';
+import type { Entry } from './BotMessage';
 
 export function useBotUnread(
   list: RefObject<HTMLElement | null>,

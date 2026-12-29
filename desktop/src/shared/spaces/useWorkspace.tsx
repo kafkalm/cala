@@ -42,7 +42,7 @@ import type { Appearance } from '../../useAppearance';
 import { topicAgentChoice, type NamedProject, type NewProject } from '../projects/project';
 import { defaultSpaceIcon, workspaceApi as host, workspaceError } from '../../api/workspace';
 import { newId } from '../../ui/newId';
-import type { BotTarget } from '../bot/Surface';
+import type { BotTarget } from '../bot/BotMessage';
 
 import type { WorkspaceProps, WorkspaceTarget } from './SpaceWorkspace';
 

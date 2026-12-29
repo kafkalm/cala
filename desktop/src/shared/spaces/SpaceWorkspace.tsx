@@ -5,7 +5,7 @@ import { offlineScope, readWorkspace, saveWorkspace, scopedKey } from '../../api
 import { workspaceApi as host, type Space } from '../../api/workspace';
 import { useAppearance } from '../../useAppearance';
 import type { ChoiceRefresh } from '../../ui/ChoicePicker';
-import type { BotTarget } from '../bot/Surface';
+import type { BotTarget } from '../bot/BotMessage';
 import { SessionMessaging } from '../session/SessionMessaging';
 import { workspaceReader } from './workspacePolling';
 

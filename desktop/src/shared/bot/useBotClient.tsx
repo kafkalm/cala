@@ -11,7 +11,7 @@ import { chatFontSizes } from '../../useTheme';
 import { presets, type TerminalTheme } from '../session/terminalThemes';
 import { useSendMode } from '../session/SessionMessaging';
 import type { Provider } from '../settings/ConnectorInstall';
-import type { BotTarget } from './Surface';
+import type { BotTarget } from './BotMessage';
 
 const views = [
   'kanban',

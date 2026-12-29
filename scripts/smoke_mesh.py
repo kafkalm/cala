@@ -64,7 +64,8 @@ def run_bot(thread,prompt,*args):
         assert json.loads(data)["task"]["id"]
         return "已在 Mac mini 上启动回归测试。"
     if text=="环境" and "option_ids" not in prompt:
-        return '<a2ui>root = Question("哪个环境？", ["预发布","线上"])</a2ui>'
+        subprocess.check_output(["cala","--json","bot","question",json.dumps(dict(questions=[dict(text="哪个环境？",options=["预发布","线上"])]))],text=True)
+        return "waiting"
     return "已记录"
 with_frontend=run_bot
 """)
@@ -322,15 +323,7 @@ def main():
         flow = p.request(remote + "/bot/send", send("环境"), key())["flow"]
         ask = wait(lambda: next((i for i in chat()["items"] if i["pending"]), None))
         after = chat()["watermark"]
-        act = {
-            "version": "1.0",
-            "action": dict(
-                surfaceId=ask["id"],
-                sourceComponentId="ask",
-                name="answer",
-                context=dict(questionId=ask["id"], selected=["预发布"]),
-            ),
-        }
+        act = dict(id=ask["id"],reply=dict(kind="question",answers=[dict(question_id="q1",option_ids=["预发布"])]))
         p.request(remote + "/bot/actions", act, key())
         assert any(
             i["id"] == ask["id"]

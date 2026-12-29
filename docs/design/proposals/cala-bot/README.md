@@ -2,7 +2,7 @@
 
 [定时任务的归属与生命周期](schedules/README.md)
 
-[当前能力、接口与实测记录](implementation/README.md) · [桌面概览](implementation/overview.png) · [桌面并行对话实测截图](implementation/parallel.png) · [Agent 如何展示组件](a2ui.md)
+[当前能力、接口与实测记录](implementation/README.md) · [桌面概览](implementation/overview.png) · [桌面并行对话实测截图](implementation/parallel.png)
 
 **[跨设备使用与实测](../remote-by-default/implementation.md)**　[常驻系统 Topic 的桌面与 iOS 改稿](../remote-by-default/bot-topic.md) · [组网与架构图](../remote-by-default/README.md) · [统一时间线、跨端续聊和记忆同步](../remote-by-default/bot.md)
 
@@ -46,7 +46,7 @@ Windows 和 Linux 对应 `Ctrl+K` 与 `Ctrl+Shift+K`。管家快捷键为建议�
 
 ![Go To 保持独立，管家在自己的按钮下开始收音](quick-bot.png)
 
-**管家由用户选定的 Agent 驱动。** 例如 Codex 用 `cala --json …` 查询项目，再通过 [Frontend Tools](implementation/README.md#frontend-tools) 在当前窗口打开 Radar。遇到需要人选择的步骤，管家用 A2UI 表单提问。快捷浮层与历史面板共用同一条委托。Go To 保留原有搜索行为。
+**管家由用户选定的 Agent 驱动。** 例如 Codex 用 `cala --json …` 查询项目，再通过 [Frontend Tools](implementation/README.md#frontend-tools) 在当前窗口打开 Radar。遇到需要人选择的步骤，管家直接提问。快捷浮层与历史面板共用同一条委托。Go To 保留原有搜索行为。
 
 | 想做什么 | 从哪里开始 | 结果 |
 | --- | --- | --- |
@@ -66,15 +66,13 @@ Windows 和 Linux 对应 `Ctrl+K` 与 `Ctrl+Shift+K`。管家快捷键为建议�
 
 ## 说话也能改变界面
 
-**想看一次完整的选择过程，可以先读[其他产品的实图和 Cala 示例](a2ui.md)。** 管家在回复中输出带选择控件的 A2UI 表单。你可以在电脑上看到问题，稍后用手机回答。Cala 记录选择，再让原管家接着做。
-
-[查看从整体进度收窄到一个问题、提交并设置提醒的动线](a2ui.png)
+你可以在电脑上看到问题，稍后用手机回答。Core 保存选择，原管家接着做。
 
 > 左边留着字体问题，右边放订单回归，失败了叫我。
 
 左侧保留尚未提交的选择，右侧增加进度和提醒。[查看界面重排示意](compose.png)
 
-管家浮层和面板都用 A2UI。Cala 预先做好问题、进度、决策等组件。模型只在需要时选组件、指对象、安排位置。更新进度、浏览历史、打开原会话都由程序直接处理。
+Cala 根据工作区的操作回执显示进度、交付物和会话入口。Agent 负责解释结果、提出问题或引用其他对象。
 
 ## 换到手机也能接着做
 
@@ -91,9 +89,9 @@ Windows 和 Linux 对应 `Ctrl+K` 与 `Ctrl+Shift+K`。管家快捷键为建议�
 | [产品和交互设计](behavior.md) | 搜索、管家浮层与历史如何切换、哪些操作留痕、决策与跟进、语音和异常状态 |
 | [CLI 命令与验证](cli.md) | 外部 Agent 如何调用 CLI、命令映射、真实回执、权限与失败恢复，含主线实测范围 |
 | [技术架构](architecture.md) | Core、模型、组件、语音、执行机、历史数据与恢复 |
-| [接口与数据契约](contracts.md) | 调用顺序、身份、游标、动作、数据表、A2UI 消息 |
+| [接口与数据契约](contracts.md) | 调用顺序、身份、游标、动作、数据表、问题与回执 |
 | [实现顺序与验收](acceptance.md) | 里程碑、发布边界、验收案例、性能与 Token 对照方法 |
 
-[组件目录草案](catalog.json) · [历史消息示例](history.jsonl) · [数据库草案](activity.sql) · [初版](v1.md) · [第二版](v2.md)
+[数据库草案](activity.sql) · [初版](v1.md) · [第二版](v2.md)
 
 桌面与手机的常驻入口以[海鹦版顶栏设计](01-entry/README.md)为准。较早的局部示意只用于解释交互。

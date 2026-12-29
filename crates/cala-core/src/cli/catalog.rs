@@ -100,6 +100,8 @@ pub const ROUTES: &[Route] = &[
     ("bot files", "GET", "/v1/bot/files", "Find delivered files and earlier versions"),
     ("bot file", "GET", "/v1/bot/files/{file}", "Read a delivered text file"),
     ("bot deliver", "POST", "/v1/bot/files", "Deliver text or an existing Task file"),
+    ("bot question", "POST", "/v1/bot/question", "Ask the user one or more questions"),
+    ("bot link", "POST", "/v1/bot/link", "Reference an existing Cala object in this reply"),
     ("bot progress", "POST", "/v1/bot/progress", "Report progress for this Bot job"),
     ("bot delegate", "POST", "/v1/bot/delegate", "Start an independent part of this request"),
     ("bot forward", "POST", "/v1/bot/jobs/{flow}/forward", "Relay this message to a running Bot job"),
@@ -210,6 +212,8 @@ pub fn visible(role: &str, name: &str, method: &str, path: &str) -> bool {
                 | "bot deliver"
                 | "bot forward"
                 | "bot progress"
+                | "bot question"
+                | "bot link"
                 | "bot ask"
                 | "bot context"
         ),
@@ -559,6 +563,7 @@ Read agent installations first. Use null for saved environment values to keep."#
         "bot deliver"=>c.arg(arg!(<NAME>)).arg(arg!(--text <TEXT> "Content or - for stdin").conflicts_with("task").required_unless_present("task"))
             .arg(arg!(--task <ID>).value_parser(id).requires("path")).arg(arg!(--path <PATH>).requires("task"))
             .arg(arg!(--previous <ID> "Latest version to revise").value_parser(id)),
+        "bot question" | "bot link"=>c.arg(body),
         "bot progress"=>c.arg(arg!(<TITLE>)).arg(arg!(<STEP>))
             .arg(arg!(--completed <N>).value_parser(value_parser!(u64)).requires("total"))
             .arg(arg!(--total <N>).value_parser(value_parser!(u64)).requires("completed"))

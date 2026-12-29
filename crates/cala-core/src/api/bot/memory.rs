@@ -227,9 +227,7 @@ pub(super) fn load(db: &Connection, settings: &Value) -> Result<Recall> {
             };
             let data = parse(2)?;
             let answer = parse(3)?;
-            let form = data
-                .pointer("/createSurface/dataModel/question/interaction")
-                .unwrap_or(&data["interaction"]);
+            let form = &data["interaction"];
             let summary = if form.is_null() {
                 r.get::<_, String>(1)?
             } else {

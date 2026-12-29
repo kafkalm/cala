@@ -27,33 +27,8 @@
 
 键入时沿用 [Go To](../../../../desktop/src/shared/navigation/useGoTo.tsx) 的本地检索、最近访问、类型筛选和 `>`。精确命中仍可直接打开，搜索词优先显示匹配，创建保留显式快捷行。语音没有命中时不把原话当作新 Topic。自然语言命令说完或键入回车后执行。明确的建项目、开 Topic 指令不再过一遍表单。
 
-## 整个 Bot 使用 A2UI
-
-一次唤起只有一个可更新的 [A2UI 1.0 surface](https://a2ui.org/concepts/messages/)。宿主负责快捷键、麦克风、挂载位置和工作区导航。**输入条本身、候选、正文、局部等待、空结果、错误与操作都属于这棵组件树。** 空闲输入和初次唤起用随客户端提供的同一份 A2UI 声明，首帧不等模型。只创建一次，后续沿用该 surface ID。音频、波形和输入法状态留在设备上。
-
-Core 让已配置的 Agent 按当前目标和可用动作组合界面。每次只提供相关对象、已显示的组件 ID、当前选择和必要的工作区事实。查询、写入和跟进由 Core 完成。Cala 按 [A2UI 目录指南](https://a2ui.org/guides/defining-a-catalog/) 定义自己的组件，复用 React、Base UI 和现有会话控件。Agent 可以组合控件、改变排列、绑定数据和动作，无需预先定义完整页面。客户端决定主题、尺寸、可访问性和焦点。
-
-| 拟用的 `cala:workspace` 组件 | 约定 |
-| --- | --- |
-| `CommandInput` | 绑定本句文字和本机收音状态。语音和键盘提交同一 `command`。模型不能开启麦克风。 |
-| `Row`、`Column`、`Text` | 通过子组件 ID 组合内容。宽屏并排，窄屏按相同阅读顺序堆叠。输入条在手机靠下。 |
-| `ObjectLink`、`StatusRow` | 引用真实对象，展示标题、状态与进度。进入原处时保留目标 ID。 |
-| `ChoiceGroup`、`Select`、`TextField`、`Button` | 复用选择、输入、提交、筛选和重试。选项、问题、授权范围与原请求一致。普通问题只选不交，明确提交才写入。敏感输入与审批回原会话由用户处理。 |
-
-`createSurface` 建立界面。`updateComponents` 只改结构，`updateDataModel` 只改值。交互通过 `action` 回传已解析的参数。说「提交」或点「提交」最终只执行同一个回答动作一次。明确要求跳转时可调用目录里的 `reveal`，宿主定位成功后才关闭。若定位失败，保留原界面与重试入口。关闭用 `deleteSurface`，迟到的响应不能重开它。
-
-### 对照看一次局部重排
-
-[并排稿](compose.png) · [16 条双向消息](surface.jsonl) · [下行定义](https://a2ui.org/specification/v1_0/agent_to_renderer.json) · [上行定义](https://a2ui.org/specification/v1_0/renderer_to_agent.json)
-
-| 消息行 | 可核对的变化 |
-| --- | --- |
-| 1–5 | 唤起、展开字体问题、点选第一项。本地先写入 `/font/selection`，选项 ID 为 `subset`。 |
-| 6–8 | 增加右侧进度与失败提醒。只改 `layout` 的子项并添加右栏。左栏 ID 和选择不动。 |
-| 9–12 | 右侧测试状态变化，然后左侧提交，等到真实回执才替换成「已回答」。右侧提醒仍在。 |
-| 13–16 | 说「打开右边」，定位订单回归的原任务。宿主确认跳转后释放界面。 |
-
-示例仅描述设计。短引用 `request-font`、`task-order` 在这次唤起内分别指向具体的请求和任务，Core 保留完整对象 ID。示例省略采集帧和本地双向绑定的逐字变更。目录名、动作名和组件属性由 Cala 拟定，官方消息格式不定义这些业务语义。
+## 问题和操作
+用户选择由客户端暂存。提交时，Core 按问题 ID 校验并记录回答。进度、操作结果和目标引用使用现有客户端组件。
 
 ## 数据与能力
 
@@ -65,7 +40,6 @@ Core 让已配置的 Agent 按当前目标和可用动作组合界面。每次�
 | 回答 | 复用 [SessionRequest](../../../../desktop/src/shared/session/SessionRequest.tsx) 的原题、选项 ID 和校验。提交到 `POST /v1/tasks/{id}/requests/{request-id}/respond`。其他设备已回答时刷新结果。 |
 | 创建 | `POST /v1/projects` 成功后才调用一次 [`POST /v1/topics/start`](../../../api.md#topic-创建与运行)。已受理与已运行分开显示。每步独立使用相同重试键，结果不明先查[操作回执](../../../../crates/cala-core/src/api/receipts.rs)与实际对象。启动失败且已有 Task 就恢复原 Task。受[执行机权限](../../../api.md#选择执行设备)限制时保留输入和正确目标。 |
 | 跟进 | 由 Core 保存对象与用户指定的条件。「帮我盯着」默认完成时提醒，可改成失败、卡住或关闭。只在 Cala 内提醒一次，点开直达原处。断线重连按事件游标去重，关闭提醒不停止任务。需新增跟进记录与事件匹配。 |
-| A2UI | 需补齐目录、渲染器、Core 的指令解析和双向消息传递。拟复用已有 Agent 和 HTTP 连接，按动作返回一批消息，工作区刷新时按需更新。无需接入新外部服务。 |
 
 ## 尺寸与验收目标
 

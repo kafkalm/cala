@@ -11,7 +11,6 @@ mod operations;
 pub(crate) mod reply_review;
 mod review;
 pub(super) use operations::BotTurn;
-mod express;
 mod history;
 mod jobs;
 mod requests;
@@ -23,7 +22,7 @@ pub(crate) mod schedules;
 mod stream;
 pub(crate) use stream::Streams;
 pub(super) use stream::{read_kind, record_read};
-mod surface;
+mod interaction;
 use super::{ApiResult, App};
 use anyhow::{bail, ensure, Context, Result};
 use axum::{
@@ -87,6 +86,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
         )
         .route("/v1/bot/client-actions", get(client::pending))
         .route("/v1/bot/client-actions/{id}", post(client::complete))
+        .route("/v1/bot/question", post(interaction::ask))
+        .route("/v1/bot/link", post(interaction::link))
         .route("/v1/bot/actions", post(action))
         .route(
             "/v1/bot/watches",
@@ -131,9 +132,7 @@ fn receipt(db: &Connection, id: &str) -> Result<Value> {
     } else {
         "shown"
     };
-    Ok(
-        json!({"surfaceId":id,"questionId":if kind=="ask"{Some(id)}else{None},"status":status,"answer":answer,"flow":flow}),
-    )
+    Ok(json!({"id":id,"status":status,"answer":answer,"flow":flow}))
 }
 
 fn answer(
@@ -141,13 +140,11 @@ fn answer(
     body: &Value,
     key: Option<super::model_providers::KeySubmission>,
 ) -> Result<Value> {
-    let a = &body["action"];
-    let id = a["surfaceId"].as_str().context("Missing surfaceId")?;
+    let id = body["id"].as_str().context("Missing question ID")?;
+    let cancel = body["cancel"] == true;
     ensure!(
-        body["version"] == "1.0"
-            && a["sourceComponentId"] == "ask"
-            && a["context"]["questionId"] == id,
-        "Invalid answer binding"
+        cancel != body["reply"].is_object(),
+        "Expected a reply or cancellation"
     );
     let mut db = app.db.0.lock().unwrap();
     let tx = db.transaction()?;
@@ -159,26 +156,20 @@ fn answer(
     if !pending {
         return receipt(&tx, id);
     }
-    let cancel = a["name"] == "cancel";
     let mut resume = None;
     if cancel {
         tx.execute("UPDATE bot_items SET pending=0 WHERE id=?", [id])?;
     } else {
-        ensure!(a["name"] == "answer", "Unknown action");
-        let surface: Value = serde_json::from_str(&data)?;
-        let form = &surface["createSurface"]["dataModel"]["question"]["interaction"];
-        let context = &a["context"];
+        let data: Value = serde_json::from_str(&data)?;
+        let form = &data["interaction"];
         ensure!(
-            key.is_some() == surface["provider"].is_object(),
+            key.is_some() == data["provider"].is_object(),
             "Private input required"
         );
-        let reply = if let Some(key) = &key {
-            key.receipt()
-        } else if let Some(reply) = context.get("reply") {
-            reply.clone()
-        } else {
-            json!({"kind":"question","answers":[{"question_id":form["questions"][0]["id"],"option_ids":context["selected"]}]})
-        };
+        let reply = key
+            .as_ref()
+            .map(|k| k.receipt())
+            .unwrap_or_else(|| body["reply"].clone());
         let labels = crate::agents::interaction::validate_answers(form, &reply)?
             .concat()
             .join(" · ");
@@ -189,8 +180,7 @@ fn answer(
     }
     if let Some(flow) = flow {
         if cancel {
-            jobs::discard(&tx, &flow)?;
-            tx.execute("UPDATE bot_flows SET state='stopped' WHERE id=?", [flow])?;
+            jobs::stop_in(&tx, &flow)?;
         } else {
             if tx.query_row("SELECT signature IS NOT NULL AND json_extract(answer,'$.answers[0].option_ids[0]')='decline' FROM bot_items WHERE id=?",[id],|r|r.get::<_,bool>(0))? {
                 jobs::discard(&tx,&flow)?;
@@ -207,7 +197,14 @@ fn answer(
                 "UPDATE bot_flows SET state='running',settings=json_set(settings,'$.client',json(?)) WHERE id=?",
                 params![body["client"].to_string(), flow],
             )?;
-            resume = Some(flow);
+            let live: bool = tx.query_row(
+                "SELECT token IS NOT NULL FROM bot_flows WHERE id=?",
+                [&flow],
+                |r| r.get(0),
+            )?;
+            if !live {
+                resume = Some(flow);
+            }
         }
     }
     let result = receipt(&tx, id)?;
@@ -225,17 +222,16 @@ fn answer(
 }
 
 async fn action(State(app): State<Arc<App>>, Json(body): Json<Value>) -> ApiResult {
-    let action = &body["action"];
     let mut key = None;
-    if action["name"] == "answer" {
+    if body["reply"].is_object() && body["cancel"] != true {
         let target:Option<String>=app.db.0.lock().unwrap().query_row(
             "SELECT json_extract(data,'$.provider') FROM bot_items WHERE id=? AND kind='ask' AND pending",
-            [action["surfaceId"].as_str().unwrap_or_default()],|r|r.get(0)).optional().map_err(anyhow::Error::from)?.flatten();
+            [body["id"].as_str().unwrap_or_default()],|r|r.get(0)).optional().map_err(anyhow::Error::from)?.flatten();
         if let Some(raw) = target {
             key = Some(
                 super::model_providers::KeySubmission::prepare(
                     serde_json::from_str(&raw).map_err(anyhow::Error::from)?,
-                    &action["context"]["reply"],
+                    &body["reply"],
                 )
                 .await?,
             );

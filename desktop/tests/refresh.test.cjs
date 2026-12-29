@@ -65,7 +65,7 @@ test('iOS merges Bot history but sends all writes via the selected Core across g
     assert.equal(calls.at(-1)[1].hostId, 'a');
   }
   for (const [op, args] of [
-    ['botRead',{ids:['b~1','b~2']}], ['botAction',{action:{surfaceId:'b~1'}}],
+    ['botRead',{ids:['b~1','b~2']}], ['botAction',{id:'b~1',cancel:true}],
     ['botStop',{id:'b~1'}], ['botClientResult',{id:'b~1'}], ['botWatch',{topic:'["b","topic"]'}],
     ['botDeleteSchedule',{id:'b~1'}], ['botSaveSchedule',{project:'["b","project"]'}],
     ['botRun',{id:'b~1'}], ['botRemember',{source:'b'}], ['botForget',{source:'b',revision:2}],

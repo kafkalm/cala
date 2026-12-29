@@ -573,12 +573,22 @@ for line in sys.stdin:
                     cli('project', 'list')
                     cli('task', 'search', 'parent')
                     time.sleep(1.2)
-                for part in ['正在整理', '结果。<a2', 'ui>root = Text("完成")</a2ui>']:
+                for part in ['正在整理', '结果。']:
                     event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,delta=part))
                     time.sleep(.12)
                 if prompt != 'fixture-stream-stop':
                     time.sleep(1.4)
-                    complete(turn, text='正在整理结果。<a2ui>root = Text("完成")</a2ui>')
+                    complete(turn, text='正在整理结果。完成')
+                continue
+            if prompt == 'fixture-native-question':
+                send(dict(id='choice',method='item/tool/requestUserInput',params=dict(threadId=thread,turnId=turn,
+                    questions=[dict(id='env',question='环境？',options=[dict(label='预发布'),dict(label='线上')])])))
+                line=next(sys.stdin,None)
+                if not line:
+                    raise SystemExit(0)
+                result=json.loads(line)
+                assert result['id']=='choice' and '预发布' in str(result['result']),result
+                complete(turn,text='same turn answered')
                 continue
             if prompt == 'fixture-chat-history':
                 page=cli('bot','context')

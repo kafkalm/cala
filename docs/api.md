@@ -247,7 +247,9 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one session turn or headless Bot run. Session history links to `topic`, `task` and the `start` event. GET lists run state and result references including delegated work. Filter by `?flow=ID` to follow one run. Reuse the same `Idempotency-Key` to retry a save or manual run. |
 | GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
 | POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
-| POST | `/v1/bot/actions` | Submit an A2UI `answer` or `cancel` and the answering window's optional `client`. Only the first valid answer resumes the thread. |
+| POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. Only the first valid answer resumes the thread. |
+| POST | `/v1/bot/question` | Bot only. Submit `{questions, prompt?, submit?}` with text, options, mode or a project/agent picker. |
+| POST | `/v1/bot/link` | Bot only. Attach a verified projectId, topicId or taskId with optional requestId to this reply. |
 
 The sending window assigns an optional `client.origin` and increasing `client.order` before collecting device capabilities. Core returns these values with the pending window action and omits them from the model prompt. The window drops delayed navigation if the user has moved on. When two jobs target the same window or setting out of order, the newer instruction wins. Different settings remain independent.
 

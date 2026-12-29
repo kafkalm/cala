@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { offlineScope, readWorkspace, saveWorkspace } from '../../api/offline';
 import { ownerOf, offlineOwner } from '../../api/mesh';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
-import type { Entry } from './Surface';
+import type { Entry } from './BotMessage';
 import type { ChatPage, Job } from './model';
 import { isActive } from './model';
 import { uiText } from '../../i18n';
@@ -94,7 +94,7 @@ export function useConversation(visible: boolean) {
   useEffect(() => {
     if (!pairing) return;
     let active = true;
-    void readWorkspace<Conversation>('bot.chat')
+    void readWorkspace<Conversation>('bot.chat.v2')
       .then((data) => {
         if (active && data) setTail((old) => (old.loaded ? old : data));
       })
@@ -117,7 +117,7 @@ export function useConversation(visible: boolean) {
     const flows = new Set(entries.map((e) => e.flow));
     const anchors = new Set(entries.map((e) => e.id));
     const jobs = tail.jobs.filter((j) => flows.has(j.id) || anchors.has(j.anchor));
-    void saveWorkspace('bot.chat', { ...tail, entries, jobs, before }, pairing).catch(() => {});
+    void saveWorkspace('bot.chat.v2', { ...tail, entries, jobs, before }, pairing).catch(() => {});
   }, [pairing, tail]);
   const current = useRef(tail);
   current.current = tail;

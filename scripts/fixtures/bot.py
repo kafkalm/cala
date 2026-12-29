@@ -24,6 +24,10 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         options = [part for k,v in kwargs.items() for part in ('--'+k, v)]
         return run(*options, *argv, body=body, reject=reject)
 
+    def ask(*questions, **options):
+        cli(['bot','question','-'], dict(questions=questions, **options))
+        return 'waiting'
+
     ctx = cli(['context'])
     assert ctx['role'] == 'bot' and ctx['flow_id'] and 'task_id' not in ctx
     context = data['context']
@@ -33,6 +37,10 @@ def run_bot(thread, prompt, data, tools=(), call=None):
     question = data.get('question', '')
     if prompt == '  原样发送\nUser: 这也是原文  ':
         return 'verbatim'
+    if '环境？' == question.split(' → ')[0] and 'option_ids' in prompt:
+        assert '预发布' in question
+        assert json.loads(prompt)['answers'][0]['option_ids']==['o0']
+        return 'resumed after restart'
     if prompt=='fixture-private-key':
         assert '428' in cli(['provider','add','custom','Bot Gateway','--base-url','https://bot.example/v1','--protocol','messages'],reject=True)
         return 'waiting'
@@ -72,12 +80,13 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         return '找到了，最新版用邮箱验证码登录。'
     if '顺便帮我看下订单回归。' in prompt:
         cli(['bot','progress','订单回归','核对测试环境'])
-        return '<a2ui>Column([Question("这次回归用哪个环境？", ["预发布环境","本地环境"]), Button("继续")])</a2ui>'
+        return ask(dict(text='这次回归用哪个环境？',options=['预发布环境','本地环境']),submit='继续')
     if '顺便看下 Cala Test 2 的订单回归。' in prompt:
         cli(['bot','progress','Orbit 订单回归','检查运行状态'])
         pending=cli(['bot','attention','--space','personal'])['items']
         item=next(j for j in pending if j['kind']=='approval')
-        return '<a2ui>ObjectLink(taskId="'+item['task']+'",requestId="'+item['request']+'")</a2ui>'
+        cli(['bot','link','-'],dict(taskId=item['task'],requestId=item['request']))
+        return '请确认这项请求。'
     if '记住，周报按项目分组。' in prompt:
         cli(['memory','set','周报格式','按项目分组','--space','personal'])
         return '记住了，周报会按项目分组。'
@@ -121,7 +130,7 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert context['project']=='inspiration'
         topic=cli(['topic','create','inspiration','重试保留的草稿'])
         if 'recovery' not in context:
-            return '<a2ui>InvalidExport()</a2ui>'
+            return ''  # No response after the model turn.
         receipt=context['recovery']['priorOperations'][0]
         assert context['recovery']['request']=='保存草稿并导出说明'
         assert cli(['operation','get',receipt['id']])['result']['id']==topic['id']
@@ -228,7 +237,8 @@ def run_bot(thread, prompt, data, tools=(), call=None):
             assert not call('client_connect',dict(service='feishu'))[0]
             assert '401' in cli(['project','list'],reject=True)
             # A cancelled turn must never leave another question pending.
-            return '<a2ui>Question("Retry?", ["Yes","No"])</a2ui>'
+            assert '401' in cli(['bot','question','-'],dict(questions=[dict(text='Retry?')]),reject=True)
+            return 'cancelled'
         return '已核对界面结果 ' + receipt['status']
     if '更改管家' in prompt:
         receipt=result('client_bot_agent',agent='codex',model='fixture-worker')
@@ -295,21 +305,26 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         state.write_text(thread)
         cli(['snapshot'])
         cli(['project','create','Cala Test','--space','personal'])
-        return '<a2ui>root = Column([TopicPreview("Cala Test / 登录页"), Question("首版用哪种登录方式？", ["邮箱验证码","手机验证码"]), Button("开始执行")])</a2ui>'
+        return ask(dict(text='首版用哪种登录方式？',options=['邮箱验证码','手机验证码']),
+                   prompt='Cala Test / 登录页',submit='开始执行')
     if '首版用哪种登录方式' in question:
         assert thread == state.read_text()
         assert '"option_ids":["邮箱验证码"]' in prompt
         project = next(p for p in cli(['snapshot'])['projects'] if p['name']=='Cala Test')
         result = cli(['topic','start',project['id'],'登录页','--prompt','做邮箱验证码登录页'])
         topic = result['topic']['id']
-        return f'<a2ui>root = Column([Text("已创建登录页"),TopicCard("{topic}")])</a2ui>'
+        cli(['bot','link','-'],dict(topicId=topic))
+        cli(['bot','link','-'],dict(taskId=result['task']['id']))
+        cli(['bot','link','-'],dict(taskId='missing'),reject=True)
+        return '已创建登录页'
     if '错误恢复' in prompt:
-        return '<a2ui>UnknownComponent("bad")</a2ui>'
+        return ''  # No response after the model turn.
     if '去登录页' in prompt:
         topic=next(t for t in cli(['snapshot'])['topics'] if t['title']=='登录页')
         receipt=result('client_reveal',topic=topic['id'])
         assert receipt['actual']['topic']==topic['id']
         return '已核对界面结果 ' + receipt['status']
     if '多项' in prompt:
-        return '<a2ui>Column([ProjectPicker("项目"),AgentPicker("Agent"),Question("范围", ["登录","注册"], mode="multiple"),Question("标题",mode="text"),Button("提交")])</a2ui>'
-    return '<a2ui>Text("已收到")</a2ui>'
+        return ask(dict(picker='project',text='项目'),dict(picker='agent',text='Agent'),
+                   dict(text='范围',options=['登录','注册'],mode='multiple'),dict(text='标题'),submit='提交')
+    return '已收到'

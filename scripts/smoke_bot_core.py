@@ -147,8 +147,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             request = wait(pending_review)
             assert api('bot/watches')['pending']==1
             assert not any(t['title']=='Reviewed' for t in api('snapshot')['tasks'])
-            action = {'version':'1.0','action':dict(surfaceId=request['id'], sourceComponentId='ask',
-                      name='answer',context=dict(questionId=request['id'],selected=[choice]))}
+            action = dict(id=request['id'],reply=dict(kind='question',answers=[dict(question_id='q1',option_ids=[choice])]))
             assert api('bot/actions',action)==api('bot/actions',action)
             if choice=='approve':
                 # This headless answer must not restore the original device.
@@ -157,19 +156,40 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
                 assert len([t for t in api('snapshot')['tasks'] if t['title']=='Reviewed'])==1
             else:
                 assert not api('bot/operations?flow='+flow)['items']
+        for agent,cancel in [('codex',False),('claude',False),('codex',True)]:
+            flow=send('fixture-native-question',agent=agent,provider_id='native-'+agent)
+            request=wait(pending_review)
+            assert request['data']['interaction']['questions'][0]['text']=='环境？'
+            if cancel:
+                api('bot/actions',dict(id=request['id'],cancel=True))
+                wait(lambda:api('workspace/activity?flow='+flow)['items'][0]['state']=='stopped')
+            else:
+                action=dict(id=request['id'], reply=dict(kind='question',answers=[dict(question_id='q0',option_ids=['o0'])]))
+                assert api('bot/actions',action)==api('bot/actions',action)
+                finished(flow,'same turn answered')
+        flow=send('fixture-native-question',agent='codex',provider_id='native-codex')
+        request=wait(pending_review)
+        process.terminate()
+        process.wait(timeout=8)
+        process=start()
+        assert pending_review()['id']==request['id']
+        action=dict(id=request['id'], reply=dict(kind='question',answers=[dict(question_id='q0',option_ids=['o0'])]))
+        api('bot/actions',action)
+        finished(flow,'resumed after restart')
+        print('PASS: Codex and Claude native questions, same-turn answers, duplicates, cancellation and restart')
         for name in ('cancel','answer'):
             flow=send('fixture-private-key',agent='codex',provider_id='native-codex')
             request=wait(pending_review)
-            form=request['data']['createSurface']['dataModel']['question']['interaction']
+            form=request['data']['interaction']
             assert form['questions'][0]['secret'] and 'bot.example' in request['text']
-            context=dict(questionId=request['id'])
-            action={'version':'1.0','action':dict(surfaceId=request['id'],sourceComponentId='ask',name=name,context=context)}
+            action=dict(id=request['id'])
             if name=='cancel':
+                action['cancel']=True
                 assert api('bot/actions',action)['status']=='cancelled'
                 assert all(p['name']!='Bot Gateway' for p in api('providers')['providers'])
                 continue
             secret=str(uuid.uuid4())
-            context['reply']=dict(kind='question',answers=[dict(question_id='q0',text=secret)])
+            action['reply']=dict(kind='question',answers=[dict(question_id='q0',text=secret)])
             result=api('bot/actions',action)
             assert result==api('bot/actions',action)
             provider=result['answer']['provider_id']
@@ -410,7 +430,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         wait(lambda: job(other)['state']=='stopped')
         assert other not in api(f'bot/updates?after=0&stream={cursor}')['replies']
         assert [i['kind'] for i in api('workspace/activity?flow='+other)['items']]==['user']
-        print('PASS: ephemeral stream, split surface, one durable reply and cancellation cleanup')
+        print('PASS: ephemeral stream, Markdown, one durable reply and cancellation cleanup')
 
         process.terminate()
         process.wait(timeout=8)

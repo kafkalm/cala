@@ -3,7 +3,7 @@ import { scopedKey } from '../../api/offline';
 import { workspaceApi } from '../../api/workspace';
 import type { AgentSelection } from '../topics/AgentPicker';
 import type { PendingTask } from '../spaces/boardModel';
-import type { BotTarget, Entry } from './Surface';
+import type { BotTarget, Entry } from './BotMessage';
 import type { BotClient } from './useBotClient';
 
 export type BotMode = 'full' | 'side';
@@ -35,7 +35,7 @@ export type State = 'running' | 'waiting' | 'stopping' | 'stopped' | 'error' | '
 export type Job = {
   owner?: string;
   ownerName?: string;
-  tasks?: { id: string; host?: string; name?: string; title: string }[];
+  tasks?: { id: string; topic?: string; host?: string; name?: string; title: string }[];
   id: string;
   parent?: string;
   title: string;

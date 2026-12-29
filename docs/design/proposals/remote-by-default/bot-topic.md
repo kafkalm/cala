@@ -37,7 +37,7 @@
 |---|---|
 | [消息与引用](../../../../desktop/src/shared/bot/model.ts)、[输入框](../../../../desktop/src/shared/bot/BotSheet.tsx) | 引用保存 FlowRef 和可选 ItemRef，重试保留消息编号。草稿按当前用户、授权范围、Mesh 和窗口隔离，切换入口仍能恢复 |
 | [时间线](../../../../desktop/src/shared/bot/useConversation.ts)、[聊天](../../../../desktop/src/shared/bot/Conversation.tsx) | 合并键、阅读锚点、未读和历史查找带来源，更新状态时保持原位置。切项目不重建时间线 |
-| [进度行](../../../../desktop/src/shared/bot/Jobs.tsx)、[卡片目标](../../../../desktop/src/shared/bot/Surface.tsx) | 按授权目录把 TaskRef 的执行机解析为显示名。回复带 FlowRef，打开任务和审批分别带 TaskRef 和 RequestRef。任务已受理后以执行机事件为准 |
+| [进度行](../../../../desktop/src/shared/bot/Jobs.tsx)、[卡片目标](../../../../desktop/src/shared/bot/BotMessage.tsx) | 按授权目录把 TaskRef 的执行机解析为显示名。回复带 FlowRef，打开任务和审批分别带 TaskRef 和 RequestRef。任务已受理后以执行机事件为准 |
 | [桌面](../../../../desktop/src/desktop/bot/CalaBot.tsx) 与 [iOS](../../../../desktop/src/ios/bot/CalaBot.tsx) | 维持各自的布局。桌面打开任务可并排聊天，iOS 返回恢复阅读位置。原按钮、快捷键与入口数量不变 |
 
 验收覆盖 1、3、20 台设备，浅色与深色、长标题、同名任务、慢机和撤销。分别用展开桌面、浏览器与 iOS 实测。以用户在手机只补充一项、再审批另一项、返回后继续编辑为主路径。

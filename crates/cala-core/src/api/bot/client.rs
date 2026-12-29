@@ -178,7 +178,7 @@ fn save(
             let mut ctx =
                 json!({"projectId":project,"topicId":topic,"taskId":task,"requestId":request});
             ctx.as_object_mut().unwrap().retain(|_, v| !v.is_null());
-            let (label, target) = surface::resolve_target(db, "ObjectLink", &ctx)?;
+            let (label, target) = interaction::resolve_target(db, &ctx)?;
             *project = target["projectId"].as_str().map(str::to_owned);
             *topic = target["topicId"].as_str().map(str::to_owned);
             (label, project.as_deref())

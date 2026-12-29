@@ -10,7 +10,7 @@ flowchart LR
   CLI -->|同一套 HTTP 路由| S[执行机 Core]
   A -->|MCP| P[文件和浏览器预览]
   A <-->|Frontend Tools| U[客户端导航、设置和授权]
-  A <-->|A2UI| Q[问题与决策]
+  A <-->|原生提问| Q[问题与决策]
 ```
 
 ## 从哪里开始
@@ -185,7 +185,7 @@ macOS、Linux 使用[会话专属命名管道](../crates/cala-core/src/session_p
 
 ## 迁移与验证
 
-原生客户端验证后，历史读取、派工、返工、发起竞赛和选择结果统一走 CLI，已移除重复的 MCP 工具及 Bot 命令转发工具。Task 的文件和浏览器预览保留 MCP。Bot 的[前端工具](design/proposals/cala-bot/implementation/README.md#frontend-tools)由宿主注入，直接回传执行结果。需要人决定时使用 A2UI 表单。
+原生客户端验证后，历史读取、派工、返工、发起竞赛和选择结果统一走 CLI，已移除重复的 MCP 工具及 Bot 命令转发工具。Task 的文件和浏览器预览保留 MCP。Bot 的[前端工具](design/proposals/cala-bot/implementation/README.md#frontend-tools)由宿主注入，直接回传执行结果。需要人决定时使用原生提问，或运行 `cala bot question '{"questions":[{"text":"哪个项目？","picker":"project"}]}'`。引用其他已有对象时使用 `cala bot link '{"taskId":"ID"}'`。
 
 | 验证层 | 范围 |
 | --- | --- |

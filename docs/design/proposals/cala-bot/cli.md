@@ -2,12 +2,12 @@
 
 [总览](README.md) · [交互](behavior.md) · [架构](architecture.md) · [协议](contracts.md) · [验收](acceptance.md)
 
-**CLI 专注工作区数据。** 下面的示例描述 Agent 如何操作 Core。窗口动作使用 [Frontend Tools](implementation/README.md#frontend-tools)，用户决策使用 [A2UI](a2ui.md)。当前真实路由和限制见[实现记录](implementation/README.md)。
+**CLI 专注工作区数据。** 下面的示例描述 Agent 如何操作 Core。窗口动作使用 [Frontend Tools](implementation/README.md#frontend-tools)，用户决策使用 原生提问或 `cala bot question`。当前真实路由和限制见[实现记录](implementation/README.md)。
 
 ```mermaid
 flowchart LR
   U["桌面 / 手机"] <-->|指令与动作| B["管家会话"]
-  B <-->|上下文、Frontend Tools 与 A2UI| A["外部 Agent"]
+  B <-->|上下文、Frontend Tools 与提问| A["外部 Agent"]
   B -->|注入命令、角色和内置 Skill| A
   A <-->|原生 Shell| C["cala --json"]
   C <-->|业务请求与回执| R["Core"]
@@ -47,7 +47,7 @@ Agent 通过原生 Shell 执行 [Cala CLI](../../../cli.md)。Core 随进程提�
 | 读取和更新记忆 | `memory list --project ID`、`memory set KEY VALUE --project ID --expected REVISION`、`memory forget REVISION` |
 | 查询管家写操作 | `bot operations ID` |
 
-这些路由返回数据，不能递归调用 `/v1/bot/actions`。新写入路径须实现同键去重。新增能力先保证命令能独立跑通，再接 A2UI。缺能力时原位保留输入和原对象入口。
+这些路由返回数据，不能递归调用 `/v1/bot/actions`。新写入路径须实现同键去重。新增能力先保证命令能独立跑通，再展示回执。缺能力时原位保留输入和原对象入口。
 
 ## 一句话，两次写入
 

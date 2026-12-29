@@ -1033,3 +1033,47 @@ fn expiry_only_purges_manually_deleted_sessions_in_pages() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn bot_questions_and_destinations_survive_upgrade_and_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("bot.sqlite");
+    let form = json!({"kind":"question","blocking":true,"questions":[{"id":"q0","text":"环境？","mode":"single",
+        "secret":false,"allow_text":false,"options":[{"id":"dev","label":"测试"}]}]});
+    let old = json!({"createSurface":{"dataModel":{"question":{"interaction":form},"submit":"继续"},"components":[
+        {"component":"Text","text":"背景"},{"component":"Button","label":"原会话",
+        "action":{"event":{"name":"reveal","context":{"taskId":"task","requestId":"request"}}}}
+    ]}});
+    {
+        let db = Db::open(&file, dir.path())?;
+        let conn = db.0.lock().unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version=22;
+            INSERT INTO bot_flows(id,settings,state,token) VALUES('f','{}','waiting','stale');",
+        )?;
+        conn.execute(
+            "INSERT INTO bot_items(id,flow,kind,text,data,pending,signature)
+            VALUES('old','f','ask','环境？',?,1,'digest')",
+            [old.to_string()],
+        )?;
+    }
+    for _ in 0..2 {
+        let db = Db::open(&file, dir.path())?;
+        let conn = db.0.lock().unwrap();
+        let data:String=conn.query_row("SELECT data FROM bot_items b JOIN bot_flows f ON b.flow=f.id
+            WHERE b.id='old' AND b.pending AND b.signature='digest' AND f.token IS NULL AND f.state='waiting'",[],|r|r.get(0))?;
+        let item: serde_json::Value = serde_json::from_str(&data)?;
+        assert_eq!(
+            item,
+            json!({"prompt":"背景","submit":"继续","interaction":form,
+            "links":[{"label":"原会话","target":{"taskId":"task","requestId":"request"}}]})
+        );
+        let reply =
+            json!({"kind":"question","answers":[{"question_id":"q0","option_ids":["dev"]}]});
+        assert_eq!(
+            crate::agents::interaction::validate_answers(&item["interaction"], &reply)?.concat(),
+            ["测试"]
+        );
+    }
+    Ok(())
+}

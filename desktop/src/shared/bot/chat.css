@@ -20,18 +20,16 @@
 .bot-progress{margin-top:16px}
 .bot-response>div{grid-column:2;min-width:0}
 .bot-result{position:relative;min-height:33px;line-height:1.72;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.bot-result>.bot-Column{width:100%;padding-top:4px}
+.bot-result>.bot-message{width:100%;padding-top:4px}
 .bot-response-actions{position:absolute;top:100%;right:0;display:flex;gap:4px;opacity:0;background:var(--session-surface);border-radius:7px;z-index:1;color:var(--text-secondary)}
 .bot-response-actions button{display:grid;place-items:center;height:24px;width:25px;border-radius:7px}
 .bot-response-actions button:hover{background:var(--selected)}
 .bot-response:hover .bot-response-actions,.bot-response-actions:focus-within{opacity:1}
 .bot-entry p,.bot-prose,.bot-details p,.bot-details h3{white-space:pre-wrap;user-select:text;margin:0;overflow-wrap:anywhere;cursor:text}
-.bot-Column,.bot-details{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
-.bot-Column:has(.bot-request),.bot-request{width:min(100%,486px)}
+.bot-message,.bot-details{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.bot-message:has(.bot-request),.bot-request{width:min(100%,486px)}
 .bot-progress .bot-plan{padding:2px 0 8px}
-.bot-Row,.bot-link,.bot-source,.bot-jumps button,.bot-receipt,.bot-answered,.bot-failed>div,.bot-first button,.bot-more,.bot-summary{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
-.bot-Row{flex-wrap:wrap}
-.bot-Column [data-variant=heading]{font-size:16px;font-weight:600}
+.bot-link,.bot-source,.bot-jumps button,.bot-receipt,.bot-failed>div,.bot-first button,.bot-more,.bot-summary{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .bot-entry .bot-markdown{font-size:inherit;line-height:inherit;margin:0;min-width:0;max-width:100%;user-select:text}
 .bot-entry .bot-markdown p{white-space:normal}
 .bot-entry .bot-markdown :is(h1,h2,h3){line-height:1.4;margin-block:16px 6px}
@@ -50,9 +48,8 @@
 .bot-approval small,.bot-answer small{display:flex;align-items:center;gap:6px;font-size:var(--type-control);color:var(--status-amber);font-weight:560;margin-bottom:4px}
 .bot-approval strong,.bot-answer strong{font-weight:600;font-size:14px}
 .bot-answer small{color:var(--text-secondary);margin:4px 0 0}
-.bot-answer>svg:first-child,.bot-answered,.bot-receipt[data-state=applied] svg:first-child,.bot-job-actions button[aria-pressed=true]{color:var(--status-green)}
-.bot-answered,.bot-receipt{font-size:var(--type-body)}
-.bot-receipt{color:var(--text-secondary);flex-wrap:wrap}
+.bot-answer>svg:first-child,.bot-receipt[data-state=applied] svg:first-child,.bot-job-actions button[aria-pressed=true]{color:var(--status-green)}
+.bot-receipt{font-size:var(--type-body);color:var(--text-secondary);flex-wrap:wrap}
 .bot-failed{display:flex;flex-direction:column;align-items:start;gap:8px;font-size:14px;max-width:100%}
 .bot-failed>div{color:var(--text-danger);user-select:text}
 .bot-approval,.bot-receipt span{user-select:text}

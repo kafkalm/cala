@@ -113,6 +113,7 @@ function qualify(row: Args, src: Node, home: string) {
   for (const task of row.tasks ?? []) {
     const executor = task.host || src.host_id;
     task.id = workspaceKey(executor === home ? '' : executor, task.id);
+    if (task.topic) task.topic = workspaceKey(executor === home ? '' : executor, task.topic);
     task.name =
       executor === home ? current?.name : current?.targets.find((t) => t.host_id === executor)?.name;
   }
@@ -124,15 +125,10 @@ function qualify(row: Args, src: Node, home: string) {
   if (data) {
     for (const k of ['reference', 'forward', 'schedule']) if (data[k]) data[k] = ref(data[k]);
     if (row.kind === 'file') for (const k of ['id', 'series', 'flow']) if (data[k]) data[k] = ref(data[k]);
-    const surface = data.createSurface;
-    if (surface) {
-      surface.surfaceId = ref(surface.surfaceId);
-      for (const n of surface.components) {
-        const event = n.action?.event;
-        if (event?.name === 'reveal')
-          for (const k of ['projectId', 'topicId', 'taskId'])
-            if (event.context[k]) event.context[k] = key(event.context[k]);
-      }
+    for (const {target, host: executor} of data.links ?? []) {
+      const owner = executor || src.host_id;
+      for (const k of ['projectId', 'topicId', 'taskId'])
+        if (target[k]) target[k] = workspaceKey(owner === home ? '' : owner, target[k]);
     }
   }
   return row;
@@ -207,15 +203,13 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     useOwner(ref.hostId || bound || local);
     input[key] = ref.id;
   }
-  if (op === 'botAction' && input.action)
-    input.action = { ...input.action, surfaceId: use(input.action.surfaceId) };
   if (op === 'botRead') input.ids = input.ids.map(use);
   if (op === 'botSchedules' || op === 'botSaveSchedule') {
     useWorkspaceRef('task');
     useWorkspaceRef('topic');
   }
   if (op === 'botWatch') useWorkspaceRef('topic');
-  if (details.has(op) && input.id) input.id = use(input.id);
+  if ((details.has(op) || op === 'botAction') && input.id) input.id = use(input.id);
   for (const k of ['flow', 'reference', 'series', 'anchor']) if (input[k]) input[k] = use(input[k]);
   if (op !== 'botSend') useWorkspaceRef('project');
   if (op === 'botSend' && input.flow) {

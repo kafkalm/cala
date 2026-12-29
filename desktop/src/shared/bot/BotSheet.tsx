@@ -10,7 +10,7 @@ import { Conversation, Suggestions, type Destination } from './Conversation';
 import { BotTools } from './BotTools';
 import { Puffin } from './Puffin';
 import { useConversation } from './useConversation';
-import { pendingLink } from './Surface';
+import { pendingLink } from './BotMessage';
 import {
   draftKey,
   readAgent,
