@@ -70,12 +70,7 @@
 }
 .card-task-progress {display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--text-secondary);
   font-size:var(--type-control);line-height:var(--leading-control);font-variant-numeric:tabular-nums}
-.execution-heading>.card-task-progress {position:absolute;top:9px;right:73px;height:28px}
-.execution-card[data-has-fullscreen=true] .execution-heading>.card-task-progress {right:103px}
-.card-task-progress+.topic-project {max-width:calc(100% - 119px)}
-.execution-card[data-has-fullscreen=true] .card-task-progress+.topic-project {max-width:calc(100% - 149px)}
-.card-task-progress+.execution-title {padding-right:126px}
-.execution-card[data-has-fullscreen=true] .card-task-progress+.execution-title {padding-right:156px}
+.execution-topic-name {display:flex;align-items:center;gap:8px}
 .execution-heading::-webkit-details-marker {display:none}
 .topic-project {
   display:flex;align-items:center;width:fit-content;
@@ -85,7 +80,6 @@
   background:color-mix(in oklab,var(--selected) 70%,transparent);
   color:var(--text-secondary);font-size:var(--type-control);line-height:16px;font-weight:500;
 }
-.execution-card[data-has-fullscreen=true] .topic-project {max-width:calc(100% - 83px)}
 .topic-project > span:first-child {display:grid;place-items:center;flex:0 0 14px;width:14px}
 .topic-project > span:last-child,.execution-title > strong {
   min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -96,19 +90,16 @@
   gap:8px;
 }
 .execution-title {
-  padding-right:60px;
+  flex:1;min-width:0;
   font-size:var(--type-title);
   line-height:var(--leading-title);
 }
-.execution-card[data-has-fullscreen=true] .execution-title {padding-right:90px}
-.topic-project + .execution-title {padding-right:0}
-.execution-card[data-has-fullscreen=true] .topic-project + .execution-title {padding-right:0}
 .execution-title strong {font-weight:600}
 .execution-title>svg,.execution-task-title>svg {flex:none;color:var(--text-secondary)}
 .execution-title>svg {margin-top:4px}
 .execution-heading:hover .execution-title>svg {color:var(--text-main)}
 .execution-card details:not([open]) .execution-title>svg {rotate:-90deg}
-.execution-card :is(.execution-fullscreen,.execution-add,.topic-more) {
+.execution-card :is(.execution-add,.topic-more) {
   display:grid;
   place-items:center;
   position:absolute;
@@ -123,8 +114,7 @@
   color:var(--text-secondary);
 }
 .execution-card .execution-add {right:38px}
-.execution-card .execution-fullscreen {right:68px}
-.execution-card :is(.execution-fullscreen,.execution-add,.topic-more):is(:hover,[data-popup-open]) {
+.execution-card :is(.execution-add,.topic-more):is(:hover,[data-popup-open]) {
   background:var(--selected);
   color:var(--text-main);
 }

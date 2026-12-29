@@ -22,18 +22,24 @@
   >.card-extension-item:first-child {margin-left:-8px}
   >.card-extension-item[data-extension=usage] {flex-shrink:0;max-width:28%}
 }
-/* Reserve the top right for fullscreen, add and more. */
-.execution-topic-info,.execution-topic-name {display:flex;gap:6px;align-items:center;min-height:24px}
-.execution-topic-info {margin:-3px 88px 5px 0;min-height:28px}
-.execution-topic-info .card-task-progress {flex:none}
-.execution-card[data-has-fullscreen=true] .execution-topic-info .topic-project {
-  min-width:0;max-width:100%;margin-block:0;margin-right:auto;
+/* Separate counts from the actions only when they share a row. */
+.execution-topic-name:first-child {padding-right:58px}
+.execution-topic-name:first-child:has(>.topic-clock,>.card-task-progress)::after {
+  content:"";height:14px;border-right:1px solid var(--seam)
 }
-.execution-card[data-has-fullscreen=true] .execution-topic-name .execution-title {min-width:0;flex:1;padding-right:0}
-.execution-topic-name>.topic-clock {flex:none;margin:-2px -6px -2px 0}
+.execution-topic-name>.topic-clock {flex:none;margin:-4px -2px}
+.execution-topic-name:not(:first-child)>.topic-clock:last-child {margin-right:-6px}
 @container (max-width:280px) {
   .execution-task-title .session-agent :is(.session-agent-model,.session-agent-effort) {display:none}
-  .execution-heading .card-task-progress svg {display:none}
+  .execution-card:has(.execution-topic-name:first-child) {
+    .execution-heading {padding-inline:8px}
+    .execution-topic-name {padding-right:50px;gap:6px}
+    .execution-title {gap:4px}
+    .topic-clock {padding-inline:2px;margin-inline:0}
+    .card-task-progress svg {display:none}
+    :is(.execution-add,.topic-more) {width:24px;right:4px}
+    .execution-add {right:28px}
+  }
 }
 @container (max-width:330px) {
   .session-directory-trigger {gap:6px}

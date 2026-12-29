@@ -123,10 +123,10 @@
 .ios-app .execution-heading {padding:2px var(--card-inset) 2px}
 .ios-app .topic-group .board-task-link.execution-task-link[data-direct] {min-height:44px;border-radius:10px;padding:8px 12px}
 .ios-app .execution-attention {border-radius:10px;padding:10px 12px}
-.ios-app .execution-title {
+.ios-app .execution-topic-name {
   min-height:44px;padding:12px calc(2 * var(--topic-action-size) + 4px) 6px 0;
 }
-.ios-app .topic-project + .execution-title {padding:4px 0 8px;min-height:0}
+.ios-app .topic-project + .execution-topic-name {padding:4px 0 8px;min-height:0}
 
 .ios-app .board-radar-count {
   top:calc(50% - 20px);left:calc(50% + 12px);translate:-50% 0;
@@ -136,9 +136,6 @@
 }
 @media(max-width:600px){:where(.ios-app){.topic-archive-page{padding:12px 8px}.archive-topic-row{gap:8px;padding:16px 0}.board-context{gap:8px}}}
 @media(max-width:600px){:where(.ios-app){.archive-topic-row{flex-wrap:wrap}.archive-date{order:4;width:100%;padding-left:24px}}}
-.ios-app .execution-heading>.card-task-progress {top:2px;right:98px;height:44px}
-.ios-app .card-task-progress+.topic-project {max-width:calc(100% - 152px)}
-.ios-app .execution-heading .card-task-progress+.execution-title {padding-right:156px}
 .ios-app .session-tree {--row-height:44px}
 .ios-app .session-toggle {min-height:44px;padding:10px 14px 10px 10px;gap:8px;font-size:var(--type-body)}
 .ios-app .session-toggle-count {height:22px;padding:0 8px}

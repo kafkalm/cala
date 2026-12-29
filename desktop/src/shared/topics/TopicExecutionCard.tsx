@@ -20,7 +20,7 @@ import {nodeKey,orderSessions,raceAttention,sessionDeletion,sessionTree,type Boa
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {Collapsible} from '@base-ui/react/collapsible';
 
-import {MoreHorizontal,ListChecks,ListTree,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Maximize2,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
+import {MoreHorizontal,ListChecks,ListTree,ArrowRight,CheckCircle2,ChevronDown,ChevronRight,Circle,CircleDashed,Diamond,Plus,MessageCircleQuestion,ShieldCheck,TriangleAlert,UsersRound} from 'lucide-react';
 import type {SessionTask} from '../session/transcript';
 import {TaskPreviewLine} from './TaskPreviewLine';
 import {formatTaskPreview,previewState,type TaskPreview} from './taskPreview';
@@ -89,6 +89,26 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
     setAnchor({contextElement:card,getBoundingClientRect:()=>new DOMRect(clientX,clientY,0,0)});
   }
   const titleSelection=useTextSelectionGesture();
+  const titleToggle=React.useRef<{timer:number;open:boolean}>(null);
+  function clickHeading(event:React.MouseEvent<HTMLElement>){
+    const selecting=titleSelection.didSelectText(event);
+    if(selecting)event.preventDefault();
+    if(!onOpenFullscreen||!event.detail||!(event.target instanceof Element&&event.target.matches('.execution-title > strong')))return;
+    event.preventDefault();
+    const heading=event.currentTarget;
+    const details=heading.closest('details')!;
+    // Only defer clicks on the title text. The chevron and keyboard stay immediate.
+    if(event.detail===2&&titleToggle.current){
+      clearTimeout(titleToggle.current.timer);
+      // The OS double-click interval can be longer than the single-click delay.
+      details.open=titleToggle.current.open;
+      window.getSelection()?.removeAllRanges();
+      onOpenFullscreen(heading);
+    }else if(!selecting){
+      const open=details.open;
+      titleToggle.current={open,timer:window.setTimeout(()=>{details.open=!open},280)};
+    }
+  }
   const [selection,select]=useState<GitSelection>();
   const selected=selection&&tasks.find(task=>task.id===selection.id);
   const canFork=selected?.status==='completed'&&selected.race_state!=='inactive'&&topic.device?.state!=='offline';
@@ -223,15 +243,7 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
-  const progressLabel=progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
-    <ListChecks size={14} aria-hidden="true"/>{progress}
-  </span>;
-  const titleLabel=<span className="execution-title">
-    <ChevronDown size={14}/><strong title={title}>{title}</strong>
-    {hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}
-  </span>;
-  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined} data-has-fullscreen={onOpenFullscreen?'true':undefined}>
-    {onOpenFullscreen&&<button type="button" className="execution-fullscreen" aria-label={uiText('openTopicFullscreen')} title={uiText('openTopicFullscreen')} onClick={e=>onOpenFullscreen(e.currentTarget)}><Maximize2 size={14}/></button>}
+  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
     {actions(anchor,()=>setAnchor(undefined),shared.length>0)}
     <details open={initiallyOpen} onToggle={event=>{
@@ -239,11 +251,18 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
       else expansion.set(topic.id,false);
     }}>
       <summary className="execution-heading" onPointerDown={titleSelection.onPointerDown}
-        onClick={event=>{if(titleSelection.didSelectText(event))event.preventDefault()}}>
-        {schedules ? <>
-          <span className="execution-topic-info">{projectHeading}{progressLabel}{!projectHeading&&schedules}</span>
-          <span className="execution-topic-name">{titleLabel}{projectHeading&&schedules}</span>
-        </> : <>{progressLabel}{projectHeading}{titleLabel}</>}
+        onClick={clickHeading}>
+        {projectHeading}
+        <span className="execution-topic-name">
+          <span className="execution-title">
+            <ChevronDown size={14}/><strong title={title}>{title}</strong>
+            {hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}
+          </span>
+          {schedules}
+          {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
+            <ListChecks size={14} aria-hidden="true"/>{progress}
+          </span>}
+        </span>
       </summary>
       <CardExtensions onGit={onGit} topic={topic} tasks={visible} order={order} zones={zones} api={api} refresh={refresh}>
         <SessionList nodes={top} branches={branches} large={large} render={node=>renderNode(node)}/>
