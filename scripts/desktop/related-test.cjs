@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 if(require.main===module)process.env.CALA_DESKTOP_BENCH='1';
-const {withCore}=require('./core.cjs');
+const {withCore,through}=require('./core.cjs');
 const {native}=require('./native.cjs');
 const {longSession}=require('./performance.cjs');
 async function branch(ctx){
@@ -67,9 +67,49 @@ async function split(c){
   assert.equal((await c.api("tasks/"+tasks[1].id)).status,"queued");
   console.log("Only the addressed child received the text. Parent draft retained across focus changes, switch, resize and closing.");
 }
+// Finish a real move in the parent while the child owns the focused pane.
+async function filePending(c){
+  const fs=require('node:fs');
+  const path=require('node:path');
+  const {workspace,context}=require('./tools-fixture.cjs');
+  const {parent}=await children(c);
+  const {root}=await workspace(c);
+  const source=path.join(root,'totals.txt');
+  const moved=path.join(root,'明细.txt');
+  const original=fs.readFileSync(source,'utf8');
+  let deferred=false, split=false;
+  await through(c,async (request,status)=>{
+    if(request.method==='PUT' && request.url==='/v1/tasks/'+parent.id+'/files'){
+      assert.equal(status,200);
+      deferred=true;
+      await c.until(()=>split);
+    }
+  }, async proxy=>{
+    await native(proxy,[
+      'wait=570','wait=1820','click=58,355','move=5,3','wait=390','click=753,271',
+      'until=child_events:1,turns:2','wait=580','tap=展开会话','until=tools:true,files:true','wait=600',
+      'tap=totals.txt|top','until=tab:file,loaded:true,dirty:false','wait=420',
+      ...context('totals.txt'),'tap=重命名','wait=240','button=重命名','text=明细','key=enter',
+      'until=tree_busy:true','wait=280','tap=协作~·~检查重试次数',
+      'until=split_session:true,split_main:false,turns:1','probe=child','expect=split_main:false,draft:0',
+      'tap=关闭|bottom','until=split_session:false,tools:true,files:true,tabs:1,tree_busy:false,tree_error:false',
+      'button=明细.txt','button=关闭~明细.txt','tap=源码','key=cmd-a','text=复核完成',
+      'until=dirty:true','until=dirty:false,file_bytes:12','probe=saved'
+    ],stage=>{
+      if(stage==='child'){
+        assert(deferred);
+        assert.equal(fs.readFileSync(moved,'utf8'),original);
+        split=true;
+      }
+    });
+  });
+  assert(split);
+  assert.equal(fs.existsSync(source),false);
+  assert.equal(fs.readFileSync(moved,'utf8'),'复核完成');
+}
 module.exports={branch,children,forkHistory};
 if(require.main===module)(async()=>{
- for(const [name,test]of Object.entries({fork,cutoff,split})){
+ for(const [name,test]of Object.entries({fork,cutoff,split,filePending})){
    if(process.argv.length>2&&!process.argv.includes(name))continue;
    await withCore(test);
  }

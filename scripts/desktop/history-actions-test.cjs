@@ -59,9 +59,10 @@ async function history(c) {
     'tap=' + title, 'until=task_id:' + existing.id + ',status:completed']);
   let previewed = false;
   await native(c, [...open, 'button=' + external[0].title, 'text=missing',
-    'until=project_history_rows:0', 'history-no-results', 'key=cmd-a', 'text=中文字体',
+    'until=project_history_rows:0', 'history-no-results', 'resize=1170,720', 'wait=350',
+    'key=cmd-a', 'text=中文字体',
     'until=project_history_rows:1', 'tap=' + external[0].title, 'button=从这里新开',
-    'history-reply', 'tap=从这里新开', 'button=新开并发送', 'text=' + prompt,
+    'resize=1440,868', 'wait=420', 'history-reply', 'tap=从这里新开', 'button=新开并发送', 'text=' + prompt,
     'history-copy', 'probe=preview', 'tap=新开并发送',
     'until=session:true,status:completed,error:false', 'history-created'], async () => {
     assert.deepEqual((await board(c)).topics.map(t => t.id).sort(), original);
@@ -83,6 +84,31 @@ async function history(c) {
     [{parent: external[0].thread, turn: 'ready'}]);
   const linked = await c.api(source + 'linked&search=' + encodeURIComponent('中文字体'));
   assert.deepEqual(linked.items.map(row => [row.task, row.open]), [[id, true]]);
+}
+
+async function historyReference(c) {
+  const {electron} = require('./electron.cjs');
+  await electron(c, async ({page, open, shot}) => {
+    await open();
+    await page.locator('.project-name').filter({hasText: /^Checkout$/}).first().click();
+    await page.keyboard.press('Meta+n');
+    await page.getByRole('button', {name: '已有会话', exact: true}).click();
+    const search = page.locator('.history-search input');
+    const list = page.locator('.history-list button');
+    const source = list.filter({hasText:'导出报告的中文字体'});
+    await source.waitFor();
+    await search.fill('missing');
+    await list.first().waitFor({state:'hidden'});
+    await shot('history-no-results');
+    await search.fill('中文字体');
+    await source.click();
+    const branch = page.getByRole('button', {name: '从这里新开', exact: true});
+    await branch.waitFor();
+    await shot('history-reply');
+    await branch.click();
+    await page.locator('.history-copy textarea').fill('请把字体嵌入导出的报告');
+    await shot('history-copy');
+  });
 }
 
 async function reference(c) {
@@ -111,9 +137,10 @@ async function reference(c) {
 if (require.main === module) (async () => {
   if (process.argv[2] === 'reference') return withCore(reference);
   const tests = {single: c => deletion(c, false), tree: c => deletion(c, true), history};
+  if (process.argv[2] === 'historyReference') tests.historyReference = historyReference;
   for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)) {
     assert.ok(Object.hasOwn(tests, name), 'Unknown case ' + name);
-    if (name === 'history') {
+    if (name === 'history' || name === 'historyReference') {
       // withCore sets HOME, CODEX_HOME, CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME.
       // Remove other local history overrides BEFORE spawning Core.
       for (const key of ['PI_CODING_AGENT_DIR', 'DSH_HOME', 'OPENCODE_DB', 'XDG_DATA_HOME'])

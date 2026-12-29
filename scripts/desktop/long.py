@@ -31,6 +31,27 @@ def transcript(prompt, thread, turn, complete, event):
         event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,itemId='progress',
             delta='这笔款项的支付时间比首次回调晚了约 3 秒，第二次回调发生在客户端重试之后。现在正在核对关联的退款明细和订单号，以便确认两次回调是否都已入账。'))
         return True
+    if prompt == '请复核退款回单，并查看每日对账任务。':
+        import json
+        # Codex reports native workers on the parent's thread and turn.
+        child = thread + '-receipt'
+        def item(key, item_type, **fields):
+            event('item/completed', dict(threadId=thread, turnId=turn,
+                                         item=dict(id=key, type=item_type, **fields)))
+        item('receipt-start', 'subAgentActivity', agentThreadId=child,
+             agentPath='/root/回单复核', kind='started', model='gpt-5.4')
+        item('receipt-spawn', 'collabAgentToolCall', tool='spawnAgent', status='completed',
+             receiverThreadIds=[child], prompt='核对订单 1024 的退款流水和银行回单。',
+             agentsStates={child: dict(status='running')})
+        item('receipt-wait', 'collabAgentToolCall', tool='wait', status='completed',
+             receiverThreadIds=[child], agentsStates={child: dict(status='completed',
+             message='**回单金额一致**\n\n订单 1024 退款 ¥128.00，银行回单仅有一笔入账。')})
+        schedule = dict(id='Automation_refunds', title='每日退款对账')
+        item('refund-schedules', 'mcpToolCall', server='automations', tool='automations.list',
+             status='completed', result=dict(content=[], structuredContent=dict(automations=[schedule])))
+        widget = json.dumps(dict(display_automation=dict(id=schedule['id'])))
+        complete(turn, text='退款已到账，没有重复入账。\n\n\uE200genui\uE202' + widget + '\uE201')
+        return True
     if prompt=='fixture-children':
         # Calling task identity is only available on the fixture's own Core pipe.
         from pathlib import Path

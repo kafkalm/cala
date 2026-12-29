@@ -1755,6 +1755,20 @@ const cases = {
       await shot('shortcut-filtered');
     },
   },
+  sessionTrash: {
+    seed: async ({api}) => {
+      const task = (await api('snapshot')).tasks.find(t => t.title === '核对退款金额');
+      await api('tasks/'+task.id, undefined, 'DELETE');
+      await api('session-retention', {trash_days:7}, 'PATCH');
+    },
+    run: async ({ page, shot, settings }) => {
+      await settings(4);
+      await page.getByRole('button', {name:'已删除的会话 · 1'}).click();
+      await page.getByRole('button', {name:'恢复', exact:true}).waitFor();
+      await page.locator('.settings-content').evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await shot('trash-restore');
+    },
+  },
   resources: {
     run: async ({ page, shot, click, tap, esc, settings }) => {
       await settings(3);
