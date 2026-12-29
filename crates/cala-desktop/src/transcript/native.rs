@@ -6,6 +6,7 @@ use super::*;
 pub(crate) struct NativeAgent {
     id: String,
     alias: String,
+    resume: String,
     pub name: String,
     pub role: String,
     pub model: String,
@@ -31,6 +32,20 @@ impl NativeAgent {
             + self.note.len()
             + self.sources.capacity() * std::mem::size_of::<i64>()
     }
+    fn follow(&mut self, old: &Self) {
+        for (field, value) in [
+            (&mut self.name, &old.name),
+            (&mut self.role, &old.role),
+            (&mut self.model, &old.model),
+            (&mut self.alias, &old.alias),
+        ] {
+            if field.is_empty() {
+                field.clone_from(value);
+            }
+        }
+        self.round = old.round + 1;
+        self.previous = Some(Arc::new(old.clone()));
+    }
     fn settle(&mut self, status: &'static str, now: Option<i64>, elapsed: Option<i64>) {
         self.status = status;
         if status == "running" {
@@ -45,11 +60,51 @@ impl NativeAgent {
 }
 
 impl Transcript {
-    // Use the rows themselves for lookup. Completion folds tool steps and
-    // paging can move or evict whole turns, invalidating absolute indices.
+    // Scan only native groups. A page may introduce a predecessor for a
+    // retained round, including a Claude resume under a different tool ID.
+    pub(super) fn relink_native(&mut self, split: usize) -> Vec<usize> {
+        let mut updated = Vec::new();
+        if split == 0 || split == self.native_rows.len() {
+            return updated;
+        }
+        let mut latest: HashMap<String, (usize, usize)> = HashMap::new();
+        for (group, &i) in self.native_rows.iter().enumerate() {
+            let (before, tail) = self.rows.split_at_mut(i);
+            let mut changed = false;
+            for (j, row) in tail[0].subagents.iter_mut().enumerate() {
+                if group >= split {
+                    let Some(&(a, b)) = latest
+                        .get(&row.id)
+                        .or_else(|| latest.get(&row.resume))
+                        .filter(|(a, _)| *a < i)
+                    else {
+                        continue;
+                    };
+                    let old = &before[a].subagents[b];
+                    // A previously evicted prefix can already be retained by
+                    // this chain. Do not shorten it on a partial reload.
+                    if row.round <= old.round + 1
+                        || row.previous.as_ref().is_none_or(|p| p.source != old.source)
+                    {
+                        row.follow(old);
+                        changed = true;
+                    }
+                }
+                latest.insert(row.id.clone(), (i, j));
+                if !row.alias.is_empty() {
+                    latest.insert(row.alias.clone(), (i, j));
+                }
+            }
+            if changed {
+                updated.push(i);
+            }
+        }
+        updated
+    }
     fn prior_agent(&self, id: &str, resume: &str) -> Option<(usize, usize)> {
-        self.rows.iter().enumerate().rev().find_map(|(i, m)| {
-            m.subagents
+        self.native_rows.iter().rev().find_map(|&i| {
+            self.rows[i]
+                .subagents
                 .iter()
                 .position(|r| {
                     r.id == id || (!resume.is_empty() && (r.alias == resume || r.id == resume))
@@ -60,6 +115,7 @@ impl Transcript {
     fn native(&mut self, id: &str, resume: &str, background: bool) -> &mut NativeAgent {
         let mut row = NativeAgent {
             id: id.into(),
+            resume: resume.into(),
             round: 1,
             status: "unknown",
             start: self.now_ms,
@@ -79,12 +135,7 @@ impl Transcript {
                 }
                 return agent;
             }
-            row.name = old.name.clone();
-            row.role = old.role.clone();
-            row.model = old.model.clone();
-            row.alias = old.alias.clone();
-            row.round = old.round + 1;
-            row.previous = Some(Arc::new(old.clone()));
+            row.follow(old);
         }
         row.sources.push(self.last);
         let group = self.put("native-agents", Role::Subagents, "", "", false);

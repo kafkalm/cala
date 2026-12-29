@@ -46,11 +46,14 @@ pub(super) fn prepend_history(
         .checked_sub(prefix)
         .and_then(|ix| history.rows.get(ix))
         .map(|m| (m.event, m.source));
-    let (removed, added) = history.prepend(page);
-    if removed + added == 0 {
+    let (removed, added, updated) = history.prepend_with_updates(page);
+    if removed + added == 0 && updated.is_empty() {
         return false;
     }
     list.splice(prefix..prefix + removed, added);
+    for i in updated {
+        list.remeasure_items(prefix + i..prefix + i + 1);
+    }
     if removed == 0 && added < history.rows.len() {
         list.remeasure_items(prefix + added..prefix + added + 1);
     }
@@ -729,6 +732,7 @@ impl Cala {
         if ch.apply_slice(&mut self.prefs, true, w, cx) {
             self.focus_hit(w, cx)
         }
+        self.refresh_commands(w, cx);
     }
     pub(crate) fn previous(&mut self, w: &mut Window, cx: &mut Cx) {
         if self.chat.as_ref().is_some_and(|c| {

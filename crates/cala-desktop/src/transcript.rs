@@ -200,6 +200,8 @@ pub struct Transcript {
     pub older: bool,
     pub prediction_turn: String,
     pub prompts: Vec<usize>,
+    native_rows: Vec<usize>,
+    command_updates: HashMap<String, i64>,
     head: Vec<Frame>,
     partial: bool,
     clock: String,
@@ -282,6 +284,9 @@ impl Transcript {
             let i = self.rows.len();
             if !key.is_empty() {
                 self.turn.keys.insert(key.to_string(), i);
+            }
+            if role == Role::Subagents {
+                self.native_rows.push(i);
             }
             self.rows.push(Message {
                 event: self.last,
@@ -413,6 +418,10 @@ impl Transcript {
                     }
                 }
                 keep.insert(reply_at, final_message);
+                if let Some(index) = self.native_rows.last_mut().filter(|i| **i >= start) {
+                    // The current turn has at most one group, never folded into steps.
+                    *index = start + keep.iter().position(|m| m.role == Role::Subagents).unwrap();
+                }
                 self.rows.extend(keep);
             }
         } else {
@@ -506,8 +515,33 @@ impl Transcript {
             }
         }
     }
+    pub(super) fn command_revision(&self, thread: &str) -> i64 {
+        self.command_updates
+            .get(thread)
+            .copied()
+            .unwrap_or_default()
+    }
     fn frame(&mut self, p: &Value, output: &Option<Arc<[u8]>>) {
         let params = &p["params"];
+        // Match session_commands in Core, including a withdrawal (empty list).
+        let thread = params.s("threadId");
+        let event = &params["event"];
+        let announcement = match p.s("method") {
+            "acp/event" => {
+                event.s("method") == "session/update"
+                    && event["params"]["update"].s("sessionUpdate") == "available_commands_update"
+            }
+            "claude/event" => {
+                event.s("subtype") == "init"
+                    && event["parent_tool_use_id"].is_null()
+                    && event["slash_commands"].is_array()
+            }
+            _ => false,
+        };
+        if announcement && !thread.is_empty() {
+            let latest = self.command_updates.entry(thread.into()).or_default();
+            *latest = (*latest).max(self.last);
+        }
         let it = &params["item"];
         let turn = params.s("turnId");
         let id = first(params.s("itemId"), it.s("id"));
@@ -1173,10 +1207,11 @@ impl Transcript {
         self.head.clear();
         self.partial = false;
         self.rows.drain(..drop);
-        self.prompts
-            .drain(..self.prompts.partition_point(|n| *n < drop));
-        for n in &mut self.prompts {
-            *n -= drop
+        for indices in [&mut self.native_rows, &mut self.prompts] {
+            indices.drain(..indices.partition_point(|i| *i < drop));
+            for i in indices {
+                *i -= drop;
+            }
         }
         self.translate_rows(|n| n - drop);
         drop
@@ -1214,8 +1249,9 @@ impl Transcript {
         self.applied = Value::Null;
         self.prediction_turn.clear();
         self.rows.truncate(end);
-        self.prompts
-            .truncate(self.prompts.partition_point(|n| *n < end));
+        for indices in [&mut self.native_rows, &mut self.prompts] {
+            indices.truncate(indices.partition_point(|i| *i < end));
+        }
         self.turn = Turn {
             start: end,
             ..Default::default()
@@ -1227,10 +1263,15 @@ impl Transcript {
     }
     /// Return the replaced prefix and its new size so the visual anchor survives.
     pub fn prepend(&mut self, page: &EventPage) -> (usize, usize) {
+        let (removed, added, _) = self.prepend_with_updates(page);
+        (removed, added)
+    }
+    /// The third result contains retained rows whose expanded history changed.
+    pub(super) fn prepend_with_updates(&mut self, page: &EventPage) -> (usize, usize, Vec<usize>) {
         let events = &page.events;
         if events.is_empty() {
             self.older = false;
-            return (0, 0);
+            return (0, 0, vec![]);
         }
         let mut prev = Self::default();
         prev.apply(page);
@@ -1241,7 +1282,10 @@ impl Transcript {
         if !had_tail {
             let added = prev.rows.len();
             *self = prev;
-            return (removed, added);
+            return (removed, added, vec![]);
+        }
+        for (thread, id) in prev.command_updates {
+            self.command_updates.entry(thread).or_insert(id);
         }
         self.compact = self.compact.take().or(prev.compact);
         self.cleared |= prev.cleared;
@@ -1252,15 +1296,17 @@ impl Transcript {
         self.rows.splice(..removed, prev.rows);
         let shift = |i: usize| i.saturating_sub(removed) + added;
         self.translate_rows(shift);
-        prev.prompts.extend(
-            self.prompts
-                .iter()
-                .copied()
-                .filter(|i| *i >= removed)
-                .map(shift),
-        );
-        self.prompts = prev.prompts;
-        (removed, added)
+        let split = prev.native_rows.len();
+        for (prefix, tail) in [
+            (prev.native_rows, &mut self.native_rows),
+            (prev.prompts, &mut self.prompts),
+        ] {
+            let mut merged = prefix;
+            merged.extend(tail.iter().copied().filter(|i| *i >= removed).map(shift));
+            *tail = merged;
+        }
+        let updated = self.relink_native(split);
+        (removed, added, updated)
     }
 }
 
@@ -1337,6 +1383,9 @@ impl Transcript {
                 *slot -= 1
             }
         };
+        if let Some(index) = self.native_rows.last_mut() {
+            shift(index);
+        }
         for (j, _) in &mut self.turn.steers {
             shift(j)
         }
@@ -1441,6 +1490,76 @@ mod tests {
         assert_eq!(next.status, "interrupted");
         assert!(next.prompt.is_empty() && next.message.is_empty());
         assert_eq!(next.previous.as_ref().unwrap().message.as_str(), "Approved");
+    }
+
+    #[test]
+    fn prepend_relinks_retained_native_rounds_after_tool_folding() {
+        let call = |id, tool, status, prompt, message| {
+            frame(
+                id,
+                "item/completed",
+                json!({"item":{
+                    "type":"collabAgentToolCall","tool":tool,"prompt":prompt,"status":"completed",
+                    "agentsStates":{"a":{"status":status,"message":message}}
+                }}),
+            )
+        };
+        let events = vec![
+            event(1, "started", json!({"prompt":"Review"})),
+            call(2, "spawnAgent", "running", "Check", ""),
+            call(3, "wait", "completed", "", "Approved"),
+            event(4, "completed", json!({"summary":"One"})),
+            event(5, "started", json!({"prompt":"Follow"})),
+            frame(
+                6,
+                "item/completed",
+                json!({"item":{"type":"commandExecution","command":"date"}}),
+            ),
+            call(7, "followupTask", "completed", "Again", "Second"),
+            event(8, "completed", json!({"summary":"Two"})),
+            event(9, "started", json!({"prompt":"Finish"})),
+            call(10, "followupTask", "running", "Last", ""),
+        ];
+        let mut sequential = Transcript::default();
+        sequential.apply(&page!({"events":events}));
+        let mut paged = Transcript::default();
+        paged.apply(&page!({"events":&events[4..]}));
+        let (removed, added, updated) = paged.prepend_with_updates(&page!({"events":&events[..4]}));
+        assert_eq!((removed, added), (0, 3));
+        assert_eq!(updated, [4, 7]);
+        assert_eq!(paged.native_rows, sequential.native_rows);
+        let history = |t: &Transcript| {
+            let last = &t.rows[7].subagents[0];
+            std::iter::successors(Some(last), |r| r.previous.as_deref())
+                .map(|r| (r.round, r.prompt.to_string(), r.message.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(history(&paged), history(&sequential));
+        assert_eq!(history(&paged)[2], (1, "Check".into(), "Approved".into()));
+        paged.apply(&page!({"events":[call(11,"wait","completed","","Final")]}));
+        assert_eq!(paged.rows[7].subagents[0].message.as_str(), "Final");
+    }
+
+    #[test]
+    fn prepend_recovers_claude_resume_alias_without_replacing_new_prompt() {
+        let claude = |id, e| frame(id, "claude/event", json!({"event":e}));
+        let spawn = |id, key, input| {
+            claude(
+                id,
+                json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":key,"name":"Agent","input":input}]}}),
+            )
+        };
+        let mut t = Transcript::default();
+        t.apply(&page!({"events":[event(4,"started",json!({})),spawn(5,"b",json!({"resume":"ext","prompt":"Again"}))]}));
+        t.prepend(&page!({"events":[spawn(1,"a",json!({"description":"Review","model":"sonnet","prompt":"First"})),
+            claude(2,json!({"type":"user","tool_use_result":{"agentId":"ext"},"message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"OK"}]}})),
+            event(3,"completed",json!({"summary":"Done"}))]}));
+        let next = &t.rows[2].subagents[0];
+        assert_eq!(next.round, 2);
+        assert_eq!(next.name, "Review");
+        assert_eq!(next.model, "sonnet");
+        assert_eq!(next.prompt.as_str(), "Again");
+        assert_eq!(next.previous.as_ref().unwrap().message.as_str(), "OK");
     }
 
     #[test]

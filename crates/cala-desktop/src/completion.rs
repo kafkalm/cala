@@ -94,6 +94,13 @@ struct Choice {
     insert: String,
     glyph: &'static str,
 }
+#[derive(Default)]
+struct Commands {
+    task: String,
+    agent: String,
+    thread: String,
+    announcement: i64,
+}
 struct SkillCache {
     route: String,
     loaded: std::time::Instant,
@@ -109,9 +116,36 @@ pub struct Choices {
     loading: bool,
     error: String,
     cache: Option<SkillCache>,
+    commands: Commands,
     scroll: ScrollHandle,
 }
 impl Choices {
+    fn sync_commands(
+        &mut self,
+        task: &str,
+        session: &Value,
+        transcript: &transcript::Transcript,
+    ) -> bool {
+        let agent = session.s("agent");
+        let thread = session.s("native_session_id");
+        let announcement = transcript.command_revision(thread);
+        let old = &self.commands;
+        if old.task == task
+            && old.agent == agent
+            && old.thread == thread
+            && old.announcement == announcement
+        {
+            return false;
+        }
+        self.commands = Commands {
+            task: task.into(),
+            agent: agent.into(),
+            thread: thread.into(),
+            announcement,
+        };
+        self.cache = None;
+        true
+    }
     pub fn clear(&mut self) {
         self.token = None;
         self.rows.clear();
@@ -295,7 +329,29 @@ impl Cala {
             _ => None,
         }
     }
+    // Called after history has been applied, including a board-only thread
+    // switch. A closed menu stays closed and revalidates on its next lookup.
+    pub(crate) fn refresh_commands(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.panel.is_none()
+            && self
+                .completions
+                .token
+                .as_ref()
+                .is_some_and(|t| matches!(t.mark, '/' | '$'))
+            && let Some(ch) = &self.chat
+            && self.completions.sync_commands(
+                &ch.id,
+                &self.board.task(&ch.id)["session"],
+                &ch.transcript,
+            )
+        {
+            self.update_completions(false, w, cx);
+        }
+    }
     pub(crate) fn composer_changed(&mut self, w: &mut Window, cx: &mut Cx) {
+        self.update_completions(true, w, cx);
+    }
+    fn update_completions(&mut self, edited: bool, w: &mut Window, cx: &mut Cx) {
         self.completions.clear();
         let Some(input) = self.composer_field() else {
             return;
@@ -306,7 +362,10 @@ impl Cala {
         }
         let value = field.value();
         let project = self.panel == Some(Panel::Form);
-        if !project && let Some(ch) = self.chat.as_mut() {
+        if edited
+            && !project
+            && let Some(ch) = self.chat.as_mut()
+        {
             ch.dismissed = false;
             if !ch.suggestion.is_empty() {
                 input.update(cx, |s, cx| s.set_placeholder("", w, cx))
@@ -326,10 +385,15 @@ impl Cala {
             )
         } else {
             let Some(ch) = &self.chat else { return };
+            let session = &self.board.task(&ch.id)["session"];
+            if token.mark != '@' {
+                self.completions
+                    .sync_commands(&ch.id, session, &ch.transcript);
+            }
             (
                 "tasks",
                 ch.id.clone(),
-                self.board.task(&ch.id)["session"].s("agent").to_string(),
+                session.s("agent").to_string(),
                 String::new(),
             )
         };
@@ -748,6 +812,61 @@ impl Cala {
 #[cfg(test)]
 mod tests {
     use super::{SkillIndex, continuation, token_at};
+    #[test]
+    fn command_announcements_invalidate_only_the_current_thread() {
+        use super::{
+            Choices, SkillCache,
+            transcript::{EventPage, Transcript},
+        };
+        use serde_json::{Value, json};
+        let acp = |id, list: Value| {
+            json!({"id":id,"kind":"agent.frame","payload":{"method":"acp/event","params":{"threadId":"t","event":{
+                "method":"session/update","params":{"update":{"sessionUpdate":"available_commands_update","availableCommands":list}}
+            }}}})
+        };
+        let claude = |id, parent: Value| {
+            json!({"id":id,"kind":"agent.frame","payload":{"method":"claude/event","params":{"threadId":"other","event":{
+                "type":"system","subtype":"init","parent_tool_use_id":parent,"slash_commands":[]
+            }}}})
+        };
+        let mut history = Transcript::default();
+        let mut choices = Choices::default();
+        let session = json!({"agent":"pi","native_session_id":"t"});
+        choices.sync_commands("task", &session, &history);
+        for (id, list) in [
+            (1, json!([])),
+            (2, json!([{"name":"zoom"}])),
+            (3, json!([])),
+        ] {
+            history.apply(&EventPage::from(json!({"events":[acp(id,list.clone())]})));
+            assert!(choices.sync_commands("task", &session, &history));
+            assert!(choices.cache.is_none());
+            let old = choices.revision;
+            choices.clear();
+            assert_ne!(old, choices.revision);
+            choices.token = token_at("/", 1);
+            choices.cache = Some(SkillCache {
+                route: "tasks/task/skills".into(),
+                loaded: std::time::Instant::now(),
+                rows: SkillIndex::read(&json!({"commands":list})),
+            });
+            choices.skills("pi");
+            assert_eq!(choices.rows.len(), usize::from(id == 2));
+            assert!(!choices.sync_commands("task", &session, &history));
+        }
+        history.apply(&EventPage::from(
+            json!({"events":[claude(4,Value::Null),claude(5,json!("nested"))]}),
+        ));
+        assert_eq!(history.command_revision("other"), 4);
+        assert!(!choices.sync_commands("task", &session, &history));
+        assert!(choices.cache.is_some());
+        assert!(choices.sync_commands(
+            "task",
+            &json!({"agent":"pi","native_session_id":"other"}),
+            &history
+        ));
+        assert!(choices.cache.is_none());
+    }
     #[test]
     fn native_commands_keep_order_and_only_shadow_slash_skills() {
         let index = SkillIndex::read(&serde_json::json!({
