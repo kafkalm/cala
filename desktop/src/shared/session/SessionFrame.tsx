@@ -45,6 +45,7 @@ import {
   MessageSquare,
   Plus,
   FileText,
+  Forward,
   X,
   ListPlus,
   CornerUpRight,
@@ -52,6 +53,15 @@ import {
   Square,
   LoaderCircle,
 } from 'lucide-react';
+import { DraftReferences } from './QuotedReferences';
+import {
+  draftReferencesKey,
+  MAX_REFERENCES,
+  readDraftReferences,
+  writeDraftReferences,
+  type ForwardReceipt,
+  type MessageReference,
+} from './references';
 import type { Appearance } from '../../useAppearance';
 import { Markdown, SessionReceipt, SessionTranscript, type ContentProps, type FileContent } from './SessionContent';
 import type { SessionArtifact } from './transcript';
@@ -135,6 +145,15 @@ export interface SessionProps {
   api: <T>(op: string, args?: unknown) => Promise<T>;
   refresh: () => Promise<void>;
   close: () => void;
+  onForward?: (payload: {
+    entryId: string;
+    reference: MessageReference;
+    attachments?: DraftAttachment[];
+    trigger?: HTMLElement;
+  }) => void;
+  onOpenReference?: (reference: MessageReference, trigger: HTMLElement) => void;
+  forwardReceipt?: ForwardReceipt;
+  onOpenForwardTarget?: (receipt: ForwardReceipt, trigger: HTMLElement) => void;
 }
 
 type Interaction = {
@@ -262,6 +281,10 @@ export function useSession(
     attentionRequest,
     hostId = '',
     readingPositions,
+    onForward,
+    onOpenReference,
+    forwardReceipt,
+    onOpenForwardTarget,
   }: SessionProps,
   interaction: Interaction,
 ) {
@@ -462,12 +485,49 @@ export function useSession(
   const fileExists = useMemo(() => batchFileChecks(async paths =>
     await passive() ? apiRef.current<string[]>('existingFiles', {id:task.id, paths}) : []
   ), [apiRef, task.id, passive]);
+  const forwardFromEntry = useCallback(
+    (entry: ChatEntry, selectionText?: string, trigger?: HTMLElement) => {
+      if (!onForward) return;
+      const excerpt = Boolean(selectionText?.trim());
+      const body = excerpt
+        ? selectionText!.trim()
+        : entry.text.trim() || entry.references?.map((r) => r.text).join('\n\n') || '';
+      if (!body) return;
+      const attachments: DraftAttachment[] = excerpt
+        ? []
+        : (entry.attachments ?? []).flatMap(({ path, name }) => {
+            const match = path.match(/[/\\]attachments[/\\]([a-f0-9]{64})[/\\][^/\\]+$/i);
+            return match ? [{ id: match[1], name }] : [];
+          });
+      onForward({
+        entryId: entry.id,
+        reference: {
+          source_task_id: task.id,
+          source_topic_id: topic.id,
+          source_host_id: hostId || undefined,
+          source_event_id: entry.sourceEvent,
+          source_title: task.title || topic.title,
+          source_topic_title: topic.title,
+          source_role: entry.kind === 'user' ? 'user' : 'assistant',
+          excerpt,
+          text: body,
+        },
+        attachments: attachments.length ? attachments : undefined,
+        trigger,
+      });
+    },
+    [onForward, task.id, task.title, topic.id, topic.title, hostId],
+  );
   const contentProps = {
     externalLinks: interaction.externalLinks,
     holdToCopy: interaction.holdToCopy,
     readOnlyFiles: interaction.readOnlyFiles,
     open: openArtifact,
     loadFile,
+    onForward: onForward ? forwardFromEntry : undefined,
+    onOpenReference,
+    forwardReceipt,
+    onOpenForwardTarget,
   };
   const [controlAction, setPending] = useState<'run' | 'stop' | 'respond'>(),
     [error, setError] = useState('');
@@ -491,6 +551,7 @@ export function useSession(
     });
   }
   const draftKey = scopedKey('cala.session.draft.' + 'host.' + (hostId ? hostId + '.' : '') + task.id);
+  const refKey = draftReferencesKey(hostId, task.id);
   const [unconfirmed, setUnconfirmed] = useState(() => Boolean(localStorage.getItem(deliveryKey)));
   const draftRevision = useRef(0);
   function recordDelivery(pending?: PendingSend) {
@@ -535,6 +596,30 @@ export function useSession(
     });
     return () => { active = false; };
   }, [visible, snapshotOnly, delivery, unconfirmed, deliveryKey, hostId]);
+  const [draftReferences, setDraftReferencesState] = useState<MessageReference[]>(() => readDraftReferences(refKey));
+  useEffect(() => {
+    setDraftReferencesState(readDraftReferences(refKey));
+    const onRefs = (e: Event) => {
+      const detail = (e as CustomEvent<{ key?: string }>).detail;
+      if (!detail?.key || detail.key === refKey) setDraftReferencesState(readDraftReferences(refKey));
+    };
+    const onText = (e: Event) => {
+      const detail = (e as CustomEvent<{ key?: string; value?: string }>).detail;
+      if (detail?.key === draftKey && typeof detail.value === 'string') {
+        setDrafts((old) => ({ ...old, [draftKey]: detail.value! }));
+      }
+    };
+    window.addEventListener('cala:draft-references', onRefs);
+    window.addEventListener('cala:draft-text', onText);
+    return () => {
+      window.removeEventListener('cala:draft-references', onRefs);
+      window.removeEventListener('cala:draft-text', onText);
+    };
+  }, [refKey, draftKey]);
+  function setDraftReferences(next: MessageReference[]) {
+    setDraftReferencesState(next);
+    writeDraftReferences(refKey, next);
+  }
   const page = useRef<HTMLElement>(null),
     scroller = useRef<HTMLDivElement>(null),
     stick = useRef(true),
@@ -649,10 +734,10 @@ export function useSession(
   const compacting = !!compactId;
   const waiting = !running && (compacting || queued.some(m => m.state !== 'paused'));
   // Context commands run between turns. Keep subsequent prompts behind them.
-  const commandPending = (!attachments.length && isContextCommand(draft)) ||
-    queued.some(m => !m.attachments?.length && isContextCommand(m.prompt) && m.state !== 'paused');
+  const commandPending = (!attachments.length && !draftReferences.length && isContextCommand(draft)) ||
+    queued.some(m => !m.attachments?.length && !m.references?.length && isContextCommand(m.prompt) && m.state !== 'paused');
   const action = waiting ? 'queue' : running ? (commandPending || sendMode === 'queue' || !canSteer ? 'queue' : 'steer') : 'reply';
-  const hasMessage = !!draft.trim() || attachments.length > 0;
+  const hasMessage = !!draft.trim() || attachments.length > 0 || draftReferences.length > 0;
   const showStop = pending === 'stop' || ((running || compacting) && !hasMessage && pending !== 'send');
   const question = sideQuestion(draft);
   const actionLabel =
@@ -943,11 +1028,19 @@ export function useSession(
   async function deliver() {
     const prompt = draft;
     const revision = draftRevision.current;
+    const refs = draftReferences;
     try {
       const uploaded = await uploadAttachments(api, hostId || '', attachments);
       if (!samePairing()) return;
-      const message = { id: task.id, topic: topic.id, prompt, attachments: uploaded };
-      const enqueue = () => queue.add({ task: task.id, topic: topic.id, hostId, prompt, attachments: uploaded });
+      const message = { id: task.id, topic: topic.id, prompt, attachments: uploaded, references: refs };
+      const enqueue = () => queue.add({
+        task: task.id,
+        topic: topic.id,
+        hostId,
+        prompt,
+        attachments: uploaded,
+        references: refs.length ? refs : undefined,
+      });
       if (action === 'queue') {
         enqueue();
       } else {
@@ -979,6 +1072,7 @@ export function useSession(
       if (!samePairing()) return;
       recordDelivery();
       if (revision === draftRevision.current && (localStorage.getItem(draftKey) ?? '') === draft) setDraft('');
+      if (refs.length) setDraftReferences([]);
       offlineDrafts()?.removeItem(attachmentKey);
       draftFiles.delete(deliveryKey);
     } catch (e) {
@@ -1254,6 +1348,64 @@ export function useSession(
         ? uiText('retry')
         : undefined;
 
+  const [selectionForward, setSelectionForward] = useState<{
+    entry: ChatEntry;
+    text: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    if (interaction.holdToCopy || !onForward || !visible) {
+      setSelectionForward(null);
+      return;
+    }
+    const read = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) {
+        setSelectionForward(null);
+        return;
+      }
+      const text = sel.toString().trim();
+      if (!text) {
+        setSelectionForward(null);
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      const container = range.commonAncestorContainer;
+      const el = container instanceof Element ? container : container.parentElement;
+      const article = el?.closest<HTMLElement>('.chat-message[data-chat-entry-id]');
+      const host = scroller.current;
+      if (!article || !host || !host.contains(article)) {
+        setSelectionForward(null);
+        return;
+      }
+      const id = article.dataset.chatEntryId;
+      const entry = transcriptRows.find((row) => row.id === id);
+      if (!entry) {
+        setSelectionForward(null);
+        return;
+      }
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        setSelectionForward(null);
+        return;
+      }
+      setSelectionForward({
+        entry,
+        text,
+        x: Math.min(window.innerWidth - 130, Math.max(16, rect.left + rect.width / 2)),
+        y: Math.max(56, rect.top - 38),
+      });
+    };
+    const clear = () => setSelectionForward(null);
+    document.addEventListener('selectionchange', read);
+    window.addEventListener('resize', clear);
+    return () => {
+      document.removeEventListener('selectionchange', read);
+      window.removeEventListener('resize', clear);
+    };
+  }, [interaction.holdToCopy, onForward, visible, transcriptRows]);
+
   function messages(separateStop = false) {
     return (
       <div className="session-reading">
@@ -1268,6 +1420,7 @@ export function useSession(
             restored.current = true;
           }}
           onScroll={(e) => {
+            if (selectionForward) setSelectionForward(null);
             const el = e.currentTarget;
             if (el.clientWidth !== dimensions.current.width || el.clientHeight !== dimensions.current.height)
               return;
@@ -1450,6 +1603,23 @@ export function useSession(
             interaction.savePosition?.(node, true);
           }} />
         <TurnNavigator entries={entries} scroller={scroller} jump={jumpToTurn} />
+        {selectionForward && (
+          <button
+            type="button"
+            className="selection-forward-pill"
+            style={{ left: selectionForward.x, top: selectionForward.y }}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              const { entry, text } = selectionForward;
+              window.getSelection()?.removeAllRanges();
+              setSelectionForward(null);
+              forwardFromEntry(entry, text, e.currentTarget);
+            }}
+          >
+            <Forward size={13} aria-hidden="true" />
+            <span>{uiText('forwardSelection')}</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -1492,19 +1662,23 @@ export function useSession(
                 <div key={m.id}>
                   <ListPlus size={14} />
                   <span>
-                    {m.prompt.trim() || m.attachments?.map(file => file.name).join(', ')}
+                    {m.prompt.trim() || m.references?.[0]?.text || m.attachments?.map(file => file.name).join(', ')}
                     {m.state === 'sending' && <small role="status">{uiText('sending')}</small>}
                     {m.error && <small role="alert">{m.error}</small>}
                   </span>
                   <button
                     type="button"
                     disabled={
-                      m.state === 'sending' || busy || attachments.length + (m.attachments?.length || 0) > 8
+                      m.state === 'sending' ||
+                      busy ||
+                      attachments.length + (m.attachments?.length || 0) > 8 ||
+                      draftReferences.length + (m.references?.length || 0) > MAX_REFERENCES
                     }
                     aria-label={uiText('restoreQueuedMessage')}
                     onClick={() => {
                       setDraft([draft, m.prompt].filter(Boolean).join('\n'));
                       editAttachments([...attachments, ...(m.attachments || [])]);
+                      if (m.references?.length) setDraftReferences([...draftReferences, ...m.references]);
                       queue.remove(m.id);
                     }}
                   >
@@ -1536,6 +1710,11 @@ export function useSession(
                 attach(e.currentTarget.files);
                 e.currentTarget.value = '';
               }}
+            />
+            <DraftReferences
+              references={draftReferences}
+              disabled={busy}
+              onRemove={(index) => setDraftReferences(draftReferences.filter((_, n) => n !== index))}
             />
             {attachments.length > 0 && (
               <div ref={tray} className="session-attachments">
@@ -1594,6 +1773,7 @@ export function useSession(
               tabHint={tabHint}
               disabled={task.status === 'queued'}
               label={t('chatMessage')}
+              placeholder={draftReferences.length ? uiText('composeOrForwardQuote') : undefined}
               paste={(event) => {
                 if (!busy) pasteImages(event, attach);
               }}

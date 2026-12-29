@@ -1,0 +1,720 @@
+/* Quoted references inside sent user bubbles and composer drafts, plus the Forward dialog. */
+
+.sent-references {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.chat-user:not(:has(.markdown-content)) .sent-references {
+  margin-bottom: 0;
+}
+.sent-reference {
+  position: relative;
+  padding: 8px 10px 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--seam);
+  background: var(--card);
+  color: var(--text-main);
+}
+.sent-reference::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--status-cyan);
+}
+.sent-reference-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.sent-reference-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--action-fill);
+  font-size: var(--type-meta);
+  line-height: var(--leading-meta);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sent-reference-source span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sent-reference-source svg {
+  flex: none;
+}
+.sent-reference-source.is-static {
+  color: var(--text-secondary);
+  cursor: default;
+}
+@media (hover: hover) {
+  .sent-reference-source:not(.is-static):hover {
+    background: var(--selected);
+  }
+}
+.sent-reference-source:focus-visible,
+.sent-reference-toggle:focus-visible {
+  outline: 2px solid var(--action-focus);
+  outline-offset: 1px;
+}
+.sent-reference-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.sent-reference[data-expanded] .sent-reference-toggle svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sent-reference-toggle svg {
+    transition: transform 150ms var(--qt-ease);
+  }
+}
+.sent-reference-body {
+  font-size: var(--type-control);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.sent-reference[data-expanded] .sent-reference-body {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* Draft quote chips inside the composer and TopicCreateDialog */
+.draft-references {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.draft-reference {
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--action-fill) 22%, var(--seam));
+  background: color-mix(in srgb, var(--action-fill) 5%, var(--card));
+  overflow: hidden;
+}
+.draft-reference-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 4px 2px 8px;
+}
+.draft-reference-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font-size: var(--type-control);
+  line-height: var(--leading-control);
+  text-align: left;
+  cursor: pointer;
+}
+.draft-reference-summary svg {
+  flex: none;
+  color: var(--action-fill);
+}
+.draft-reference-from {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--action-fill);
+}
+.draft-reference-sep {
+  flex: none;
+  color: var(--text-muted);
+}
+.draft-reference-snippet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.draft-reference-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .draft-reference-remove:enabled:hover {
+    background: var(--selected);
+    color: var(--text-main);
+  }
+}
+.draft-reference-full {
+  padding: 8px 10px;
+  border-top: 1px solid var(--seam);
+  font-size: var(--type-control);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Inline forward confirmation pill inside .message-actions */
+.message-actions .forward-receipt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  margin-inline: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--status-green) 11%, transparent);
+  color: var(--status-green);
+  font-size: var(--type-meta);
+  line-height: 1;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.message-actions .forward-receipt-pill .forward-receipt-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: auto;
+  height: 20px;
+  padding: 0 5px;
+  margin-inline-start: 2px;
+  border-radius: 6px;
+  color: var(--action-fill);
+  font-size: var(--type-meta);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .chat-user:not(:hover) .message-actions[data-receipt] button {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .message-actions .forward-receipt-pill .forward-receipt-go:hover {
+    background: var(--selected);
+  }
+}
+
+/* Floating desktop selection forward pill */
+.selection-forward-pill {
+  position: fixed;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--seam);
+  border-radius: 999px;
+  background: var(--glass-panel);
+  color: var(--text-main);
+  font-size: var(--type-control);
+  font-weight: 500;
+  box-shadow: var(--qt-shadow-popover, 0 8px 24px rgb(20 24 40 / 16%));
+  cursor: pointer;
+}
+.selection-forward-pill svg {
+  color: var(--action-fill);
+}
+@media (hover: hover) {
+  .selection-forward-pill:hover {
+    background: var(--card);
+    border-color: var(--action-focus);
+  }
+}
+
+/* Forward dialog modal */
+.project-editor.forward-dialog {
+  width: min(544px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 40px));
+  padding: 0;
+  overflow: hidden;
+}
+.project-editor.forward-dialog .project-sheet-heading {
+  padding: 16px 20px 12px;
+}
+.project-editor.forward-dialog .project-sheet-heading h1 {
+  font-size: var(--type-section);
+  line-height: var(--leading-section);
+}
+.forward-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+.forward-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  flex: 1;
+  padding: 0 20px 10px;
+  overflow: hidden;
+}
+.forward-quote-box {
+  position: relative;
+  flex: none;
+  padding: 10px 12px 10px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--seam);
+  background: color-mix(in srgb, var(--selected) 55%, var(--card));
+}
+.forward-quote-box::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--status-cyan);
+}
+.forward-quote-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.forward-quote-src {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--type-meta);
+  line-height: var(--leading-meta);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.forward-quote-src span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forward-quote-src svg {
+  flex: none;
+}
+.forward-quote-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--action-fill);
+  font-size: var(--type-control);
+  font-weight: 500;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .forward-quote-edit:enabled:hover {
+    background: var(--selected);
+  }
+}
+.forward-quote-text {
+  font-size: var(--type-control);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.forward-quote-editor {
+  width: 100%;
+  resize: vertical;
+  min-height: 76px;
+  max-height: 180px;
+  padding: 7px 9px;
+  border: 1px solid var(--seam);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text-main);
+  font: inherit;
+  font-size: var(--type-control);
+  line-height: 1.45;
+}
+.forward-quote-editor:focus {
+  outline: none;
+  border-color: var(--action-focus);
+}
+
+.forward-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.forward-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--seam);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text-secondary);
+}
+.forward-search-field:focus-within {
+  border-color: var(--action-focus);
+  box-shadow: 0 0 0 3px var(--qt-accent-soft, color-mix(in srgb, var(--action-fill) 12%, transparent));
+}
+.project-editor.forward-dialog .forward-search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-main);
+  font-size: var(--type-body);
+  outline: none;
+}
+.forward-search-clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.forward-project-filter {
+  flex: none;
+}
+.project-editor.forward-dialog .forward-project-filter .agent-picker-trigger {
+  height: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+.forward-target-list {
+  flex: 1;
+  min-height: 120px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.forward-group-label {
+  padding: 6px 8px 3px;
+  font-size: var(--type-meta);
+  line-height: var(--leading-meta);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.forward-target-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+.forward-target-row[data-selected] {
+  background: color-mix(in srgb, var(--action-fill) 11%, transparent);
+}
+.forward-target-row[data-offline] {
+  opacity: 0.72;
+}
+@media (hover: hover) {
+  .forward-target-row:not([data-selected]):hover {
+    background: var(--selected);
+  }
+}
+.forward-target-state {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-secondary);
+}
+.forward-target-row[data-state=working] .forward-target-state {
+  color: var(--status-cyan);
+}
+.forward-target-row[data-state=done] .forward-target-state {
+  color: var(--status-green);
+}
+.forward-target-row[data-state=attention] .forward-target-state,
+.forward-target-row[data-state=issue] .forward-target-state {
+  color: var(--status-amber);
+}
+.forward-target-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.forward-target-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.forward-target-title {
+  font-size: var(--type-body);
+  line-height: var(--leading-body);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forward-target-row[data-selected] .forward-target-title {
+  font-weight: 600;
+}
+.forward-target-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--type-meta);
+  line-height: var(--leading-meta);
+  font-weight: 500;
+  background: var(--selected);
+  color: var(--text-secondary);
+}
+.forward-target-badge[data-state=working] {
+  background: color-mix(in srgb, var(--status-cyan) 14%, transparent);
+  color: var(--action-fill);
+}
+.forward-target-badge[data-state=attention],
+.forward-target-badge[data-state=issue] {
+  background: var(--status-amber-soft);
+  color: var(--status-amber);
+}
+.forward-target-meta {
+  font-size: var(--type-meta);
+  line-height: var(--leading-meta);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forward-target-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--action-fill);
+}
+.forward-empty {
+  padding: 24px 8px;
+  text-align: center;
+  font-size: var(--type-body);
+  color: var(--text-secondary);
+}
+.forward-new-session {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--seam);
+  border-radius: 0 0 10px 10px;
+  background: transparent;
+  color: var(--action-fill);
+  font-size: var(--type-body);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .forward-new-session:enabled:hover {
+    background: var(--selected);
+    border-radius: 8px;
+  }
+}
+
+.project-editor.forward-dialog footer.forward-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  margin: 0;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--seam);
+  background: color-mix(in srgb, var(--pane) 65%, var(--card));
+}
+.project-editor.forward-dialog footer.forward-footer .topic-compose-field {
+  margin: 0;
+  width: 100%;
+}
+.project-editor.forward-dialog footer.forward-footer .compose-field textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 120px;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: var(--type-body);
+  line-height: 1.45;
+  outline: none;
+}
+.forward-notice {
+  margin: 0;
+  font-size: var(--type-control);
+  color: var(--text-secondary);
+}
+.forward-error {
+  margin: 0;
+  font-size: var(--type-control);
+  color: var(--status-amber);
+}
+.forward-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.project-editor.forward-dialog footer.forward-footer .forward-footer-actions button.forward-draft-button {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--seam);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text-main);
+  font-size: var(--type-control);
+  font-weight: 500;
+  cursor: pointer;
+}
+.project-editor.forward-dialog footer.forward-footer .forward-footer-actions button.forward-draft-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (hover: hover) {
+  .project-editor.forward-dialog footer.forward-footer .forward-footer-actions button.forward-draft-button:enabled:hover {
+    background: var(--selected);
+  }
+}
+.project-editor.forward-dialog footer.forward-footer .forward-footer-actions .settings-primary {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  --button-fill: var(--action-fill);
+  --button-ink: var(--action-ink);
+  background: var(--button-fill);
+  color: var(--button-ink);
+  font-size: var(--type-control);
+  font-weight: 550;
+}
+.project-editor.forward-dialog footer.forward-footer .forward-footer-actions .settings-primary kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: 4px;
+  font-family: inherit;
+  font-size: var(--type-meta);
+  opacity: 0.85;
+}
+.forward-back-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-inline-end: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .forward-back-button:enabled:hover {
+    background: var(--selected);
+    color: var(--text-main);
+  }
+}
+
+@media (pointer: coarse) {
+  .sent-reference-toggle,
+  .draft-reference-remove,
+  .forward-quote-edit {
+    min-height: 36px;
+    min-width: 36px;
+  }
+  .forward-target-row {
+    min-height: 50px;
+    padding: 9px 10px;
+  }
+  .forward-new-session {
+    min-height: 44px;
+  }
+  .forward-draft-button {
+    min-height: 44px;
+  }
+}

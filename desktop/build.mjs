@@ -37,6 +37,7 @@ const sharedSheets = [
   'materials',
   'shared/session/sessionPanel',
   'shared/session/sessionContent',
+  'shared/session/sessionForward',
   'shared/topics/topicActions',
   'shared/session/markdownReview',
   'shared/session/sessionFiles',

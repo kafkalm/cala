@@ -24,11 +24,17 @@ import type { SessionProps } from '../session/SessionFrame';
 import type { ForkSource, SessionTask } from '../session/transcript';
 import { titleFromPrompt } from '../topics/topicTitle';
 import { TopicCreateDialog, type CreatedTopic } from '../topics/TopicCreateDialog';
+import { ForwardDialog, type ForwardCandidate } from '../session/ForwardDialog';
+import type { ForwardReceipt, MessageReference } from '../session/references';
+import type { DraftAttachment } from '../../api/attachments';
+import { previewState } from '../topics/taskPreview';
+import { taskHeading } from '../topics/raceDraft';
 import type { Topic as BoardCard } from '../topics/topic';
 import {
   type PendingTask,
   type ArchiveReceiptCard,
   activityGroups,
+  boardTaskStatus,
   indexBoard,
   boardView,
   type Snapshot,
@@ -37,6 +43,7 @@ import {
   boardDestination,
   cardProgress,
 } from './boardModel';
+import { meshDevices } from '../../api/mesh';
 import { useWorkspaceSnapshot } from './useWorkspaceSnapshot';
 import type { Appearance } from '../../useAppearance';
 import { topicAgentChoice, type NamedProject, type NewProject } from '../projects/project';
@@ -815,6 +822,79 @@ export function useWorkspace(
     })),
     back: () => backToBoard(statisticsFocus.current),
   };
+  const [forwardState, setForwardState] = useState<{
+    entryId: string;
+    sourceTaskId: string;
+    sourceTopicId: string;
+    sourceHostId: string;
+    sourceProjectId: string;
+    reference: MessageReference;
+    prompt: string;
+    files: DraftAttachment[];
+    mode: 'pick' | 'create';
+  } | null>(null);
+  const [forwardReceipt, setForwardReceipt] = useState<{ taskId: string; receipt: ForwardReceipt }>();
+  useEffect(() => {
+    if (!forwardReceipt) return;
+    const timer = setTimeout(() => setForwardReceipt(undefined), 10000);
+    return () => clearTimeout(timer);
+  }, [forwardReceipt]);
+  useEffect(() => {
+    setForwardReceipt((current) => (current?.taskId === activeTask ? current : undefined));
+  }, [activeTask]);
+
+  const multiDevice =
+    meshDevices().length > 1 ||
+    projects.some((p) => !!workspaceRef(p.id).hostId) ||
+    (snapshot?.topics ?? []).some((t) => !!workspaceRef(t.id).hostId || !!t.hostId) ||
+    (snapshot?.unavailable?.length ?? 0) > 0;
+  const forwardCandidates = useMemo<ForwardCandidate[]>(() => {
+    if (!forwardState || forwardState.mode !== 'pick') return [];
+    const list: ForwardCandidate[] = [];
+    for (const item of snapshot?.tasks ?? []) {
+      if (item.id === forwardState.sourceTaskId || item.race_state === 'inactive') continue;
+      const itemTopic = topicsById.get(item.topic_id);
+      if (!itemTopic || itemTopic.status === 'archived') continue;
+      const itemProject = projectsById.get(itemTopic.project_id);
+      const ref = workspaceRef(item.id);
+      const topicRef = workspaceRef(itemTopic.id);
+      list.push({
+        id: item.id,
+        rawId: ref.id,
+        topicId: itemTopic.id,
+        rawTopicId: topicRef.id,
+        hostId: ref.hostId,
+        projectId: itemTopic.project_id,
+        projectName: itemProject?.name || itemTopic.project_id,
+        deviceName: multiDevice ? (itemTopic.device?.name || itemProject?.deviceName) : undefined,
+        topicTitle: itemTopic.title,
+        title: taskHeading(item, undefined, itemTopic),
+        agent: item.session.agent,
+        model: item.session.model,
+        status: item.status,
+        boardState: previewState(boardTaskStatus(item)),
+        offline: itemTopic.device?.state === 'offline',
+        sameTopic: item.topic_id === forwardState.sourceTopicId,
+      });
+    }
+    return list;
+  }, [forwardState, snapshot?.tasks, topicsById, projectsById, multiDevice]);
+
+  const openReference = useCallback(
+    (reference: MessageReference, trigger: HTMLElement) => {
+      const targetHost = reference.source_host_id ?? executionHost ?? '';
+      const qualified = workspaceKey(targetHost, reference.source_task_id);
+      const target = index.tasksById.get(qualified) ?? index.tasksById.get(reference.source_task_id);
+      if (!target) return;
+      openTask(target.topic_id, target.id, false, undefined, trigger, {
+        match: reference.source_event_id
+          ? { event: reference.source_event_id, query: '', task: target.id }
+          : undefined,
+      });
+    },
+    [executionHost, index.tasksById],
+  );
+
   const session =
     selected && selectedTask
       ? ({
@@ -847,6 +927,27 @@ export function useWorkspace(
           api: sessionApi,
           refresh: syncAfterWrite,
           readingPositions: sessionReading,
+          onForward: ({ entryId, reference, attachments }) => {
+            setForwardState({
+              entryId,
+              sourceTaskId: activeTask,
+              sourceTopicId: selected.id,
+              sourceHostId: executionHost,
+              sourceProjectId: selected.project_id,
+              reference,
+              prompt: '',
+              files: attachments ?? [],
+              mode: 'pick',
+            });
+          },
+          onOpenReference: openReference,
+          forwardReceipt: forwardReceipt?.taskId === activeTask ? forwardReceipt.receipt : undefined,
+          onOpenForwardTarget: (receipt, trigger) => {
+            setForwardReceipt(undefined);
+            const target = index.tasksById.get(receipt.targetId);
+            if (target) openTask(target.topic_id, target.id, false, undefined, trigger);
+            else if (receipt.targetTopicId) openTask(receipt.targetTopicId, receipt.targetId, false, undefined, trigger);
+          },
           related: {
             tasks: tasksByTopic.get(selected.id) || [],
             openTask(id) {
@@ -1045,6 +1146,67 @@ export function useWorkspace(
           api={host}
           refresh={refresh}
           close={() => setSourceTopic(null)}
+        />
+      )}
+      {forwardState?.mode === 'pick' && (
+        <ForwardDialog
+          api={host}
+          spaceId={space.id}
+          sourceEntryId={forwardState.entryId}
+          sourceHostId={forwardState.sourceHostId}
+          sourceProjectId={forwardState.sourceProjectId}
+          reference={forwardState.reference}
+          initialPrompt={forwardState.prompt}
+          initialFiles={forwardState.files}
+          projects={projects}
+          candidates={forwardCandidates}
+          multiline={nav.multiline}
+          onCreateNew={({ reference, prompt, files }) =>
+            setForwardState((current) =>
+              current ? { ...current, reference, prompt, files, mode: 'create' } : null,
+            )
+          }
+          onForwarded={(receipt) => {
+            setForwardReceipt({ taskId: forwardState.sourceTaskId, receipt });
+            void syncAfterWrite();
+          }}
+          close={() => setForwardState(null)}
+        />
+      )}
+      {forwardState?.mode === 'create' && (
+        <TopicCreateDialog
+          DiscussionView={nav.Discussion}
+          voiceSettings={() => setView('VOICE_SETTINGS')}
+          foldExecution={nav.foldExecution}
+          branchSheet={nav.branchSheet}
+          multiline={nav.multiline}
+          paused={view !== 'KANBAN'}
+          initialPrompt={forwardState.prompt}
+          initialReferences={[forwardState.reference]}
+          initialFiles={forwardState.files}
+          onBackToForward={({ references, prompt, files }) =>
+            setForwardState((current) =>
+              current
+                ? {
+                    ...current,
+                    reference: references[0] ?? current.reference,
+                    prompt,
+                    files,
+                    mode: 'pick',
+                  }
+                : null,
+            )
+          }
+          appearance={appearance}
+          api={host}
+          projects={projects}
+          initialProject={workspaceRef(forwardState.sourceProjectId).id}
+          initialHost={forwardState.sourceHostId}
+          close={() => setForwardState(null)}
+          created={(result, hostId) => {
+            setForwardState(null);
+            finishTopicCreation(result, hostId);
+          }}
         />
       )}
       {(editor === 'topic' || (editor === 'task' && selected)) && (

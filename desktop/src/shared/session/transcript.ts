@@ -1,6 +1,39 @@
 import {createPatch} from 'diff';
 import {uiText,currentLocale} from '../../i18n/catalog.cjs';
 import type {Interaction} from './SessionRequest';
+export interface MessageReference {
+  source_task_id: string;
+  source_topic_id?: string;
+  source_host_id?: string;
+  source_event_id?: number;
+  source_title: string;
+  source_topic_title?: string;
+  source_role?: 'user' | 'assistant';
+  excerpt?: boolean;
+  text: string;
+}
+export function parseReferences(raw: unknown): MessageReference[] {
+  if (!Array.isArray(raw)) return [];
+  const items: MessageReference[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    if (typeof record.source_task_id !== 'string' || typeof record.text !== 'string') continue;
+    if (!record.source_task_id.trim() || !record.text.trim()) continue;
+    items.push({
+      source_task_id: record.source_task_id,
+      source_topic_id: typeof record.source_topic_id === 'string' ? record.source_topic_id : undefined,
+      source_host_id: typeof record.source_host_id === 'string' ? record.source_host_id : undefined,
+      source_event_id: typeof record.source_event_id === 'number' ? record.source_event_id : undefined,
+      source_title: typeof record.source_title === 'string' ? record.source_title : '',
+      source_topic_title: typeof record.source_topic_title === 'string' ? record.source_topic_title : undefined,
+      source_role: record.source_role === 'user' || record.source_role === 'assistant' ? record.source_role : undefined,
+      excerpt: Boolean(record.excerpt),
+      text: record.text,
+    });
+  }
+  return items;
+}
 export type SessionChoice={agent:string;model?:string|null;reasoning_effort?:string|null;service_tier?:string|null;context_window?:number|null;permission_mode?:string;provider_id?:string|null};
 export type TaskAttention = {
   kind?:string;
@@ -62,6 +95,7 @@ export interface ChatEntry {
   sentAt?:string;
   execution?:{steps:ChatEntry[];workedMs?:number;startedAt?:string;finishedAt?:string};
   attachments?:{path:string;name:string}[];
+  references?:MessageReference[];
   imageEvent?:number|null;
   completionEvent?:number;sourceEvent?:number;id:string;kind:'subagents'|'children'|'user'|'assistant'|'change'|'context'|'activity'|'image'|'file'|'diff'|'plan'|'receipt'|'browser';text:string;title?:string;
   status?:string;src?:string;path?:string;files?:FilePatch[];steps?:{step:string;status:string}[];
@@ -147,8 +181,8 @@ export function responseReceipt(interaction:Interaction|undefined,reply:SessionR
 
 // Core appends one executor path per attachment. Only format the trailing
 // references so quoted examples and Agent output remain ordinary Markdown.
-function userMessage(id:string,text:string):ChatEntry{
-  const entry:ChatEntry={id,kind:'user',text};
+function userMessage(id:string,text:string,references?:MessageReference[]):ChatEntry{
+  const entry:ChatEntry={id,kind:'user',text,...(references?.length?{references}:{})};
   if(!text.includes('\nCala attachment: '))return entry;
   const lines=text.split('\n');
   const files=[];
@@ -362,9 +396,10 @@ export function transcript(events:SessionEvent[], task:SessionTask, hasEarlier=f
     }else if(event.kind==='started'||event.kind==='message.steered'||(event.kind==='session.agent_switched'&&p.prompt)){
       if(question)delete question.question;
       question=undefined;
-      if(p.prompt)put({...userMessage(id,p.prompt),scheduleName:p.schedule_name});
+      const references=parseReferences(p.references);
+      if(p.prompt||references.length)put({...userMessage(id,p.prompt||'',references),scheduleName:p.schedule_name});
       if(event.kind==='started')pendingPrompt=id;
-      if(event.kind==='message.steered'&&p.turn_id&&p.prompt)steers.push({id,turn:p.turn_id,prompt:p.prompt});
+      if(event.kind==='message.steered'&&p.turn_id&&(p.prompt||references.length))steers.push({id,turn:p.turn_id,prompt:p.prompt||''});
     }else if(event.kind==='session.external'){
       // Resume finishes after Core has recorded the new prompt.
       const prompt=pendingPrompt&&entries.get(pendingPrompt);

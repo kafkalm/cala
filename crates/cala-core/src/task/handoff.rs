@@ -574,9 +574,13 @@ fn entry(row: &rusqlite::Row<'_>) -> Result<Option<Value>> {
     let kind: String = row.get(1)?;
     let payload: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
     let (role, text) = match kind.as_str() {
-        "started" | "message.steered" => {
-            ("user", payload["prompt"].as_str().unwrap_or("").to_owned())
-        }
+        "started" | "message.steered" => (
+            "user",
+            super::references::format_for_history(
+                &payload,
+                payload["prompt"].as_str().unwrap_or(""),
+            ),
+        ),
         "completed" => (
             "assistant",
             payload["summary"].as_str().unwrap_or_default().to_owned(),

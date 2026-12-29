@@ -418,3 +418,101 @@
 .ios-app .native-agent-sheet .native-agent-pane-result-head .native-agent-icon-btn {display:none}
 .ios-app .native-agent-sheet .native-agent-copy-full {background:var(--ios-fill)}
 .ios-app .native-agents button.native-agent-row .native-agent-model {display:none}
+
+.ios-app .project-editor.forward-dialog.base-dialog {
+  inset: auto 0 0;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  max-height: 88dvh;
+  border: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--card);
+}
+.ios-app .project-editor.forward-dialog .project-sheet-heading {
+  padding: 16px 16px 10px;
+}
+.ios-app .project-editor.forward-dialog .forward-body {
+  padding: 0 16px 8px;
+}
+.ios-app .project-editor.forward-dialog .forward-quote-box {
+  background: var(--ios-fill);
+  border: 0;
+  border-radius: 12px;
+}
+.ios-app .forward-quote-box::before,
+.ios-app .sent-reference::before {
+  background: var(--ios-blue);
+}
+.ios-app .project-editor.forward-dialog .forward-search-field {
+  height: 40px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--ios-fill);
+}
+.ios-app .project-editor.forward-dialog .forward-search-field input {
+  font-size: 16px;
+}
+.ios-app .project-editor.forward-dialog .forward-project-filter .agent-picker-trigger {
+  height: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--ios-fill);
+}
+.ios-app .project-editor.forward-dialog .forward-target-list {
+  max-height: 34dvh;
+}
+.ios-app .project-editor.forward-dialog .forward-target-row[data-selected] {
+  background: color-mix(in srgb, var(--ios-blue) 12%, transparent);
+}
+.ios-app .project-editor.forward-dialog .forward-target-check,
+.ios-app .project-editor.forward-dialog .forward-new-session,
+.ios-app .project-editor.forward-dialog .forward-quote-edit {
+  color: var(--ios-blue);
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer {
+  padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+  background: var(--card);
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer .topic-compose-field {
+  border: 0;
+  border-radius: 12px;
+  background: var(--ios-fill);
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer button.topic-attach-button {
+  background: transparent;
+  border: 0;
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer .compose-field textarea {
+  font-size: 16px;
+  min-height: 34px;
+}
+.ios-app .forward-footer-actions {
+  gap: 10px;
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer .forward-footer-actions button.forward-draft-button {
+  flex: 1;
+  min-height: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ios-fill);
+  color: var(--text-main);
+  font-size: 15px;
+  font-weight: 600;
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer .forward-footer-actions .settings-primary {
+  flex: 1.3;
+  min-height: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ios-app .project-editor.forward-dialog footer.forward-footer .forward-footer-actions .settings-primary kbd {
+  display: none;
+}
+.ios-app[data-keyboard-open] .project-editor.forward-dialog .forward-target-list {
+  max-height: 20dvh;
+}

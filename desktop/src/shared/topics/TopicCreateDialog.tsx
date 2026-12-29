@@ -16,11 +16,13 @@ import {canManageDevices} from '../../api/host';
 import {newId} from '../../ui/newId';
 import {ComposerInput} from '../session/ComposerInput';
 import {CreationAttachments} from './CreationAttachments';
+import {DraftReferences} from '../session/QuotedReferences';
+import type {MessageReference} from '../session/references';
 import {needsFile,uploadAttachments,type DraftAttachment} from '../../api/attachments';
 import {Modal} from '../../ui/Modal';
 import {SubmitButton} from '../../ui/SubmitButton';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {ChevronRight,Command,CornerDownLeft,FolderOpen,History,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
+import {ChevronLeft,ChevronRight,Command,CornerDownLeft,FolderOpen,History,Laptop,Monitor,X,LoaderCircle} from 'lucide-react';
 import {ExecutionOptions,RaceFields,RaceInfo,raceLabel,type RaceSource} from './RaceFields';
 import {selection,entriesFor,type RaceEntry,type RaceKind} from './raceDraft';
 import {ChoicePicker} from '../../ui/ChoicePicker';
@@ -40,11 +42,12 @@ function restoreFiles(key:string):DraftAttachment[]{
   }
   return [...uploaded,...names.map(name=>({name}))];
 }
-export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',source,destination,paused=false,close,created}: {DiscussionView:React.ComponentType<DiscussionProps>;voiceSettings:()=>void;openExisting?:(host:string,topic:string,task:string,project:string)=>void;branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:ForkSource;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
+export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,branchSheet,foldExecution,multiline,appearance,api,projects,initialProject,initialHost='',initialPrompt='',initialReferences,initialFiles,onBackToForward,source,destination,paused=false,close,created}: {DiscussionView:React.ComponentType<DiscussionProps>;voiceSettings:()=>void;openExisting?:(host:string,topic:string,task:string,project:string)=>void;branchSheet?:boolean;foldExecution?:boolean;multiline?:boolean;paused?:boolean;source?:RaceSource;destination?:{sessions:SessionTask[];fork?:ForkSource;prompt?:string;promptTask?:string;id:string;title:string;racing:boolean;start:(task:SessionTask)=>void};appearance:Appearance;api:WorkspaceApi;projects:TopicProject[];initialProject:string;initialHost?:string;initialPrompt?:string;initialReferences?:MessageReference[];initialFiles?:DraftAttachment[];onBackToForward?:(state:{references:MessageReference[];prompt:string;files:DraftAttachment[]})=>void;close:()=>void;created:(result:CreatedTopic,hostId:string)=>void}){
 
   if (!initialHost) initialHost=defaultHost();
   const autoPrompt=useRef(false);
   const [history,showHistory]=useState(false);
+  const [references,setReferences]=useState<MessageReference[]>(()=>initialReferences??[]);
   const [parent,setParent]=useState(destination?.fork);
   const pinned=destination?.fork?.turn?destination.fork:undefined;
   const candidates:ForkSource[]=destination?.sessions.filter(s=>s.status==='completed'&&s.race_state!=='inactive'&&s.id!==pinned?.id)??[];
@@ -104,7 +107,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
       });
     return()=>{current=false};
   },[api,promptTask,initialHost,restoring]);
-  const [files,setFiles]=useState(()=>saved?.files??restoreFiles(draftKey));
+  const [files,setFiles]=useState<DraftAttachment[]>(()=>initialFiles?.length?initialFiles:saved?.files??restoreFiles(draftKey));
   function selectFiles(next:DraftAttachment[]){
     setError('');
     setFiles(next);
@@ -172,7 +175,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
   const missingAgent=racing
     ?entries.some(entry=>missing(entry.agent)||team&&missing(entry.worker))
     :missing(agent)||multi&&lead&&missing(lead);
-  const promptOptional=files.length>0||!!parent&&racing&&entries.every(e=>e.prompt?.trim());
+  const promptOptional=files.length>0||references.length>0||!!parent&&racing&&entries.every(e=>e.prompt?.trim());
   const blocked=busy||preparing||missingAgent||!selected||files.some(needsFile)||(!prompt.trim()&&!promptOptional);
   const planner=racing?discussion?.agent:undefined;
   const ready=discussion&&!!currentCriteria(discussion).length&&!discussion.feedback.trim()&&!!discussion.base;
@@ -199,7 +202,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
     setBusy(true);setError('');
     const request_id=discuss?newId():'';
     drafting.current=request_id;
-    const title=titleFromPrompt(prompt)||files[0]?.name;
+    const title=titleFromPrompt(prompt||references[0]?.text||'')||files[0]?.name;
     try{setUploading(files.some(item=>item.file));const uploaded=await uploadAttachments(api,hostId,files);
     if(request_id!==drafting.current)return;
     setUploading(false);offlineDrafts()?.setItem(draftKey+'.uploaded',JSON.stringify(uploaded));
@@ -226,7 +229,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
       {base:discussion.base,criteria:currentCriteria(discussion),agent:discussion.agent}:undefined;
     if(action==='confirm'&&!acceptance)throw Error(uiText('criteriaRefresh'));
     const race={kind,...(acceptance&&{acceptance}),base_branch,...fork,contestants:entries.map(({agent,worker,prompt})=>({agent,worker:team?worker:undefined,prompt:parent?prompt:undefined})),commander:source?.commander,automatic};
-    const payload={base_branch:racing?undefined:base_branch,attachments:uploaded,prompt,
+    const payload={base_branch:racing?undefined:base_branch,attachments:uploaded,...(references.length?{references}:{}),prompt,
       commander:multi?lead:undefined,
       ...(topicId?(racing?{id:topicId}:{topic_id:topicId,title}):{project_id:project,title,auto_title:true}),
       ...(racing?{race}:destination?{...agent,...fork,collaborate:multi}:{...agent,orchestrate:multi})};
@@ -285,7 +288,10 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
       event.preventDefault();
       if(!blocked&&!event.repeat)event.currentTarget.requestSubmit();
     }}>
-      <header className="project-sheet-heading"><h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button></header>
+      <header className="project-sheet-heading">
+        {onBackToForward&&<button type="button" className="forward-back-button" disabled={busy} onClick={()=>onBackToForward({references,prompt,files})} aria-label={uiText('backToSessions')} title={uiText('backToSessions')}><ChevronLeft size={18}/></button>}
+        <h1 id="topic-create-title">{source?(source.commander?appearance.t('workerRace'):startLabel):uiText(destination?'addTask':'newTopic')}</h1>{source&&<RaceInfo kind={kind}/>}<button type="button" className="sheet-dismiss" aria-label={uiText('dismissProject')} disabled={busy} onClick={close}><X size={18}/></button>
+      </header>
       <div className="topic-create-fields" ref={fields}>
         {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
           <FolderOpen size={15} aria-hidden="true"/>
@@ -302,12 +308,13 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
             setError('');
           }}/>
       </div>}
+      {references.length>0&&<DraftReferences references={references} disabled={busy} onRemove={i=>setReferences(list=>list.filter((_,n)=>n!==i))}/>}
       <CreationAttachments history={!destination&&!source&&openExisting&&<button type="button" className="topic-attach-button"
         disabled={busy||!selected} onPointerDown={e=>{if(e.pointerType==='touch')e.preventDefault()}}
         aria-label={uiText('existingSessions')} title={uiText('existingSessions')} onClick={()=>showHistory(true)}><History size={16}/></button>} files={files} onChange={selectFiles} onError={setError} disabled={busy}>
         {pasteImages=><ComposerInput multiline={multiline} composer={composer} api={api} agent={recipient.agent}
           project={{optional:promptOptional,id:selected?.id??'',hostId,providerId:recipient.provider_id}}
-          label={uiText('whatWouldYouLikeToDo')} placeholder={uiText(parent&&racing?'sharedTask':'topicPromptPlaceholder')}
+          label={uiText('whatWouldYouLikeToDo')} placeholder={uiText(references.length?'forwardNotePlaceholder':parent&&racing?'sharedTask':'topicPromptPlaceholder')}
           draft={prompt} setDraft={setPrompt} paste={pasteImages} disabled={busy}/>}
       </CreationAttachments>
       <div className="topic-execution">
