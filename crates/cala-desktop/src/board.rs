@@ -419,6 +419,52 @@ impl Cala {
                 }),
             )
     }
+    pub(crate) fn project_page_heading(
+        &self,
+        symbol: &str,
+        title: &str,
+        project: Option<&str>,
+        cx: &Cx,
+    ) -> Div {
+        let c = self.colors;
+        row()
+            .gap(px(10.))
+            .min_w_0()
+            .flex_1()
+            .child(
+                tool_sized("back-to-board", "arrow-left", 17., c, cx, |a, w, cx| {
+                    a.go(Page::Board, w, cx)
+                })
+                .tool_label(tr("backToBoard"))
+                .size(px(32.))
+                .ml(px(-6.)),
+            )
+            .child(icon(symbol, 19., c.sub))
+            .child(
+                label(tr(title), 16., c.text)
+                    .line_height(px(24.))
+                    .ml(px(-2.))
+                    .flex_none(),
+            )
+            .when_some(project, |v, id| {
+                v.child(
+                    row()
+                        .gap(px(4.))
+                        .min_w_0()
+                        .rounded(px(7.))
+                        .px(px(9.))
+                        .py(px(3.))
+                        .bg(c.text.opacity(0.05))
+                        .child(icon("folder", 13.5, c.sub))
+                        .child(
+                            label(self.project_label(self.board.project(id)), 12., c.sub)
+                                .line_height(px(18.))
+                                .font_weight(FontWeight(450.))
+                                .min_w_0(),
+                        ),
+                )
+            })
+    }
     pub(crate) fn board_view(&self, w: &mut Window, cx: &Cx) -> Div {
         let c = self.colors;
         let pid = &self.prefs.project;
@@ -440,9 +486,15 @@ impl Cala {
             .gap(px(8.))
             .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
             .when(!all, |v| {
-                v.child(self.planner_tabs(cx)).child(
+                v.child(
                     tool("radar", "radar", c, cx, |a, w, cx| a.go(Page::Radar, w, cx))
                         .tool_label(tr("radar")),
+                )
+                .child(
+                    tool("project-schedules", "calendar-clock", c, cx, |a, w, cx| {
+                        a.go(Page::Schedules, w, cx)
+                    })
+                    .tool_label(tr("botSchedules")),
                 )
             })
             .child(spacer())

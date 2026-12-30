@@ -177,50 +177,20 @@ impl Cala {
         };
         let pill = self.analysis_pill(cx);
         let compact = self.stage_width(w) < if pill.is_some() { 910. } else { 650. };
-        let mut head = row().gap(px(10.)).min_w_0().flex_1();
-        if settings {
-            head =
-                head.child(strong(tr("radarLabel"), 15., c.text).font_weight(FontWeight::SEMIBOLD))
+        let head = if settings {
+            row()
+                .gap(px(10.))
+                .min_w_0()
+                .flex_1()
+                .child(strong(tr("radarLabel"), 15., c.text).font_weight(FontWeight::SEMIBOLD))
         } else {
-            head = head
-                .child(
-                    tool_sized("back-to-board", "arrow-left", 17., c, cx, |a, w, cx| {
-                        a.go(Page::Board, w, cx)
-                    })
-                    .tool_label(tr("backToBoard"))
-                    .size(px(32.))
-                    .ml(px(-6.)),
-                )
-                .child(icon("radar", 19., c.sub))
-                .child(
-                    label(tr("radarLabel"), 16., c.text)
-                        .line_height(px(24.))
-                        .ml(px(-2.))
-                        .flex_none(),
-                )
-                .when(!compact, |v| {
-                    v.child(
-                        row()
-                            .gap(px(4.))
-                            .min_w_0()
-                            .rounded(px(7.))
-                            .px(px(9.))
-                            .py(px(3.))
-                            .bg(c.text.opacity(0.05))
-                            .child(icon("folder", 13.5, c.sub))
-                            .child(
-                                label(
-                                    self.project_label(self.board.project(&r.project)),
-                                    12.,
-                                    c.sub,
-                                )
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(450.))
-                                .min_w_0(),
-                            ),
-                    )
-                })
-        }
+            self.project_page_heading(
+                "radar",
+                "radarLabel",
+                (!compact).then_some(r.project.as_str()),
+                cx,
+            )
+        };
         let control = trigger("radar-control", cx, move |a, w, cx| {
             if loaded {
                 a.preferences.radar.help = false;

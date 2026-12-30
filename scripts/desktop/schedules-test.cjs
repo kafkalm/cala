@@ -202,7 +202,8 @@ async function project(c) {
   const id = board.projects.find(p => p.name === 'Checkout').id;
   const list = async () => (await c.api('schedules?project=' + id)).items;
   const steps = [
-    startup, 'until=connected:true project-board tap=Checkout until=scoped:true wait=420 tap=定时任务 wait=420 project-empty',
+    startup, 'until=connected:true project-board tap=Checkout until=scoped:true wait=420 project-actions',
+    'button=雷达 tap=定时任务 button=新建定时任务 tap=返回看板 button=雷达 tap=定时任务 wait=420 project-empty',
     'tap=新建定时任务 until=bot_edit:true text=三组巡查 key=tab text=fixture-brief project-editor',
     'tap=继续会话 until=bot_valid:true project-continue tap=保存 until=bot_edit:false,plan_count:1,plan_name:三组巡查',
     'project-plans tap=暂停~·~三组巡查 until=plan_enabled:false tap=立即运行',

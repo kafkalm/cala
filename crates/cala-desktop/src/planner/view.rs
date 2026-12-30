@@ -57,45 +57,20 @@ fn duration(v: &Value) -> String {
     items.join(" · ")
 }
 impl Cala {
-    pub(crate) fn planner_tabs(&self, cx: &Cx) -> Div {
-        let c = self.colors;
-        let mut bar = row().flex_none().gap(px(4.));
-        for (key, page) in [("kanban", Page::Board), ("botSchedules", Page::Schedules)] {
-            let active = self.page == page;
-            let ink = if active { c.accent } else { c.sub };
-            bar = bar.child(
-                action(format!("switch-{key}"), cx, move |a, w, cx| {
-                    if !active {
-                        a.go(page, w, cx)
-                    }
-                })
-                .aria_label(tr(key))
-                .h(px(32.))
-                .px(px(8.))
-                .border_b_2()
-                .border_color(if active { ink } else { transparent_black() })
-                .hover(move |v| v.bg(c.selected))
-                .child(strong(tr(key), 13., ink)),
-            )
-        }
-        bar
-    }
     pub(crate) fn planner_view(&self, w: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let p = &self.planner;
         let narrow = self.stage_width(w) < 790.;
-        let title = self.board.project(&self.prefs.project).s("name");
         let header = row()
             .flex_none()
             .h(px(36.))
             .gap(px(8.))
-            .child(strong(title.to_owned(), 22., c.text).min_w_0())
-            .child(self.planner_tabs(cx))
-            .child(
-                tool("radar", "radar", c, cx, |a, w, cx| a.go(Page::Radar, w, cx))
-                    .tool_label(tr("radar")),
-            )
-            .child(spacer())
+            .child(self.project_page_heading(
+                "calendar-clock",
+                "botSchedules",
+                (self.stage_width(w) >= 650.).then_some(self.prefs.project.as_str()),
+                cx,
+            ))
             .child(
                 workspace_button("add-plan", "plus", "botNewSchedule", c, cx, |a, w, cx| {
                     a.edit_project_plan(Value::Null, w, cx)
