@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Cala iOS 原生重构 · 设计稿总览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    background: #FBFBFA; color: #2B2D30; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    max-width: 1280px; margin: 0 auto; padding: 48px 32px 28px;
+    border-bottom: 1px solid #E5E5E1;
+  }
+  .kicker { font-size: 12px; font-weight: 600; color: #167C68; letter-spacing: 0.06em; margin-bottom: 8px; }
+  h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 10px; }
+  .lead { font-size: 14.5px; color: #64666C; max-width: 760px; }
+  nav {
+    max-width: 1280px; margin: 0 auto; padding: 14px 32px;
+    display: flex; gap: 8px; flex-wrap: wrap; position: sticky; top: 0;
+    background: #FBFBFA; border-bottom: 1px solid #E5E5E1; z-index: 10;
+  }
+  nav a {
+    font-size: 13px; font-weight: 500; color: #64666C; text-decoration: none;
+    padding: 6px 12px; border-radius: 99px; border: 1px solid #E5E5E1;
+  }
+  nav a:hover { color: #2B2D30; border-color: #2B2D30; }
+  main { max-width: 1280px; margin: 0 auto; padding: 32px; display: flex; flex-direction: column; gap: 48px; }
+  section { display: flex; flex-direction: column; gap: 14px; }
+  section h2 { font-size: 18px; font-weight: 600; }
+  section p { font-size: 13.5px; color: #64666C; }
+  figure {
+    border: 1px solid #E5E5E1; border-radius: 16px; overflow: hidden; background: #ECECE8;
+  }
+  figure img { display: block; width: 100%; height: auto; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="kicker">CALA NATIVE iOS REDESIGN · 方向 B</div>
+    <h1>原生 iOS 与 iPhone Duo 视觉设计稿（去 Liquid Glass）</h1>
+    <p class="lead">从 <a href="#b23">23 项目切换</a>、<a href="#b15">15 看板</a>、<a href="#b17">17 会话审批</a> 和 <a href="#b21">21 Duo 开合</a> 开始。01–12 保留早期探索，卡片与导航以最新稿为准。</p>
+  </header>
+  <nav>
+    <a href="#b1">01 方向 A · 纸墨无框</a>
+    <a href="#b2">02 方向 B · 折纸层叠</a>
+    <a href="#b3">03 方向 C · 静谧潮汐</a>
+    <a href="#b4">04 Bot / 新建 / 搜索</a>
+    <a href="#b5">05 Duo 合拢外屏</a>
+    <a href="#b6">06 Duo 展开内屏（浅）</a>
+    <a href="#b7">07 Duo 展开内屏（深）</a>
+    <a href="#b8">08 Duo 半折模式</a>
+    <a href="#b9" style="border-color:#167C68;color:#167C68">09 卡片解剖规范</a>
+    <a href="#b10" style="border-color:#167C68;color:#167C68">10 6 大业务卡片</a>
+    <a href="#b11" style="border-color:#167C68;color:#167C68">11 5路/20路竞赛卡</a>
+    <a href="#b12" style="border-color:#167C68;color:#167C68">12 卡片多端实景</a>
+    <a href="#b13" style="border-color:#B65A1A;color:#B65A1A;font-weight:600">13 桌面→iOS 6项减法</a>
+    <a href="#b14" style="border-color:#B65A1A;color:#B65A1A;font-weight:600">14 桌面同源全状态</a>
+    <a href="#b15" style="border-color:#B65A1A;color:#B65A1A;font-weight:600">15 桌面同源多端实景</a>
+    <a href="#b16" style="border-color:#1F2328;color:#1F2328;font-weight:600">16 手机手势逻辑</a>
+    <a href="#b17" style="border-color:#1F2328;color:#1F2328;font-weight:600">17 动态与会话闭环</a>
+    <a href="#b18" style="border-color:#1F2328;color:#1F2328;font-weight:600">18 竞赛对比与 Radar</a>
+    <a href="#b19" style="border-color:#1F2328;color:#1F2328;font-weight:600">19 用量/统计/设置</a>
+    <a href="#b20" style="border-color:#1F2328;color:#1F2328;font-weight:600">20 Duo 二级双栏</a>
+    <a href="#b21" style="border-color:#167C68;color:#167C68;font-weight:700">21 Duo 右栏同侧连续</a>
+    <a href="#b22" style="border-color:#167C68;color:#167C68;font-weight:700">22 iPhone 动线总图</a>
+    <a href="#b23" style="border-color:#167C68;color:#167C68;font-weight:700">23 项目优先 / Space 退居次级</a>
+  </nav>
+  <main>
+    <section id="b1"><h2>01 · 方向 A「纸墨无框 · Editorial Ink」（普通 iPhone）</h2><p>彻底去掉灰底白卡嵌套与玻璃浮囊，纯纸面 + 0.5pt 细线 + 原生实底 Tab Bar，与现有 Setup 气质最浑然一体。</p><figure><img src="01-direction-a-editorial-ink.png" alt="方向 A 纸墨无框" /></figure></section>
+    <section id="b2"><h2>02 · 方向 B「折纸层叠 · Matte Origami」（普通 iPhone）</h2><p>呼应 Setup 折纸海鹦与三叠纸卡，哑光实色层次 + 1px 清晰描边；将「项目」与「看板」合一为「工作台」，底栏收束为 3 Tab + 实心炭墨「＋」。</p><figure><img src="02-direction-b-matte-origami.png" alt="方向 B 折纸层叠" /></figure></section>
+    <section id="b3"><h2>03 · 方向 C「静谧潮汐 · Swiss Monochrome」（普通 iPhone）</h2><p>高信息密度黑白灰操作台 + Cala 青绿脉搏；超薄贴底导览条 + 会话一体化决策底座，把纵向可读空间与单手审批速度拉满。</p><figure><img src="03-direction-c-swiss-monochrome.png" alt="方向 C 静谧潮汐" /></figure></section>
+    <section id="b4"><h2>04 · 核心延伸：Cala Bot · 新建话题 · 全局搜索</h2><p>统一无玻璃哑光面板与实心炭墨主操作钮，覆盖并行任务对话、深色概览 Sheet、新建话题（普通/竞赛）与快速前往。</p><figure><img src="04-cala-bot-and-create.png" alt="Cala Bot 与新建搜索" /></figure></section>
+    <section id="b5"><h2>05 · iPhone Duo 合拢外屏 · 三方向对照</h2><p>严格保留 iOS 27 Duo 右侧时间/信号弧与侧边控制区，去玻璃化重构为贴边哑光纵栏。</p><figure><img src="05-duo-outer-comparison.png" alt="iPhone Duo 合拢外屏" /></figure></section>
+    <section id="b6"><h2>06 · iPhone Duo 展开内屏 · 浅色双方案</h2><p>告别旧版空旷拉伸：方向 A 为「左待办 + 右实时会话」Master-Detail，方向 B 为饱满均衡的三列看板工作台。</p><figure><img src="06-duo-expanded-light.png" alt="iPhone Duo 展开内屏浅色" /></figure></section>
+    <section id="b7"><h2>07 · iPhone Duo 展开内屏 · 深色双场景</h2><p>深色哑光宽屏协作：方向 C 会话 + 实时代码 Diff 并排批注；Cala Bot 对话 + 右侧常驻概览。</p><figure><img src="07-duo-expanded-dark.png" alt="iPhone Duo 展开内屏深色" /></figure></section>
+    <section id="b8"><h2>08 · iPhone Duo 半折笔记本模式（Tabletop Pose）</h2><p>115° 折痕严格分区：浅色审批态上屏阅读 + 下屏大按钮决策台；深色输入态输入框停靠折痕上方 + 下屏全宽原生键盘。</p><figure><img src="08-duo-tabletop-mode.png" alt="iPhone Duo 半折模式" /></figure></section>
+    <section id="b9"><h2>09 · Direction B 深化：卡片三段式解剖与表面层级规范</h2><p>以「强卡片隔离 + 零内部套娃 + 哑光底脚封口」重构 Topic 卡片，固定 3 段结构，完整定义浅色与深色三阶哑光色板。</p><figure><img src="09-card-anatomy-and-tokens.png" alt="卡片解剖与色板规范" /></figure></section>
+    <section id="b10"><h2>10 · 6 大真实业务卡片谱系（浅色 + 深色）</h2><p>覆盖阻塞审批/提问、单任务活态预览、多任务优先级折叠、卡片扩展原位展开、已完成折叠/异常中断与离线只读缓存。</p><figure><img src="10-card-archetypes-light-dark.png" alt="6 大真实业务卡片" /></figure></section>
+    <section id="b11"><h2>11 · 大规模竞赛卡片专项：5 路常规 vs 20 路极限场景</h2><p>5 路支持卡内点选芯片原地预览摘要；20 路切换为待审批置顶带 + 四色进度条 + 2×10 迷你状态矩阵，卡片绝不无限增高。</p><figure><img src="11-card-race-scale.png" alt="竞赛卡片专项" /></figure></section>
+    <section id="b12"><h2>12 · 升级版方向 B 卡片多形态实战全景</h2><p>同一套三段式折纸卡片在普通 iPhone（浅/深）、iPhone Duo 合拢外屏与 Duo 展开内屏三列看板中的真实密度与隔离表现。</p><figure><img src="12-card-in-context-iphone-duo.png" alt="卡片多形态实景" /></figure></section>
+    <section id="b13"><h2>13 · 从桌面成熟卡片出发：6 项 iOS 原生精准减法对照</h2><p>100% 保留桌面端暖杏橙 / 冰蓝 / 浅绿语义块与项目胶囊，精准减掉折叠箭头、细小双按钮、展开子树、竞赛多余套框与冗余主机名。</p><figure><img src="13-desktop-to-ios-subtraction.png" alt="桌面到iOS卡片减法对照" /></figure></section>
+    <section id="b14"><h2>14 · iOS 桌面同源卡片全谱系（8 大状态 + 单 ··· / 长按原生菜单）</h2><p>覆盖审批、提问、单任务运行、多任务折叠冒卡点、5 路/20 路竞赛、已完成紧凑摘要、离线缓存；卡片右上统一保留单个 ··· 显式入口并与长按共享原生菜单。</p><figure><img src="14-ios-desktop-dna-cards-full.png" alt="桌面同源全状态卡片" /></figure></section>
+    <section id="b15"><h2>15 · 桌面同源减法卡片多端实战全景（iPhone × Duo 外屏 × Duo 展开三色泳道）</h2><p>普通手机与 Duo 外屏清爽单列呈现；Duo 展开内屏无缝还原桌面端三色淡底泳道，真正实现跨端一体。</p><figure><img src="15-ios-desktop-dna-iphone-duo.png" alt="桌面同源多端实景" /></figure></section>
+    <section id="b16"><h2>16 · 手机端专属操作逻辑与手势体系（左滑 / 右滑 / 边缘返回 / 刻度预览）</h2><p>完整定义防冲突手势分层：左滑追加与归档（原位撤销）、右滑标已读/建话题、左缘 20pt 系统返回、会话右侧刻度拖动预览。</p><figure><img src="16-mobile-gestures-and-interactions.png" alt="手机端原生手势体系" /></figure></section>
+    <section id="b17"><h2>17 · 桌面同源统一收口：动态待办 · 会话审批 · 多选提问/侧聊 · 文件 Diff 批注</h2><p>统一采用无 Liquid Glass 哑光体系，涵盖动态与待合入、会话展开过程与审批、多选问答与侧边聊天切换、代码差异行内批注发回。</p><figure><img src="17-session-and-activity-unified.png" alt="动态与会话闭环" /></figure></section>
+    <section id="b18"><h2>18 · 20 路竞赛左右横滑对比 &amp; 项目 Radar 反馈分流与证据详情</h2><p>竞赛对比支持状态筛选与左右翻页采用；Radar 支持列表右滑建话题/左滑归档，点开核对合并证据并一键启动话题。</p><figure><img src="18-race-compare-and-radar.png" alt="竞赛对比与 Radar" /></figure></section>
+    <section id="b19"><h2>19 · 账号额度抽屉 · Token 热力图统计 · 原生设置与 Cala Mesh 多机连接</h2><p>覆盖顶栏低余量预警与账号重置时间、热力图与每日明细、精简原生设置及 LAN/Mesh 多机与飞书/Slack 只读排查。</p><figure><img src="19-usage-stats-and-settings.png" alt="用量统计与设置" /></figure></section>
+    <section id="b20"><h2>20 · iPhone Duo 展开内屏：20 路竞赛双栏对比 &amp; Radar 双栏分流（右栏同侧）</h2><p>将普通手机需反复进出的竞赛对比与 Radar 分流，在 Duo 展开宽屏升级为左列表 + 右完整详情/Diff/决策双栏，并保持操作纵栏始终停留在右侧。</p><figure><img src="20-duo-complete-secondary-flows.png" alt="Duo 二级功能双栏" /></figure></section>
+    <section id="b21"><h2>21 · iPhone Duo 空间与拇指连续性：外屏在右，展开仍在右</h2><p>解决开合瞬间操作栏跨屏跳变问题：纵栏始终跟随系统 verticalBarEdge 锚定在同侧，展开瞬间内容向左平滑延展，并支持连续审批零折返。</p><figure><img src="21-duo-continuity-right-rail.png" alt="Duo 右侧纵栏同侧连续" /></figure></section>
+    <section id="b22"><h2>22 · 普通 iPhone 4 条核心操作动线总图（零折返闭环）</h2><p>梳理连续清零待审批、随时新建与追加、Bot 与原会话双向往返、顶部芯片快切与下拉搜索四大高频闭环及跨设备导航映射。</p><figure><img src="22-iphone-core-flows-map.png" alt="普通 iPhone 核心动线总图" /></figure></section>
+    <section id="b23"><h2>23 · 顶栏纯净「全部项目 ⌄ / Cala ⌄」，点开抽屉首行切 Space</h2><p>主顶栏不展示 Personal 等 Space 名称，保持极致干净；点左上标题拉出项目切换抽屉，抽屉第一行即为横向 Space 切换条，下方 80% 专注高频项目。</p><figure><img src="23-project-first-space-secondary.png" alt="项目优先与抽屉首行切Space" /></figure></section>
+  </main>
+</body>
+</html>

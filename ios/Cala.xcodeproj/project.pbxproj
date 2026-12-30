@@ -15,6 +15,7 @@
 		5B55A8979DE905DCB4939921 /* pairing.js in Resources */ = {isa = PBXBuildFile; fileRef = 36B7DD631B9D11A93A90F42B /* pairing.js */; };
 		713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B78604237675AD2D1862E367 /* MeshChannel.swift */; };
 		7988D99DF227FB5BC88C906B /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A749FD4AC99DA1983638215 /* App.swift */; };
+		A135F6231D23533B654AD45B /* BoardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A14AEACF77C43CBA323C299 /* BoardModel.swift */; };
 		8C968CDF86707627DF1E4AD5 /* pair-urls.txt in Resources */ = {isa = PBXBuildFile; fileRef = 895F557A46B597862F81A358 /* pair-urls.txt */; };
 		B905A0E9F284183074248045 /* PairingScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */; };
 		F26E9D854874E5A1C5EA757F /* index.html in Resources */ = {isa = PBXBuildFile; fileRef = 09864D30E52180DE18012D96 /* index.html */; };
@@ -48,6 +49,7 @@
 		5EB9D4A3888C6D87EFE7DD8E /* PairingScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingScanner.swift; sourceTree = "<group>"; };
 		6BCAAAFA27FD7962697E04C5 /* MobileHostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHostTests.swift; sourceTree = "<group>"; };
 		7A749FD4AC99DA1983638215 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+		1A14AEACF77C43CBA323C299 /* BoardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardModel.swift; sourceTree = "<group>"; };
 		7E1BB23E8435DC18C270A211 /* CalaMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalaMesh.swift; sourceTree = "<group>"; };
 		895F557A46B597862F81A358 /* pair-urls.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "pair-urls.txt"; sourceTree = "<group>"; };
 		B78604237675AD2D1862E367 /* MeshChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshChannel.swift; sourceTree = "<group>"; };
@@ -120,6 +122,7 @@
 			isa = PBXGroup;
 			children = (
 				7A749FD4AC99DA1983638215 /* App.swift */,
+				1A14AEACF77C43CBA323C299 /* BoardModel.swift */,
 				7E1BB23E8435DC18C270A211 /* CalaMesh.swift */,
 				E55D93CB180C6C04D6196C44 /* Info.plist */,
 				B78604237675AD2D1862E367 /* MeshChannel.swift */,
@@ -312,6 +315,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7988D99DF227FB5BC88C906B /* App.swift in Sources */,
+				A135F6231D23533B654AD45B /* BoardModel.swift in Sources */,
 				4FC4F759E7E1BCBF632DA125 /* CalaMesh.swift in Sources */,
 				713F9A8D39ACC5282F5EEB91 /* MeshChannel.swift in Sources */,
 				548A34573955A4E9EC449C4B /* MobileHost.swift in Sources */,
