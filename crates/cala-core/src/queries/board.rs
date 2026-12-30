@@ -396,7 +396,8 @@ fn topics(
     };
     let mut stmt = c.prepare_cached(&format!(
         "SELECT t.id,t.project_id,t.title,t.prompt,t.worktree,t.orchestrate,
-                t.entry_task_id,st.status,t.archived_at
+                t.entry_task_id,st.status,t.archived_at,
+                (SELECT count(*) FROM schedules WHERE owner_topic=t.id)
          FROM topics t JOIN topic_states st ON st.id=t.id
          JOIN space_projects sp ON sp.project_id=t.project_id
          WHERE (?1 IS NULL OR sp.space_id=?1) AND (?2 IS NULL OR t.project_id=?2) AND (?3 IS NULL OR t.id=?3) {scope} ORDER BY t.rowid"
@@ -412,6 +413,7 @@ fn topics(
             "entry_task_id": r.get_ref(6)?.as_str_or_null()?,
             "status": r.get_ref(7)?.as_str()?,
             "archived_at": r.get::<_,Option<i64>>(8)?,
+            "schedule_count": r.get::<_,i64>(9)?,
         }))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

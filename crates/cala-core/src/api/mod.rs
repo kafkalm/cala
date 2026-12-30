@@ -53,6 +53,7 @@ mod project_history;
 pub(crate) mod races;
 mod radar;
 pub(crate) mod receipts;
+pub(crate) mod schedules;
 mod session_changes;
 mod session_files;
 mod session_suggestions;
@@ -141,6 +142,7 @@ pub fn router(app: Arc<App>) -> Router {
             post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
         .merge(bot::routes())
+        .merge(schedules::routes())
         .merge(mesh::routes())
         .merge(card_extensions::routes())
         .merge(email::routes())
@@ -430,6 +432,11 @@ fn unauthorized() -> Response {
     )
     .into_response()
 }
+fn schedule_write(method: &axum::http::Method, path: &str) -> bool {
+    *method != axum::http::Method::GET
+        && (path.starts_with("/v1/bot/schedules") || path.starts_with("/v1/schedules"))
+}
+
 async fn auth(
     State(app): State<Arc<App>>,
     mut req: Request<axum::body::Body>,
@@ -453,6 +460,16 @@ async fn auth(
             )
             .into_response();
         }
+        // Check the original caller before a remote request loses its local BotTurn.
+        if schedule_write(req.method(), &path)
+            && !bot::schedules::interactive(&app.db.0.lock().unwrap(), &turn)
+        {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Manage schedules from an interactive request".into(),
+            )
+            .into_response();
+        }
         if req.method() == "GET" {
             bot_read =
                 bot::read_kind(&path, req.uri().query()).map(|kind| (token.to_owned(), kind));
@@ -469,10 +486,9 @@ async fn auth(
             )
             .into_response();
         }
-        if req.method() != axum::http::Method::GET
-            && req.uri().path().starts_with("/v1/bot/schedules")
+        if schedule_write(req.method(), req.uri().path())
             && !matches!(
-                bot::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
+                crate::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
                 Ok(None)
             )
         {

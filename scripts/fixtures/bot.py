@@ -146,6 +146,10 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         cli(['bot','deliver',name,'--text','conflict','--previous',first['id']],reject=True)
         return '周报已更新'
     if 'fixture-schedule' in prompt:
+        core = cli(['schedule','create','Core check','--project','inspiration','--execution','new_session',
+                    '--every','10','--paused','--prompt','hello'])
+        assert core['owner']=='project' and not core['choice'] and not core['target_topic']
+        assert cli(['schedule','delete',core['id']])['removed']
         schedule = cli(['bot','schedule','-'],body=dict(name='工作日简报',prompt='fixture-brief',zone='Asia/Shanghai',
                                                        time='09:30',days=[1,2,3,4,5],enabled=False))
         assert schedule['id']==cli(['bot','schedules'])['items'][0]['id']

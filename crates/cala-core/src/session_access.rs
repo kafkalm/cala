@@ -2,15 +2,21 @@
 use reqwest::Method;
 
 pub fn schedule(method: &Method, parts: &[&str]) -> bool {
+    let parts = match parts {
+        ["bot", "schedules", ..] => &parts[1..],
+        _ => parts,
+    };
     matches!(
         (method, parts),
         (
             &Method::GET,
-            ["bot", "schedules"] | ["bot", "schedules", _] | ["bot", "schedules", _, "runs"]
-        ) | (
-            &Method::POST,
-            ["bot", "schedules"] | ["bot", "schedules", _, "run"]
-        ) | (&Method::DELETE, ["bot", "schedules", _])
+            ["schedules"]
+                | ["schedules", _]
+                | ["schedules", _, "runs"]
+                | ["schedule-runs"]
+                | ["schedule-runs", _]
+        ) | (&Method::POST, ["schedules"] | ["schedules", _, "run"])
+            | (&Method::DELETE, ["schedules", _])
     )
 }
 

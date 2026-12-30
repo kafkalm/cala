@@ -222,6 +222,35 @@ The excerpt does not change stored history. Use `cala task read --limit 20` and 
 
 `GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. Add `turns=true` for completed replies only. Use the returned `event_id` as `fork_at`. The raw event stream remains available for UI rendering and diagnostics.
 
+## Core schedules
+
+The execution host schedules ordinary Agent turns. CLI, app and Bot callers use the same Core API. The schedule owner limits where a turn can run.
+
+| Owner field | `execution` | Optional existing target |
+| --- | --- | --- |
+| `project` | `new_session` | `target_topic` in that project |
+| `project` | `continue_session` | `target_task` in that project |
+| `topic` | `new_session` | The owner supplies the worktree |
+| `topic` | `continue_session` | `target_task` in that Topic |
+| `task` (Task or Session ID) | `continue_session` by default | The owner supplies the Session |
+
+The first run creates any missing Topic or Session and saves the reusable ID atomically with its first turn. New Sessions use the project defaults unless overridden with `agent`, `provider_id`, `model`, `reasoning_effort` or `service_tier`. Continuing an existing Session uses its own settings. `new_topic` is reserved. A missing or archived target leaves the plan visible with `blockedReason=target`. Restore or rebind it explicitly. Archiving the owner Topic or trashing the owner Session suspends the plan. Restoration skips missed ticks.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/v1/schedules` | Filter by `project`, `topic`, `task`, `archived`, `q`, `before`, `limit`. Set `core_only=true` to exclude legacy Bot plans. With `task`, set `include_targets=true` to also list plans that reuse the Session. With `archived=false` the response includes `archivedCount`. |
+| POST | `/v1/schedules` | Create with an owner field, execution, name, prompt and timing. Edit with `id` and changed fields. Include `updated` to reject concurrent edits. Set `enabled` to pause or resume. |
+| GET | `/v1/schedules/next` | Preview with IANA `zone` plus `every`, `cron`, `at`, or `time` with `days=1,2,3,4,5`. |
+| GET, DELETE | `/v1/schedules/{id}` | Read or remove a schedule. Deletion retains turns and generated Topics. |
+| POST | `/v1/schedules/{id}/run` | Run once, including when paused. Returns `run_id` and its compatibility alias `flow`. Reuse the same `Idempotency-Key` for retries of a manual run or save. |
+| GET | `/v1/schedules/{id}/runs` | List runs for one plan. Use `flow` to follow one run. Legacy Bot deliveries keep their original references. |
+| GET | `/v1/schedule-runs?project=ID` | List Core turns in the project at execution time, including deleted plans. |
+| GET | `/v1/schedule-runs/{run_id}` | Return the exact turn, prompt, Agent configuration, pending requests or full result. For linked files use the task file endpoint with `event=end` from this response. |
+
+For timing use `time` (HH:MM) and optional `days` (Monday 1 to Sunday 7, default daily), or `rule` with `{"every":5}` for fixed minutes, `{"cron":"0 9,18 * * MON-FRI"}` for a five-field calendar rule, or `{"at":"2030-05-02T10:30"}` for one local occurrence. The default zone is the host time zone. A manual run leaves the clock unchanged. A busy or waiting turn defers all missed ticks into one run. `next` keeps the original deadline while `deferred` is true.
+
+Core run lists accept `state` (running, waiting, idle, error, interrupted), `from` inclusive and `to` exclusive in Unix milliseconds. Pass `next` as `before` for older results, with `limit` from 1 to 100. Run IDs use `turn-START_EVENT`. `deleted` indicates a removed plan. Times and durations are in milliseconds. Unknown legacy fields are null. `merged` counts combined ticks when available. Purging the underlying Session also purges its events and runs.
+
 ## Cala Bot
 
 Bot memory selection ranks exact keys first, then matching words, identifiers, numbers and adjacent Han characters in visible preference text. Scope, manual search and the limits of 16 entries and 4,096 serialized bytes are unchanged.
@@ -241,10 +270,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | POST | `/v1/bot/jobs/{id}/forward`, `/v1/bot/jobs/{id}/stop` | Forward the caller's own message once to the named live job, or stop the named job alone. A stopping job stays visible until its process exits. |
 | POST, GET | `/v1/bot/files` | Deliver `name` and either `text` or a Task ID in `task` and its relative `path`. Pass `previous` to revise the latest version. Filter by `q`, `project`, MIME prefix `type`, or `series` for all versions. |
 | GET | `/v1/bot/files/{id}` | Retrieve one immutable delivery, including base64 `data`, or use `?text=true` for a text file. |
-| GET, POST | `/v1/bot/schedules` | Filter by `task`, `topic`, `archived` and `q`. With `archived=false` the response includes `archivedCount`. Pass `task` (Task or Session ID) to run in that session, or null to run independently. Archived Topics suspend bound schedules without changing `enabled`. Trashed sessions hide them until restored. Create with `name`, `prompt` and either `time` (HH:MM, optional `days` from Monday 1 to Sunday 7, default daily) or a `rule` object. Use `{"every":5}` for fixed positive minutes, `{"cron":"0 9,18 * * MON-FRI"}` for five-field cron, or `{"at":"2030-05-02T10:30"}` for a single local date and time. Providing `time` or `rule` replaces the other. Intervals start after one period and keep their phase across delayed ticks. `busy` indicates this schedule is running. `blockedReason` distinguishes `session`, `approval`, `input`, `firstTurn`, `attention` and `maintenance`. An overdue `deferred` schedule keeps its original deadline until it can claim one run. A single run disables on claim. IANA `zone` defaults to the interactive Bot or execution host time zone. CLI requests without agent overrides use the saved Bot agent. Edit with `id` and changed fields. Pass the previous `updated` to reject conflicting edits. Set `enabled` to pause or resume. |
-| GET | `/v1/bot/schedules/next` | Preview with `zone` plus one of `every`, `cron`, `at`, or `time` with `days=1,2,3,4,5`. |
-| GET, DELETE | `/v1/bot/schedules/{id}` | Read or remove a schedule. Runs and files survive removal. |
-| POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one session turn or headless Bot run. Session history links to `topic`, `task` and the `start` event. GET lists run state and result references including delegated work. Filter by `?flow=ID` to follow one run. Reuse the same `Idempotency-Key` to retry a save or manual run. |
+| GET, POST, DELETE | `/v1/bot/schedules` and subroutes | Compatibility aliases for Core schedules. Older creates without an owner, execution or task still create independent Bot jobs. Existing independent jobs keep their Agent, delivery and flow history. |
 | GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
 | POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
 | POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. Only the first valid answer resumes the thread. |

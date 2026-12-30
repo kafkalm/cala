@@ -437,7 +437,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         # Emulate a host that was offline at the scheduled time. Only the
         # temporary acceptance database is touched, while Core is stopped.
         with sqlite3.connect(Path(tmp)/'cala.sqlite') as db:
-            db.execute('UPDATE bot_schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
+            db.execute('UPDATE schedules SET enabled=1,next_at=1 WHERE id=?',(key,))
         # Hold Codex recovery open. Core must serve the first send immediately,
         # and that send must join the warmup rather than opening a second copy.
         hold=Path(tmp)/'processes.hold'

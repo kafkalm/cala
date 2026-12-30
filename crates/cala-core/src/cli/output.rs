@@ -69,7 +69,11 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
         ),
         "schedule run" if data["state"].is_null() => println!("Started {}", text(data, "flow")),
         "schedule run" => run(data),
-        "schedule runs" | "bot runs" => {
+        "schedule result" => {
+            run(data);
+            println!("{}\n{}", text(data, "prompt"), text(data, "summary"));
+        }
+        "schedule runs" | "schedule history" | "bot runs" => {
             for row in rows(data, "items") {
                 run(row)
             }
@@ -403,6 +407,7 @@ pub fn show(command: &str, data: &Value, machine: bool, host: Option<&str>, path
             | "bot runs"
             | "schedule list"
             | "schedule runs"
+            | "schedule history"
             | "task search"
     ) {
         if let Some(cursor) = data["next"].as_i64() {
@@ -458,6 +463,7 @@ fn schedule(row: &Value) {
     } else if row["blocked"] == true {
         match text(row, "blockedReason") {
             "session" => "session busy",
+            "target" => "target unavailable",
             "input" => "waiting for input",
             "approval" => "waiting for approval",
             "firstTurn" => "waiting for the first turn",
@@ -484,8 +490,19 @@ fn schedule(row: &Value) {
                 text(row, "projectName"),
                 text(row, "taskName")
             )
-        } else {
+        } else if row["execution"] == "legacy_bot" {
             format!("Bot · {}", text(row, "projectName"))
+        } else {
+            format!(
+                "{} · {} · {} {}",
+                text(row, "projectName"),
+                row["topic"].as_str().unwrap_or("project"),
+                text(row, "execution"),
+                row["target_task"]
+                    .as_str()
+                    .or(row["target_topic"].as_str())
+                    .unwrap_or("")
+            )
         }
     );
 }
@@ -497,6 +514,19 @@ fn run(row: &Value) {
         instant(&row["at"], "UTC"),
         text(row, "state")
     );
+    for key in ["name", "trigger", "error"] {
+        if let Some(v) = row[key].as_str() {
+            print!("  {v}");
+        }
+    }
+    if let Some(ms) = row["duration_ms"].as_i64() {
+        print!("  {ms}ms");
+    }
+    if row["prompt"].is_null() {
+        if let Some(v) = row["summary"].as_str().and_then(|s| s.lines().next()) {
+            print!("  {v}");
+        }
+    }
     for key in ["result", "file"] {
         if let Some(id) = row[key].as_str() {
             print!("  {key} {id}")

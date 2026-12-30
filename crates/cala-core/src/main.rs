@@ -23,6 +23,7 @@ mod radar;
 mod relay;
 mod remote;
 mod runtime;
+mod schedules;
 mod space;
 mod sqlite;
 mod subscriptions;
@@ -180,7 +181,7 @@ async fn serve() -> Result<()> {
     tokio::spawn(radar::run(app.clone()));
     tokio::spawn(pricing::run(app.clone()));
     tokio::spawn(api::mesh_memory::run(app.clone()));
-    tokio::spawn(api::bot::schedules::run(app.clone()));
+    tokio::spawn(schedules::run(app.clone(), api::schedules::start));
     tokio::spawn(api::bot::warm(app.clone()));
     tokio::spawn(orchestration::run(app.clone()));
     axum::serve(listener, router)

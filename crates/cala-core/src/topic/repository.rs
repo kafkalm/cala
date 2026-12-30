@@ -28,7 +28,7 @@ impl Repository<'_> {
             return Ok(None);
         }
         if was_archived && !archived {
-            crate::api::bot::schedules::restore(&c, id, None)?;
+            crate::schedules::restore(&c, id, None)?;
         }
         c.commit()?;
         Ok(Some(db.query_row("SELECT status, archived_at FROM topic_states WHERE id=?",[id],|r|Ok(serde_json::json!({"id":id,"status":r.get::<_,String>(0)?,"archived_at":r.get::<_,Option<i64>>(1)?})))?))
@@ -123,7 +123,7 @@ impl Repository<'_> {
         Self::worktree_on(&self.0.lock().unwrap(), topic, data)
     }
 
-    fn worktree_on(
+    pub(crate) fn worktree_on(
         conn: &rusqlite::Connection,
         topic: &str,
         data: &std::path::Path,

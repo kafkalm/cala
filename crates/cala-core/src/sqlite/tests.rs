@@ -9,7 +9,7 @@ impl Db {
             DROP TABLE token_usage_history; ALTER TABLE sessions DROP COLUMN usage_state; ALTER TABLE pairing_host DROP COLUMN usage_zone; DROP TRIGGER bot_item_insert; DROP TRIGGER bot_item_update; DROP TRIGGER bot_item_delete;
             DROP TABLE bot_changes; DROP TABLE mesh_memory; DROP TABLE mesh_flows; DROP TABLE mesh_schedules;
             DROP TABLE mesh_invites; DROP TABLE mesh_revoked; DROP TABLE mesh_grants; DROP TABLE mesh_identity;
-            DROP TABLE bot_schedules; DROP TABLE bot_files;
+            DROP VIEW legacy_schedule_activity; DROP TABLE schedules; DROP TABLE schedule_runs; DROP TABLE bot_files;
             DROP INDEX bot_children; DROP INDEX bot_schedule_runs; DROP INDEX bot_in_progress; DROP INDEX bot_chat;
             ALTER TABLE bot_flows DROP COLUMN parent; ALTER TABLE bot_flows DROP COLUMN title;
             ALTER TABLE bot_flows DROP COLUMN progress; ALTER TABLE bot_flows DROP COLUMN schedule;

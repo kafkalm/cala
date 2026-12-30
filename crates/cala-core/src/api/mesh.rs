@@ -285,8 +285,11 @@ pub(super) fn authenticate(app: &App, req: &mut Request<Body>) -> Result<(), Api
         .extensions()
         .get::<crate::agent_cli::Identity>()
         .is_some();
-    let workspace =
-        path.starts_with("/v1/workspace/") || (!session && path.starts_with("/v1/bot/"));
+    let workspace = path.starts_with("/v1/workspace/")
+        || (!session
+            && (path.starts_with("/v1/bot/")
+                || path.starts_with("/v1/schedules")
+                || path.starts_with("/v1/schedule-runs")));
     let writing = req.method() != Method::GET && req.headers().contains_key("idempotency-key");
     if path != "/v1/pairing/code" && !workspace && !internal && !writing && actor_header.is_none() {
         return Ok(());
@@ -302,7 +305,10 @@ pub(super) fn authenticate(app: &App, req: &mut Request<Body>) -> Result<(), Api
     } else if let Some(turn) = req.extensions().get::<bot::BotTurn>() {
         if !through
             && !path.starts_with("/v1/workspace/spaces/")
-            && !matches!(path, "/v1/bot/attention" | "/v1/bot/schedules")
+            && !matches!(
+                path,
+                "/v1/bot/attention" | "/v1/bot/schedules" | "/v1/schedules"
+            )
         {
             return Ok(());
         }
@@ -409,6 +415,9 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
     }) {
         return false;
     }
+    if cala_core::session_access::schedule(method, &p) {
+        return !bot || bot::permitted(method, &format!("/v1/{path}"));
+    }
     let work = match *method {
         Method::GET => matches!(
             p.as_slice(),
@@ -482,14 +491,12 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                         | "agent"
                         | "jobs"
                         | "files"
-                        | "schedules"
                         | "operations"
                         | "watches"
                         | "memory"
                         | "client-actions"
                 ]
-                | ["bot", "files" | "schedules", _]
-                | ["bot", "schedules", _, "runs"]
+                | ["bot", "files", _]
                 | ["mesh", "identity" | "memory" | "board"]
                 | ["spaces", _, "monitor" | "token-activity" | "archive"]
                 | ["mesh", "spaces", _, "snapshot"]
@@ -498,10 +505,9 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         ),
         Method::POST => matches!(
             p.as_slice(),
-            ["bot", "send" | "actions" | "schedules" | "watches" | "read"]
+            ["bot", "send" | "actions" | "watches" | "read"]
                 | ["bot", "client-actions", _]
                 | ["bot", "jobs", _, "stop"]
-                | ["bot", "schedules", _, "run"]
                 | ["mesh", "introduce" | "revoke"]
                 | ["tasks", _, "session", "side", _]
                 | ["tasks", _, "session", "prediction"]
@@ -519,7 +525,6 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
             p.as_slice(),
             ["race-criteria", _]
                 | ["bot", "memory", _]
-                | ["bot", "schedules", _]
                 | ["tasks", _, "session", "side", _]
                 | ["topics", _, "archive"]
         ),

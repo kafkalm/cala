@@ -292,7 +292,7 @@ fn add_metrics(
         (None, None)
     };
     if session["active_turn_id"].is_string() {
-        if let Some(id) = crate::api::bot::schedules::turn_schedule(c, id)? {
+        if let Some(id) = crate::schedules::turn_schedule(c, id)? {
             session["active_schedule"] = id.into();
         }
     }

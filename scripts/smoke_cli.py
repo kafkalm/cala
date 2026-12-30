@@ -377,7 +377,7 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert next(t for t in cli('snapshot')['tasks'] if t['id']==st)['schedule_count']==2
         def make_due():
             with sqlite3.connect(work/'data'/'cala.sqlite') as conn:
-                assert conn.execute('UPDATE bot_schedules SET next_at=1 WHERE id=?',(second,)).rowcount==1
+                assert conn.execute('UPDATE schedules SET next_at=1 WHERE id=?',(second,)).rowcount==1
         for archive_first in [True,False]:
             cli('topic','archive',topic_id)
             make_due()
@@ -431,6 +431,34 @@ with tempfile.TemporaryDirectory(prefix='cala-cli-') as tmp:
         assert daily['rule'] is None and daily['days']==list(range(1,8))
         assert cli('schedule','delete',key)['removed']
         print('PASS: file contents, Topic changes, account pinning and scheduled jobs')
+        for mode in ('new_session','continue_session'):
+            plan=cli('schedule','create','Core check','--project','inspiration','--execution',mode,
+                     '--every','10','--paused','--prompt','hello','--agent','codex')
+            key=plan['id']
+            assert plan['owner']=='project' and not plan['target_task'] and not plan['target_topic']
+            first_run=cli('schedule','run',key,'--wait','--timeout','15')
+            saved=cli('bot','schedule',json.dumps(dict(id=key,name='Renamed',task=None)))
+            assert saved['execution']==mode and saved['owner']=='project' and not saved['enabled']
+            cli('schedule','resume',key)
+            planned=int(time.time()*1000)-601_000
+            with sqlite3.connect(work/'data'/'cala.sqlite') as conn:
+                conn.execute('UPDATE schedules SET next_at=? WHERE id=?',(planned,key))
+            for _ in range(80):
+                second_run=cli('schedule','runs',key,'--limit','1')['items'][0]
+                if second_run['trigger']=='automatic' and second_run['state']=='idle': break
+                time.sleep(.15)
+            assert second_run['planned_at']==planned and second_run['merged']==2
+            assert first_run['topic']==second_run['topic'] and first_run['id']!=second_run['id']
+            assert (first_run['task']==second_run['task'])==(mode=='continue_session')
+            assert first_run['state']==second_run['state']=='idle'
+            assert key in [s['id'] for s in cli('schedule','list','--project','inspiration')['items']]
+            assert len(cli('schedule','runs',key,'--state','idle')['items'])==2
+            assert cli('schedule','delete',key)['removed']
+            history=cli('schedule','history','--project','inspiration','--limit','2')['items']
+            assert [r['name'] for r in history]==['Renamed','Core check']
+            detail=cli('schedule','result',first_run['id'])
+            assert detail['summary'] and detail['prompt']=='hello' and detail['trigger']=='manual'
+        print('PASS: project schedules bind once, survive old editors and retain runs after deletion')
         first=cli('topic','start','inspiration','Keep Topic','--prompt','hello','--wait','--timeout','8')
         keep=first['topic_id']
         other=cli('task','create',keep,'Other')

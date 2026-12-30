@@ -130,8 +130,13 @@ pub(super) async fn record(
     let path = req.uri().path();
     let bot_write = matches!(
         path,
-        "/v1/bot/schedules" | "/v1/bot/watches" | "/v1/bot/memory" | "/v1/bot/ask"
-    ) || path.starts_with("/v1/bot/schedules/")
+        "/v1/schedules"
+            | "/v1/bot/schedules"
+            | "/v1/bot/watches"
+            | "/v1/bot/memory"
+            | "/v1/bot/ask"
+    ) || path.starts_with("/v1/schedules/")
+        || path.starts_with("/v1/bot/schedules/")
         || path.starts_with("/v1/bot/memory/")
         || (path.starts_with("/v1/bot/jobs/") && path.ends_with("/stop"));
     if req.method() == axum::http::Method::GET

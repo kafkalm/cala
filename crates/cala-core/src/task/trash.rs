@@ -29,7 +29,7 @@ fn targets(c: &Connection, id: &str) -> Result<Vec<TrashTarget>> {
            UNION SELECT f.task FROM family p JOIN session_forks f ON f.parent=p.id
          )
          SELECT t.id,t.title,f.task IS NOT NULL,
-           (SELECT count(*) FROM bot_schedules WHERE task=t.id),
+           (SELECT count(*) FROM schedules WHERE task=t.id),
            CASE
              WHEN EXISTS(SELECT 1 FROM orchestration_roots WHERE task_id=t.id)
                OR EXISTS(SELECT 1 FROM delegations WHERE task_id=t.id AND rework=0)
@@ -167,7 +167,7 @@ impl Repository<'_> {
             anyhow::bail!("Restore parent session {parent} first");
         }
         tx.execute("DELETE FROM session_trash WHERE task_id=?", [&id])?;
-        crate::api::bot::schedules::restore(&tx, &topic, Some(&id))?;
+        crate::schedules::restore(&tx, &topic, Some(&id))?;
         if was_entry {
             tx.execute(
                 "UPDATE topics SET entry_task_id=? WHERE id=? AND entry_task_id IS NULL",
