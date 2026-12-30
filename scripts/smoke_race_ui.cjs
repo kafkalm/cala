@@ -202,6 +202,10 @@ async function attention() {
     const {topic,task} = await api('topics/start', {project_id:'inspiration', title, prompt:'fixture-topic-race', agent:'codex'});
     for (let i=0; i<150 && (await api('tasks/'+task.id)).status==='running'; i++) await pause(100);
     assert.equal((await api('tasks/'+task.id+'/result')).summary,'collaboration verified');
+    // Reading the originating task leaves the Race decision as the only alert.
+    const source = (await api('workspace/spaces/personal/snapshot')).tasks.find(row => row.id === task.id);
+    assert.ok(source.unread_event);
+    await api('tasks/read', {[task.id]: source.unread_event});
     const card=phone.locator('[id^="topic-"][id*="'+topic.id+'"] .execution-card');
     await card.locator('.race-bar').filter({hasText:'2/2'}).waitFor();
     await shot(card,'cli-mobile');

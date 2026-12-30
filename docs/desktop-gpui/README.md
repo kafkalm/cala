@@ -17,7 +17,9 @@ npm --prefix desktop start
 
 要对照 Electron，请用 `git worktree add --detach ../cala-main f45f5c9d` 独立检出。任务起点另有标签 `electron-before-gpui`（`68b9ac73`）。后续合并已改动入口、构建和依赖，单独撤销旧的入口切换提交无法保证恢复完整客户端。正式切换时可将迁移集中在一笔合并提交，回退时先核对主线父提交，再撤销该合并。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
 
-侧聊迁入 Core 之前的[日用前评审](review-8ae6b107.md)对应的 Apple 芯片 Mac 包位于原工作树的 `.cala/delivery/reef-cefc936f/`，版本 0.1.0（435）。本地临时签名，未公证。[此前的对照验收](main-sync/README.md)保留各自的包和报告。
+当前 Apple 芯片 Mac 测试包为 0.1.0（440），位于原工作树的 `.cala/delivery/reef-ee0b1850/`。该包包含保存侧聊历史的 Core，已移除浏览器工作区。解压后验证了签名、启动、Core 复用、CLI、任务浏览器和侧聊重启恢复。使用本地临时签名，未公证。
+
+侧聊迁入 Core 之前的[日用前评审](review-8ae6b107.md)对应 `.cala/delivery/reef-cefc936f/` 中的 0.1.0（435）。[此前的对照验收](main-sync/README.md)保留各自的包和报告。
 
 以下是切换前生成的本地交付包，存放在原工作树的 `.cala/delivery/`，不随 Git 分支分发。
 

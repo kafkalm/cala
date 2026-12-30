@@ -948,17 +948,19 @@ module.exports=async function journeys({phone,space,project,api,dir}){
      assert.ok(await create.isVisible());
      assert.ok(await create.locator('.sheet-dismiss').isDisabled());
    }finally{await releaseCreation()}
+   // Core titles this Topic asynchronously with the fixture agent.
+   const generatedTitle='Fixture completed';
    await session.getByRole('heading',{name:prompt,exact:true}).waitFor();
-   assert.equal(execFileSync('sqlite3',[db,"SELECT count(*) FROM topics WHERE title='"+prompt+"'"]).toString().trim(),'1');
-   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).first().waitFor();
+   assert.equal(execFileSync('sqlite3',[db,"SELECT count(DISTINCT topic_id) FROM tasks WHERE prompt='"+prompt+"'"]).toString().trim(),'1');
+   await session.locator('.session-transcript').getByText(generatedTitle,{exact:true}).first().waitFor();
    await back.click();
    await session.waitFor({state:'hidden'});
-   const createdCard=p.locator('.execution-card').filter({has:p.locator('.execution-title').getByText(prompt,{exact:true})});
+   const createdCard=p.locator('.execution-card').filter({has:p.locator('.execution-title').getByText(generatedTitle,{exact:true})});
    const direct=createdCard.locator('.execution-task[data-state=done] [data-direct]');
    await direct.and(p.locator(':focus')).waitFor();
    const firstId=JSON.parse(await direct.getAttribute('data-board-task'))[1];
-   assert.equal(await createdCard.getByText(prompt,{exact:true}).evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().width>1).length),1);
-   assert.equal(await createdCard.getByRole('button',{name:new RegExp(prompt)}).and(direct).count(),1);
+   assert.equal(await createdCard.locator('.execution-title,.execution-task-title').getByText(generatedTitle,{exact:true}).evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().width>1).length),1);
+   assert.equal(await createdCard.getByRole('button',{name:new RegExp(generatedTitle)}).and(direct).count(),1);
    const heading=createdCard.locator('summary.execution-heading');
    await heading.press('Enter');
    await p.keyboard.press('Tab');
@@ -1038,6 +1040,7 @@ module.exports=async function journeys({phone,space,project,api,dir}){
    await session.locator('.chat-send[aria-busy=false]').waitFor();
    assert.equal(await composer.inputValue(),'approve');
    assert.equal(await session.locator('.session-attachment,.session-queue').count(),0);
+   await session.locator('.session-transcript').getByText('Fixture completed',{exact:true}).nth(2).waitFor();
    await session.locator('.session-send-actions > .chat-stop').waitFor({state:'hidden'});
    await send.click();
    await session.locator('.session-request').waitFor();
@@ -1047,13 +1050,20 @@ module.exports=async function journeys({phone,space,project,api,dir}){
    await approval.and(p.locator(':focus')).waitFor();
    await approval.click();
    await session.locator('.session-request:focus-within').waitFor();
+   const taskPath='/v1/tasks/'+firstId;
+   const thread=(await api(taskPath)).session.native_session_id;
+   assert.ok(thread);
    await session.getByRole('button',{name:'停止',exact:true}).click();
-   await session.getByRole('button',{name:'继续执行',exact:true}).click();
-   await session.getByRole('button',{name:'继续执行',exact:true}).waitFor({state:'detached'});
+   await session.locator('.session-status[data-status=interrupted]').waitFor();
+   await composer.fill('Resume after interrupt');
+   await send.tap();
+   await session.locator('.session-transcript').getByText('Resume after interrupt',{exact:true}).waitFor();
+   await session.locator('.session-status[data-status=completed]').waitFor();
+   assert.equal((await api(taskPath)).session.native_session_id,thread);
    await back.click();
    await session.waitFor({state:'hidden'});
    const createdId=await createdCard.evaluate(el=>JSON.parse(el.closest('[data-reading-id]').dataset.readingId)[1]);
-   const duplicate=await api('/v1/tasks',{topic_id:createdId,title:prompt,prompt:'Independent task with the same title'});
+   const duplicate=await api('/v1/tasks',{topic_id:createdId,title:generatedTitle,prompt:'Independent task with the same title'});
    const rows=createdCard.locator('.execution-task-link');
    await rows.nth(1).waitFor();
    assert.equal(await createdCard.locator('[data-direct]').count(),0);
