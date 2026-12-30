@@ -491,13 +491,19 @@ impl Cala {
             .gap(px(8.))
             .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
             .when(!all, |v| {
-                v.child(project_action("radar", "radar", "radar", Page::Radar))
-                    .child(project_action(
-                        "project-schedules",
-                        "calendar-clock",
-                        "botSchedules",
-                        Page::Schedules,
-                    ))
+                // The two button insets already provide the space between glyphs.
+                v.child(
+                    row()
+                        .flex_none()
+                        .ml(px(2.))
+                        .child(project_action("radar", "radar", "radar", Page::Radar))
+                        .child(project_action(
+                            "project-schedules",
+                            "calendar-clock",
+                            "botSchedules",
+                            Page::Schedules,
+                        )),
+                )
             })
             .child(spacer())
             .child(self.meter_bar(w, cx))
