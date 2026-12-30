@@ -119,6 +119,9 @@ fn handoff_live_progress_and_old_checkpoints_share_one_tree_without_rebilling() 
     assert_eq!(bill["native-codex"]["total_tokens"], 30);
     drop(db);
 
+    // An unchanged child retains its verified reading even after archival.
+    // A new child still contributes independently, without rebilling.
+    fs::remove_file(home.join("left"))?;
     child(&home, "before", "late", 8)?;
     let db = Db::open(&path, dir.path())?;
     for _ in 0..2 {
@@ -126,6 +129,14 @@ fn handoff_live_progress_and_old_checkpoints_share_one_tree_without_rebilling() 
         assert_eq!(restored["tasks"][0]["usage"], usage(33));
         assert_eq!(restored["topics"][0]["usage"], usage(33));
     }
+    assert_eq!(bill, db.provider_usage()?);
+    drop(db);
+    // A changed watermark needs a fresh, verified reading.
+    native.execute("UPDATE threads SET tokens_used=90 WHERE id='left'", [])?;
+    let db = Db::open(&path, dir.path())?;
+    assert_eq!(db.snapshot()?["tasks"][0]["usage"], usage(25));
+    child(&home, "after", "left", 9)?;
+    assert_eq!(db.snapshot()?["tasks"][0]["usage"], usage(34));
     assert_eq!(bill, db.provider_usage()?);
     Ok(())
 }
@@ -157,7 +168,7 @@ fn other_cala_roots_are_boundaries_even_outside_the_visible_board() -> Result<()
     assert_eq!(board["topics"][0]["usage"], usage(11));
     let mut cache = Children::default();
     let visible = [json!({"id":a})];
-    let totals = cache.totals(&db.0.lock().unwrap(), &visible)?;
+    let totals = cache.totals(&db.0.lock().unwrap(), &visible, &Batch::default())?;
     assert_eq!(json!(totals[&a]), usage(5));
     assert_eq!(totals.len(), 1);
     Ok(())

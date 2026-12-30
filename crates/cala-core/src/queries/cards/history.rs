@@ -2,6 +2,7 @@
 //! transaction boundary that retires the turn. Readers never advance a cursor.
 use super::{
     billing,
+    store::Batch,
     usage::{Tokens, Usage},
     Card, Phase, Timeline,
 };
@@ -86,11 +87,29 @@ fn read_clock(c: &Connection, task: &str, card: &mut Card, end: i64) -> Result<(
     Ok(())
 }
 
+// A hot card may also contain events after the latest durable checkpoint.
+// Only its terminal prefix is safe to reuse on the next process start.
+pub(super) fn cache_settled(
+    batch: &Batch<'_>,
+    task: &str,
+    saved: Option<&str>,
+    card: &Card,
+) -> Result<()> {
+    if let Some(saved) = saved {
+        let state: Checkpoint = serde_json::from_str(saved)?;
+        if state.clock.through == card.cursor {
+            batch.save_clock(task, card.cursor, &card.timeline);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn resume(
     c: &Connection,
     task: &str,
     saved: Option<&str>,
     parallel: bool,
+    batch: &Batch<'_>,
 ) -> Result<Card> {
     let Some(saved) = saved else {
         return Ok(Card::default());
@@ -105,7 +124,18 @@ pub(super) fn resume(
         ..Default::default()
     };
     if parallel {
-        read_clock(c, task, &mut card, state.through)?;
+        card.timeline.start = state.clock.start;
+        card.timeline.end = state.clock.end;
+        card.cursor = batch
+            .clock(task, state.through, &mut card.timeline)
+            .unwrap_or_default();
+        card.events = card.timeline.changes.len();
+        if card.cursor < state.through {
+            read_clock(c, task, &mut card, state.through)?;
+            if card.cursor == state.through && card.phase == Phase::Idle {
+                batch.save_clock(task, card.cursor, &card.timeline);
+            }
+        }
     } else {
         card.timeline = state.clock.timeline();
         card.cursor = state.through;

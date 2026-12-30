@@ -7,6 +7,7 @@ pub(crate) mod history;
 mod monitor;
 mod preview;
 pub(crate) use preview::{plan_preview, unwrap_shell};
+mod store;
 mod usage;
 use anyhow::Result;
 use rusqlite::{params, Connection};
@@ -188,12 +189,26 @@ const MAX_EVENTS: usize = 16_384;
 
 #[derive(Default)]
 pub(crate) struct CardCache {
+    store: store::Store,
+    hot: HotCards,
+}
+impl CardCache {
+    pub(super) fn new(path: &std::path::Path) -> Self {
+        Self {
+            store: store::Store::new(path),
+            hot: HotCards::default(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct HotCards {
     codex: codex::Children,
     cards: hashlink::LinkedHashMap<String, Card>,
     previews: hashlink::LinkedHashMap<String, preview::LiveState>,
     events: usize,
 }
-impl CardCache {
+impl HotCards {
     fn take(&mut self, task: &str) -> Option<Card> {
         let card = self.cards.remove(task)?;
         self.events -= card.events;
@@ -250,11 +265,12 @@ pub(super) fn project(
     // and read subagent usage only on the subsequent metrics pass.
     let initial = cache.is_none();
     let mut scratch = CardCache::default();
-    let cache = cache.unwrap_or(&mut scratch);
+    let CardCache { store, hot: cache } = cache.unwrap_or(&mut scratch);
+    let batch = store.batch();
     let children = if initial {
         HashMap::new()
     } else {
-        cache.codex.totals(c, tasks)?
+        cache.codex.totals(c, tasks, &batch)?
     };
     let cold = tasks.len().saturating_sub(MAX_CARDS);
     for t in tasks.iter() {
@@ -274,17 +290,22 @@ pub(super) fn project(
         let from_cache = cached.is_some();
         let mut card = match cached {
             Some(card) => card,
-            None => history::resume(c, id, saved.as_deref(), parallel)?,
+            None => history::resume(c, id, saved.as_deref(), parallel, &batch)?,
         };
         // Only a terminal checkpoint is guaranteed current. A cached session
         // may have run again since the last board read.
         if !initial && (from_cache || !done || card.cursor == 0) {
+            let before = card.cursor;
             let mut rows = query.query(params![id, card.cursor])?;
             while let Some(r) = rows.next()? {
                 let data = serde_json::from_str(r.get_ref(2)?.as_str()?)?;
                 card.event(r.get(0)?, r.get_ref(1)?.as_str()?, &data);
                 card.cursor = r.get(3)?;
                 card.events += 1;
+            }
+            // A hot card can reach a new terminal checkpoint without resume.
+            if parallel && done && card.cursor > before && card.phase == Phase::Idle {
+                history::cache_settled(&batch, id, saved.as_deref(), &card)?;
             }
         }
         let preview = if t["status"] == "queued" {
@@ -355,6 +376,7 @@ pub(super) fn project(
             t["preview"] = preview;
         }
     }
+    batch.finish();
     for topic in board["topics"].as_array_mut().unwrap() {
         let g = groups
             .remove(topic["id"].as_str().unwrap())

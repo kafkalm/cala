@@ -123,7 +123,7 @@ impl Reader {
             connection,
             progress: None,
             epoch: uuid::Uuid::new_v4(),
-            cache: CardCache::default(),
+            cache: CardCache::new(path),
         })
     }
 
@@ -588,6 +588,7 @@ fn initial_board_is_actionable_before_metrics_and_does_not_advance_the_cursor() 
         .task(&topic.id, "Real task", "question", "ask_for_approval")?;
     db.tasks().claim(&task.id, None, false)?;
     let initial = db.board(Some("personal"), BoardView::Initial)?;
+    assert!(!dir.path().join("db.cards-v1").exists());
     let full = db.board(Some("personal"), BoardView::Cards)?;
     assert_eq!(initial["projects"], full["projects"]);
     assert_eq!(initial["requests"], full["requests"]);

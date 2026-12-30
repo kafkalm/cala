@@ -106,6 +106,72 @@ fn space_cards_survive_reopen_and_merge_parallel_intervals() -> Result<()> {
 }
 
 #[test]
+fn closed_clocks_resume_only_the_new_intervals_and_survive_a_cache_miss() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let db = Db::open(&path, dir.path())?;
+    let topic = db.topics().topic("inspiration", "Parallel")?;
+    let task = db.tasks().task(&topic.id, "A", "a", "ask_for_approval")?.id;
+    db.tasks().task(&topic.id, "B", "b", "ask_for_approval")?;
+    let turn = |start, end| -> Result<String> {
+        {
+            let c = db.0.lock().unwrap();
+            for (kind, at) in [("started", start), ("completed", end)] {
+                c.execute(
+                    "INSERT INTO events(task_id,kind,payload,created_at)
+                     VALUES(?,?,'{}',strftime('%Y-%m-%dT%H:%M:%fZ',?,'unixepoch'))",
+                    params![task, kind, at],
+                )?;
+            }
+            c.execute("UPDATE tasks SET status='completed' WHERE id=?", [&task])?;
+        }
+        db.import_usage(&task)?;
+        Ok(db.0.lock().unwrap().query_row(
+            "SELECT usage_state FROM sessions WHERE task_id=?",
+            [&task],
+            |r| r.get(0),
+        )?)
+    };
+    let first = turn(1, 3)?;
+    assert_eq!(db.snapshot()?["tasks"][0]["timing"]["running_ms"], 2000);
+    let second = turn(5, 8)?;
+    {
+        // Only the new turn is available. Replaying it alone would give 3 s.
+        let c = db.0.lock().unwrap();
+        c.execute_batch(
+            "CREATE TEMP VIEW metric_events AS
+            SELECT * FROM main.metric_events WHERE unixepoch(created_at) >= 5",
+        )?;
+        let mut disk = store::Store::new(&path);
+        let batch = disk.batch();
+        let card = history::resume(&c, &task, Some(&second), true, &batch)?;
+        assert_eq!(card.timeline.totals(8000), (5000, 0, None));
+        batch.finish();
+    }
+    // No event table at all on the next hit. A cache newer than the
+    // caller's snapshot must not leak a future turn into an older board.
+    let mut disk = store::Store::new(&path);
+    let batch = disk.batch();
+    let empty = Connection::open_in_memory()?;
+    let card = history::resume(&empty, &task, Some(&second), true, &batch)?;
+    assert_eq!(card.timeline.totals(8000), (5000, 0, None));
+    assert!(history::resume(&empty, &task, Some(&first), true, &batch).is_err());
+    batch.finish();
+    drop(disk);
+    drop(db);
+    let cache = dir.path().join("db.cards-v1");
+    Connection::open(&cache)?.execute("UPDATE clocks SET changes='broken'", [])?;
+    let restored = Db::open(&path, dir.path())?.snapshot()?;
+    assert_eq!(restored["tasks"][0]["timing"]["running_ms"], 5000);
+    std::fs::write(cache, b"not a database")?;
+    assert_eq!(
+        Db::open(&path, dir.path())?.snapshot()?["tasks"],
+        restored["tasks"]
+    );
+    Ok(())
+}
+
+#[test]
 fn distinct_threads_and_turn_results_survive_replay() {
     let mut usage = Usage::default();
     for (thread, data) in [
@@ -742,7 +808,7 @@ fn retired_threads_are_folded_into_a_bounded_checkpoint() -> Result<()> {
 
 #[test]
 fn cache_evicts_cold_and_oversized_cards() {
-    let mut cache = CardCache::default();
+    let mut cache = HotCards::default();
     for i in 0..10_000 {
         cache.keep(
             &i.to_string(),

@@ -1,6 +1,6 @@
 //! Native Codex children have no Cala turn. Add their watermarks to the
 //! projection only, never to the main thread's checkpoint or priced turns.
-use super::Tokens;
+use super::{store::Batch, Tokens};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::{
@@ -14,7 +14,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Children {
     // Only complete cumulative readings. Never retain transcript contents.
-    readings: hashlink::LinkedHashMap<String, Tokens>,
+    readings: hashlink::LinkedHashMap<String, (String, Tokens)>,
 }
 
 impl Children {
@@ -22,6 +22,7 @@ impl Children {
         &mut self,
         c: &Connection,
         tasks: &[Value],
+        batch: &Batch<'_>,
     ) -> rusqlite::Result<HashMap<String, Tokens>> {
         // session_ready_by_task is sparse and retains bindings across handoffs.
         // Include off-board bindings as boundaries, even in a live progress patch.
@@ -64,7 +65,7 @@ impl Children {
         for home in homes {
             // Old builds, unavailable profiles and a busy native database must
             // never prevent Cala from returning the main session.
-            let _ = self.collect(&home, &roots, &mut counted, &mut totals);
+            let _ = self.collect(&home, &roots, &mut counted, &mut totals, batch);
         }
         Ok(totals)
     }
@@ -75,6 +76,7 @@ impl Children {
         roots: &str,
         counted: &mut HashSet<String>,
         totals: &mut HashMap<String, Tokens>,
+        batch: &Batch<'_>,
     ) -> rusqlite::Result<()> {
         let db = Connection::open_with_flags(
             home.join("state_5.sqlite"),
@@ -103,7 +105,9 @@ impl Children {
             }
             let parent = row.get_ref(1)?.as_str()?;
             let task = row.get_ref(2)?.as_str()?;
-            if let Some(tokens) = self.read(id, parent, row.get(3)?, row.get_ref(4)?.as_str()?) {
+            if let Some(tokens) =
+                self.read(id, parent, row.get(3)?, row.get_ref(4)?.as_str()?, batch)
+            {
                 totals.entry(task.to_owned()).or_default().add(tokens);
                 counted.insert(id.to_owned());
             }
@@ -111,18 +115,42 @@ impl Children {
         Ok(())
     }
 
-    fn read(&mut self, id: &str, parent: &str, total: u64, path: &str) -> Option<Tokens> {
-        let previous = self.readings.get(id).copied();
+    fn read(
+        &mut self,
+        id: &str,
+        parent: &str,
+        total: u64,
+        path: &str,
+        batch: &Batch<'_>,
+    ) -> Option<Tokens> {
+        let previous = self
+            .readings
+            .get(id)
+            .filter(|(owner, _)| owner == parent)
+            .map(|(_, t)| *t);
         if previous.is_some_and(|t| t.total_tokens >= Some(total)) {
             return previous;
         }
-        let Some(tokens) = rollout(id, parent, total, path) else {
+        // The native index is authoritative after a restart. Only reuse
+        // a previously verified count for this exact parent and watermark.
+        let saved = if previous.is_none() {
+            batch.child(id, parent)
+        } else {
+            None
+        };
+        let tokens = if let Some(t) = saved.filter(|t| t.total_tokens == Some(total)) {
+            t
+        } else if let Some(t) = rollout(id, parent, total, path) {
+            batch.save_child(id, parent, t);
+            t
+        } else {
             return previous;
         };
         if self.readings.len() >= super::MAX_EVENTS {
             self.readings.pop_front();
         }
-        self.readings.insert(id.to_owned(), tokens);
+        self.readings
+            .insert(id.to_owned(), (parent.to_owned(), tokens));
         Some(tokens)
     }
 }
