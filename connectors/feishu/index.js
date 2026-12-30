@@ -38,7 +38,10 @@ void profile.refresh();
 const personal=new Personal(cala,feishu,state,env),project=new ProjectBot(chat);
 const authorize=userAuth(data,env,feishu);
 let route=(await cala('/v1/connectors/feishu/bindings')).route;
-const dispatcher=events(env,owner,profile,state,()=>route);
+let timer,user,nextSync=0;
+const dispatcher=events(env,owner,profile,state,()=>route,()=>{
+  if(timer){clearTimeout(timer);timer=setTimeout(poll,0)}
+});
 async function drain(user,snap){
   for(let i=0;i<30;i++){
     const item=state.next();if(!item)return;
@@ -56,31 +59,41 @@ async function drain(user,snap){
     }
   }
 }
+async function sync(){
+  const config=await cala('/v1/connectors/feishu/bindings');
+  const {profile_requested_at}=config;
+  void chats.refresh(config);
+  route=config.route;
+  chat.role=route.role;
+  user=await authorize(route);
+  const local=route.role==='project'||route.project_ids.length?await cala('/v1/snapshot'):undefined;
+  const snap=local&&await project.board(config,local);
+  await drain(user,snap);
+  // A cold worker needs its own ID for group mentions. Once known, only
+  // an explicit refresh request or a new connection can trigger a lookup.
+  if(!profile.id)void profile.refresh();
+  else if(profile_requested_at)void profile.refresh(profile_requested_at);
+  if(snap){
+    await syncBindings(chat,[],local);
+    await project.sync(route,snap);
+  }
+}
 async function poll(){
+  timer=undefined;
+  let delay=2500;
   try{
-    const config=await cala('/v1/connectors/feishu/bindings');
-    const {profile_requested_at}=config;
-    void chats.refresh(config);
-    route=config.route;
-    chat.role=route.role;
-    const user=await authorize(route);
-    const local=route.role==='project'||route.project_ids.length?await cala('/v1/snapshot'):undefined;
-    const snap=local&&await project.board(config,local);
-    await drain(user,snap);
-    // A cold worker needs its own ID for group mentions. Once known, only
-    // an explicit refresh request or a new connection can trigger a lookup.
-    if(!profile.id)void profile.refresh();
-    else if(profile_requested_at)void profile.refresh(profile_requested_at);
-    if(snap){
-      await syncBindings(chat,[],local);
-      await project.sync(route,snap);
+    // Only the active reply needs frequent reads. Keep account and project sync on its usual cadence.
+    if(Date.now()>=nextSync||state.next()){
+      await sync();
+      nextSync=Date.now()+2500;
     }
     if(route.role==='personal'){
-      await personal.poll(route,user);
+      if(await personal.poll(route,user))delay=400;
       if(user)await personal.search(user,route);
     }
+    if(state.next())delay=0;
   }catch(err){console.error(feishu.brand,'worker',err.message)}
-  setTimeout(poll,2500);
+  timer=setTimeout(poll,delay);
 }
 const report=env.CALA_FEISHU_MANAGED==='1'?(await import('./setup-state.js')).progress:()=>{};
 function connected(){

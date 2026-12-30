@@ -103,6 +103,14 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             if name=='claude':
                 assert (Path(tmp)/'thread.flushed').exists()
         print('PASS: injected Bot CLI across ' + ', '.join(agents))
+        chats=[]
+        for room in ['room-a','room-a','room-b']:
+            flow=send('fixture-text-chat',home=True,feishu=dict(conversation=room))
+            finished(flow,'环境？')
+            assert not api('workspace/activity?flow='+flow+'&tab=pending')['items']
+            chats.append(flow)
+        assert chats[0]==chats[1]!=chats[2]
+        print('PASS: duplex text chat resumes by conversation without waiting for a form')
         flow = send('记住偏好')
         finished(flow, 'stored')
         writes = api('bot/operations?flow='+flow)['items']
@@ -156,6 +164,30 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
                 assert len([t for t in api('snapshot')['tasks'] if t['title']=='Reviewed'])==1
             else:
                 assert not api('bot/operations?flow='+flow)['items']
+        def approve(item, action, status=200):
+            return api('bot/actions',dict(id=item['id'],reply=dict(kind='approval',action_id=action)),status=status)
+        for agent in ('claude','agy','opencode','codex'):
+            flow=send('fixture-native-approval',agent=agent,provider_id='native-'+agent)
+            def pending_approval():
+                latest=api('workspace/activity?flow='+flow)['items'][0]
+                assert latest['state'] in ('waiting','running'), (agent,latest['text'])
+                return latest if latest['pending'] and latest['text']!='expired' else None
+            item=wait(pending_approval)
+            assert item['data']['interaction']['kind']=='approval'
+            approve(item, 'invented', 400)
+            if agent=='codex':
+                wait(lambda: [i['text'] for i in api('workspace/activity?flow='+flow+'&tab=pending')['items']]==['second','first'])
+                item=pending_review()
+                assert approve(item,'decline')==approve(item,'decline')
+                item=wait(pending_review)
+                assert item['text']=='first' and item['state']=='waiting'
+            approve(item, 'accept' if agent in ('claude','codex') else 'option:once')
+            finished(flow,'approved')
+            assert pending_review() is None
+        expired_flow=send('fixture-native-approval',agent='codex',provider_id='native-codex')
+        flow=expired_flow
+        stale=wait(pending_review)
+        print('PASS: native approvals, concurrent decisions, withdrawals and invalid actions')
         for agent,cancel in [('codex',False),('claude',False),('codex',True)]:
             flow=send('fixture-native-question',agent=agent,provider_id='native-'+agent)
             request=wait(pending_review)
@@ -173,6 +205,8 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         process.wait(timeout=8)
         process=start()
         assert pending_review()['id']==request['id']
+        assert approve(stale,'accept')['status']=='cancelled'
+        assert not api('workspace/activity?flow='+expired_flow+'&tab=pending')['items']
         action=dict(id=request['id'], reply=dict(kind='question',answers=[dict(question_id='q0',option_ids=['o0'])]))
         api('bot/actions',action)
         finished(flow,'resumed after restart')

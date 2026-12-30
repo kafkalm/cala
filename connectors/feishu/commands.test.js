@@ -75,9 +75,160 @@ test('only the owner can DM a personal bot, with no mention, profile lookup or u
   results.set(sent[0].id,{reply:'已完成'});
   await bot.poll(config);
   await bot.poll(config);
-  assert.deepEqual(out,[{path:'/im/v1/messages?receive_id_type=open_id',body:{
-    receive_id:owner,msg_type:'text',content:JSON.stringify({text:'已完成'}),uuid:sent[0].id}}]);
+  assert.equal(out.length,1);
+  assert.equal(out[0].path,'/im/v1/messages?receive_id_type=open_id');
+  assert.equal(out[0].body.receive_id,owner);
+  assert.equal(out[0].body.msg_type,'interactive');
+  assert.deepEqual(JSON.parse(out[0].body.content).elements,[{tag:'markdown',content:'已完成'}]);
   assert.equal(state.command(sent[0].id).phase,'sent');
+});
+
+test('one DM card survives a worker restart, asks inline and resumes without duplicate frames',async()=>{
+  const {bot,api,feishu,state,sent,results,out}=harness();
+  const dm=id=>({...source(id,'dm'),chat_type:'p2p'});
+  await bot.receive(dm('m'),'检查环境',route,'bot');
+  const [{id}]=sent;
+  const running={pending:true,state:'running'};
+  results.set(id,{...running,draft:'正在检查'});
+  assert.equal(await bot.poll(route),true);
+  const actions=[];
+  const resume=new Personal((path,body)=>path==='/v1/bot/actions'?actions.push(body):api(path,body),feishu,state,env);
+  await resume.poll(route);
+  assert.equal(out.length,1);
+  const request={id:'q',interaction:{kind:'question',questions:[{id:'env',text:'哪个环境？',options:[],allow_text:true}]}};
+  results.set(id,{pending:true,state:'waiting',request});
+  assert.equal(await resume.poll(route),false);
+  await resume.receive(dm('answer'),'预发布',route,'bot');
+  assert.deepEqual(actions,[{id:'q',reply:{kind:'question',answers:[{question_id:'env',text:'预发布'}]}}]);
+  results.set(id,{...running,draft:'正在检查预发布'});
+  await resume.poll(route);
+  const reply='**通过**\n'+'结果'.repeat(3600);
+  results.set(id,{reply});
+  assert.equal(await resume.poll(route),false);
+  const views=out.map(o=>JSON.parse(o.body.content));
+  assert.equal(views.length,4);
+  assert.ok(views.every(c=>c.config.update_multi));
+  assert.ok(views[1].elements.some(e=>e.tag==='form'));
+  assert.ok(!views[2].elements.some(e=>e.tag==='form'));
+  assert.deepEqual(views[3].elements,[{tag:'markdown',content:reply}]);
+  assert.ok(out.slice(1).every(o=>o.path==='/im/v1/messages/reply1'));
+  assert.equal(state.command(id).receipt,'reply1');
+  assert.equal(sent.length,1);
+});
+
+test('a rejected final card falls back to text, an unknown delivery never sends twice',async()=>{
+  for(const rejected of [true,false]){
+    const {bot,feishu,state,sent,results,out}=harness();
+    await bot.receive({...source('m','dm'),chat_type:'p2p'},'check',route,'bot');
+    const [{id}]=sent;
+    results.set(id,{pending:true,state:'running',draft:'working'});
+    await bot.poll(route);
+    bot.feishu=async(path,body,method)=>{
+      if(method==='PATCH')throw rejected?Object.assign(Error('rejected'),{code:230099}):Error('timeout');
+      return feishu(path,body);
+    };
+    results.set(id,{reply:'answer'});
+    await bot.poll(route);
+    await bot.poll(route);
+    assert.equal(state.command(id).phase,rejected?'sent':'uncertain');
+    assert.equal(out.length,rejected?2:1);
+    if(rejected)assert.deepEqual(out[1].body,{receive_id:owner,msg_type:'text',content:JSON.stringify({text:'answer'}),uuid:id});
+  }
+});
+
+test('personal group requests stay private, use form values and keep publishing separate',async()=>{
+  const {bot,state,sent,results,out,api,confirm}=harness();
+  await bot.receive(source('m'),'check',route,'bot');
+  const [input]=sent,answers=[];
+  assert.equal(input.feishu.interactive,true);
+  bot.cala=(path,body)=>path==='/v1/bot/actions'?answers.push(body):api(path,body);
+  const questions=[
+    {id:'q0',text:'范围',mode:'multiple',options:[{id:'a',label:'A'},{id:'b',label:'B'}]},
+    {id:'q1',text:'说明',mode:'text',options:[],allow_text:true}
+  ];
+  results.set(input.id,{pending:true,state:'waiting',request:{id:'choice',interaction:{kind:'question',questions}}});
+  await bot.poll(route);
+  assert.equal(out[0].body.receive_id,owner);
+  assert.match(out[0].path,/receive_id_type=open_id/);
+  const form=JSON.parse(out[0].body.content).elements.find(e=>e.tag==='form');
+  const e={operator:{open_id:owner},context:{open_message_id:'reply1'},
+    action:{value:form.elements.at(-1).value,form_value:{pick0_0:true,pick0_1:true,text1:'hello'}}};
+  await dispatch('action',e,{personal:bot,route});
+  assert.deepEqual(answers,[{id:'choice',reply:{kind:'question',answers:[
+    {question_id:'q0',option_ids:['a','b']},{question_id:'q1',text:'hello'}]}}]);
+  const activity={total:1,items:[{kind:'answer',text:'仅本人可见'}]};
+  results.set(input.id,{reply:'draft',activity});
+  await bot.poll(route);
+  assert.equal(state.command(input.id).phase,'review');
+  assert.equal(out.at(-2).path,'/im/v1/messages/reply1');
+  assert.match(out.at(-2).body.content,/仅本人可见/);
+  assert.equal(out.at(-1).path,'/ephemeral/v1/send');
+  assert.doesNotMatch(JSON.stringify(out.at(-1).body),/仅本人可见|collapsible_panel/);
+  assert.ok(!out.some(o=>o.path.endsWith('/reply')));
+  await dispatch('action',e,{personal:bot,route});
+  assert.equal(answers.length,1);
+  await confirm(input.id);
+  const published=out.find(o=>o.path==='/im/v1/messages/m/reply');
+  assert.deepEqual(JSON.parse(published.body.content),{text:'draft'});
+});
+
+test('mixed form keeps edits across activity updates and retries with the original option IDs',async()=>{
+  const {bot,api,state,out,sent,results}=harness(),answers=[];
+  bot.cala=(path,body)=>path==='/v1/bot/actions'?answers.push(body):api(path,body);
+  await bot.receive({...source('mix','dm'),chat_type:'p2p'},'选渠道',route,'bot');
+  const [{id}]=sent;
+  const choices=Array.from({length:20},(_,i)=>({id:'key,'+i,label:'渠道 '+i}));
+  const questions=[
+    {id:'country',text:'地区',mode:'single',options:choices.slice(0,2),allow_text:true},
+    {id:'channels',text:'渠道',mode:'multiple',options:choices,allow_text:true},
+    {id:'memo',text:'说明',mode:'text',options:[],allow_text:true}
+  ];
+  const request={id:'r',submit:'保存',interaction:{kind:'question',questions}};
+  const waiting={pending:true,state:'waiting',request};
+  results.set(id,waiting);
+  await bot.poll(route);
+  const view=JSON.parse(out[0].body.content);
+  const fields=view.elements.find(e=>e.tag==='form').elements;
+  assert.equal(fields.find(f=>f.name==='pick0').tag,'select_static');
+  const multi=fields.find(f=>f.name==='pick1');
+  assert.equal(multi.tag,'multi_select_static');
+  assert.equal(multi.options.length,20);
+  assert.equal(fields.at(-1).text.content,'保存');
+  results.set(id,{...waiting,activity:{total:1,items:[{kind:'read',text:'files'}]}});
+  await bot.poll(route);
+  assert.equal(out.length,1);
+  const submit=form_value=>dispatch('action',{operator:{open_id:owner},context:{open_message_id:state.command(id).live},
+    action:{value:fields.at(-1).value,form_value}},{personal:bot,route});
+  const values={pick0:'1',pick1:['0','19'],text1:'其他,渠道',text2:'第一行\n第二行'};
+  await submit({...values,text0:'不能同时填'});
+  await submit({...values,pick1:['21']});
+  await submit({...values,text2:' '});
+  assert.equal(answers.length,0);
+  assert.ok(out.slice(1).every(o=>o.path.endsWith('/reply')));
+  await submit(values);
+  assert.deepEqual(answers,[{id:'r',reply:{kind:'question',answers:[
+    {question_id:'country',option_ids:['key,1']},
+    {question_id:'channels',option_ids:['key,0','key,19'],text:'其他,渠道'},
+    {question_id:'memo',text:'第一行\n第二行'}
+  ]}}]);
+});
+
+test('bounded activity prioritizes the full reply over older steps and keeps final statuses honest',async()=>{
+  const {withActivity,currentStep}=await import('./activity.js');
+  const {replyCard}=await import('./cards.js');
+  const items=Array.from({length:38},()=>({kind:'step',text:'检查'.repeat(80)}));
+  items.push({kind:'tool',text:'read',state:'failed'},{kind:'tool',text:'test',state:'running'});
+  const activity={total:100,items};
+  assert.match(currentStep({activity}),/test/);
+  const reply='正文'.repeat(4300);
+  const view=withActivity(replyCard('已完成',reply),activity,true);
+  assert.equal(view.elements[0].content,reply);
+  assert.ok(Buffer.byteLength(JSON.stringify(view))<30000);
+  const panel=view.elements[1];
+  assert.equal(panel.tag,'collapsible_panel');
+  assert.equal(panel.expanded,false);
+  assert.match(panel.header.title.content,/100 步/);
+  assert.match(panel.elements[0].text.content,/已省略前 .*\n[\s\S]*99\. 读取文件 · 失败\n100\. test · 未完成/);
 });
 
 test('project messages use the app event tenant without reading company information',async()=>{

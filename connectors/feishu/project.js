@@ -2,15 +2,13 @@ import {button,card} from './cards.js';
 import {quotedMessage} from './message-input.js';
 import {qualified} from '../shared/routes.js';
 
-const groupCard=(...args)=>({...card(...args),config:{update_multi:true}});
-
 function picker(text,projects){
   const label=p=>[p.space_name,p.name].filter(Boolean).join(' / ');
   const actions=projects.length<=4?
     projects.map(p=>button(label(p),{op:'pick',project:p.id})):
     [{tag:'select_static',placeholder:{tag:'plain_text',content:'选择项目'},value:{op:'pick'},
       options:projects.map(p=>({text:{tag:'plain_text',content:label(p)},value:p.id}))}];
-  return groupCard('选择本次项目',text,actions);
+  return card('选择本次项目',text,actions);
 }
 
 // A project can have several groups. Publish only tasks started in this chat.
@@ -97,7 +95,7 @@ export class ProjectBot {
     state.set('project-task:'+qualified(host,task.id),ref);
     if(cardId){
       state.set('message:'+cardId,ref);
-      await chat.show(group,ref.key,groupCard(task.title||text,'进行中',[button('中断',{op:'stop'})]),ref,parent);
+      await chat.show(group,ref.key,card(task.title||text,'进行中',[button('中断',{op:'stop'})]),ref,parent);
     }
   }
   valid(ref,group,route,snap){
@@ -136,7 +134,7 @@ export class ProjectBot {
       const summary=active?'':chat.state.get('summary:'+key);
       const actions=active?[button('中断',{op:'stop'})]:task.status==='interrupted'?[button('继续执行',{op:'resume'})]:[];
       const status={running:'进行中',needs_input:'等待回答',waiting_for_approval:'等待审批',completed:'已完成',failed:'失败',interrupted:'已中断'};
-      await chat.show(ref.chat,ref.key||'project:'+task.id,groupCard(task.title,[status[task.status]||task.status,summary].filter(Boolean).join('\n'),actions),ref,ref.parent);
+      await chat.show(ref.chat,ref.key||'project:'+task.id,card(task.title,[status[task.status]||task.status,summary].filter(Boolean).join('\n'),actions),ref,ref.parent);
     }
   }
 }

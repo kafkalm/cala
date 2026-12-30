@@ -1,3 +1,4 @@
+use super::turn::{Event, Pending};
 use crate::{
     agents::stdio::RpcRejected,
     agents::{Agent, AgentKind},
@@ -37,11 +38,6 @@ pub enum Action {
 pub struct Control {
     pub action: Action,
     pub reply: Option<oneshot::Sender<Result<Value>>>,
-}
-struct Pending {
-    rpc_id: Value,
-    method: String,
-    params: Value,
 }
 struct Prediction {
     turn: String,
@@ -1073,12 +1069,14 @@ impl Session {
             .adapter()
             .meter
             .map(|_| crate::agents::output_rate::Meter::start(self.output_watermark));
-        let params = json!({
-            "threadId":self.thread,
-            "input":crate::attachments::input(&self.app.data,&prompt),
-            "effort":effort.or_else(||self.thread_config["reasoning_effort"].as_str())
-        });
-        let result = self.rpc.request("turn/start", params).await?;
+        let result = self
+            .rpc
+            .start_turn(
+                &self.app.data,
+                &prompt,
+                effort.or_else(|| self.thread_config["reasoning_effort"].as_str()),
+            )
+            .await?;
         if let Some(effort) = effort {
             self.thread_config["reasoning_effort"] = json!(effort);
         } else if self.rpc.kind.reports_turn_reroutes() {
@@ -1136,7 +1134,10 @@ impl Session {
                     crate::task::references::format_for_agent(&references, &prompt, |src| {
                         self.app.db.tasks().task_exists(src)
                     });
-                let result = self.rpc.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":turn,"input":crate::attachments::input(&self.app.data,&agent_prompt)})).await?;
+                let result = self
+                    .rpc
+                    .steer_turn(&self.app.data, &turn, &agent_prompt)
+                    .await?;
                 let mut payload = json!({"turn_id":turn,"prompt":prompt});
                 if !references.is_empty() {
                     payload["references"] = serde_json::to_value(&references)?;
@@ -1167,13 +1168,9 @@ impl Session {
                     .get(&request)
                     .ok_or_else(|| client("Request already answered or expired"))?;
                 let public_reply = &response;
-                let response =
-                    crate::agents::interaction::decode(&pending.method, &pending.params, &response)
-                        .map_err(|e| client(&e.to_string()))?;
-                let wire_response =
-                    crate::agents::response(&pending.method, &pending.params, &response)
-                        .map_err(|e| client(&e.to_string()))?;
-                let rpc_id = pending.rpc_id.clone();
+                let (response, wire_response) = pending
+                    .response(public_reply)
+                    .map_err(|e| client(&e.to_string()))?;
                 let private = crate::agents::interaction::secret(&pending.method, &pending.params);
                 let public_reply = (!private).then_some(public_reply);
                 let response = if private {
@@ -1187,9 +1184,7 @@ impl Session {
                     .answering(&self.task, &request, &response)?;
                 // A JSON-RPC response has no acknowledgement. Persist 'answered' only after write succeeds;
                 // never replay it into a new process after an ambiguous transport failure.
-                self.rpc
-                    .send(json!({"id":rpc_id,"result":wire_response}))
-                    .await?;
+                self.rpc.send(wire_response).await?;
                 self.app
                     .db
                     .tasks()
@@ -1236,53 +1231,38 @@ impl Session {
                 }
             }
         }
-        let method = frame["method"]
-            .as_str()
-            .context("App-server event missing method")?;
         let params = &frame["params"];
-        if let Some(id) = frame.get("id") {
-            if params["threadId"] != self.thread
-                || params["turnId"].as_str() != self.turn.as_deref()
-                || self.turn.is_none()
-            {
-                self.rpc.send(json!({"id":id,"error":{"code":-32602,"message":"No matching active Cala turn"}})).await?;
-                return Ok(());
-            }
-            if !crate::agents::interaction::supported(method, params) {
-                self.rpc.send(json!({"id":id,"error":{"code":-32601,"message":"Cala does not support this server request"}})).await?;
+        let event = self
+            .rpc
+            .session_event(&frame, self.turn.as_deref(), &mut self.pending)
+            .await?;
+        match event {
+            Event::Ignore => return Ok(()),
+            Event::Unsupported => {
                 self.app
                     .db
                     .tasks()
                     .event(&self.task, "request.unsupported", frame)?;
                 return Ok(());
             }
-            if self.pending.values().any(|p| p.rpc_id == *id) {
-                bail!("Duplicate app-server request ID");
-            }
-            let request = self
-                .app
-                .db
-                .tasks()
-                .add_request(&self.task, id, method, params)?;
-            if params["isBlocking"] != false {
-                if let Some(meter) = &mut self.rate_meter {
-                    meter.blocking(format!("request:{request}"), true);
+            Event::Request(pending) => {
+                let request = self.app.db.tasks().add_request(
+                    &self.task,
+                    &pending.rpc_id,
+                    &pending.method,
+                    params,
+                )?;
+                if params["isBlocking"] != false {
+                    if let Some(meter) = &mut self.rate_meter {
+                        meter.blocking(format!("request:{request}"), true);
+                    }
                 }
+                self.pending.insert(request, pending);
+                return Ok(());
             }
-            self.pending.insert(
-                request,
-                Pending {
-                    rpc_id: id.clone(),
-                    method: method.into(),
-                    params: params.clone(),
-                },
-            );
-            return Ok(());
-        }
-        // Child threads and other turns must never settle the parent task.
-        if params.get("threadId").is_some_and(|id| id != &self.thread) {
-            return Ok(());
-        }
+            Event::Completed | Event::Update | Event::Resolved(_) => {}
+        };
+        let method = frame["method"].as_str().unwrap();
         if let Some((model, effort)) =
             crate::agents::reported::update(self.rpc.kind, method, params, self.turn.as_deref())
         {
@@ -1297,17 +1277,8 @@ impl Session {
                 self.thread_config = reported;
             }
         }
-        if method == "turn/completed"
-            && self.turn.is_some()
-            && params["turn"]["id"].as_str() == self.turn.as_deref()
-        {
-            let status = params["turn"]["status"]
-                .as_str()
-                .context("Missing turn status")?;
-            anyhow::ensure!(
-                matches!(status, "completed" | "failed" | "interrupted"),
-                "Invalid terminal turn status"
-            );
+        if matches!(event, Event::Completed) {
+            let status = params["turn"]["status"].as_str().unwrap();
             let mut payload = json!({"turn":params["turn"],"summary":self.summary});
             if let Some(path) = &self.transcript {
                 if let Ok(meta) = tokio::fs::metadata(path).await {
@@ -1339,18 +1310,10 @@ impl Session {
             .db
             .tasks()
             .frame(&self.task, &frame, &mut self.deltas)?;
-        if method == "serverRequest/resolved" {
-            let request = self
-                .pending
-                .iter()
-                .find(|(_, p)| p.rpc_id == params["requestId"])
-                .map(|(id, _)| id.clone());
-            if let Some(request) = request {
-                self.app.db.tasks().expire_request(&self.task, &request)?;
-                self.pending.remove(&request);
-                if let Some(meter) = &mut self.rate_meter {
-                    meter.blocking(format!("request:{request}"), false);
-                }
+        if let Event::Resolved(request) = event {
+            self.app.db.tasks().expire_request(&self.task, &request)?;
+            if let Some(meter) = &mut self.rate_meter {
+                meter.blocking(format!("request:{request}"), false);
             }
         }
 

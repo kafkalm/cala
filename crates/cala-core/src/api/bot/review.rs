@@ -4,6 +4,29 @@ use super::*;
 use crate::api::{ApiError, StatusCode};
 
 impl BotTurn {
+    pub(in crate::api) fn queue_review(&self, db: &Connection, review: Value) -> Result<()> {
+        let settings: String = db.query_row(
+            "SELECT json_set(settings,'$.schedule',schedule) FROM bot_flows WHERE id=?",
+            [&self.flow],
+            |r| r.get(0),
+        )?;
+        let channel = Channel::of(&serde_json::from_str(&settings)?);
+        channel.require_forms()?;
+        ensure!(
+            channel.has_window() || review.get("form").is_some(),
+            "Complete this configuration in Cala"
+        );
+        ensure!(
+            db.execute(
+                "UPDATE bot_flows SET settings=json_set(settings,'$.review',json(?))
+            WHERE id=? AND state='running' AND json_extract(settings,'$.review') IS NULL",
+                params![review.to_string(), self.flow]
+            )? == 1,
+            "Turn already waiting for input"
+        );
+        Ok(())
+    }
+
     pub(in crate::api) fn needs_review(
         &self,
         db: &Connection,
@@ -69,8 +92,7 @@ impl BotTurn {
             return Ok(false);
         }
         let review = json!({"signature":digest,"target":format!("{method} {path}"),"input":input});
-        db.execute("UPDATE bot_flows SET settings=json_set(settings,'$.review',json(?)) WHERE id=? AND json_extract(settings,'$.review') IS NULL",
-            params![review.to_string(),self.flow]).map_err(anyhow::Error::from)?;
+        self.queue_review(db, review)?;
         Ok(true)
     }
 }

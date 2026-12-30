@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {coreAddress} from '../shared/test-core.js';
+import {coreAddress,waitForCore} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdir,symlink,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -13,6 +13,7 @@ import {configure} from './onboarding.js';
 import {botProfile,profileInterval,chatProfiles} from './profile.js';
 import {openState} from './state.js';
 import {Personal} from './personal.js';
+import {dispatch} from './events.js';
 import {syncBindings} from '../shared/sync.js';
 import {SlackChat} from '../slack/channel.js';
 
@@ -77,12 +78,7 @@ for(const platform of ['feishu','slack'])test(platform+' routes draft, duplicate
   await act('start',{host,project:remote.id});
   await act('start',{host,project:remote.id});
   const binding={kind:'chat',project_id:anchor,target:group};
-  let snap;
-  for(let i=0;i<150;i++){
-    snap=await executor.cala('/v1/snapshot');
-    if(snap.requests.length)break;
-    await new Promise(r=>setTimeout(r,30));
-  }
+  const snap=await waitForCore(()=>executor.cala('/v1/snapshot'),s=>s.requests.length);
   assert.equal(snap.topics.length,1);
   assert.equal(snap.tasks.length,1);
   assert.equal(snap.topics[0].project_id,remote.id);
@@ -326,14 +322,7 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).route.visibility,'original');
   const requests='/v1/connectors/feishu/requests/';
   const send=async(text,extra={})=>cala('/v1/bot/send',{id:crypto.randomUUID(),text,space:'personal',home:true,...extra});
-  const until=async(id,done)=>{
-    for(let i=0;i<160;i++){
-      const res=await cala(requests+id);
-      if(done(res))return res;
-      await new Promise(resolve=>setTimeout(resolve,50));
-    }
-    throw Error('Bot request did not settle');
-  };
+  const until=(id,ready)=>waitForCore(()=>cala(requests+id),ready);
   const first=await send('fixture-home',{host:'',project:'inspiration'});
   const firstResult=await until(first.id,r=>!r.pending);
   assert.equal(firstResult.state,'idle');
@@ -364,7 +353,8 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   await bot.poll(await cala(account));
   assert.equal(previews[1].path,'/im/v1/messages?receive_id_type=open_id');
   assert.equal(previews[1].body.receive_id,'owner');
-  assert.deepEqual(JSON.parse(previews[1].body.content),{text:direct.reply});
+  assert.equal(previews[1].body.msg_type,'interactive');
+  assert.equal(JSON.parse(previews[1].body.content).elements[0].content,direct.reply);
   const fromChat=async(chat_id,thread_id,via='user',extra={})=>{
     const message_id=crypto.randomUUID();
     const user=async()=>({items:[{chat_id,thread_id,msg_type:'text',body:{content:JSON.stringify({text:'订单 B'})}}]});
@@ -401,6 +391,104 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   await cala(endpoint+id,{role:'personal'});
 });
 
+test('personal live card streams the original turn, answers, steers and stops',async t=>{
+  const {cala}=await start(t),state=openState(':memory:'),sent=[];
+  const route={role:'personal',visibility:'original'};
+  const bot=new Personal(cala,async(path,body,method)=>{
+    sent.push({path,body,method,content:JSON.parse(body.content)});
+    return {message_id:'live-'+sent.length};
+  },state,{FEISHU_APP_ID:'app',FEISHU_OWNER_OPEN_ID:'owner'});
+  const dm=()=>({message_id:crypto.randomUUID(),chat_id:'dm',chat_type:'p2p'});
+  const send=async text=>{
+    const m=dm();
+    await bot.receive(m,text,route,'bot');
+    return bot.id(m.message_id);
+  };
+  const until=async(id,ready)=>{
+    const result=await waitForCore(()=>cala('/v1/connectors/feishu/requests/'+id),ready);
+    await bot.poll(route);
+    return result;
+  };
+  const buttons=()=>sent.at(-1).content.elements.flatMap(e=>e.actions||[]);
+  const click=(id,item,open_id='owner')=>dispatch('action',{
+    operator:{open_id},context:{open_message_id:state.command(id).live},
+    action:{value:item.value}
+  },{personal:bot,route});
+  const done=r=>!r.pending;
+  const q=await send('fixture-native-question');
+  await until(q,r=>r.request);
+  assert.equal(sent[0].body.receive_id,'owner');
+  assert.match(sent[0].path,/receive_id_type=open_id/);
+  const choice=buttons().find(b=>b.text.content==='预发布');
+  await click(q,choice,'someone-else');
+  await bot.poll(route);
+  assert.equal(sent.length,1);
+  await click(q,choice);
+  assert.equal((await until(q,done)).reply,'same turn answered');
+  assert.equal(sent.at(-1).method,'PATCH');
+  assert.equal(sent.at(-1).path,'/im/v1/messages/live-1');
+  assert.deepEqual(sent.at(-1).content.elements[0],{tag:'markdown',content:'same turn answered'});
+  const history=()=>sent.at(-1).content.elements.find(e=>e.tag==='collapsible_panel').elements[0].text.content;
+  assert.match(history(),/预发布/);
+  assert.equal(state.command(q).phase,'sent');
+  const mixed=await send('fixture-card-form');
+  const formResult=await until(mixed,r=>r.request);
+  assert.doesNotMatch(JSON.stringify(formResult),/private-/);
+  assert.match(history(),/核对发布范围[\s\S]*list_projects · 完成[\s\S]*git · 失败/);
+  const fields=sent.at(-1).content.elements.find(e=>e.tag==='form').elements;
+  assert.equal(fields.filter(f=>f.tag==='checker').length,3);
+  const original=state.command(mixed).live;
+  await dispatch('action',{operator:{open_id:'owner'},context:{open_message_id:original},
+    action:{value:fields.at(-1).value,form_value:{pick0_0:true,pick0_1:true,pick0_2:false,pick1:'0',text2:'验证登录\n回归搜索'}}},
+    {personal:bot,route});
+  assert.equal((await until(mixed,done)).reply,'已核对两端预发布环境');
+  assert.equal(state.command(mixed).receipt,original);
+  assert.match(history(),/list_projects · 完成[\s\S]*客户端 → 桌面端、iOS · 环境 → 预发布[\s\S]*核对完成/);
+  assert.ok(sent.at(-1).content.elements.every(e=>!['form','action'].includes(e.tag)));
+  const a=await send('fixture-native-approval');
+  const first=await until(a,r=>r.request?.interaction.detail.reason==='first');
+  const accept=buttons().find(b=>b.value.response?.action_id==='accept');
+  await click(a,accept);
+  const next=await until(a,r=>r.request?.interaction.detail.reason==='second');
+  assert.notEqual(first.request.id,next.request.id);
+  await click(a,accept);
+  await click(a,buttons().find(b=>b.value.response?.action_id==='decline'));
+  assert.equal((await until(a,done)).reply,'approved');
+  assert.doesNotMatch(history(),/list_projects/);
+  const startAt=sent.length;
+  const stream=await send('fixture-stream');
+  await until(stream,r=>r.draft==='我查一下。');
+  const id=state.command(stream).live;
+  await until(stream,r=>r.draft==='正在整理结果。');
+  await until(stream,done);
+  const frames=sent.slice(startAt);
+  assert.deepEqual(frames.map(f=>f.content.elements[0].content),['我查一下。','正在整理结果。','正在整理结果。完成']);
+  assert.equal(frames[0].body.receive_id,'owner');
+  assert.equal(frames[0].body.msg_type,'interactive');
+  assert.ok(frames.slice(1).every(f=>f.method==='PATCH'&&f.path==='/im/v1/messages/'+id));
+  assert.equal(state.command(stream).receipt,id);
+  assert.match(history(),/搜索会话[\s\S]*查看看板[\s\S]*搜索会话/);
+  const work=await send('fixture-hold');
+  await until(work,r=>r.step);
+  assert.match(sent.at(-1).content.header.title.content,/核对合入状态/);
+  await bot.receive(dm(),'继续',route,'bot');
+  assert.equal((await until(work,done)).reply,'Steered: 继续');
+  assert.equal(sent.at(-1).method,'PATCH');
+  assert.equal(sent.at(-1).content.elements[0].content,'Steered: 继续');
+  const stopped=await send('fixture-stream-stop');
+  await until(stopped,r=>r.draft);
+  await bot.receive({...dm(),parent_id:state.command(stopped).live},'停止',route,'bot');
+  assert.equal((await until(stopped,done)).state,'stopped');
+  assert.equal(sent.at(-1).method,'PATCH');
+  assert.equal(sent.at(-1).content.header.title.content,'已停止');
+  const paused=await send('fixture-native-question');
+  await until(paused,r=>r.request);
+  await click(paused,buttons().find(b=>b.value.op==='stop'));
+  assert.equal((await until(paused,done)).state,'stopped');
+  assert.equal(sent.at(-1).content.header.title.content,'已停止');
+  assert.ok(sent.every(f=>f.content.config.update_multi));
+});
+
 test('Bot CLI reads a topic, earlier group cards and a selected attachment',async t=>{
   const {cala}=await start(t);
   const state=openState(':memory:'),seen=[];
@@ -430,10 +518,10 @@ test('Bot CLI reads a topic, earlier group cards and a selected attachment',asyn
   };
   await bot.receive(source,'fixture-chat-history',route,'user',user,{external:false,chat_mode:'topic'});
   const id=bot.id(source.message_id);
-  for(let i=0;i<250&&state.command(id).phase==='running';i++){
+  await waitForCore(async()=>{
     await bot.poll(route,user);
-    await new Promise(resolve=>setTimeout(resolve,50));
-  }
+    return state.command(id);
+  },r=>r.phase!=='running');
   assert.equal(state.command(id).phase,'private');
   assert.equal(seen.length,3);
   assert.ok(seen.slice(0,2).every(p=>p.container_id_type==='thread'&&p.container_id==='topic'));
@@ -463,14 +551,12 @@ test('project bot starts a real task once and only updates that chat card',async
   await project.sync(route,board);
   assert.equal(calls.length,1);
   assert.equal(calls[0].path,'/im/v1/messages/first/reply');
-  for(let i=0;i<100;i++){
+  await waitForCore(async()=>{
     const current=await snap();
     await syncBindings(chat,[],current);
     await project.sync(route,current);
-    if(calls.at(-1).body.content.includes('Fixture completed'))break;
-    await new Promise(resolve=>setTimeout(resolve,60));
-  }
-  assert.match(calls.at(-1).body.content,/Fixture completed/);
+    return calls.at(-1).body.content;
+  },body=>body.includes('Fixture completed'));
   assert.equal(calls.at(-1).method,'PATCH');
   await project.input(route,await snap(),{...m,message_id:'more',parent_id:'result'},'next',[]);
   assert.equal((await snap()).tasks.length,2);

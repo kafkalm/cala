@@ -1,9 +1,12 @@
 pub(super) mod agent;
 pub(crate) use agent::warm;
+mod activity;
 mod attention;
 pub(super) use attention::public_question;
 mod capabilities;
 pub(super) use capabilities::permitted;
+mod channel;
+use channel::Channel;
 mod client;
 pub(crate) use client::Frontend;
 mod memory;
@@ -159,9 +162,36 @@ fn answer(
             .as_ref()
             .map(|k| k.receipt())
             .unwrap_or_else(|| body["reply"].clone());
-        let labels = crate::agents::interaction::validate_answers(form, &reply)?
-            .concat()
-            .join(" · ");
+        let (labels, entry) = if form["kind"] == "approval" {
+            ensure!(reply["kind"] == "approval", "Expected an approval");
+            let label = form["actions"]
+                .as_array()
+                .and_then(|actions| actions.iter().find(|a| a["id"] == reply["action_id"]))
+                .and_then(|a| a["label"].as_str())
+                .context("Unknown approval action")?;
+            (
+                label.to_owned(),
+                json!({"kind":"approval","text":label.chars().take(120).collect::<String>()}),
+            )
+        } else {
+            let answers = crate::agents::interaction::validate_answers(form, &reply)?;
+            let summary = answers
+                .iter()
+                .enumerate()
+                .map(|(i, values)| {
+                    let question = form["questions"][i]["text"].as_str().unwrap_or_default();
+                    format!("{question} → {}", values.join("、"))
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            (
+                answers.concat().join(" · "),
+                json!({"kind":"answer","text":summary.chars().take(240).collect::<String>()}),
+            )
+        };
+        if let Some(flow) = flow.as_deref().filter(|_| key.is_none()) {
+            activity::record(&tx, flow, entry)?;
+        }
         tx.execute(
             "UPDATE bot_items SET answer=?,pending=0,decision=1,text=text||' → '||? WHERE id=?",
             params![reply.to_string(), labels, id],
@@ -183,11 +213,12 @@ fn answer(
             // Never inherit the window which originally asked this question.
             client::validate_context(&body["client"])?;
             tx.execute(
-                "UPDATE bot_flows SET state='running',settings=json_set(settings,'$.client',json(?)) WHERE id=?",
+                "UPDATE bot_flows SET state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=?2 AND kind='ask' AND pending)
+                  THEN 'waiting' ELSE 'running' END,settings=json_set(settings,'$.client',json(?1)) WHERE id=?2",
                 params![body["client"].to_string(), flow],
             )?;
             let live: bool = tx.query_row(
-                "SELECT token IS NOT NULL FROM bot_flows WHERE id=?",
+                "SELECT token IS NOT NULL OR state='waiting' FROM bot_flows WHERE id=?",
                 [&flow],
                 |r| r.get(0),
             )?;
@@ -306,18 +337,14 @@ fn begin_job(
     actor: Option<&super::mesh::Actor>,
 ) -> Result<String> {
     let settings = agent_settings(tx, b)?;
-    let conversation = b["feishu"]["conversation"].as_str();
-    // Older workers have no chat identifier. Keep their requests independent.
-    let home = b["home"] == true && (b["feishu"].is_null() || conversation.is_some());
     let mut scope = None;
-    if home {
+    if let Some(channel) = Channel::home(b) {
         // A Mesh grant belongs to the original caller, including while its
         // children outlive this turn. Never reuse it for a different caller.
         let key = json!([
             actor.map(|a| (&a.device, &a.subject)),
             settings["space"],
-            // Desktop and phone keep their shared null key across project hosts.
-            conversation,
+            channel,
             settings["agent"],
             settings["provider_id"],
             settings["model"],
@@ -326,8 +353,7 @@ fn begin_job(
         .to_string();
         let current = tx
             .query_row(
-                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?
-                 AND (json_type(settings,'$.feishu') IS NULL OR json_extract(settings,'$.feishu.conversation') IS NOT NULL)",
+                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?",
                 [&key],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
             )

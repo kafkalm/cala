@@ -1,7 +1,7 @@
 use super::*;
-use crate::agents::AgentKind;
+use crate::{agents::AgentKind, runtime::turn::Pending};
 use axum::Extension;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 fn string(v: &Value) -> Result<&str> {
     v.as_str()
@@ -88,26 +88,21 @@ fn form(db: &Connection, space: Option<&str>, body: &Value) -> Result<Value> {
     )
 }
 
-fn interactive(db: &Connection, flow: &str) -> Result<Option<String>> {
-    db.query_row("SELECT json_extract(settings,'$.space') FROM bot_flows WHERE id=? AND state='running' AND token IS NOT NULL
-        AND json_extract(settings,'$.review') IS NULL AND json_extract(settings,'$.feishu') IS NULL
-        AND json_extract(settings,'$.source_task') IS NULL",[flow],|r|r.get(0)).optional()?
-        .context("Question unavailable. Ask in plain text in this conversation.")
-}
-
 pub(super) async fn ask(
     State(app): State<Arc<App>>,
     Extension(bot): Extension<BotTurn>,
     Json(body): Json<Value>,
 ) -> ApiResult {
     let db = app.db.0.lock().unwrap();
-    let space = interactive(&db, &bot.flow)?;
+    let space: Option<String> = db
+        .query_row(
+            "SELECT json_extract(settings,'$.space') FROM bot_flows WHERE id=?",
+            [&bot.flow],
+            |r| r.get(0),
+        )
+        .map_err(anyhow::Error::from)?;
     let data = form(&db, space.as_deref(), &body)?;
-    db.execute(
-        "UPDATE bot_flows SET settings=json_set(settings,'$.review',json(?)) WHERE id=?",
-        params![json!({"form":data}).to_string(), bot.flow],
-    )
-    .map_err(anyhow::Error::from)?;
+    bot.queue_review(&db, json!({"form":data}))?;
     Ok(Json(
         json!({"status":"queued","instruction":"End this turn and wait for the user's answer."}),
     ))
@@ -120,21 +115,34 @@ pub(super) fn insert(
     signature: Option<&str>,
 ) -> Result<String> {
     let id = uuid();
-    let questions = data["interaction"]["questions"]
-        .as_array()
-        .context("Expected questions")?;
-    ensure!(!questions.is_empty(), "Expected questions");
-    let title = data["prompt"]
-        .as_str()
+    let form = &data["interaction"];
+    let title = if form["kind"] == "approval" {
+        let d = &form["detail"];
+        [
+            &d["reason"],
+            &d["command"],
+            &d["tool_name"],
+            &d["toolCall"]["title"],
+            &d["toolCall"]["name"],
+        ]
         .into_iter()
-        .chain(
-            questions
-                .iter()
-                .map(|q| string(&q["text"]))
-                .collect::<Result<Vec<_>>>()?,
-        )
-        .collect::<Vec<_>>()
-        .join(" · ");
+        .find_map(Value::as_str)
+        .unwrap_or("Approval")
+        .to_owned()
+    } else {
+        let qs = form["questions"].as_array().context("Expected questions")?;
+        ensure!(!qs.is_empty(), "Expected questions");
+        data["prompt"]
+            .as_str()
+            .into_iter()
+            .chain(
+                qs.iter()
+                    .map(|q| string(&q["text"]))
+                    .collect::<Result<Vec<_>>>()?,
+            )
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
     db.execute("INSERT INTO bot_items(id,flow,kind,text,data,pending,signature,project) VALUES(?,?,'ask',?,?,1,?,
             (SELECT sp.project_id FROM bot_flows f JOIN space_projects sp
             ON sp.project_id=json_extract(f.settings,'$.project') AND sp.space_id=json_extract(f.settings,'$.space')
@@ -143,44 +151,64 @@ pub(super) fn insert(
     Ok(id)
 }
 
-// Keep a live provider RPC on its own turn. After a Core restart the stored
-// question can instead resume the conversation like any other Bot question.
-pub(super) async fn native(app: &App, flow: &str, method: &str, p: &Value) -> Result<Value> {
+// Keep reading the provider while the user decides. A turn can issue
+// several requests or withdraw one before the user answers it.
+pub(super) fn native(app: &App, flow: &str, request: &Pending) -> Result<String> {
     use crate::agents::interaction;
     ensure!(
-        !interaction::secret(method, p),
+        !interaction::secret(&request.method, &request.params),
         "Use private settings for credentials"
     );
-    let mut changes = app.bot_revision.subscribe();
-    let id = {
-        let mut db = app.db.0.lock().unwrap();
-        let tx = db.transaction()?;
-        interactive(&tx, flow)?;
-        let id = insert(
-            &tx,
-            flow,
-            &json!({"interaction":interaction::view(method,p)}),
-            None,
-        )?;
-        tx.execute("UPDATE bot_flows SET state='waiting' WHERE id=?", [flow])?;
-        tx.commit()?;
-        id
-    };
+    let form = interaction::view(&request.method, &request.params);
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction()?;
+    ensure!(
+        tx.execute(
+            "UPDATE bot_flows SET state='waiting' WHERE id=? AND state IN ('running','waiting')
+        AND token IS NOT NULL AND json_extract(settings,'$.review') IS NULL",
+            [flow]
+        )? == 1,
+        "Turn unavailable"
+    );
+    let id = insert(&tx, flow, &json!({"interaction":form}), None)?;
+    tx.commit()?;
     app.bot_streams.finish(flow);
     jobs::changed(app);
-    loop {
-        let (pending, answer): (bool, Option<String>) = app.db.0.lock().unwrap().query_row(
-            "SELECT pending,answer FROM bot_items WHERE id=?",
-            [&id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if !pending {
-            let reply = serde_json::from_str(&answer.context("Question cancelled")?)?;
-            let decoded = interaction::decode(method, p, &reply)?;
-            return crate::agents::response(method, p, &decoded);
-        }
-        changes.changed().await?;
+    Ok(id)
+}
+
+pub(super) fn answers(
+    app: &App,
+    pending: &HashMap<String, Pending>,
+) -> Result<Vec<(String, Value)>> {
+    if pending.is_empty() {
+        return Ok(vec![]);
     }
+    let db = app.db.0.lock().unwrap();
+    let mut stmt = db.prepare_cached(
+        "SELECT answer FROM bot_items WHERE id=? AND NOT pending AND answer IS NOT NULL",
+    )?;
+    let mut replies = vec![];
+    for id in pending.keys() {
+        if let Some(reply) = stmt.query_row([id], |r| r.get::<_, String>(0)).optional()? {
+            replies.push((id.clone(), serde_json::from_str(&reply)?));
+        }
+    }
+    Ok(replies)
+}
+
+pub(super) fn expire(app: &App, flow: &str, id: &str) -> Result<()> {
+    let mut db = app.db.0.lock().unwrap();
+    let tx = db.transaction()?;
+    tx.execute("UPDATE bot_items SET pending=0 WHERE id=?", [id])?;
+    tx.execute(
+        "UPDATE bot_flows SET state='running' WHERE id=?1 AND state='waiting'
+        AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=?1 AND kind='ask' AND pending)",
+        [flow],
+    )?;
+    tx.commit()?;
+    jobs::changed(app);
+    Ok(())
 }
 
 pub(super) async fn link(

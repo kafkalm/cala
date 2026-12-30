@@ -1,23 +1,41 @@
+import {questionForm} from './question.js';
 export const button=(label,value)=>({tag:'button',text:{tag:'plain_text',content:label},value});
+function frame(title,elements){
+  return {header:{title:{tag:'plain_text',content:title.slice(0,100)}},elements};
+}
+export const replyCard=(title,content)=>frame(title,[{tag:'markdown',content}]);
 export function card(title,text,buttons=[]) {
   const elements=[{tag:'div',text:{tag:'plain_text',content:String(text).slice(0,7000)}}];
   for(let i=0;i<buttons.length;i+=4) elements.push({tag:'action',actions:buttons.slice(i,i+4)});
-  return {header:{title:{tag:'plain_text',content:title.slice(0,100)}},elements};
+  return frame(title,elements);
 }
-export function approval(request) {
+export function approval(request,inline=false) {
   const interaction=request.interaction;
   if(interaction?.kind==='question') {
     const questions=interaction.questions;
     if(questions.some(q=>q.secret))return card('私密问题','请在 Cala 中回答。');
+    const [first]=questions;
+    const single=questions.length===1&&first.mode==='single';
+    const choices=single&&(!inline||first.options.length<=4)?first.options.map(o=>
+      button(o.label,{op:'answer',id:request.id,response:{kind:'question',answers:[{question_id:first.id,option_ids:[o.id]}]}})):[];
+    if(inline){
+      if(choices.length&&!first.allow_text){
+        const details=first.options.filter(o=>o.description).map(o=>o.label+' · '+o.description);
+        return card('需要你回答',[request.prompt,first.text,...details].filter(Boolean).join('\n'),choices);
+      }
+      const view=request.prompt?card('需要你回答',request.prompt):frame('需要你回答',[]);
+      const submit=button(request.submit||'提交',{op:'answer',id:request.id});
+      view.elements.push(questionForm(questions,submit));
+      if(Buffer.byteLength(JSON.stringify(view))<28500)return view;
+    }
     const lines=questions.map((q,i)=>[
       (questions.length>1?(i+1)+'. ':'')+q.text,
       ...q.options.map((o,j)=>'#'+(j+1)+' '+o.label+(o.description?' · '+o.description:''))
     ].join('\n'));
-    const choices=questions.length===1 && questions[0].mode==='single' ? questions[0].options.map(o=>
-      button(o.label,{op:'answer',id:request.id,response:{kind:'question',answers:[{question_id:questions[0].id,option_ids:[o.id]}]}})) : [];
     const instructions=['回复「回答 …」',questions.length>1?'每题一行':'',questions.some(q=>q.options.length)?'选项用 #1，多选用 #1 #2':''].filter(Boolean).join('，');
-    const body=lines.join('\n\n')+'\n\n'+instructions+'。';
-    return body.length>6000?card('问题详情较长','请在 Cala 查看完整问题。'):card('需要你回答',body,choices);
+    const body=[request.prompt,...lines,instructions+'。'].filter(Boolean).join('\n\n');
+    if(body.length>6000)return card('问题详情较长','请在 Cala 查看完整问题。');
+    return card('需要你回答',body,choices);
   }
   if(interaction?.kind==='approval') {
     const detail=JSON.stringify(interaction.detail,null,2);

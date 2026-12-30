@@ -273,7 +273,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | GET, POST, DELETE | `/v1/bot/schedules` and subroutes | Compatibility aliases for Core schedules. Older creates without an owner, execution or task still create independent Bot jobs. Existing independent jobs keep their Agent, delivery and flow history. |
 | GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
 | POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
-| POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. Only the first valid answer resumes the thread. |
+| POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. The first valid answer wins per request ID. For native approvals, use `{"kind":"approval","action_id":"…"}` with an offered action ID. |
 | POST | `/v1/bot/question` | Bot only. Submit `{questions, prompt?, submit?}` with text, options, mode or a project/agent picker. |
 | POST | `/v1/bot/link` | Bot only. Attach a verified projectId, topicId or taskId with optional requestId to this reply. |
 
@@ -764,6 +764,10 @@ When a tenant member mentions a project Bot, only projects bound to that group o
 Workers include a stable `feishu.conversation` for each app, chat and thread. This scopes both the Bot thread and the recent messages supplied to the Agent. Desktop and iOS keep their own shared home.
 
 Workers read `GET /v1/connectors/feishu/requests/{id}` with the user message UUID returned by Bot send. A pending result may include `context` with a read ID and cursor. The worker resolves the chat from its original command and posts the page to `/v1/connectors/feishu/context/{read}`. DELETE on the request stops only work belonging to that request.
+
+Personal workers set `feishu.interactive: true` on send. During execution, the same poll returns the active `flow`, optional `step` and `draft`, or a pending `request`. The worker streams changing drafts, questions and the final DM reply into one private card. It submits the displayed request ID and reply to `/v1/bot/actions`. Text can answer questions. Approvals require an explicit card action. Group publication uses its own preview and confirmation.
+
+The optional `activity` on the originating request includes `total` and up to 40 recent `items` in chronological order, even after completion. Tool items update in place from `running` to `done` or `failed`. The worker keeps this history in the owner's DM and skips card updates while the same form is awaiting a reply, so local edits survive background progress.
 
 ### Email channel
 

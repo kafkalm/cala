@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {coreAddress} from '../shared/test-core.js';
+import {coreAddress,waitForCore} from '../shared/test-core.js';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -36,8 +36,8 @@ test('real Cala Core: bind, create topic, run, approve from Feishu, reject stale
     await chat.sync(binding,snap);
     const msg=state.get('card:'+group+':topic:'+snap.topics[0].id).id;
     await chat.input(group,'',msg,'run',{op:'run'});
-    for(let i=0;i<100 && !(await snapshot()).requests.length;i++)await new Promise(r=>setTimeout(r,30));
-    const waiting=await snapshot();assert.equal(waiting.requests.length,1);
+    const waiting=await waitForCore(snapshot,s=>s.requests.length);
+    assert.equal(waiting.requests.length,1);
     await chat.sync(binding,waiting);
     const request=waiting.requests[0];
     const approval=state.get('card:'+group+':request:'+request.id).id;

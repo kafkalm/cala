@@ -72,6 +72,7 @@ pub(in crate::api) fn record_read(app: &App, token: &str, kind: &'static str) {
     let Some(turn) = operations::authorize(&db, token, "") else {
         return;
     };
+    let _ = activity::record(&db, &turn.flow, json!({"kind":"read","text":kind}));
     app.bot_streams.0.send_modify(|state| {
         let reads = state.reads.entry(turn.flow).or_default();
         let count = reads
@@ -85,6 +86,10 @@ pub(in crate::api) fn record_read(app: &App, token: &str, kind: &'static str) {
 }
 
 impl Streams {
+    pub(super) fn draft(&self, flow: &str) -> Option<String> {
+        self.0.borrow().replies.get(flow).cloned()
+    }
+
     pub(super) fn finish(&self, flow: &str) {
         self.0.send_if_modified(|state| {
             let draft = state.replies.remove(flow);

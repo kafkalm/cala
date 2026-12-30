@@ -198,6 +198,8 @@ for line in sys.stdin:
             event('fixture/fork', {'parent':params['threadId'],'turn':params['lastTurnId']})
         if os.getenv('CALA_ROLE') == 'bot':
             assert not server and 'cua-driver' not in servers
+            assert params['config']['features.skill_catalog_deltas'] is True
+            assert 'Only run the installed cala CLI' not in guide
             if params.get('config', {}).get('model_reasoning_effort'):
                 assert not listed_models
             saved_tools = Path(os.environ['CALA_TEST_BOT_THREAD']).with_name(thread+'.tools')
@@ -599,6 +601,53 @@ for line in sys.stdin:
                 if prompt != 'fixture-stream-stop':
                     time.sleep(1.4)
                     complete(turn, text='正在整理结果。完成')
+                continue
+            if prompt == 'fixture-text-chat':
+                assert 'plain text' in guide and not dynamic
+                for method,extra in [
+                    ('item/tool/requestUserInput',dict(questions=[dict(id='env',question='环境？')])),
+                    ('item/commandExecution/requestApproval',dict(command='git --version')),
+                ]:
+                    send(dict(id=method,method=method,params=dict(threadId=thread,turnId=turn,**extra)))
+                    reply=json.loads(next(sys.stdin))
+                    assert reply['id']==method and 'plain text' in reply['error']['message'],reply
+                error=cli('bot','question','-',body=dict(questions=[dict(text='环境？')]),reject=True)
+                assert 'plain text' in error,error
+                complete(turn,text='环境？')
+                continue
+            if prompt == 'fixture-card-form':
+                meta = dict(threadId=thread, turnId=turn)
+                event('turn/plan/updated', dict(**meta, plan=[dict(step='核对发布范围', status='inProgress')]))
+                tool = dict(id='lookup', type='mcpToolCall', tool='list_projects', arguments={'raw':'private-args'})
+                event('item/started', dict(**meta, item=tool))
+                event('item/completed', dict(**meta, item=dict(**tool, status='completed', result={'content':[{'text':'private-output'}]})))
+                event('item/completed', dict(**meta, item=dict(type='commandExecution',id='check',
+                      command='/bin/zsh -lc "git status --short"', exitCode=1, aggregatedOutput='private-error')))
+                choices = [dict(label='桌面端'),dict(label='iOS'),dict(label='网站')]
+                send(dict(id='scope',method='item/tool/requestUserInput',params=dict(**meta,questions=[
+                    dict(id='clients',question='客户端',multiSelect=True,options=choices),
+                    dict(id='env',question='环境',options=[dict(label='预发布'),dict(label='生产')]),
+                    dict(id='note',question='补充要求')])))
+                reply=json.loads(next(sys.stdin))
+                assert reply['id']=='scope' and reply['result']['answers']=={
+                    'clients':{'answers':['桌面端','iOS']},'env':{'answers':['预发布']},'note':{'answers':['验证登录\n回归搜索']}},reply
+                cli('bot','progress','发布','核对完成')
+                complete(turn,text='已核对两端预发布环境')
+                continue
+            if prompt == 'fixture-native-approval':
+                for rid in ['expired','first','second']:
+                    send(dict(id=rid,method='item/commandExecution/requestApproval',params=dict(threadId=thread,
+                        turnId=turn,command='git --version',reason=rid, availableDecisions=['accept','decline'])))
+                event('serverRequest/resolved',dict(threadId=thread,requestId='expired'))
+                decisions={'second':'decline','first':'accept'}
+                while decisions:
+                    line=next(sys.stdin,None)
+                    if not line: raise SystemExit(0)
+                    result=json.loads(line)
+                    rid=result['id']
+                    assert result['result']==dict(decision=decisions.pop(rid)),result
+                    event('serverRequest/resolved',dict(threadId=thread,requestId=rid))
+                complete(turn,text='approved')
                 continue
             if prompt == 'fixture-native-question':
                 send(dict(id='choice',method='item/tool/requestUserInput',params=dict(threadId=thread,turnId=turn,

@@ -109,7 +109,7 @@ The sending window supplies its capabilities. Core builds [one set of function s
 - [Codex app-server](https://learn.chatgpt.com/docs/app-server) registers experimental `dynamicTools` on `thread/start`. Codex retains them across resume. Cala checks `item/tool/call` against the active thread, turn and current window.
 - Claude Code, ACP clients and Codex threads created without dynamic tools receive the same tools through `cala_ui`. When Core reuses a Bot process, it binds the tools to the sending window for the current turn.
 
-The window returns the actual result during the same turn. A decision form ends the turn and persists until someone answers or cancels it. A new turn gets the answering window's capabilities. See the [flow and API](design/proposals/cala-bot/implementation/README.md#frontend-tools).
+Bot and Topic sessions share the [turn protocol](../crates/cala-core/src/runtime/turn.rs) and Agent permission settings. Native questions and approvals return results in the same turn in Cala and on interactive Feishu and Lark cards. Each request has its own ID. Restarting Core expires live approvals. A saved `cala bot question` resumes in a new turn with the answering window's capabilities. See [channels](design/proposals/cala-bot/channels.md).
 
 Run `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy` after building the debug binaries. Pass only the clients installed on this host. The [test](../scripts/smoke_bot_native.py) runs them with temporary profiles and local model responses. It checks both CLI and UI tool results in each client's next model request. It requires no provider account. Compressed Codex requests require `zstd` on PATH.
 

@@ -17,26 +17,31 @@ export class Chat extends Conversation {
     }
     return result;
   }
-  async show(chat,key,content,ref={},parent){
-    key='card:'+chat+':'+key;
-    const old=this.state.get(key);
-    const serialized=JSON.stringify(content);
-    if(old?.sent===serialized)return old.id;
-    let id=old?.id;
-    if(id)await this.feishu('/im/v1/messages/'+id,{content:serialized},'PATCH');
-    else{
-      const uuid=old?.uuid||randomUUID();
-      this.state.set(key,{uuid});
-      const data={msg_type:'interactive',content:serialized,uuid};
-      const result=parent?await this.feishu('/im/v1/messages/'+parent+'/reply',data):
-        await this.feishu('/im/v1/messages?receive_id_type=chat_id',{...data,receive_id:chat});
-      id=result.message_id;
-    }
-    this.state.set(key,{id,sent:serialized});
-    this.state.set('message:'+id,{chat,...ref});
-    return id;
-  }
+  show(...args){return showCard(this,...args)}
   unbind(project){return this.cala(bindings+'/'+encodeURIComponent(project)+'/chat',undefined,'DELETE')}
   async bindings(){return (await this.cala(bindings)).bindings}
   async bind(project,target){await this.cala(bindings,{kind:'chat',project_id:project,target})}
+}
+
+// Feishu requires update_multi on both the initial message and every PATCH.
+export const serializeCard=view=>JSON.stringify({...view,config:{update_multi:true}});
+export async function showCard({state,feishu},chat,key,content,ref={},parent,receiver='chat_id'){
+  key='card:'+chat+':'+key;
+  const old=state.get(key);
+  const serialized=serializeCard(content);
+  if(old?.sent===serialized)return old.id;
+  let id=old?.id;
+  if(id)await feishu('/im/v1/messages/'+id,{content:serialized},'PATCH');
+  else{
+    const uuid=old?.uuid||randomUUID();
+    state.set(key,{uuid});
+    const data={msg_type:'interactive',content:serialized,uuid};
+    const result=parent?await feishu('/im/v1/messages/'+parent+'/reply',data):
+      await feishu('/im/v1/messages?receive_id_type='+receiver,{...data,receive_id:chat});
+    id=result.message_id;
+    if(!id)throw Error('Missing card receipt');
+  }
+  state.set(key,{id,sent:serialized});
+  state.set('message:'+id,{chat,...ref});
+  return id;
 }

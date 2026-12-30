@@ -58,19 +58,12 @@ pub(super) const ADAPTER: Adapter = Adapter {
             } else {
                 json!({})
             };
-        config["permission"] = if env
-            .iter()
-            .any(|(name, value)| name == "CALA_ROLE" && value == "bot")
-        {
-            json!({"*":"deny","bash":{"*":"deny","cala":"allow","cala *":"allow"}})
-        } else if permission_mode == "full_access" {
-            json!("allow")
+        let access = if permission_mode == "full_access" { "allow" } else { "ask" };
+        config["permission"] = if ctx.bridge.is_some_and(|b| b.name() == "cala_ui") {
+            json!({"*":access, "cala_ui_*":"allow"})
         } else {
-            json!("ask")
+            json!(access)
         };
-        if ctx.bridge.is_some_and(|b| b.name() == "cala_ui") {
-            config["permission"]["cala_ui_*"] = json!("allow");
-        }
         env.push(("OPENCODE_CONFIG_CONTENT".into(), config.to_string()));
         Ok(vec!["acp".into()])
     },

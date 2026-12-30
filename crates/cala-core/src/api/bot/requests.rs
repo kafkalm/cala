@@ -19,26 +19,27 @@ pub(super) struct Page {
     attachment: Option<String>,
 }
 
+// Corrections stay on the original card. A delegate also keeps its anchor
+// when a new request starts on the same home.
+pub(super) fn anchor(db: &Connection, flow: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT coalesce(json_extract(first.data,'$.anchor'),
+         (SELECT id FROM bot_items WHERE flow=f.id AND kind='user'
+          AND json_extract(data,'$.dispatch') IS NULL ORDER BY seq DESC LIMIT 1))
+         FROM bot_flows f JOIN bot_items first ON first.id=f.id
+         WHERE f.id=? AND json_extract(f.settings,'$.feishu.conversation') IS NOT NULL",
+        [flow],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 pub(super) async fn context(
     State(app): State<Arc<App>>,
     axum::Extension(bot): axum::Extension<BotTurn>,
     Query(page): Query<Page>,
 ) -> ApiResult {
-    // A delegate keeps its original anchor even when the home has moved on.
-    let request: String = app
-        .db
-        .0
-        .lock()
-        .unwrap()
-        .query_row(
-            "SELECT coalesce(json_extract(first.data,'$.anchor'),
-            (SELECT id FROM bot_items WHERE flow=f.id AND kind='user' ORDER BY seq DESC LIMIT 1))
-         FROM bot_flows f JOIN bot_items first ON first.id=f.id
-         WHERE f.id=? AND json_extract(f.settings,'$.feishu.conversation') IS NOT NULL",
-            [&bot.flow],
-            |r| r.get(0),
-        )
-        .optional()
+    let request = anchor(&app.db.0.lock().unwrap(), &bot.flow)
         .map_err(anyhow::Error::from)?
         .context("This turn has no connected chat")?;
     if page.scope.as_deref().is_some_and(|s| s != "ambient")
@@ -88,6 +89,7 @@ struct Part {
     flow: String,
     state: String,
     reply: Option<String>,
+    owned: bool,
 }
 
 fn parts(db: &Connection, id: &str) -> Result<Vec<Part>> {
@@ -111,13 +113,15 @@ fn parts(db: &Connection, id: &str) -> Result<Vec<Part>> {
         SELECT f.id,CASE WHEN s.dispatch IN ('queued','next','unsent') THEN s.dispatch
           WHEN s.stop<9223372036854775807 THEN 'idle' ELSE f.state END,
           (SELECT CASE WHEN kind='show' THEN text END FROM bot_items b WHERE b.flow=f.id AND b.seq>s.start
-           AND b.seq<s.stop AND b.kind IN ('show','ask','error') ORDER BY seq DESC LIMIT 1)
+           AND b.seq<s.stop AND b.kind IN ('show','ask','error') ORDER BY seq DESC LIMIT 1),
+          EXISTS(SELECT 1 FROM request r WHERE r.target IS NULL AND (r.flow=f.id OR r.flow=f.parent))
         FROM spans s JOIN bot_flows f ON f.id=s.flow ORDER BY s.child,s.start")?;
     let rows = stmt.query_map([id], |r| {
         Ok(Part {
             flow: r.get(0)?,
             state: r.get(1)?,
             reply: r.get(2)?,
+            owned: r.get(3)?,
         })
     })?;
     let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -125,8 +129,35 @@ fn parts(db: &Connection, id: &str) -> Result<Vec<Part>> {
     Ok(rows)
 }
 
-fn outcome(db: &Connection, id: &str) -> Result<Value> {
+fn outcome(db: &Connection, id: &str, streams: &Streams) -> Result<Value> {
     let parts = parts(db, id)?;
+    // A child may need an answer while the foreground is still running.
+    // Present requests in order on the same card, including after a reconnect.
+    if let Some(p) = parts
+        .iter()
+        .filter(|p| p.owned && matches!(p.state.as_str(), "running" | "waiting"))
+        .min_by_key(|p| p.state != "waiting")
+    {
+        let mut result = json!({"state":p.state,"pending":true,"flow":p.flow});
+        if p.state == "waiting" {
+            let request:Option<String> = db.query_row(
+                "SELECT json_set(data,'$.id',id) FROM bot_items WHERE flow=? AND kind='ask'
+                AND pending AND signature IS NULL AND json_type(data,'$.provider') IS NULL ORDER BY seq LIMIT 1",
+                [&p.flow], |r| r.get(0)).optional()?;
+            if let Some(request) = request {
+                result["request"] = serde_json::from_str(&request)?;
+            }
+        } else {
+            result["draft"] = json!(streams.draft(&p.flow));
+            let step: Option<String> = db.query_row(
+                "SELECT json_extract(progress,'$.step') FROM bot_flows WHERE id=?",
+                [&p.flow],
+                |r| r.get(0),
+            )?;
+            result["step"] = json!(step);
+        }
+        return Ok(result);
+    }
     if let Some(p) = parts.iter().find(|p| p.state != "idle") {
         return Ok(
             json!({"state":p.state,"pending":matches!(p.state.as_str(),"queued"|"next"|"running"|"waiting"|"stopping")}),
@@ -142,7 +173,14 @@ fn outcome(db: &Connection, id: &str) -> Result<Value> {
 }
 
 pub(super) async fn result(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
-    let mut result = outcome(&app.db.0.lock().unwrap(), &id)?;
+    let mut result = {
+        let db = app.db.0.lock().unwrap();
+        let mut result = outcome(&db, &id, &app.bot_streams)?;
+        if let Some(activity) = activity::load(&db, &id)? {
+            result["activity"] = activity;
+        }
+        result
+    };
     if result["pending"] == true {
         let mut reads = app.bot_context_reads.lock().unwrap();
         reads.retain(|_, call| !call.reply.is_closed());
@@ -160,11 +198,8 @@ pub(super) async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) ->
     let mut stopped = vec![];
     // Never stop the unrelated job that accepted a forwarded correction.
     for p in parts(&tx, &id)? {
-        if matches!(p.state.as_str(),"running"|"waiting") && tx.query_row(
-          "SELECT EXISTS(SELECT 1 FROM bot_items WHERE id=?1 AND json_extract(data,'$.forward') IS NULL
-           AND (flow=?2 OR flow=(SELECT parent FROM bot_flows WHERE id=?2)))",
-          params![id,p.flow],|r|r.get::<_,bool>(0)).map_err(anyhow::Error::from)? {
-            jobs::stop_in(&tx,&p.flow)?;
+        if p.owned && matches!(p.state.as_str(), "running" | "waiting") {
+            jobs::stop_in(&tx, &p.flow)?;
             stopped.push(p.flow);
         }
     }
@@ -176,6 +211,9 @@ pub(super) async fn stop(State(app): State<Arc<App>>, Path(id): Path<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn outcome(db: &Connection, id: &str) -> Result<Value> {
+        super::outcome(db, id, &Streams::default())
+    }
     #[test]
     fn reuse_and_reverse_delegation() -> Result<()> {
         let dir = tempfile::tempdir()?;

@@ -3,7 +3,7 @@ members = ["crates/cala-core", "crates/cala-mesh", "crates/cala-pair", "crates/c
 resolver = "2"
 
 [workspace.package]
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 license = "MIT"
 

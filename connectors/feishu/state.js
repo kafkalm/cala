@@ -22,8 +22,8 @@ export function openState(path) {
     active(){
       return db.prepare("SELECT id FROM commands WHERE phase IN ('received','running') ORDER BY rowid").all().map(r=>this.command(r.id));
     },
-    addFiles(id,files){
-      db.prepare("UPDATE commands SET body=json_patch(body,?) WHERE id=? AND phase='running'").run(JSON.stringify({files}),id);
+    update(id,fields){
+      db.prepare("UPDATE commands SET body=json_patch(body,?) WHERE id=? AND phase='running'").run(JSON.stringify(fields),id);
     },
     advance(id,phase,fields={}){
       if(phase!=='running')fields={...fields,files:null};

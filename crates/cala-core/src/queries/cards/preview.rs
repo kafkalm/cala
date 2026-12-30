@@ -575,7 +575,7 @@ fn paths_edit_preview(paths: &[&str]) -> Option<Preview> {
     clean_inline(&label, 96).map(|t| Preview::tool("edit", t))
 }
 
-fn plan_preview(entries: &Value, text_field: &str) -> Option<String> {
+pub(crate) fn plan_preview(entries: &Value, text_field: &str) -> Option<String> {
     let list = entries.as_array()?;
     if list.is_empty() {
         return None;
@@ -624,7 +624,7 @@ fn short_command(raw: &str) -> Option<String> {
     clean_inline(first, 80)
 }
 
-fn unwrap_shell(cmd: &str) -> &str {
+pub(crate) fn unwrap_shell(cmd: &str) -> &str {
     // Strip leading `/bin/zsh -lc '...'` or `bash -c "..."` wrapper if present.
     let mut parts = cmd.splitn(3, char::is_whitespace);
     let (Some(bin), Some(flag), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {

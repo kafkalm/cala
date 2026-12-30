@@ -68,6 +68,6 @@ export async function context(bot,r,user,{cursor,scope,attachment:id}={}){
     if(input.resources.length)item.attachments=references(r.id,files,input.resources);
     items.push(item);
   }
-  if(Object.keys(files).length)bot.state.addFiles(r.id,files);
+  if(Object.keys(files).length)bot.state.update(r.id,{files});
   return {items:items.reverse(),next:page.has_more?page.page_token:null};
 }

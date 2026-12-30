@@ -247,6 +247,7 @@ fn report(app: &App, bot: &BotTurn, input: Progress) -> Result<Value> {
         params![name, data.to_string(), bot.flow],
     )
     .map_err(anyhow::Error::from)?;
+    activity::record(&db, &bot.flow, json!({"kind":"step","text":step}))?;
     changed(app);
     Ok(json!({"flow":bot.flow,"progress":data}))
 }

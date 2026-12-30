@@ -34,6 +34,7 @@ def call(agent, body, color):
     shell_id, ui_id = 'call_cli_' + color, 'call_ui_' + color
     if shell_id not in history:
         cmd = 'cala --json project list' if color == 'dark' else 'cala --json space list'
+        cmd = 'git --version && ' + cmd
         if agent == 'codex':
             return 'exec_command', dict(cmd=cmd), shell_id
         if agent == 'agy':
@@ -395,6 +396,10 @@ def exercise(agent, home, model):
             assert (root/'AGENTS.md').read_text()=='Existing project instructions.'
         print(f'PASS {agent} · ordinary A → A → B → A → idle resume, ms',timings,flush=True)
         flow = None
+        # This local model has no auto-review service. Exercise the ordinary
+        # interactive mode against an isolated Core and an exact test command.
+        if agent in ('claude','agy'):
+            api('agents/'+agent+'/launch',dict(arguments='',environment={},permission_mode='ask_for_approval'),'PUT')
         turns = ['dark', 'light']
         if agent == 'codex':
             # A thread started without dynamic tools can acquire its first
@@ -457,7 +462,20 @@ def exercise(agent, home, model):
             while time.monotonic() < deadline:
                 page = api('bot/client-actions?wait=true&client_id=' + client['id'])
                 if not page['active']:
-                    break
+                    pending = api('workspace/activity?flow='+flow+'&tab=pending')['items']
+                    if not pending: break
+                    form = pending[0]['data']['interaction']
+                    assert form['kind']=='approval'
+                    detail = form['detail']
+                    raw = detail.get('input') or detail.get('toolCall',{}).get('rawInput',{})
+                    if raw.get('ServerName') == 'cala_ui':
+                        assert raw['ToolName']=='client_settings' and raw['Arguments']==dict(key='theme',value=color)
+                    else:
+                        cmd = raw.get('command') or raw.get('CommandLine')
+                        assert cmd == 'git --version && cala --json ' + ('project list' if color=='dark' else 'space list'), detail
+                    once = 'accept' if agent == 'claude' else 'option:'+next(o['optionId'] for o in detail['options'] if o['kind']=='allow_once')
+                    api('bot/actions', dict(id=pending[0]['id'],client=client,reply=dict(kind='approval',action_id=once)))
+                    continue
                 for item in page['items']:
                     assert not action_id and item['effect'] == dict(action='set', key='theme', value=color), item
                     action_id = item['id']
@@ -471,7 +489,7 @@ def exercise(agent, home, model):
             # Saved Codex threads retain their initial developer instructions.
             # On resume, the latest window state must still reach the model.
             assert f'"theme":"{previous}"' in model.requests[0], (agent, previous)
-            assert any('Cala Skill (bot)' in r and 'call_cli_'+color in r and cli_field in r for r in model.requests), agent
+            assert any('Cala Skill (bot)' in r and 'call_cli_'+color in r and cli_field in r and 'git version ' in r for r in model.requests), agent
             assert any(action_id in r and 'applied' in r and color in r for r in model.requests), agent
         print(f'PASS {agent} · injected Skill and CLI, tool discovery, receipt, resume on another window', flush=True)
         if agent == 'codex':

@@ -157,6 +157,8 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         return '已保存'
     if 'fixture-brief' in prompt:
         assert context['schedule'] and not context.get('client') and not tools
+        error=cli(['bot','question','-'],dict(questions=[dict(text='环境？')]),reject=True)
+        assert 'No return channel' in error,error
         cli(['bot','schedule','-'],body=dict(id=context['schedule'],enabled=True),reject=True)
         cli(['schedule','resume',context['schedule']],reject=True)
         cli(['schedule','run',context['schedule']],reject=True)

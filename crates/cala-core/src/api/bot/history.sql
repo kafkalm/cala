@@ -15,7 +15,6 @@ CREATE INDEX IF NOT EXISTS bot_session_question ON events(task_id,json_extract(p
 CREATE INDEX IF NOT EXISTS bot_by_flow ON bot_items(flow,seq);
 CREATE INDEX IF NOT EXISTS bot_follows ON bot_items(topic,seq) WHERE kind IN ('follow','notice');
 CREATE INDEX IF NOT EXISTS bot_decisions ON bot_items(seq) WHERE decision;
-CREATE UNIQUE INDEX IF NOT EXISTS bot_pending ON bot_items(flow) WHERE pending;
 CREATE TABLE IF NOT EXISTS bot_watches (
  topic TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, status TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 0
 );

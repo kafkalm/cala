@@ -1,10 +1,14 @@
 import {operationKey} from '../shared/routes.js';
 import {background,quotedMessage} from './message-input.js';
 import {context,references} from './context.js';
-import {button,card} from './cards.js';
+import {button,card,replyCard,approval,answerText} from './cards.js';
+import {answerForm} from './question.js';
+import {currentStep,withActivity} from './activity.js';
+import {showCard,serializeCard} from './chat.js';
 
 const requests='/v1/connectors/feishu/requests/';
 const encode=encodeURIComponent;
+const direct=r=>r.via==='bot'&&!r.group;
 // Feishu rejects fractional seconds in message search (99992402).
 const searchTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
 export class Personal {
@@ -22,17 +26,36 @@ export class Personal {
     const command={id,message:m.message_id,chat:m.chat_id,thread:m.thread_id||'',root:m.root_id,parent:m.parent_id,name:chat?.name,group,
       at:Number(m.create_time),internal:chat?.external===false,
       via,visibility:route.visibility,text};
-    if(text==='stop'&&via==='user'){
+    const stop=(text==='stop'||text==='停止')&&(via==='user'||!group)&&!resources.length;
+    if(direct(command)&&!resources.length&&!stop){
+      const parent=state.get('message:'+m.parent_id);
+      const active=state.active().filter(r=>r.phase==='running'&&(m.parent_id
+        ?parent?.personal===r.id:r.chat===command.chat&&r.thread===command.thread));
+      if(active.length===1){
+        const target=active[0],result=await this.cala(requests+target.id);
+        if(result.request&&state.get('message:'+target.live)?.request===result.request.id){
+          await this.answer(target,result.request,text);
+          state.set('out:'+m.message_id,true);
+          return;
+        }
+        if(result.state==='running'&&result.flow===target.flow){
+          await this.cala('/v1/bot/send',{id,text,flow:target.flow});
+          state.set('out:'+m.message_id,true);
+          return;
+        }
+      }
+    }
+    if(stop){
       if(!state.create(command))return;
       const matches=state.active().filter(r=>r.id!==id&&r.chat===command.chat&&r.thread===command.thread&&
-        (!m.parent_id||r.message===m.parent_id));
+        (!m.parent_id||r.message===m.parent_id||r.live===m.parent_id));
       if(matches.length!==1){state.advance(id,'ambiguous');return}
       const target=matches[0];
       if(target.phase==='received')state.advance(target.id,'cancelled');
       else {
         const {stopped}=await this.cala(requests+target.id,undefined,'DELETE');
         if(!stopped.length){state.advance(id,'not_running');return}
-        state.advance(target.id,'stopped');
+        if(!target.live)state.advance(target.id,'stopped');
       }
       state.advance(id,'done',{target:target.id});
       return;
@@ -51,7 +74,7 @@ export class Personal {
     // Mentions and /ai share history in the same chat and topic, even after a rename.
     const conversation=operationKey(this.app,'conversation',m.chat_id,command.thread);
     const input={...selection,id,text,home:true,space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
-      feishu:{conversation,source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
+      feishu:{conversation,interactive:true,source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
         card:card?.slice(0,4000)||null,attachments,quote_attachments,
         quote_unavailable:!!(m.parent_id||m.root_id)&&!quote}};
     if(state.create({...command,input}))await this.start(id,input);
@@ -59,6 +82,45 @@ export class Personal {
   async start(id,input){
     const {flow}=await this.cala('/v1/bot/send',input);
     this.state.advance(id,'running',{flow,input:null});
+  }
+  // Keep execution details in the owner's DM, including for group commands.
+  async show(r,view,request){
+    const id=await showCard(this,this.owner,'live:'+r.id,view,{personal:r.id,request},null,'open_id');
+    if(!r.live)this.state.update(r.id,{live:id});
+    return id;
+  }
+  async act(e,ref){
+    const r=this.state.command(ref.personal);
+    if(e.operator?.open_id!==this.owner||r?.phase!=='running'||r.live!==e.context.open_message_id)return;
+    const {op,id,response}=e.action.value;
+    if(op==='stop'&&id===r.id)return this.cala(requests+r.id,undefined,'DELETE');
+    if(op!=='answer'||!id||id!==ref.request)return;
+    const {request}=await this.cala(requests+r.id);
+    if(request?.id!==id)return;
+    if(response)return this.cala('/v1/bot/actions',{id,reply:response});
+    await this.answer(r,request,e.action.form_value||{});
+  }
+  async answer(r,request,value){
+    let reply;
+    try{
+      reply=typeof value==='string'?answerText(request,value.replace(/^回答\s+/,'').trim()):answerForm(request,value);
+    }
+    catch(err){
+      await this.feishu('/im/v1/messages/'+encode(r.live)+'/reply',{
+        msg_type:'text',content:JSON.stringify({text:err.message})});
+      return;
+    }
+    await this.cala('/v1/bot/actions',{id:request.id,reply});
+  }
+  async update(r,result){
+    const {request,draft,activity}=result;
+    // Replacing a form while another tool runs discards the user's local selections.
+    if(request&&this.state.get('message:'+r.live)?.request===request.id)return;
+    const title=currentStep(result);
+    const view=request?approval(request,true):draft?replyCard(title,draft):card(title,r.text);
+    if(r.name)view.header.title.content=(view.header.title.content+' · '+r.name).slice(0,100);
+    view.elements.push({tag:'action',actions:[button('停止',{op:'stop',id:r.id})]});
+    await this.show(r,withActivity(view,activity),request?.id);
   }
   context(r,user,options){return context(this,r,user,options)}
   async search(user,route){
@@ -95,6 +157,7 @@ export class Personal {
     state.set('searchTo',now);
   }
   async poll(route,user){
+    let streaming=false;
     for(const r of this.state.active()){
       if(r.phase==='received'){
         if(r.input)await this.start(r.id,r.input);
@@ -107,19 +170,36 @@ export class Personal {
         const page=await this.context(r,user,result.context).catch(()=>({error:'无法读取原会话，请提供原文'}));
         await this.cala('/v1/connectors/feishu/context/'+encode(read),page);
       }
-      if(result.pending)continue;
-      if(!result.reply){this.state.advance(r.id,result.state==='idle'?'empty':result.state);continue}
-      if(r.via==='bot'&&!r.group)await this.directReply(r,result.reply);
-      else await this.preview(r,result.reply,route,user);
+      if(result.pending){
+        if(result.state==='running')streaming=true;
+        if(result.request||result.state==='running'){
+          await this.update(r,result).catch(err=>console.error('Bot reply',r.id,err.message));
+        }
+        continue;
+      }
+      if(result.reply&&direct(r)){
+        await this.directReply(r,result);
+        continue;
+      }
+      const title=result.reply?'已完成':result.state==='stopped'?'已停止':'执行中断';
+      if(r.live)await this.show(r,withActivity(card(title,r.text),result.activity,true)).catch(()=>{});
+      if(result.reply)await this.preview(r,result.reply,route,user);
+      else this.state.advance(r.id,result.state==='idle'?'empty':result.state);
     }
+    return streaming;
   }
-  async directReply(r,reply){
+  async directReply(r,{reply,activity}){
     this.state.advance(r.id,'sending',{reply});
     try{
-      const sent=await this.feishu('/im/v1/messages?receive_id_type=open_id',{
-        receive_id:this.owner,msg_type:'text',content:JSON.stringify({text:reply}),uuid:r.id});
-      if(!sent.message_id)throw Error('Missing receipt');
-      this.state.advance(r.id,'sent',{receipt:sent.message_id});
+      const receipt=await this.show(r,withActivity(replyCard('已完成',reply),activity,true)).catch(async err=>{
+        // A timeout may already have delivered the answer. Only fall back on a rejection.
+        if(!err.code)throw err;
+        const sent=await this.feishu('/im/v1/messages?receive_id_type=open_id',{
+          receive_id:this.owner,msg_type:'text',content:JSON.stringify({text:reply}),uuid:r.id});
+        if(!sent.message_id)throw Error('Missing receipt');
+        return sent.message_id;
+      });
+      this.state.advance(r.id,'sent',{receipt});
     }catch(e){this.state.advance(r.id,e.code?'draft':'uncertain')}
   }
   async preview(r,reply,route,user){
@@ -151,7 +231,7 @@ export class Personal {
       }
       const ephemeral=!!result;
       if(!result)result=await feishu('/im/v1/messages?receive_id_type=open_id',{
-        receive_id:owner,msg_type:'interactive',content:JSON.stringify(preview),uuid:r.id});
+        receive_id:owner,msg_type:'interactive',content:serializeCard(preview),uuid:r.id});
       state.advance(r.id,publish?'review':'private',{preview:result.message_id,ephemeral});
     }catch(e){state.advance(r.id,e.code?'draft':'uncertain')}
   }
@@ -185,7 +265,7 @@ export class Personal {
   async closePreview(r,status,reply){
     // Receipt from the original send is final, even if the preview expired.
     if(r.ephemeral)return this.feishu('/ephemeral/v1/delete',{message_id:r.preview}).catch(()=>{});
-    const content=JSON.stringify(card(status+' · '+(r.name||r.chat),reply));
+    const content=serializeCard(card(status+' · '+(r.name||r.chat),reply));
     await this.feishu('/im/v1/messages/'+encode(r.preview),{content},'PATCH').catch(()=>{});
   }
 }

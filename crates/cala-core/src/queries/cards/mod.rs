@@ -6,6 +6,7 @@ pub(crate) use billing::empty_provider_usage;
 pub(crate) mod history;
 mod monitor;
 mod preview;
+pub(crate) use preview::{plan_preview, unwrap_shell};
 mod usage;
 use anyhow::Result;
 use rusqlite::{params, Connection};

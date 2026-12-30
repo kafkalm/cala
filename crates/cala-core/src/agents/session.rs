@@ -131,7 +131,7 @@ impl Agent {
             {
                 params["config"]["model_reasoning_effort"] = json!(effort);
             }
-            if self.project.is_some() {
+            if self.project.is_some() || self.launch.is_some() {
                 // Remote plugins can finish loading after the first skill listing.
                 params["config"]["features.skill_catalog_deltas"] = json!(true);
             }

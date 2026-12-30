@@ -1,6 +1,6 @@
 # Cala Bot · 当前实现
 
-**Cala Bot 是跨项目的管家。** 用用户选择的 Agent 处理委托。Core 保管记忆、决策、操作记录和待答问题。发起指令的窗口负责导航、本地设置和授权。
+**Cala Bot 是跨项目的常驻会话。** 与普通 Session 共用[轮次协议](../../../../../crates/cala-core/src/runtime/turn.rs)和 Agent 默认权限，可直接调用本地工具、Skill 和 MCP。Core 保管记忆、决策、操作记录和待答问题。发起指令的窗口负责导航、本地设置和授权。
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ flowchart LR
 
 **执行与反馈**　[Core](../../../../../crates/cala-core/src/api/bot/client.rs) 按本轮能力校验参数，保存操作，再唤醒发起窗口。同一窗口的导航依次执行，会话内授权不阻塞其他设置，工具在本轮内拿到实际结果。取消会撤销本轮操作权限。普通操作 30 秒无回执标为中断，交互授权使用该轮剩余时间。重启时清理未完成的窗口操作。重复回执返回首次结果，历史消息和回复中的标记不会执行操作。
 
-**需要用户决定时**　Codex、Claude 可以直接提问。所有 Agent 都可用 `cala bot question`。Core 保存问题，桌面和手机复用 SessionRequest。原生提问在同一轮继续。若 Core 已重启，首个有效回答恢复原会话。飞书、Lark 和来自 Task 的委托用文字澄清。
+**需要用户决定时**　按[信道能力](../channels.md)处理。桌面和手机复用 SessionRequest，原生提问与审批按请求 ID 在同一轮继续。Core 重启后原生审批失效，已保存的问题仍可回答。`cala bot question` 在回答后开启下一轮。
 
 ## 单条对话和并行执行
 

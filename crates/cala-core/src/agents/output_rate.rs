@@ -109,39 +109,7 @@ impl Meter {
                 self.codex_latest = Some(total);
             }
         }
-        let tool =
-            match kind.protocol() {
-                Protocol::Codex if matches!(method, "item/started" | "item/completed") => {
-                    let item = &p["item"];
-                    match item["type"].as_str() {
-                        Some(
-                            "commandExecution"
-                            | "fileChange"
-                            | "mcpToolCall"
-                            | "dynamicToolCall"
-                            | "collabAgentToolCall"
-                            | "webSearch"
-                            | "imageGeneration",
-                        ) => item["id"].as_str().map(|id| (id, method == "item/started")),
-                        _ => None,
-                    }
-                }
-                Protocol::Acp if method == "acp/event" => {
-                    let u = &p["event"]["params"]["update"];
-                    match u["sessionUpdate"].as_str() {
-                        Some("tool_call" | "tool_call_update") => u["toolCallId"]
-                            .as_str()
-                            .and_then(|id| match u["status"].as_str() {
-                                Some("completed" | "failed") => Some((id, false)),
-                                Some("pending" | "in_progress") => Some((id, true)),
-                                None if u["sessionUpdate"] == "tool_call" => Some((id, true)),
-                                _ => None,
-                            }),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            };
+        let tool = super::tool_transition(kind, method, p);
         if let Some((id, active)) = tool {
             self.saw_tool = true;
             self.last_tool_active_ms = None;

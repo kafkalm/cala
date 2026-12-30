@@ -1,6 +1,6 @@
 import {messageInput,detail,background} from './message-input.js';
 import * as Lark from '@larksuiteoapi/node-sdk';
-export function events(env,owner,profile,state,route=()=>({role:'personal'})){
+export function events(env,owner,profile,state,route=()=>({role:'personal'}),wake){
 const dispatcher=new Lark.EventDispatcher({});
 // The authenticated app connection supplies the tenant in each event header.
 // Older installations also have a pinned tenant from setup.
@@ -14,6 +14,7 @@ function enqueue(kind,e){
   const {role}=route();
   const key=kind==='message'?e.message.message_id:id;
   state.enqueue(kind+':'+key,{kind,e,role});
+  wake?.();
 }
 dispatcher.register({
   'im.message.receive_v1':e=>{
@@ -53,7 +54,10 @@ return dispatcher;
 
 export async function dispatch(kind,e,{route,snap,profile,project,personal,user,chats}){
   if(kind==='action'){
-    if(['publish','keep'].includes(e.action.value?.op)){
+    const live=personal?.state?.get('message:'+e.context?.open_message_id);
+    if(live?.personal){
+      if(route.role==='personal')await personal.act(e,live);
+    }else if(['publish','keep'].includes(e.action.value?.op)){
       if(route.role==='personal')await personal.confirm(e,route,user);
     }else if(snap)await project.action(route,snap,e);
     return;

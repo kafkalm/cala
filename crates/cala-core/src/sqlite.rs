@@ -263,9 +263,15 @@ impl Db {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS bot_homes (
             scope TEXT PRIMARY KEY, flow TEXT NOT NULL UNIQUE REFERENCES bot_flows(id) ON DELETE CASCADE
         )")?;
+        // A session can issue multiple requests before any of them is answered.
+        tx.execute_batch(
+            "DROP INDEX IF EXISTS bot_pending;
+            CREATE INDEX IF NOT EXISTS bot_pending_by_flow ON bot_items(flow) WHERE pending;",
+        )?;
         // A stopped process cannot own a live turn. Never replay its writes.
         tx.execute_batch("UPDATE bot_items SET pending=0,answer=json_object('id',id,'flow',flow,'status','interrupted')
             WHERE pending AND kind='client';
+            UPDATE bot_items SET pending=0 WHERE pending AND kind='ask' AND json_extract(data,'$.interaction.kind')='approval';
             UPDATE bot_flows SET state='stopped',token=NULL WHERE state='stopping';
             UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
               WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')

@@ -55,7 +55,9 @@ if claude:
     frontend=servers.get("cala_ui")
     if frontend:
         assert os.getenv('CALA_ROLE') == 'bot' and set(servers)=={'cala_ui'}
-        assert 'mcp__cala_ui__*' in args and '--strict-mcp-config' in args
+        assert 'mcp__cala_ui__*' in args
+    if os.getenv('CALA_ROLE') == 'bot':
+        assert '--tools' not in args and '--strict-mcp-config' not in args and 'Bash(cala:*)' not in args
     assert args[args.index('--permission-mode')+1] in ('default','auto','bypassPermissions')
     assert '--permission-prompt-tool' in args and 'stdio' in args
     session=next(a.split('=',1)[1] for a in args if a.startswith(('--session-id=','--resume=')))
@@ -78,9 +80,7 @@ else:
     else:
         assert args==['acp']
         permission=json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['permission']
-        if os.getenv('CALA_ROLE') == 'bot':
-            assert permission['bash'] == {'*':'deny','cala':'allow','cala *':'allow'}
-        else:assert permission in ('ask','allow')
+        assert permission in ('ask','allow') or permission == {'*':'ask', 'cala_ui_*':'allow'}
     session=None
 writer=threading.Lock()
 active=None
@@ -301,19 +301,19 @@ for line in sys.stdin:
         if os.getenv('CALA_ROLE') == 'bot':
             assert 'You are Cala Bot,' not in prompt
             assert not server
-            if agy:
-                checks = [('run_command', dict(CommandLine='cala --json project list'), 'selected'),
-                          ('run_command', dict(CommandLine='cala context && echo second'), 'cancelled'),
-                          ('call_mcp_tool', dict(ServerName='cala_ui', ToolName='client_settings'),
-                           'selected' if frontend else 'cancelled'),
-                          ('call_mcp_tool', dict(ServerName='cala', ToolName='client_settings'), 'cancelled')]
-                for name,raw,expected in checks:
-                    tool=dict(name=name,kind='execute',rawInput=raw,args=raw)
-                    send(dict(id='cli',method='session/request_permission',params=dict(sessionId=session,toolCall=tool,
-                        options=[dict(optionId='always',kind='allow_always'),dict(optionId='once',kind='allow_once')])))
-                    reply_to_cli=json.loads(next(sys.stdin))
-                    outcome=reply_to_cli['result']['outcome']
-                    assert outcome['outcome']==expected and outcome.get('optionId')==('once' if expected=='selected' else None)
+            if prompt == 'fixture-native-approval':
+                if claude:
+                    send(dict(type='control_request',request_id='shell',request=dict(subtype='can_use_tool',
+                        tool_name='Bash',input=dict(command='git --version'),tool_use_id='shell-1')))
+                    reply=json.loads(next(sys.stdin))['response']['response']
+                    assert reply == dict(behavior='allow',updatedInput=dict(command='git --version')),reply
+                else:
+                    tool=dict(name='run_command',kind='execute',rawInput=dict(CommandLine='git --version'))
+                    send(dict(id='shell',method='session/request_permission',params=dict(sessionId=session,toolCall=tool,
+                        options=[dict(optionId='once',name='Once',kind='allow_once')])))
+                    assert json.loads(next(sys.stdin))['result']['outcome']==dict(outcome='selected',optionId='once')
+                finish(text='approved')
+                continue
             from bot import with_frontend
             assert 'You are Cala Bot,' in guide
             data = json.loads(guide.split('\nCala data: ', 1)[1])

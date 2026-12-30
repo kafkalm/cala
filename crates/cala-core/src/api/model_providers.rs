@@ -357,9 +357,7 @@ pub(super) async fn create(
         }
         if let Some(axum::Extension(turn)) = bot {
             let review = json!({"provider":target,"title":target.prompt()});
-            app.db.0.lock().unwrap().execute(
-                "UPDATE bot_flows SET settings=json_set(settings,'$.review',json(?)) WHERE id=? AND json_extract(settings,'$.review') IS NULL",
-                params![review.to_string(),turn.flow]).map_err(anyhow::Error::from)?;
+            turn.queue_review(&app.db.0.lock().unwrap(), review)?;
             return Err(ApiError(StatusCode::PRECONDITION_REQUIRED,"Cala will ask the user for the API key. End this turn. Use the returned provider_id after submission, do not repeat the write.".into()));
         }
     }

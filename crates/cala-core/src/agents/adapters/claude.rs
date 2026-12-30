@@ -111,23 +111,11 @@ pub(super) const ADAPTER: Adapter = Adapter {
         if let Some(model) = model {
             args.extend(["--model".into(), model.into()]);
         }
-        if env
-            .iter()
-            .any(|(name, value)| name == "CALA_ROLE" && value == "bot")
-        {
-            // Bot has no interactive Shell permission panel. Scope its native tool
-            // to the session CLI. Core still handles user confirmation on writes.
-            args.extend([
-                "--tools".into(),
-                "Bash".into(),
-                "--allowedTools".into(),
-                "Bash(cala:*)".into(),
-                "--strict-mcp-config".into(),
-            ]);
-            if bridge.is_some_and(|b| b.name() == "cala_ui") {
-                args.extend(["--allowedTools".into(), "mcp__cala_ui__*".into()]);
-            }
-        } else if bridge.is_none() {
+        if bridge.is_some_and(|b| b.name() == "cala_ui") {
+            args.extend(["--allowedTools".into(), "mcp__cala_ui__*".into()]);
+        }
+        // Standalone inference has neither a session identity nor a tool bridge.
+        if bridge.is_none() && !env.iter().any(|(key, _)| key == "CALA_ROLE") {
             args.extend([
                 "--tools".into(),
                 String::new(),
