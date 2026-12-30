@@ -9,7 +9,7 @@
   overflow:hidden;
   outline:none;
 }
-.session-layer,.session-page,.bot-sheet {
+.session-page,.bot-sheet {
   --session-surface:color-mix(in srgb,var(--card) 48%,var(--canvas));
 }
 .session-page,.bot-sheet {

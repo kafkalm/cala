@@ -15,7 +15,7 @@ type Entry = {path:string; directory:boolean; hit?:Hit};
 type Page = {root?:RootInfo; entries:Entry[]; cursor?:string};
 type Row = {entry:Entry; depth:number};
 type Props = {
-  restoredPanel?:boolean; desktop:boolean; local:boolean; changes:Change[]; edit?:(edits:FileEdit[])=>Promise<FileResult>; terminal?:(directory:string)=>void;
+  restoredPanel?:boolean; desktop:boolean; changes:Change[]; edit?:(edits:FileEdit[])=>Promise<FileResult>;
   visible:boolean;changeVersion:string;root?:RootInfo;setRoot:(root:RootInfo)=>void;api:WorkspaceApi; taskId:string;  selected?:string; collapse:()=>void; onRefresh:()=>void; open:(path:string,line?:number)=>void};
 
 const rootEntry:Entry={path:'',directory:true};
@@ -42,7 +42,7 @@ export async function copyText(text:string) {
   }
 }
 
-export function SessionFiles({restoredPanel,desktop,local,edit,terminal,changes,visible,changeVersion,root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
+export function SessionFiles({restoredPanel,desktop,edit,changes,visible,changeVersion,root,setRoot,api,taskId,open,selected,collapse,onRefresh}:Props) {
   const call = useRef(api);
   call.current = api;
   const [folders,setFolders] = useState<Record<string,Entry[]>>({});
@@ -267,7 +267,6 @@ export function SessionFiles({restoredPanel,desktop,local,edit,terminal,changes,
     switch(action){
       case 'copyFullPath':case 'copyRelativePath':
         return void copyText(paths.map(p=>action==='copyRelativePath'?p:p?fileAddress(p,root):root?.path??'').join('\n')).catch(fail);
-      case 'openInTerminal':return terminal?.(dir);
       case 'findInFolder':
         setScope(dir);setMode('content');setQuery('');pick([]);
         requestAnimationFrame(()=>searchInput.current?.focus());return;
@@ -320,7 +319,7 @@ export function SessionFiles({restoredPanel,desktop,local,edit,terminal,changes,
     return directory(rows[Number(index)]?.entry??rootEntry);
   }
   function accept(e:React.DragEvent){
-    return edit&&!pending&&(e.dataTransfer.types.includes(dragType)||(local&&e.dataTransfer.types.includes('Files')));
+    return edit&&!pending&&e.dataTransfer.types.includes(dragType);
   }
   function dropped(e:React.DragEvent){
     e.preventDefault();setDrop(undefined);
@@ -330,31 +329,7 @@ export function SessionFiles({restoredPanel,desktop,local,edit,terminal,changes,
     if(text){
       const entries:Entry[]=JSON.parse(text);
       void run(transfer(entries.map(v=>v.path),dir,e.altKey));
-    }else void importFiles(Array.from(e.dataTransfer.files),dir);
-  }
-  async function importFiles(files:File[],dir:string){
-    if(!files.length)return;
-    if(files.some(f=>f.size>16*1024*1024)){setError(uiText('fileTooLarge'));return}
-    setPending(true);
-    try{
-      const edits:FileEdit[]=[];
-      let bytes=0;
-      for(const f of files){
-        if(bytes+f.size>16*1024*1024){
-          if(!await run(edits.splice(0)))return;
-          bytes=0;
-        }
-        bytes+=f.size;
-        const data=await new Promise<string>((resolve,reject)=>{
-          const reader=new FileReader();
-          reader.onload=()=>resolve(String(reader.result).split(',')[1]);
-          reader.onerror=()=>reject(reader.error);reader.readAsDataURL(f);
-        });
-        edits.push({action:'file',path:childPath(dir,f.name),data});
-      }
-      await run(edits);
-    }catch(e){setError(workspaceError(e))}
-    finally{setPending(false)}
+    }
   }
   const multi=selection(target).length>1;
   function menu(child:React.ReactElement,header=false){
@@ -409,7 +384,7 @@ export function SessionFiles({restoredPanel,desktop,local,edit,terminal,changes,
       }}
       onClick={e=>{if(desktop&&!(e.target as HTMLElement).closest('.files-row'))pick([])}}
       onKeyDown={e=>keys(e,Number((e.target as HTMLElement).closest<HTMLElement>('[data-index]')?.dataset.index??-1))}
-      onDragOver={e=>{if(accept(e)){e.preventDefault();setDrop(dropDir(e));e.dataTransfer.dropEffect=e.altKey||!e.dataTransfer.types.includes(dragType)?'copy':'move'}}}
+      onDragOver={e=>{if(accept(e)){e.preventDefault();setDrop(dropDir(e));e.dataTransfer.dropEffect=e.altKey?'copy':'move'}}}
       onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrop(undefined)}}
       onDrop={dropped}>
       <div style={{height:list.getTotalSize(),position:'relative'}}>

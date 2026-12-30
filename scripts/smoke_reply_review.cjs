@@ -1,5 +1,5 @@
-// Isolated Core with the protocol fixture. Electron and Chrome share the same review.
-const { chromium, _electron } = require('../crates/cala-core/browser/node_modules/playwright-core');
+// Two paired iOS clients share a review from one isolated Core.
+const { chromium, devices } = require('../crates/cala-core/browser/node_modules/playwright-core');
 const { spawn } = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,11 +16,10 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     ...process.env, CALA_LISTEN: '127.0.0.1:0', CALA_TOKEN: token,
     CALA_DATA_DIR: path.join(dir, 'core'), CALA_TEST_REVIEW_LOG: log,
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
-    CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
-let base, electron, browser, web, desktop;
+let base, browser, phone, otherPhone;
 const calls = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s)) : [];
 async function api(route, body, method = body ? 'POST' : 'GET') {
   const r = await fetch(base + '/v1/' + route, {
@@ -68,52 +67,34 @@ async function test() {
   assert.equal(calls().length, 2);
   assert.deepEqual(calls()[1].slice(0,2), ['fixture-lead','low']);
 
-  const profile = path.join(dir, 'electron');
-  fs.mkdirSync(profile);
-  fs.writeFileSync(path.join(profile, 'setup-complete-v1'), '');
-  electron = await _electron.launch({
-    executablePath: require('../desktop/node_modules/electron'),
-    args: [path.join(root,'desktop'), '--user-data-dir=' + profile],
-    env: {...process.env, CALA_URL:base, CALA_TOKEN:token},
-  });
-  desktop = await electron.firstWindow();
-  await desktop.waitForLoadState('domcontentloaded');
-  await desktop.evaluate(() => localStorage.setItem('cala.workspace.locale','zh-CN'));
-  await desktop.reload();
-  await desktop.locator('.space-workspace').waitFor();
-  await desktop.getByText('灵感',{exact:true}).first().click();
   browser = await chromium.launch({channel:'chrome'});
-  web = await browser.newPage({locale:'zh-CN', viewport:{width:1280,height:820}});
-  web.setDefaultTimeout(12000);
-  await web.addInitScript(() => {
-    localStorage.setItem('cala.setup.complete','1');
-    localStorage.setItem('cala.workspace.theme','dark');
-  });
-  const invite = await api('pairing/invites', {local_url:base});
-  await web.goto(base + '/app');
-  await web.getByLabel('配对码', {exact:true}).fill(invite.qr_payload.code);
-  await web.getByRole('button', {name:'配对',exact:true}).click();
-  await web.locator('.space-workspace').waitFor();
-  await web.getByText('灵感',{exact:true}).first().click();
-  await web.locator('.notification-trigger[data-panel=attention]').click();
-  await web.locator('.wm-pending-item').filter({hasText:'确认设计稿'}).click();
-  await desktop.locator('.execution-attention').filter({hasText:'确认设计稿'}).first().click();
-  await desktop.locator('.session-reply-review button').hover();
-  await desktop.mouse.move(30,40);
-  for (const [name,page] of [['desktop',desktop],['web',web]]) {
+  async function pair(colorScheme) {
+    const page = await browser.newPage({...devices['iPhone 13'], locale:'zh-CN', colorScheme});
+    page.setDefaultTimeout(12000);
+    const invite = await api('pairing/invites', {local_url:base});
+    await require('./fixtures/ios.cjs').openIOS(page, base);
+    await page.locator('.intro-connect').tap();
+    await page.locator('form input').fill(JSON.stringify(invite.qr_payload));
+    await page.locator('[data-tab=attention]').tap();
+    await page.locator('.mobile-request').filter({hasText:'确认设计稿'}).tap();
+    return page;
+  }
+  phone = await pair('light');
+  otherPhone = await pair('dark');
+  for (const [name,page] of [['phone',phone],['other-phone',otherPhone]]) {
     await page.locator('.session-reply-review').filter({hasText:'确认设计稿'}).waitFor();
     await page.getByText('按仓库的前端设计 SOP，等你确认设计稿后再实现。',{exact:true}).first().waitFor();
     await page.screenshot({path:path.join(dir,name+'.png'),scale:'css'});
   }
-  await desktop.locator('.session-reply-review button').click();
-  await web.locator('.session-reply-review button').filter({hasText:'撤销'}).click();
-  await desktop.locator('.session-reply-review button').filter({hasText:'无需回复'}).waitFor();
+  await phone.locator('.session-reply-review button').click();
+  await otherPhone.locator('.session-reply-review button').filter({hasText:'撤销'}).click();
+  await phone.locator('.session-reply-review button').filter({hasText:'无需回复'}).waitFor();
   assert.equal(calls().length, 2);
-  const input = web.locator('.session-compose textarea').first();
+  const input = otherPhone.locator('.session-compose textarea').first();
   await input.fill('确认，继续');
-  await input.press('Enter');
+  await otherPhone.locator('.session-compose .chat-send').tap();
   await until(async () => (await state(task))[0] === 'done');
-  await desktop.locator('.session-reply-review').waitFor({state:'hidden'});
+  await phone.locator('.session-reply-review').waitFor({state:'hidden'});
   assert.equal(calls().length, 3);
   const invalid = await start('待核实', 'invalid-review');
   await until(async () => (await state(invalid))[2] === 'unknown');
@@ -137,12 +118,11 @@ async function test() {
 
 test().catch(async error => {
   console.error(dir, error);
-  for (const [name,page] of [['desktop',desktop],['web',web]]) {
+  for (const [name,page] of [['phone',phone],['other-phone',otherPhone]]) {
     if (page) await page.screenshot({path:path.join(dir,name+'-error.png'),scale:'css',timeout:3000}).catch(()=>{});
   }
   process.exitCode=1;
 }).finally(async () => {
   await browser?.close().catch(()=>{});
-  await electron?.close().catch(()=>{});
   core.kill();
 });

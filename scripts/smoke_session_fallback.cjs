@@ -1,5 +1,5 @@
 // Render the real composer with a provider ID the UI has never seen.
-const { chromium, _electron } = require(require.resolve('playwright-core', { paths: [__dirname + '/../crates/cala-core/browser'] }));
+const { chromium } = require(require.resolve('playwright-core', { paths: [__dirname + '/../crates/cala-core/browser'] }));
 const { build } = require('../desktop/node_modules/esbuild');
 const assetBuild = require('../desktop/asset-build.cjs');
 const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
@@ -20,7 +20,7 @@ async function check(page, file) {
 
 async function main() {
   const dir = mkdtempSync(path.join(tmpdir(), 'cala-fallback-'));
-  let browser, electron;
+  let browser;
   try {
     const file = path.join(dir, 'fixture.html');
     await build({...assetBuild,stdin:{resolveDir:path.resolve(__dirname,'../desktop'),loader:'tsx',contents:`
@@ -51,14 +51,11 @@ async function main() {
     const materials = pathToFileURL(path.join(__dirname, '../desktop/src/materials.css'));
     writeFileSync(file,`<!doctype html><script>localStorage.setItem('cala.workspace.locale','en')</script><link rel="stylesheet" href="${materials}"><div class="workspace-app"><main class="session-compose"></main></div><script src="bundle.js"></script>`);
     const url = pathToFileURL(file).href;
-    browser = await chromium.launch({executablePath:process.env.CHROME_BIN});
+    browser = await chromium.launch(process.env.CHROME_BIN ? {executablePath:process.env.CHROME_BIN} : {channel:"chrome"});
     await check(await browser.newPage(),url);
-    writeFileSync(path.join(dir,'main.cjs'), "const {app,BrowserWindow}=require('electron');app.whenReady().then(()=>new BrowserWindow().loadFile('fixture.html'));");
-    electron = await _electron.launch({executablePath:require('../desktop/node_modules/electron'),cwd:dir,args:[path.join(dir,'main.cjs'),'--user-data-dir='+path.join(dir,'profile')]});
-    await check(await electron.firstWindow(),url);
-    console.log('PASS: browser and Electron show, update and hide fallback by connection capability');
+    console.log('PASS: shared composer shows, updates and hides fallback by connection capability');
   } finally {
-    await electron?.close(); await browser?.close(); rmSync(dir,{recursive:true,force:true});
+    await browser?.close(); rmSync(dir,{recursive:true,force:true});
   }
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

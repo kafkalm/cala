@@ -58,7 +58,7 @@
 | GPUI 当时的开发配置 | 9.18 秒 | 8.36–9.58 秒 |
 | GPUI 开启增量编译 | 3.32 秒 | 3.28–3.49 秒 |
 
-**实测**　分别在 [palette.css](../../desktop/src/desktop/palette.css#L3) 和 [ui.rs](../../crates/cala-desktop/src/ui.rs#L285) 更改同一颜色。先预热，每次换不同值并校验产物哈希。Electron 使用 [build:desktop](../../desktop/package.json#L8)，GPUI 使用带仓库补丁的调试构建，限制 6 个构建任务。两者交替执行，开启增量编译的一组单独预热后测量。未计 App 启动、运行期刷新、手测、类型检查或打包。
+**实测**　分别在 [palette.css](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/palette.css#L3) 和 [ui.rs](../../crates/cala-desktop/src/ui.rs#L285) 更改同一颜色。先预热，每次换不同值并校验产物哈希。Electron 使用 [build:desktop](../../desktop/package.json#L8)，GPUI 使用带仓库补丁的调试构建，限制 6 个构建任务。两者交替执行，开启增量编译的一组单独预热后测量。未计 App 启动、运行期刷新、手测、类型检查或打包。
 
 当时的开发配置关闭了 Rust 增量编译。本机只给开发命令设置 `CARGO_PROFILE_DEV_INCREMENTAL=true`，等待时间减少约 **64%**。结束时独立构建目录的 incremental 缓存约 598 MiB。该数字是磁盘占用。先给高频改 UI 的开发者选用，发布配置保持原样。
 
@@ -69,8 +69,8 @@
 | 需求 | Electron 改动面 | GPUI 改动面 | GPUI 估计 |
 | --- | --- | --- | ---: |
 | 调已有主题色 | CSS 变量 | 共享颜色表 | 约 1 倍 |
-| 项目表单接入一个已有字段 | [ProjectSetup](../../desktop/src/desktop/projects/ProjectSetup.tsx#L26) 集中处理状态、提交和布局 | [字段注册](../../crates/cala-desktop/src/forms.rs#L386)、[校验与请求](../../crates/cala-desktop/src/forms/navigation.rs#L61)、[布局](../../crates/cala-desktop/src/forms/navigation.rs#L254) | 1–1.5 倍 |
-| 改竞赛切换、固定栏与键盘焦点 | [useComparison](../../desktop/src/shared/topics/RaceCompare.tsx#L31) 和 [Base UI Tabs](../../desktop/src/desktop/session/DesktopRace.tsx#L24) | 自己维护[可见栏与焦点](../../crates/cala-desktop/src/race.rs#L190)、[会话切换](../../crates/cala-desktop/src/race.rs#L346)和[键盘导航](../../crates/cala-desktop/src/race.rs#L737) | 1.5–2.5 倍 |
+| 项目表单接入一个已有字段 | [ProjectSetup](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/projects/ProjectSetup.tsx#L26) 集中处理状态、提交和布局 | [字段注册](../../crates/cala-desktop/src/forms.rs#L386)、[校验与请求](../../crates/cala-desktop/src/forms/navigation.rs#L61)、[布局](../../crates/cala-desktop/src/forms/navigation.rs#L254) | 1–1.5 倍 |
+| 改竞赛切换、固定栏与键盘焦点 | [useComparison](../../desktop/src/shared/topics/RaceCompare.tsx#L31) 和 [Base UI Tabs](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/DesktopRace.tsx#L24) | 自己维护[可见栏与焦点](../../crates/cala-desktop/src/race.rs#L190)、[会话切换](../../crates/cala-desktop/src/race.rs#L346)和[键盘导航](../../crates/cala-desktop/src/race.rs#L737) | 1.5–2.5 倍 |
 
 颜色和普通字段已经有复用基础。复杂交互的额外工作主要在焦点、滚动、异步状态和跨平台行为。构建耗时倍率不能用来推算人力倍率。
 

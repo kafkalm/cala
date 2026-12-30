@@ -21,15 +21,15 @@ https://github.com/kafkalm/cala/releases/download
 
 This is the built-in default. Set `CALA_SSH_RELEASE_BASE_URL` in the remote SSH environment only to use a mirror. The installer appends `/v<VERSION>/<ASSET>`.
 
-Code agents and their credentials must be configured on the execution host. Core embeds the web UI. Installing or pairing Core alone downloads no connector or Node runtime.
+Configure agents and credentials on the execution host. Core and CLI build independently of the desktop and iOS clients. Installing or pairing Core alone downloads no connector or Node runtime.
 
 ## Linux user service
 
 For a fresh install, run `bash scripts/install-linux.sh vX.Y.Z feishu slack` as the service user. Use a published tag containing both `cala-core-linux-<arch>` and `cala-cli-linux-<arch>`. Omit either or both service names to skip them. The script verifies the binaries, starts a loopback-only systemd user service and calls the same extension API as the desktop. Run `sudo loginctl enable-linger "$USER"` if the service should run after logout.
 
-For a development checkout, use `--source` instead of the tag. Building from source requires Rust, Node.js and npm. The installer builds the desktop UI before compiling Core. Keep the checkout in place. The service reads optional workers from `connectors/dist` via `CALA_EXTENSION_SOURCE_DIR`. Before matching runtime assets are published, make a compatible Node (e.g. Node 24) available on the host PATH or through NVM.
+For a development checkout, use `--source` instead of the tag. The installer builds Core and the CLI with Cargo. Keep the checkout in place. The service reads optional workers from `connectors/dist` via `CALA_EXTENSION_SOURCE_DIR`. Connectors require a compatible Node runtime.
 
-To connect Feishu through the browser, forward `ssh -L 14318:127.0.0.1:4318 user@host`, run `bash scripts/install-linux.sh pair` on that host and enter the single-use code at `http://127.0.0.1:14318/app`. Open Settings → Connections and scan the Feishu QR. For Slack credentials, use desktop Settings with the paired Core selected.
+[Pair the execution host over SSH](remote-pairing.md) from the GPUI desktop client. Choose the paired host in Settings → Connections to configure Feishu or Slack.
 
 ## Optional connectors
 

@@ -21,18 +21,18 @@ macOS arm64，已有开发实例，Electron 45.5.0，Debug Core。启动目录�
 | Electron 主进程和 Utility | 2 | 109 | 338 |
 | Core | 1 | 27 | 68 |
 
-- [资源采样](../desktop/resource-usage.cjs)按 PID 合并 Core 的 RSS 和 Electron 的 [workingSetSize](https://www.electronjs.org/docs/latest/api/structures/memory-info)，[面板](../desktop/src/desktop/monitor/resourceModel.ts)按组求和，共享页可能重复。独立采样的 RSS 合计约 3.85 GiB，非面板读数。[Apple 对物理足迹的说明](https://developer.apple.com/videos/play/wwdc2022/10106/)解释了可丢弃干净页及图形资源计量。不要把 RSS、足迹、JS 堆和纹理相加。
+- [资源采样](../desktop/resource-usage.cjs)按 PID 合并 Core 的 RSS 和 Electron 的 [workingSetSize](https://www.electronjs.org/docs/latest/api/structures/memory-info)，[面板](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/monitor/resourceModel.ts)按组求和，共享页可能重复。独立采样的 RSS 合计约 3.85 GiB，非面板读数。[Apple 对物理足迹的说明](https://developer.apple.com/videos/play/wwdc2022/10106/)解释了可丢弃干净页及图形资源计量。不要把 RSS、足迹、JS 堆和纹理相加。
 - 另一次 GPU 分类采样约 429 MiB，其中未映射的图形占用 212、IOSurface 139、IOAccelerator 图形项 32 MiB。不能把这三项全归给某个 CSS 效果。按 1440 × 868、2 倍、每像素 4 字节估算，单张全尺寸缓冲就约 19 MiB，原生也要付这笔成本。
 - 复查时 6 个 Codex 均有非中继直接子进程，共见 12 个 `node_repl`。[普通会话](../crates/cala-core/src/runtime/session.rs#L557)默认[静默 600 秒](../crates/cala-core/src/config.rs#L89)后才尝试回收。[子树检查](../crates/cala-core/src/processes.rs#L358)只豁免直属 Cala MCP 中继。这些树在当时不能通过该条件。未确认哪些已空闲，不能推断它们都能释放。先区分常驻工具、含状态的 REPL 和真实后台工作，核实恢复语义再调整策略。
 - 单独运行[高亮函数](../desktop/src/shared/session/codeHighlight.ts)处理仓库 `transcript.ts`，Node 25.6.1、highlight.js 11.12.0，每组预热 10 次再测 50 次，共 3 组。29,406 字节输入生成 117,425 字节 HTML、2,399 个 span，单次 P95 为 7.8–8.3 ms。只计字符串生成，不能据此推算 Electron 帧率或 DOM 常驻内存。
 
 ## 已有对照与仓库证据
 
-此前 Cala 会话「分析 Cala 内存占用偏高的原因与优化方案」原始记录（任务 `0abf9f27-c165-4867-9f07-ad0036bbf2a5`，事件 31463、31584）使用物理足迹。空工作区 1440 × 868 @2x，每组 5 次采样中位数，[移除全窗模糊](../desktop/src/desktop/palette.css#L160)前后 GPU 浅色 182.7 → 54.8 MiB，深色 369.3 → 137.4 MiB。不能套用到长会话。[看板历史测试](performance-review.md)的 16.6 ms 是 Chrome 看板帧间隔中位数。
+此前 Cala 会话「分析 Cala 内存占用偏高的原因与优化方案」原始记录（任务 `0abf9f27-c165-4867-9f07-ad0036bbf2a5`，事件 31463、31584）使用物理足迹。空工作区 1440 × 868 @2x，每组 5 次采样中位数，[移除全窗模糊](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/palette.css#L160)前后 GPU 浅色 182.7 → 54.8 MiB，深色 369.3 → 137.4 MiB。不能套用到长会话。[看板历史测试](performance-review.md)的 16.6 ms 是 Chrome 看板帧间隔中位数。
 
 | 现有链路 | 优先验证的假设 |
 |---|---|
-| [BrowserWindow](../desktop/main.cjs#L32) 未主动禁用加速。[Chromium](https://developer.chrome.com/docs/chromium/renderingng-architecture) 可在合成线程滚动并由 GPU 绘制。[终端](../desktop/src/desktop/session/SessionTerminal.tsx#L164)显式启用 WebGL，失败回退 DOM | 看到 GPU 进程仅证明它存在。等 gpu-info-update 后用 [getGPUFeatureStatus](https://www.electronjs.org/docs/latest/api/app#appgetgpufeaturestatus) 查合成、栅格化和 WebGL，结合 [contentTracing](https://www.electronjs.org/docs/latest/api/content-tracing) 分离脚本、布局、绘制与合成 |
+| [BrowserWindow](../desktop/main.cjs#L32) 未主动禁用加速。[Chromium](https://developer.chrome.com/docs/chromium/renderingng-architecture) 可在合成线程滚动并由 GPU 绘制。[终端](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/SessionTerminal.tsx#L164)显式启用 WebGL，失败回退 DOM | 看到 GPU 进程仅证明它存在。等 gpu-info-update 后用 [getGPUFeatureStatus](https://www.electronjs.org/docs/latest/api/app#appgetgpufeaturestatus) 查合成、栅格化和 WebGL，结合 [contentTracing](https://www.electronjs.org/docs/latest/api/content-tracing) 分离脚本、布局、绘制与合成 |
 | [历史合并](../desktop/src/api/offline.ts#L328)累积页，事件变化会重算 [transcript](../desktop/src/shared/session/SessionFrame.tsx#L1081)。[消息列表](../desktop/src/shared/session/SessionContent.tsx#L497)初始 40 组，向前再加 40，跳转可扩得更大 | 仅当前会话就可能同时保留原始事件、消息和远离视口的 DOM。分开限制事件页和可见组，保留未完成轮次、选区和[阅读锚点](../desktop/src/ui/readingPosition.ts)。完整轮次复用结果，只更新流式尾段 |
 | [代码块](../desktop/src/shared/session/RichCodeBlock.tsx#L71)生成高亮 HTML，展开补丁按行挂载，[源码预览](../desktop/src/shared/session/SourcePreview.tsx)使用 CodeMirror，[工具标签](../desktop/src/shared/session/SessionTools.tsx#L378)保持挂载 | 对比大代码块、预览和终端各自增量。只为可见块高亮，限制缓存。隐藏终端先测释放图形资源能省多少，保留 PTY、滚动历史和未保存编辑 |
 

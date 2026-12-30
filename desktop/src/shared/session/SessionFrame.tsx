@@ -1,4 +1,3 @@
-import { deviceToken } from '../../api/host';
 import { missingFile, type FilePanel } from './filePanels';
 import { accepted, outstanding, reconcile, type PendingSend } from './delivery';
 import { newId } from '../../ui/newId';
@@ -67,7 +66,6 @@ import { Markdown, SessionReceipt, SessionTranscript, type ContentProps, type Fi
 import type { SessionArtifact } from './transcript';
 import { absolute, batchFileChecks, workspacePath, type RootInfo } from './fileLinks';
 import { SessionImageDialog, type ChatImage } from './SessionImageDialog';
-import type { ToolAction } from '../shortcuts';
 import { SessionTools } from './SessionTools';
 import {
   AttachmentName,
@@ -133,7 +131,6 @@ export interface SessionProps {
   openVoiceSettings: () => void;
   related?: RelatedSessions;
   hostId?: string;
-  openLayout?: { expanded?: boolean };
   attentionVisit?: number;
   searchHit?: SearchHit & { occurrence?: number };
   attentionRequest?: string;
@@ -174,7 +171,6 @@ type Interaction = {
   onResize?: (node: HTMLElement, stick: boolean, widthChanged: boolean) => void;
   beforeLayout?: (node: HTMLElement, stick: boolean) => void;
   focusRequest?: (target: HTMLElement) => HTMLElement | null;
-  renderTerminal?: (active: boolean, number: number, open: ContentProps['open'], directory?: string) => React.ReactNode;
   focusOnSend?: boolean;
   keepExplorerOnEmpty?: boolean;
   onToolTabs?: (hasTabs: boolean) => void;
@@ -275,7 +271,6 @@ export function useSession(
     api,
     refresh,
     related,
-    openLayout,
     searchHit,
     attentionVisit = 0,
     attentionRequest,
@@ -353,7 +348,7 @@ export function useSession(
     </>
   );
   const context = entry == null && topic.title === taskName ? project : topic.title;
-  const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin || !!openLayout?.expanded);
+  const [expanded, setExpanded] = useState(!!raceView || !!adoptionOrigin);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [hasToolTabs, setHasToolTabs] = useState(false);
   const [restoredPanel, setRestoredPanel] = useState(false);
@@ -402,22 +397,6 @@ export function useSession(
     if (scroller.current) beforeLayout?.(scroller.current, stick.current);
     update();
   }, [beforeLayout]);
-  const [toolRequest, setToolRequest] = useState<{ action: ToolAction }>();
-  const [terminalActive, setTerminalActive] = useState(false);
-  const showTool = (action: ToolAction) => {
-    if (toolsOpen && expanded && (action === 'tools' || (action === 'terminal' && terminalActive))) {
-      hideTools();
-      page.current?.focus({ preventScroll: true });
-      return;
-    }
-    resizeSession(() => {
-      setExpanded(true);
-      setToolsOpen(true);
-      setInspecting(undefined);
-      setRestoredPanel(false);
-      if (action !== 'tools') setToolRequest({ action });
-    });
-  };
   const hideTools = () => {
     openRequest.current++;
     resizeSession(() => setToolsOpen(false));
@@ -1857,7 +1836,6 @@ export function useSession(
   }
   const onToolTabsRef = useRef(interaction.onToolTabs);
   onToolTabsRef.current = interaction.onToolTabs;
-  const openLocalFileRef = useRef<(() => void) | null>(null);
   const handleToolTabs = useCallback((hasTabs: boolean) => {
     setHasToolTabs(hasTabs);
     onToolTabsRef.current?.(hasTabs);
@@ -1866,23 +1844,18 @@ export function useSession(
     return (
       <SessionTools
         restoredPanel={restoredPanel}
-        localFiles={!hostId && !deviceToken()}
         filePanel={interaction.filePanel}
         resolveFile={resolveFile}
         rootCache={fileRoot}
-        renderTerminal={interaction.renderTerminal}
         sideRequest={sideRequest}
         renderSide={sideBySide ? active => (
           <SideChat chat={chat} agent={activeAgent} visible={active} inTool {...contentProps} />
         ) : undefined}
-        toolRequest={toolRequest}
-        onTerminalActive={setTerminalActive}
         onHasTabsChange={handleToolTabs}
         onCollapseEmpty={() => {
           interaction.onExplorerClose?.();
           hideTools();
         }}
-        openFileRef={openLocalFileRef}
         onFilePicked={() => {
           resizeSession(() => {
             setExpanded(true);
@@ -1947,9 +1920,7 @@ export function useSession(
     hasToolTabs,
     setRestoredPanel,
     hideTools,
-    openLocalFile: () => openLocalFileRef.current?.(),
     openArtifact,
-    showTool,
     taskName,
     heading,
     sessionMeta,
@@ -2116,8 +2087,7 @@ export function SessionFrame({
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             const area = splitArea.current!;
-            const explorer = area.querySelector<HTMLElement>('.desktop-app .session-explorer');
-            dragStart.current = { x: e.clientX, split, width: area.clientWidth - (explorer?.offsetWidth ?? 0) };
+            dragStart.current = { x: e.clientX, split, width: area.clientWidth };
             e.currentTarget.setPointerCapture(e.pointerId);
             setDragging(true);
           }}

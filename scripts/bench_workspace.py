@@ -9,7 +9,6 @@ import random
 import shutil
 import sqlite3
 import statistics
-import subprocess
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -367,28 +366,6 @@ def bench_teams(binary):
             core.stop()
 
 
-def bench_ui(binary):
-    """Exercise the embedded app, the bottom of a long lane and the separate archive."""
-    for archived in (0, 9900):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            with closing(legacy_workspace(root, None)) as db:
-                seed(db, 10000, 1, archived)
-                db.commit()
-            core = isolated(root)
-            core.env.pop('CALA_APP_HTML', None)
-            core.start(binary)
-            try:
-                url = f'http://127.0.0.1:{core.port}'
-                invite = core.request('/v1/pairing/invites', dict(local_url=url))
-                grant = core.request('/v1/pairing/claim', dict(device_name='Chrome', code=invite['qr_payload']['code']))
-                print(binary.name, 'tasks 10000 archived', archived, flush=True)
-                subprocess.run(['node', str(ROOT / 'scripts/bench_board.cjs'), url, str(archived)],
-                               env=dict(os.environ, CALA_DEVICE_TOKEN=grant['token']), check=True)
-            finally:
-                core.stop()
-
-
 def bench_context(binary):
     """A cold read after restart, then repeat the same incremental metrics poll."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -542,7 +519,6 @@ def main():
         'prompts': bench_prompts,
         'sessions': bench_sessions,
         'teams': bench_teams,
-        'ui': bench_ui,
     }
     parser.add_argument('--suite', choices=['workspace', 'approvals', *suites], default='workspace')
     args = parser.parse_args()

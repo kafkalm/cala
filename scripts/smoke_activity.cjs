@@ -1,5 +1,5 @@
-// Isolated Core with the protocol fixture. Electron and the iOS resource share completion receipts.
-const { chromium, _electron, devices } = require('../crates/cala-core/browser/node_modules/playwright-core');
+// Two paired iOS clients share completion receipts from one isolated Core.
+const { chromium, devices } = require('../crates/cala-core/browser/node_modules/playwright-core');
 const { spawn } = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,11 +18,10 @@ const core = spawn(path.join(root, 'target/debug/cala-core'), [], {
     CALA_TOKEN: token,
     CALA_DATA_DIR: path.join(dir, 'core'),
     CALA_CODEX_BIN: path.join(root, 'scripts/fixtures/codex.py'),
-    CALA_APP_HTML: path.join(root, 'desktop/dist/index.html'),
   },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
-let base, electron, browser, web, desktop;
+let base, browser, phone, otherPhone;
 async function api(route, body, method = body ? 'POST' : 'GET') {
   const r = await fetch(base + '/v1/' + route, {
     method,
@@ -59,55 +58,34 @@ async function test() {
   const old = (await api('snapshot')).tasks.find((t) => t.id === a.id).unread_event;
   assert.ok(old);
   await api('tasks/read', { [a.id]: old - 1 });
-  const profile = path.join(dir, 'electron');
-  fs.mkdirSync(profile);
-  fs.writeFileSync(path.join(profile, 'setup-complete-v1'), '');
-  electron = await _electron.launch({
-    executablePath: require('../desktop/node_modules/electron'),
-    args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
-    env: { ...process.env, CALA_URL: base, CALA_TOKEN: token },
-  });
-  desktop = await electron.firstWindow();
-  await desktop.waitForLoadState('domcontentloaded');
-  await desktop.evaluate(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
-  await desktop.reload();
-  await desktop.locator('.space-workspace').waitFor();
-
-  desktop.setDefaultTimeout(9000);
-  await desktop.locator('.notification-trigger strong').filter({ hasText: /^2$/ }).waitFor();
-  const dot = desktop.locator('.project-attention.activity-dot').first();
-  await dot.waitFor();
-  await desktop.mouse.move(500, 100);
-  const before = await dot.boundingBox();
-  await dot.hover();
-  assert.deepEqual(await dot.boundingBox(), before);
-  await desktop.mouse.move(500, 100);
-  assert.deepEqual(await dot.boundingBox(), before);
-  await desktop.locator('.notification-trigger').click();
-  await desktop.locator('.unread-result').nth(1).waitFor();
-  await pause(400);
-  await desktop.screenshot({ path: path.join(dir, 'desktop.png'), scale: 'css' });
-  await desktop.locator('.unread-result').filter({ hasText: '网络切换调研' }).click();
-  await desktop.locator('.session-scroll').waitFor();
-  await until(async () => !(await api('snapshot')).tasks.find((t) => t.id === a.id).unread_event);
-  console.log('Desktop read passed');
   browser = await chromium.launch({ channel: 'chrome' });
-  web = await browser.newPage({ ...devices['iPhone 13'], locale: 'zh-CN' });
-  web.setDefaultTimeout(9000);
-  const invite = await api('pairing/invites', { local_url: base });
-  await require('./fixtures/ios.cjs').openIOS(web, base);
-  await web.locator('.intro-connect').tap();
-  await web.locator('form input').fill(JSON.stringify(invite.qr_payload));
-  await web.locator('[data-tab=attention] .mobile-count').filter({ hasText: /^1$/ }).waitFor();
-  await web.locator('[data-tab=attention]').tap();
-  await web.locator('.unread-result').first().waitFor();
+  async function pair() {
+    const page = await browser.newPage({ ...devices['iPhone 13'], locale: 'zh-CN' });
+    page.setDefaultTimeout(9000);
+    const invite = await api('pairing/invites', { local_url: base });
+    await require('./fixtures/ios.cjs').openIOS(page, base);
+    await page.locator('.intro-connect').tap();
+    await page.locator('form input').fill(JSON.stringify(invite.qr_payload));
+    await page.locator('[data-tab=attention] .mobile-count').filter({ hasText: /^2$/ }).waitFor();
+    await page.locator('[data-tab=attention]').tap();
+    await page.locator('.unread-result').nth(1).waitFor();
+    return page;
+  }
+  phone = await pair();
+  otherPhone = await pair();
+  await phone.locator('.unread-result').filter({ hasText: '网络切换调研' }).tap();
+  await phone.locator('.session-scroll').waitFor();
+  await until(async () => !(await api('snapshot')).tasks.find((t) => t.id === a.id).unread_event);
+  await phone.locator('.mobile-session-heading .session-back').first().tap();
+  await phone.locator('[data-tab=attention] .mobile-count').filter({ hasText: /^1$/ }).waitFor();
+  await otherPhone.locator('[data-tab=attention] .mobile-count').filter({ hasText: /^1$/ }).waitFor();
   await pause(500);
-  await web.screenshot({ path: path.join(dir, 'ios.png') });
-  assert.equal(await web.locator('.unread-result').count(), 1);
-  await web.locator('.activity-heading button').tap();
+  await otherPhone.screenshot({ path: path.join(dir, 'ios.png') });
+  assert.equal(await otherPhone.locator('.unread-result').count(), 1);
+  await otherPhone.locator('.activity-heading button').tap();
   await until(async () => !(await api('snapshot')).tasks.some((t) => t.unread_event));
-  await web.locator('[data-tab=attention] .mobile-count').waitFor({ state: 'detached' });
-  await desktop.locator('.notification-trigger strong').waitFor({ state: 'detached' });
+  await otherPhone.locator('[data-tab=attention] .mobile-count').waitFor({ state: 'detached' });
+  await phone.locator('[data-tab=attention] .mobile-count').waitFor({ state: 'detached' });
   console.log('iOS batch passed', dir);
 }
 
@@ -115,8 +93,8 @@ test()
   .catch(async (error) => {
     console.error(dir, error);
     for (const [name, page] of [
-      ['desktop', desktop],
-      ['web', web],
+      ['phone', phone],
+      ['other-phone', otherPhone],
     ]) {
       if (page)
         await page
@@ -127,6 +105,5 @@ test()
   })
   .finally(async () => {
     await browser?.close().catch(() => {});
-    await electron?.close().catch(() => {});
     core.kill();
   });

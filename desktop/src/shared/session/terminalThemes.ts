@@ -1,5 +1,4 @@
-import type {ITheme} from '@xterm/xterm';
-
+// GPUI reads the palette calls below in source order (crates/cala-desktop/src/terminal.rs).
 // ANSI indices 0–7 and 8–15, in terminal order.
 type Row=[string,string,string,string,string,string,string,string];
 function palette(background:string,foreground:string,cursor:string,selectionBackground:string,
@@ -7,7 +6,7 @@ function palette(background:string,foreground:string,cursor:string,selectionBack
   [brightBlack,brightRed,brightGreen,brightYellow,brightBlue,brightMagenta,brightCyan,brightWhite]:Row){
   return {background,foreground,cursor,cursorAccent:background,selectionBackground,
     black,red,green,yellow,blue,magenta,cyan,white,
-    brightBlack,brightRed,brightGreen,brightYellow,brightBlue,brightMagenta,brightCyan,brightWhite} satisfies ITheme;
+    brightBlack,brightRed,brightGreen,brightYellow,brightBlue,brightMagenta,brightCyan,brightWhite};
 }
 
 const dark=palette('#191d25','#e6ebf2','#9edcd5','#39526b',

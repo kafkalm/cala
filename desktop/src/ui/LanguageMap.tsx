@@ -30,7 +30,7 @@ export function LanguageMap({appearance}:{appearance:Appearance}){
     :<Languages size={16} aria-hidden="true"/>}
    <span lang={locale}>{active.label}</span><ChevronUp size={12} aria-hidden="true"/>
   </Menu.Trigger>
-  <Menu.Portal container={document.querySelector('.setup-page, .workspace-app')}>
+  <Menu.Portal container={document.querySelector('.workspace-app')}>
    <Menu.Positioner className="language-map-positioner" side="top" align="start" sideOffset={14} collisionPadding={20}>
     <Menu.Popup className="language-map-popup" data-theme={darkMode?'dark':'light'} aria-label={t('language')}>
      <svg className="language-map-land" viewBox="0 0 680 370" aria-hidden="true">

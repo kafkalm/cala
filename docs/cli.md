@@ -219,6 +219,6 @@ macOS、Linux 使用[会话专属命名管道](../crates/cala-core/src/session_p
 | [原生会话验收](../scripts/smoke_bot_native.py) | `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy`。可只传已安装的客户端。使用隔离目录和本地模型响应，核对普通会话 A → A → B → A、空闲回收后原生恢复、消息角色、Bot 工具回执和跨窗口恢复。分别测量独立委托和续聊到首次本地模型请求的耗时 |
 | 原生客户端实测 | macOS 下的 Codex、Claude Code、OpenCode、Pi、DSH 使用本地模型响应，各验证 Task 读历史、Commander 派工并收取结果、Bot 列项目。移除旧工具后，调试版与发布版各复验 15 组 |
 | Antigravity 实测 | 经授权，在空白项目中用已登录的 `agy acp` 单次验证 `cala --json context` 和 `cala --json task read --limit 1`。移除旧工具后用隔离配置和本地模型响应实测 Bot 列项目与前端工具 |
-| 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[跨端测试](../scripts/smoke_cala_bot.cjs) 连接实际 Core、Electron 和手机视口 |
+| 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[iOS 测试](../scripts/smoke_cala_bot.cjs) 用包内页面连接隔离的真实 Core，桌面使用 [GPUI 测试](../scripts/desktop/README.md#日常开发) |
 
 在仓库根目录运行 `cargo build --locked --bins`，再依次运行上表中的 Python 集成测试。CLI、会话、竞赛与 Bot 的协议测试无需模型账号。[发布工作流](../.github/workflows/release-core.yml) 使用优化构建的两个二进制重新跑 CLI 和 Bot 测试。

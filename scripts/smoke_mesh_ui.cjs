@@ -1,6 +1,5 @@
-// Run from smoke_mesh.py --ui. Electron, browser and WK resource all use live Cores.
-const { chromium, _electron, devices } = require('../crates/cala-core/browser/node_modules/playwright-core');
-const fs = require('node:fs');
+// Run from smoke_mesh.py --ui with two iOS clients paired to live Cores.
+const { chromium, devices } = require('../crates/cala-core/browser/node_modules/playwright-core');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const {
@@ -9,9 +8,7 @@ const {
   CALA_MESH_TARGET: host,
   CALA_MESH_INVITE: invitation,
 } = process.env;
-const profile = path.join(home, 'electron');
 const images = process.env.CALA_MESH_SHOTS || home;
-const root = path.resolve(__dirname, '..');
 
 async function verifyActivity(page, name) {
   const section = page.locator('.bot-pulse .bot-section').first();
@@ -63,19 +60,12 @@ async function verifyActivity(page, name) {
   for (const row of layout) {
     assert.equal(row.textStart, layout[0].textStart);
     assert.equal(row.statusEnd, layout[0].statusEnd);
-    assert.ok(row.top >= (name.includes('mobile') ? 14 : 12) && Math.abs(row.top - row.bottom) < 1);
+    assert.ok(row.top >= 14 && Math.abs(row.top - row.bottom) < 1);
     assert.ok(row.centered && row.aligned && row.metadata && row.pill && row.fits, JSON.stringify(row));
   }
 }
 
 async function exercise() {
-  fs.mkdirSync(profile);
-  fs.writeFileSync(path.join(profile, 'setup-complete-v1'), '');
-  const app = await _electron.launch({
-    executablePath: require('../desktop/node_modules/electron'),
-    args: [path.join(root, 'desktop'), '--user-data-dir=' + profile],
-    env: { ...process.env, CALA_APP_HTML: path.join(root, 'desktop/dist/index.html') },
-  });
   let web;
   const pages = [],
     errors = [];
@@ -89,50 +79,50 @@ async function exercise() {
     });
   }
   try {
-    const win = await app.firstWindow();
-    observe(win);
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
-    await win.waitForLoadState('domcontentloaded');
-    await win.evaluate(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
-    await win.reload();
-    await win.locator('.bot-trigger').click();
-    await win.locator('.bot-linked-task').first().waitFor();
-    await win.locator('.bot-sheet').getByText('环境', { exact: true }).first().waitFor();
-    await verifyActivity(win, 'activity-desktop');
-    console.log('Electron sees both owners');
     web = await chromium.launch({
       executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
       headless: true,
     });
-    const phone = await web.newPage({ ...devices['iPhone 13'], deviceScaleFactor: 1 });
-    observe(phone);
-    await phone.addInitScript(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
-    await require('./fixtures/ios.cjs').openIOS(phone, base);
-    await phone.locator('.intro-connect').tap();
-    await phone.locator('form input').fill(invitation);
-    await phone.locator('.bot-trigger').tap();
-    await phone.locator('.bot-linked-task').first().waitFor();
+    async function pair(invite) {
+      const phone = await web.newPage({ ...devices['iPhone 13'], deviceScaleFactor: 1 });
+      observe(phone);
+      await phone.addInitScript(() => localStorage.setItem('cala.workspace.locale', 'zh-CN'));
+      await require('./fixtures/ios.cjs').openIOS(phone, base);
+      await phone.locator('.intro-connect').tap();
+      await phone.locator('form input').fill(invite);
+      await phone.locator('.bot-trigger').tap();
+      await phone.locator('.bot-linked-task').first().waitFor();
+      return phone;
+    }
+    const phone = await pair(invitation);
     const peerMessage = phone.locator('.bot-sheet').getByText('环境', { exact: true });
     await peerMessage.waitFor();
     assert.equal(await peerMessage.count(), 1);
     await phone.locator('.bot-linked-task').first().scrollIntoViewIfNeeded();
     await phone.screenshot({ path: path.join(images, 'mesh-task.png') });
+    const claim = await fetch(base + '/v1/pairing/invites?mesh=true', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + process.env.CALA_TOKEN, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.ok(claim.ok);
+    const otherPhone = await pair(JSON.stringify((await claim.json()).qr_payload));
     await phone.locator('.bot-compose textarea').fill('手机发起');
     await phone.locator('.bot-compose .chat-send').tap();
-    await win.locator('.bot-sheet').getByText('手机发起', { exact: true }).first().waitFor();
-    for (const view of [win, phone]) {
+    await otherPhone.locator('.bot-sheet').getByText('手机发起', { exact: true }).first().waitFor();
+    for (const view of [otherPhone, phone]) {
       const draft = view.locator('[data-stream]').filter({ hasText: '正在整理结果。' });
       await draft.waitFor();
       assert.ok(!(await draft.innerText()).includes('<a2'));
-      await view.screenshot({ path: path.join(images, view === win ? 'stream-desktop.png' : 'stream-ios.png'), scale: 'css' });
+      await view.screenshot({ path: path.join(images, view === otherPhone ? 'stream-other.png' : 'stream-ios.png'), scale: 'css' });
     }
-    await win.locator('[data-stream]').waitFor({ state: 'hidden' });
+    await otherPhone.locator('[data-stream]').waitFor({ state: 'hidden' });
     await phone.locator('[data-stream]').waitFor({ state: 'hidden' });
-    await win.locator('.bot-compose textarea').fill('桌面回复');
-    await win.locator('.bot-compose textarea').press('Enter');
-    await phone.locator('.bot-sheet').getByText('桌面回复', { exact: true }).first().waitFor();
-    await win.locator('.bot-work[data-state=running]').waitFor({ state: 'hidden' });
-    await win.screenshot({ path: path.join(images, 'mesh-desktop.png'), scale: 'css' });
+    await otherPhone.locator('.bot-compose textarea').fill('另一台设备回复');
+    await otherPhone.locator('.bot-compose .chat-send').tap();
+    await phone.locator('.bot-sheet').getByText('另一台设备回复', { exact: true }).first().waitFor();
+    await otherPhone.locator('.bot-work[data-state=running]').waitFor({ state: 'hidden' });
+    await otherPhone.screenshot({ path: path.join(images, 'mesh-other.png'), scale: 'css' });
     await phone.screenshot({ path: path.join(images, 'mesh-phone.png') });
     await phone.locator('.ios-bot-nav [data-pane=pulse]').tap();
     await verifyActivity(phone, 'activity-mobile');
@@ -151,38 +141,12 @@ async function exercise() {
     await phone.waitForTimeout(400);
     await phone.screenshot({ path: path.join(images, 'mesh-approval.png') });
     console.log('phone opens remote approval via linked task');
-    const browser = await web.newPage();
-    observe(browser);
-    const claim = await fetch(base + '/v1/pairing/invites?mesh=true', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + process.env.CALA_TOKEN, 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    const {
-      qr_payload: { code },
-    } = await claim.json();
-    const grant = await fetch(base + '/v1/pairing/claim', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ device_name: 'Chrome', code }),
-    });
-    await browser.addInitScript(
-      (token) => {
-        localStorage.setItem('cala.setup.complete', '1');
-        localStorage.setItem('cala.workspace.theme', 'dark');
-        sessionStorage.setItem('cala.mobile.deviceToken', token);
-      },
-      (await grant.json()).token,
-    );
-    await browser.goto(base + '/app');
-    await browser.locator('.bot-trigger').click();
-    await browser.locator('.bot-sheet').getByText('手机发起', { exact: true }).first().waitFor();
-    await browser.locator('.bot-linked-task').first().waitFor();
-    await verifyActivity(browser, 'activity-browser');
-    await browser.locator('.bot-job').filter({ hasText: 'Mesh regression' }).locator('small').click();
-    await browser.locator('.session-request').first().waitFor();
+    await otherPhone.locator('.ios-bot-nav [data-pane=pulse]').tap();
+    await verifyActivity(otherPhone, 'activity-other');
+    await otherPhone.locator('.bot-job').filter({ hasText: 'Mesh regression' }).locator('small').click();
+    await otherPhone.locator('.session-request').first().waitFor();
     assert.deepEqual(errors, []);
-    console.log('paired browser sees cross-device chat and linked tasks on', host);
+    console.log('paired iOS client sees cross-device chat and linked tasks on', host);
   } catch (e) {
     console.error(errors.slice(0, 3));
     for (const [i, p] of pages.entries()) {
@@ -201,7 +165,6 @@ async function exercise() {
     throw e;
   } finally {
     await web?.close();
-    await app.close();
   }
 }
 exercise().catch((e) => {

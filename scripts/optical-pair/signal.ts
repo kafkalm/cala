@@ -1,4 +1,4 @@
-import { cells, encode, radius } from '../../../shared/pairing/optical';
+import { cells, encode, radius } from '../../desktop/src/shared/pairing/optical';
 
 const anchors = [
   [radius, 0],

@@ -124,6 +124,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     try:
         start()
+        try:
+            with urllib.request.urlopen(base + '/app', timeout=5):
+                raise AssertionError('Removed browser workspace is still available')
+        except urllib.error.HTTPError as error:
+            assert error.code == 404, error.code
         def git_at(directory,*args):
             return subprocess.check_output(['git','-C',str(directory),*args],text=True).strip()
         assert git_at(data/'inspiration','rev-list','--count','HEAD')=='1'

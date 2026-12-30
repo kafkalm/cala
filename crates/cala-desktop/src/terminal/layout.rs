@@ -1,5 +1,4 @@
-//! Same geometry as desktop/src/shared/session/terminalLayout.ts. Keep the PTY
-//! entities stable while measuring, moving, zooming and reparenting splits.
+//! Keep PTY entities stable while measuring, moving, zooming and reparenting splits.
 use super::*;
 use gpui_component::scroll::{ScrollableElement, ScrollbarAxis};
 type Rect = Bounds<Pixels>;

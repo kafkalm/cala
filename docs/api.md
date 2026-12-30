@@ -585,15 +585,15 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 3. 重连后继续使用原来的事件游标 `GET /v1/events?after=…`，并刷新快照。发起过的写请求如果响应丢失，先读回状态再决定是否重试，避免重复建 Task。
 4. 对已保存过主机配置的设备，可在已认证连接上重新读取 endpoints 并更新本地缓存。若新旧两个入口都已失效，需要重新扫码获取新地址。
 
-### 桌面 Web 与 iOS 工作区
+### GPUI 与 iOS 工作区
 
-Core 通过 `GET /app` 提供 Electron 使用的桌面页面。开发时可设置 `CALA_APP_HTML` 指向桌面构建产物。窗口宽度、触控能力和 User Agent 均不改变页面。参见 [iOS 功能表](mobile-features.md)。
+GPUI 桌面端直接访问 Core。参见 [iOS 功能表](mobile-features.md)。
 
 [原生 iOS App](../ios/README.md)独立打包 iOS 页面，通过原生 URLSession 访问配对的 Core，凭据保存在钥匙串。
 
-在桌面「设置 → 设备 → 配对码」生成邀请。复制的 `cala://pair#…` 链接由接收端解析，片段为 Base64 编码的 JSON，包含 `name,expires_at,qr_payload`。仅输入 8 位短码时需要查询登记服务。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。浏览器通过同源的 `POST /v1/pairing/code/claim` 兑换短码或邀请链接，仅可配对当前页面所属的主机。旧链接中的邀请码仍通过 `POST /v1/pairing/claim` 兑换，页面打开后移除链接片段。浏览器凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
+在桌面「设置 → 设备 → 配对码」生成邀请。复制的 `cala://pair#…` 链接由接收端解析，片段为 Base64 编码的 JSON，包含 `name,expires_at,qr_payload`。仅输入 8 位短码时需要查询登记服务。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。可在桌面撤销设备访问。
 
-iOS 使用配对时取得的局域网、HTTPS 或 Relay 地址访问主机，网络变化时重新选择线路。桌面 Web 的 HTTPS 入口需将 `/app` 和 `/v1/*` 转发到同一个 Core。浏览器凭据按来源隔离。
+iOS 使用配对时取得的局域网、HTTPS 或 Relay 地址访问主机，网络变化时重新选择线路。
 
 ### 自建 HTTPS 入口
 

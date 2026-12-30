@@ -1,5 +1,4 @@
 import {replyChange, sessionDrag} from '../session/replyReview';
-import type {TopicMenuAnchor} from './TopicActions';
 import type {WorkspaceApi} from '../../api/workspace';
 import {GitActions,type GitSelection} from './GitActions';
 import {isUnread,boardTaskStatus,gitSessions,latestSession,type Snapshot} from '../spaces/boardModel';
@@ -30,7 +29,7 @@ export type ExecutionMetrics={
   usage?:{input_tokens?:number|null;output_tokens?:number|null;cached_input_tokens?:number|null;total_tokens?:number|null};
 };
 export type ExecutionDevice={name:string;state?:string;stale?:boolean;device_type?:string;kind?:DeviceInfo['kind']|null};
-export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, event?: React.MouseEvent, checks?: boolean) => void;
+export type OpenTask = (task: ExecutionTask, trigger: HTMLElement, checks?: boolean) => void;
 export type ExecutionTask=SessionTask&ExecutionMetrics&{worktree?:string|null;raceChild?:boolean;preview?:TaskPreview|null};
 
 function SessionList({nodes,branches,render,large}:{large:boolean;nodes:SessionNode[];branches:Map<string,SessionNode[]>;render:(node:SessionNode)=>React.ReactNode}){
@@ -77,38 +76,8 @@ function SessionList({nodes,branches,render,large}:{large:boolean;nodes:SessionN
   </div>;
 }
 
-export function TopicExecutionCard({title,projectHeading,schedules,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,onOpenFullscreen,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;schedules?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;onOpenFullscreen?:(trigger:HTMLElement)=>void;snapshotAt?:number;actions:(anchor:TopicMenuAnchor|undefined,close:()=>void,canReview:boolean)=>React.ReactNode}){
-  const [anchor,setAnchor]=useState<TopicMenuAnchor>();
-  function openTopicMenu(event:React.MouseEvent<HTMLElement>){
-    const {currentTarget:card,target,clientX,clientY}=event;
-    if(event.defaultPrevented||!card.closest('.desktop-app')||!(target instanceof Element)||!card.contains(target))return;
-    const selection=window.getSelection();
-    if(selection?.type==='Range'&&selection.containsNode(target,true))return;
-    if(target.closest('input,textarea,[contenteditable=true],a')||card.querySelector('.topic-more[aria-disabled=true]'))return;
-    event.preventDefault();
-    setAnchor({contextElement:card,getBoundingClientRect:()=>new DOMRect(clientX,clientY,0,0)});
-  }
+export function TopicExecutionCard({title,projectHeading,topic,order=defaultExtensions,zones,api,refresh,tasks,activeTask,onTask,onAdd,onAttention,snapshotAt,actions,rounds,expansion}:{expansion:Map<string,boolean>;rounds?:{ordinary:ExecutionTask[];current:BoardRace[];history:BoardRace[]};title:string;projectHeading?:React.ReactNode;topic:Snapshot['topics'][number];order?:string[];zones?:import('./cardExtensionModel').ZoneMap;api:WorkspaceApi;refresh:()=>Promise<void>;tasks:ExecutionTask[];activeTask:string;onTask:OpenTask;onAdd:(source?:ExecutionTask)=>void;onAttention:OpenTask;snapshotAt?:number;actions:(canReview:boolean)=>React.ReactNode}){
   const titleSelection=useTextSelectionGesture();
-  const titleToggle=React.useRef<{timer:number;open:boolean}>(null);
-  function clickHeading(event:React.MouseEvent<HTMLElement>){
-    const selecting=titleSelection.didSelectText(event);
-    if(selecting)event.preventDefault();
-    if(!onOpenFullscreen||!event.detail||!(event.target instanceof Element&&event.target.matches('.execution-title > strong')))return;
-    event.preventDefault();
-    const heading=event.currentTarget;
-    const details=heading.closest('details')!;
-    // Only defer clicks on the title text. The chevron and keyboard stay immediate.
-    if(event.detail===2&&titleToggle.current){
-      clearTimeout(titleToggle.current.timer);
-      // The OS double-click interval can be longer than the single-click delay.
-      details.open=titleToggle.current.open;
-      window.getSelection()?.removeAllRanges();
-      onOpenFullscreen(heading);
-    }else if(!selecting){
-      const open=details.open;
-      titleToggle.current={open,timer:window.setTimeout(()=>{details.open=!open},280)};
-    }
-  }
   const [selection,select]=useState<GitSelection>();
   const selected=selection&&tasks.find(task=>task.id===selection.id);
   const canFork=selected?.status==='completed'&&selected.race_state!=='inactive'&&topic.device?.state!=='offline';
@@ -186,7 +155,7 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
     const metadata=!sharedTitle&&tasks.length>1&&<span className="execution-task-meta"><TaskMetadata task={task} order={order}/></span>;
     const link=<button {...drag} type="button" className="board-task-link execution-task-link" data-direct={sharedTitle||undefined} data-has-preview={!!preview||undefined} data-board-task={task.id} title={titleText} aria-label={entry!=null?titleText+' · '+label:undefined} aria-current={activeTask===task.id||undefined}
       onKeyDown={e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();openGit(e.currentTarget)}}}
-      onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget,e)}>
+      onClick={e=>(needsAction?onAttention:onTask)(task,e.currentTarget)}>
       {sharedTitle?<span className="execution-direct-head">
         <span className="execution-task-title">
           <StateIcon size={14} aria-hidden="true"/>
@@ -210,7 +179,7 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
       {preview&&(!needsAction||state==='attention')&&<TaskPreviewLine preview={preview} compact={needsAction}/>}
       {metadata}
     </button>;
-    const attention=sharedTitle&&needsAction&&<button type="button" {...drag} className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget,e)}>
+    const attention=sharedTitle&&needsAction&&<button type="button" {...drag} className="execution-attention" data-board-task={task.id} aria-label={title+' · '+actionText} onClick={e=>onAttention(task,e.currentTarget)}>
       <span className="execution-attention-head">
         <ActionIcon size={15}/><span>{actionText}</span>{state==='attention'&&waiting!=null&&<span className="execution-wait" title={uiText('waitDuration')}>{duration(waiting)}</span>}<ArrowRight size={14}/>
       </span>
@@ -235,7 +204,7 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
         {!!workers.length&&<span className="session-toggle-count">{completed}/{workers.length}</span>}
         <ChevronDown size={15} className="session-toggle-chevron" aria-hidden="true"/>
       </Collapsible.Trigger>
-      {pending&&<button type="button" className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget,e)}>
+      {pending&&<button type="button" className="execution-attention session-pending" onClick={e=>onAttention(pending,e.currentTarget)}>
         <span className="execution-attention-head"><Diamond size={14}/><span>{pending.attention?.title||pending.title}</span><ArrowRight size={14}/></span>
       </button>}
       <Collapsible.Panel className="session-branch">
@@ -243,22 +212,21 @@ export function TopicExecutionCard({title,projectHeading,schedules,topic,order=d
       </Collapsible.Panel>
     </Collapsible.Root>;
   }
-  return <article onContextMenu={openTopicMenu} className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
+  return <article className="content-card topic-group execution-card" data-unread={hasUnread||undefined} data-shared-title={sharedTitle||undefined} data-offline={topic.device?.state==='offline'||undefined}>
     <button className="execution-add" aria-label={uiText('addTask')} title={uiText('addTask')} onClick={()=>onAdd()}><Plus size={15}/></button>
-    {actions(anchor,()=>setAnchor(undefined),shared.length>0)}
+    {actions(shared.length>0)}
     <details open={initiallyOpen} onToggle={event=>{
       if(event.currentTarget.open)expansion.delete(topic.id);
       else expansion.set(topic.id,false);
     }}>
       <summary className="execution-heading" onPointerDown={titleSelection.onPointerDown}
-        onClick={clickHeading}>
+        onClick={event=>{if(titleSelection.didSelectText(event))event.preventDefault()}}>
         {projectHeading}
         <span className="execution-topic-name">
           <span className="execution-title">
             <ChevronDown size={14}/><strong title={title}>{title}</strong>
             {hasUnread&&<span className="execution-unread-beacon" role="img" aria-label={uiText('unread')}/>}
           </span>
-          {schedules}
           {progress&&<span className="card-task-progress" title={progress+' '+uiText('progressDone')}>
             <ListChecks size={14} aria-hidden="true"/>{progress}
           </span>}

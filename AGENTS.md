@@ -12,7 +12,7 @@
 
 ## 按任务查阅
 
-- **前端改动**先读并遵循[前端设计与开发 SOP](docs/design/frontend-sop.md)。只维护 [GPUI 桌面端](crates/cala-desktop/README.md)和 iOS，两端连接真实 Core。禁止添加辅助性文案。`desktop/` 提供 Core 内嵌页面和共用资源。
+- **前端改动**先读并遵循[前端设计与开发 SOP](docs/design/frontend-sop.md)。只维护 [GPUI 桌面端](crates/cala-desktop/README.md)和 iOS，两端连接真实 Core。禁止添加辅助性文案。`desktop/` 提供 iOS 包内页面、GPUI 构建资源和开发启动器。跨端历史由执行机 Core 保存，客户端保留未发送的草稿与界面状态。
 - **GPUI 桌面端**改动 `crates/cala-desktop/` 或 `scripts/desktop/` 前，按[开发规范](crates/cala-desktop/README.md#开发规范)确认状态归属、可复用入口和回归场景。
 - **交互设计与验收**先用有差异的真实内容走一遍最小、常用和大规模场景。新页面、交互组件和视觉动线改版先确认设计，再做原型、逐项精修，达到 Apple 式的精致体验。提交前在两端实测主要操作。
 - **启动或重启 macOS 开发版**统一按[开发启动说明](desktop/README.md#macos-开发启动)执行。

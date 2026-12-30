@@ -2,13 +2,11 @@ import { displayPaused } from '../spaces/workspacePolling';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { workspaceApi as api, workspaceError } from '../../api/workspace';
-import { canManageDevices, supportsTerminal } from '../../api/host';
 import { saveAgent } from './model';
 import { newId } from '../../ui/newId';
 import { languageOptions } from '../../ui/LanguageMap';
 import type { Appearance } from '../../useAppearance';
 import { chatFontSizes } from '../../useTheme';
-import { presets, type TerminalTheme } from '../session/terminalThemes';
 import { useSendMode } from '../session/SessionMessaging';
 import type { Provider } from '../settings/ConnectorInstall';
 import type { BotTarget } from './BotMessage';
@@ -118,12 +116,6 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
     ),
     send_mode: setting(sendMode, ['steer', 'queue'], setSendMode),
   };
-  if (supportsTerminal)
-    settings.terminal_theme = setting(
-      a.terminalTheme,
-      ['auto', ...Object.keys(presets)] as TerminalTheme[],
-      a.setTerminalTheme,
-    );
   const current = useRef({ workspace, settings });
   useLayoutEffect(() => {
     current.current = { workspace, settings };
@@ -163,7 +155,7 @@ export function useBotClient(workspace: Workspace, extraSettings?:Record<string,
       settings: catalog,
       reveal: true,
       agent_selection: true,
-      connections: canManageDevices() ? ['feishu', 'lark', 'slack'] : ['feishu', 'lark'],
+      connections: ['feishu', 'lark'],
     };
   }
 

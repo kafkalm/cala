@@ -12,11 +12,11 @@ bash scripts/desktop/dev.sh check
 bash scripts/desktop/dev.sh run
 ```
 
-首行只在首次准备或 npm 锁文件更新后需要。构建读取桌面翻译、表情、图标和 Mermaid。Core 内嵌的桌面资源缺失或改动时，`run`、`build`、`ui` 会更新它们。`npm --prefix desktop start` 与 `bash scripts/desktop/dev.sh run` 使用同一条 GPUI 启动路径。任务浏览器另需 `npm ci --prefix crates/cala-core/browser` 和本机可用的 Chrome 或 Chromium。
+首行只在首次准备或 npm 锁文件更新后需要。构建读取桌面翻译、表情、图标和 Mermaid。Core 可独立运行 `cargo build --locked --bin cala-core` 构建。`npm --prefix desktop start` 与 `bash scripts/desktop/dev.sh run` 使用同一条 GPUI 启动路径。任务浏览器另需 `npm ci --prefix crates/cala-core/browser` 和本机可用的 Chrome 或 Chromium。
 
 **`run` 默认操作真实数据。** 本机已有 Core 时会复用，开发版重编不会替换运行中的 Core。验证新 Core 用 `ui`，它会建立隔离工作区、单独的用户目录和端口。旧版 Electron 本地草稿和布局不会自动导入。
 
-同一个数据目录只运行一个 GPUI 进程。macOS 关窗后仍可从 Dock 重开，换版本前用 ⌘Q 完全退出旧进程。侧聊首次保存时自动从 `desktop.json` 拆到 `desktop-side/`，备份和回退要保留两者。详见[升级和回退](../../docs/testing-and-release.md#升级和回退)。
+同一个数据目录只运行一个 GPUI 进程。macOS 关窗后仍可从 Dock 重开，换版本前用 ⌘Q 完全退出旧进程。侧聊历史由会话执行端的 Core 保存。旧的 `desktop.json` 内嵌历史会先拆到 `desktop-side/`，首次打开对应侧聊时分批导入 Core，回读确认后才删除该会话的旧文件。升级前请备份两者。详见[升级和回退](../../docs/testing-and-release.md#升级和回退)。
 
 ## 改哪里
 
@@ -40,7 +40,8 @@ flowchart TB
     Forms --> Drafts["草稿与偏好"]
     Chat --> Drafts
     Drafts --> Disk["desktop.json"]
-    Chat --> History["desktop-side/ · 每个会话的侧聊记录"]
+    Chat --> History["侧聊 · 当前会话的可见问答"]
+    History --> API
     Shell --> Sync["workspace · 快照、后台请求、查询缓存"]
     Forms --> Sync
     Chat --> Sync
@@ -65,14 +66,14 @@ flowchart TB
 | 模型与权限 | [picker](src/forms/picker.rs) · [speed](src/forms/picker/speed.rs) · [window](src/forms/picker/window.rs) | `commit_agent_choice` 分派保存目标。`Kind::picker_only` 决定 Esc 关闭弹层还是退回表单 |
 | 创建与发送 | [submission](src/forms/creation/submission.rs) · [delivery](src/delivery.rs) · [发送回执](src/delivery/receipts.rs) · [请求回执](src/api/receipts.rs) | 一次提交冻结模式、目标和分叉点。消息队列按任务排序，创建与启动各用一个操作编号 |
 | 附件与草稿 | [attachment](src/attachment.rs) · [session/files](src/session/files.rs) · [drafts](src/session/drafts.rs) | 新建和发送复用选择与上传。普通和竞赛输入框同时显示待上传文件和撤回消息中已上传的附件 |
-| 侧聊 | [side/request](src/side/request.rs) · [边界样例](../../scripts/desktop/side-cases.json) | 以整个 JSON 请求序列化后的字节数计限。保留当前问题，向前纳入连续完整问答，本机历史不删 |
+| 侧聊 | [side/request](src/side/request.rs) · [边界样例](../../scripts/desktop/side-cases.json) | 按主机与会话读取 Core 历史，提问只提交当前问题。Core 选择最近的完整问答。桌面只保存草稿和标签状态，导入旧记录后需回读确认 |
 | 工具与系统能力 | [tools](src/tools.rs) · [terminal](src/terminal.rs) · [surface](src/surface.rs) | 平台差异放在宿主适配层。网页和 PDF 在需要时挂载 |
 
 [lib.rs](src/lib.rs) 组装每个窗口的 `Cala`。多个模块仍通过 `impl Cala` 编排 GPUI 调用。新页面的状态跟随页面生命周期，能直接测试的判断放在对应模块的普通 Rust 类型里。只有需要跨页面共享的对象才挂到窗口上。
 
 ## 开发规范
 
-改动前先找上表中已有的入口。评审时先回答三个问题。谁拥有这份状态？用户切走后结果写到哪里？重试或重启会发生什么？
+改动前先找上表中已有的入口，对照[数据归属评审](../../docs/desktop-gpui/ownership.md)。评审时先回答三个问题。谁拥有这份状态？用户切走后结果写到哪里？重试或重启会发生什么？
 
 | 改动 | 约定 | 验证 |
 | --- | --- | --- |

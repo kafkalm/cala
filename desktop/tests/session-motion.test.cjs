@@ -21,15 +21,17 @@ test('an interrupted Session close starts from the current position and cannot c
     },
   }
   let activeTask, reduced = false
-  const layer = {
-    querySelector: () => activeTask && panel,
-    startViewTransition() { assert.fail('desktop sessions slide without snapshots') },
+  const workspace = {
+    querySelector: selector => {
+      assert.equal(selector, ':scope > .session-page')
+      return activeTask && panel
+    },
   }
   const module = { exports: {} }
   runInNewContext(source, {
     module,
     require: () => ({ flushSync: update => update() }),
-    document: { querySelector: selector => { assert.equal(selector, '.session-layer'); return layer } },
+    document: { querySelector: selector => { assert.equal(selector, '.workspace-body'); return workspace } },
     matchMedia: () => ({ matches: reduced }),
     getComputedStyle: () => ({ transform }),
   })
@@ -51,4 +53,21 @@ test('an interrupted Session close starts from the current position and cannot c
   open('C')
   assert.equal(activeTask, 'C')
   assert.equal(animations.length, 2)
+
+  // WKWebView can invoke the skipped close callback after the next session opens.
+  reduced = false
+  workspace.dataset = {}
+  let finishClose
+  workspace.startViewTransition = update => {
+    const { promise: finished, resolve } = Promise.withResolvers()
+    finishClose = update
+    return { ready: Promise.resolve(), finished, skipTransition: resolve }
+  }
+  close()
+  assert.equal(workspace.dataset.sessionMotion, 'close')
+  open('D')
+  finishClose()
+  await Promise.resolve()
+  assert.equal(activeTask, 'D')
+  assert.equal(workspace.dataset.sessionMotion, undefined)
 })

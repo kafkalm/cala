@@ -41,7 +41,7 @@ export function SourcePanel({topic,api,refresh,close}:Props&{close?:()=>void}){
   const state={generation:request.current.generation+1,offset:0,loading:false,more:true};request.current=state;setItems([]);setError('');setMutationError('');setMore(false);
   const load=async()=>{
    if(state.loading||!state.more)return;state.loading=true;setBusy(true);setError('');
-   try{const page=await apiRef.current<Page>('topicSources',{id:ref.id,executor:ref.hostId,offset:state.offset,target:target?.id});if(request.current!==state)return;
+   try{const page=await apiRef.current<Page>('topicSources',{...ref,offset:state.offset,target:target?.id});if(request.current!==state)return;
     setItems(old=>[...old,...page.items]);setCounts({targets:page.target_count,evidence:page.evidence_count});state.offset=page.next_offset??0;state.more=page.next_offset!=null;setMore(state.more);
    }catch(e){if(request.current===state)setError(String(e))}finally{if(request.current===state){state.loading=false;setBusy(false)}}
   };loadRef.current=()=>{void load()};void load();return()=>{request.current={...state,generation:state.generation+1}};

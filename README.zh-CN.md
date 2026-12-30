@@ -115,7 +115,7 @@ npm ci --ignore-scripts --prefix desktop
 npm --prefix desktop start
 ```
 
-macOS 日常开发安装依赖后，使用[开发启动命令](desktop/README.md#macos-开发启动)。用 `./scripts/cala-dev start` 启动，`./scripts/cala-dev restart` 重新构建并重启 Electron 和 Core。
+macOS 日常开发安装依赖后，使用[开发启动命令](desktop/README.md#macos-开发启动)。用 `./scripts/cala-dev start` 启动，`./scripts/cala-dev restart` 重新构建并重启 GPUI 和 Core。
 
 首次启动时，[配置一个 Agent](docs/agents.md)，然后按 <kbd>⌘ K</kbd> 或 <kbd>Ctrl K</kbd> 输入你想做的事。还没有项目也可以从「灵感」开始。
 
@@ -125,7 +125,6 @@ macOS 日常开发安装依赖后，使用[开发启动命令](desktop/README.md
 
 在桌面端打开「设置 → 设备 → 配对码」，生成 8 位码。配对码 5 分钟内有效。
 
-- **浏览器**　在同一台电脑打开 [本机工作区](http://127.0.0.1:4318/app)，输入配对码。
 - **iPhone**　[构建并安装 iOS App](ios/README.md)，点「连接电脑」，输入配对码。手机需要能访问运行 Core 的电脑。
 - **另一台电脑**　在「设置 → 设备 → 添加设备」输入配对码，或[通过 SSH 连接](docs/remote-pairing.md)。仅部署执行机可使用 [Core 和 CLI 发布包](docs/core-release.md)。
 

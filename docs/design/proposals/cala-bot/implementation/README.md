@@ -136,7 +136,7 @@ sequenceDiagram
 - [Core 接口](../../../../../crates/cala-core/src/api/bot/mod.rs)在事务内核对问题和选项，只有第一个有效答复能启动续办。取消不续办。已有 Task 的公开问题沿用 Session 回答协议。审批和私密输入留在原会话。
 - [历史](../../../../../crates/cala-core/src/api/bot/history.sql)与本机业务变更同事务记录。包括项目与 Topic 的创建、改名、归档和恢复，Task 的重要状态和公开问答，竞赛结果、跟进与管家会话。迁移到 SQLite v11 时回填已有 Session 事件，忽略私密问答。Mesh 按来源合并各主机的历史。
 - [流式回复](../../../../../crates/cala-core/src/api/bot/stream.rs)通过现有鉴权链路按主机订阅。首段可立即发送，后续约每 40 毫秒合并一次。客户端收到连续更新时追加文字，错过更新时以快照恢复。完成时展示验证过的完整结果。订阅只在会话可见时续接，不涉及系统通知。
-- [桌面入口](../../../../../desktop/src/desktop/bot/CalaBot.tsx)与[手机入口](../../../../../desktop/src/ios/bot/CalaBot.tsx)分别负责布局和导航，共用[会话组件](../../../../../desktop/src/shared/bot/BotSheet.tsx)和[组件渲染](../../../../../desktop/src/shared/bot/BotMessage.tsx)。导航只在发起指令的活动窗口自动执行。关窗不删除问题，重启不重放中断的写入。
+- [桌面入口](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/bot/CalaBot.tsx)与[手机入口](../../../../../desktop/src/ios/bot/CalaBot.tsx)分别负责布局和导航，共用[会话组件](../../../../../desktop/src/shared/bot/BotSheet.tsx)和[组件渲染](../../../../../desktop/src/shared/bot/BotMessage.tsx)。导航只在发起指令的活动窗口自动执行。关窗不删除问题，重启不重放中断的写入。
 
 ## 实际接口
 
@@ -175,13 +175,16 @@ sequenceDiagram
 ```sh
 cargo build --bins
 python3 scripts/smoke_bot_core.py
+npm --prefix desktop run build:ios
 node scripts/smoke_cala_bot.cjs
 node scripts/smoke_cala_bot.cjs --parallel
-node scripts/smoke_cala_bot.cjs --workflow
-node scripts/smoke_cala_bot.cjs --voice
+node scripts/smoke_cala_bot.cjs --schedules
+node scripts/smoke_cala_bot.cjs --unread
 ```
 
-在 macOS 构建两端页面、两个 Rust 二进制和 Electron 后，运行 [跨端测试](../../../../../scripts/smoke_cala_bot.cjs)。测试使用临时数据、真实 Core、CLI 和 Electron。[浏览器测试驱动](../../../../../scripts/fixtures/ios.cjs)加载 iOS 包内页面以检查跨设备行为。iOS 的配色、键盘和手势在 Xcode 模拟器中验收。上游使用仓库 Codex 协议测试程序，飞书使用本地测试进程。
+[iOS 测试](../../../../../scripts/smoke_cala_bot.cjs)使用临时数据和真实 Core，经[测试驱动](../../../../../scripts/fixtures/ios.cjs)加载包内页面。iOS 的配色、键盘和手势在 Xcode 模拟器中验收。GPUI 的用例见[桌面测试说明](../../../../../scripts/desktop/README.md#日常开发)。
+
+以下保留原 Electron 客户端的跨端验收记录。
 
 1. 保留 ⌘K，⇧⌘K 输入指令，创建项目并生成问题。
 2. 拒绝无效选项，强制重启 Core，验证问题 ID 保持一致。

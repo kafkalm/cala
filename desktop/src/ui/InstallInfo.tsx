@@ -21,7 +21,7 @@ export function InstallInfo({children,label=uiText('installationDetails')}:{labe
     <Popover.Trigger className="install-info-trigger" aria-label={label} openOnHover>
       <Info size={15} aria-hidden="true"/>
     </Popover.Trigger>
-    <Popover.Portal container={document.querySelector('.setup-page')??document.querySelector('.workspace-app')}>
+    <Popover.Portal container={document.querySelector('.workspace-app')}>
       <Popover.Positioner className="base-positioner" align="end" sideOffset={5} collisionPadding={12}>
         <Popover.Popup className="base-popup install-info-popup" aria-label={label}>{children}</Popover.Popup>
       </Popover.Positioner>

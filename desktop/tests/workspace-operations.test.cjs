@@ -7,15 +7,21 @@ const source = buildSync({
   entryPoints: [join(__dirname, '../src/api/host.ts')],
   bundle: true, platform: 'node', packages: 'external', write: false,
 }).outputFiles[0].text;
-const loadHost = new Function('module', 'require', 'window', 'sessionStorage', 'localStorage', 'fetch', 'FileReader', source);
+const loadHost = new Function('module', 'require', 'window', 'localStorage', 'FileReader', source);
 
 function pairedClient() {
   const calls = [];
-  async function fetch(url, options) {
-    calls.push({url, ...options});
-    if (url.includes('/file?')) return new Response('%PDF-test', {headers: {'Content-Type': 'application/pdf'}});
-    return Response.json({});
-  }
+  const calaMobile = {
+    paired: true, scope: 'phone',
+    async call({op, scope, path, method, body}) {
+      assert.equal(op, 'request');
+      assert.equal(scope, 'phone');
+      calls.push({url: path, method, body: JSON.stringify(body)});
+      return path.includes('/file?')
+        ? {status: 200, mime: 'application/pdf', data: btoa('%PDF-test')}
+        : {status: 200, mime: 'application/json', data: btoa('{}')};
+    },
+  };
   class FileReader {
     async readAsDataURL(blob) {
       this.result = 'data:' + blob.type + ';base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64');
@@ -23,19 +29,9 @@ function pairedClient() {
     }
   }
   const client = {exports: {}};
-  loadHost(client, require, {}, {getItem: () => 'paired'}, {getItem: () => 'en'}, fetch, FileReader);
+  loadHost(client, require, {calaMobile}, {getItem: () => 'en'}, FileReader);
   return {calls, run: client.exports.pairedHost};
 }
-
-test('remote port preview opens on the selected executor and closes on the local Core', async () => {
-  const {run, calls} = pairedClient();
-  await run('portPreview', {hostId: 'remote', id: 'task', port: 3000});
-  await run('closePortPreview', {hostId: 'remote', id: 'preview'});
-  assert.equal(calls[0].url, '/v1/workspace/v2/hosts/remote/tasks/task/port-preview');
-  assert.deepEqual(JSON.parse(calls[0].body), {port: 3000});
-  assert.equal(calls[1].url, '/v1/port-previews/preview');
-  assert.equal(calls[1].method, 'DELETE');
-});
 
 test('PDF bytes are returned as a binary data URL', async () => {
   const {run} = pairedClient();
@@ -43,6 +39,18 @@ test('PDF bytes are returned as a binary data URL', async () => {
   assert.equal(file.mime, 'application/pdf');
   assert.equal(file.text, undefined);
   assert.equal(Buffer.from(file.src.split(',')[1], 'base64').toString(), '%PDF-test');
+});
+
+test('linked sources and card details use one native route to the topic owner', async () => {
+  const {run, calls} = pairedClient();
+  const topic = {hostId: 'mini', id: 'topic'};
+  await run('topicSources', {...topic, offset: 20, target: 'a+b/c'});
+  await run('cardExtensionItems', topic);
+  const prefix = '/v1/workspace/v2/hosts/mini/topics/topic/';
+  assert.deepEqual(calls.map(c => c.url), [
+    prefix + 'sources?offset=20&target=a%2Bb%2Fc',
+    prefix + 'card-extensions',
+  ]);
 });
 
 test('archive, rename and account settings retain executor and payload', async () => {
@@ -175,21 +183,6 @@ test('Git version checks and updates target the selected execution device', asyn
   assert.equal(calls[1].method,'POST');
 });
 
-test('worktree usage and cleanup settings use the selected device', async () => {
-  const {run,calls}=pairedClient();
-  await run('worktreeUsage',{hostId:'mini'});
-  await run('saveWorktreeSettings',{hostId:'mini',cleanup_minutes:0});
-  assert.ok(calls[0].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees/usage'));
-  assert.equal(calls[0].method,'GET');
-  assert.ok(calls[1].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees'));
-  assert.equal(calls[1].method,'PATCH');
-  assert.deepEqual(JSON.parse(calls[1].body),{cleanup_minutes:0});
-  await run('worktreeUsage',{hostId:'mini',cached:true});
-  await run('worktreeUsage',{hostId:'mini',cached:true,poll:true});
-  assert.ok(calls[2].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees/usage?cached=true'));
-  assert.ok(calls[3].url.endsWith('/v1/workspace/v2/hosts/mini/git/worktrees/usage?poll=true'));
-});
-
 test('new subscription login stays on the selected device until explicit save',async()=>{
  const {run,calls}=pairedClient();
  const target={hostId:'mini',source:'pi'};
@@ -263,12 +256,6 @@ test('session restore runs on the task executor', async () => {
     ['POST','/v1/workspace/v2/hosts/mini/tasks/task/session/restore'],
   ]);
 });
-test('terminal tickets select home or task without creating a session', () => {
-  const {terminalTicket} = require('../workspace-routes.cjs').operations;
-  assert.deepEqual(terminalTicket({}), ['/v1/terminal','POST',{}]);
-  assert.deepEqual(terminalTicket({id:'task'}), ['/v1/tasks/task/terminal','POST',{}]);
-});
-
 test('Git focus travels with conditional and direct board reads only when supplied', () => {
   const { snapshot, directSnapshot } = require('../workspace-routes.cjs').operations;
   const args = { id: 'personal', git_focus: 'a/b' };
@@ -276,12 +263,6 @@ test('Git focus travels with conditional and direct board reads only when suppli
   assert.deepEqual(snapshot({...args, revision:'git-1'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&revision=git-1&git_focus=a%2Fb']);
   assert.deepEqual(snapshot({...args, progress_key:'live'}), ['/v1/workspace/spaces/personal/snapshot?cards=true&progress_key=live&git_focus=a%2Fb']);
   assert.deepEqual(directSnapshot(args), ['/v1/mesh/spaces/personal/snapshot?git_focus=a%2Fb']);
-});
-
-test('device project picker scopes the list to its space and executor', async () => {
-  const {run,calls}=pairedClient();
-  await run('deviceProjects',{hostId:'mini',space:'personal'});
-  assert.ok(calls[0].url.endsWith('/hosts/mini/spaces/personal/snapshot?projects_only=true'));
 });
 
 test('ACP installations and local commands use the selected executor and shared launch fields',async()=>{

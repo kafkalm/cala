@@ -5,13 +5,12 @@ import {
   ForkReview, EntrySheet, EntryTabs, RaceSessions, useComparison, type RacePageProps,
 } from '../../shared/topics/RaceCompare';
 import { meshTarget } from '../../api/mesh';
-import { deviceToken } from '../../api/host';
 import type { SessionRequestData } from '../../shared/session/SessionRequest';
 import type { SessionProps, SessionSwipe } from '../../shared/session/SessionFrame';
 
 export function mobileInteraction({ hostId, task, api }: SessionProps) {
   return {
-    snapshotOnly: Boolean(hostId && deviceToken() && !meshTarget(hostId)),
+    snapshotOnly: Boolean(hostId && !meshTarget(hostId)),
     externalLinks: true,
     holdToCopy: true,
     readOnlyFiles: true,
@@ -29,7 +28,7 @@ export function MobileRace(props: Omit<RacePageProps, 'children'> & {
   children: (tabs: React.ReactNode, swipe: SessionSwipe) => React.ReactNode;
 }) {
   const { session, children } = props;
-  const state = useComparison(props, false);
+  const state = useComparison(props);
   const start = useRef<React.Touch | undefined>(undefined);
   const tabs = <EntryTabs state={state}/>;
   const swipe: SessionSwipe = {

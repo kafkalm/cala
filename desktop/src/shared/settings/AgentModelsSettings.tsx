@@ -6,7 +6,6 @@ import {useAgentOperations} from '../../ui/useAgentOperations';
 import {AgentComponentGroup,hasComponentGroup} from '../../ui/AgentComponentGroup';
 import {InstallInfo,InstallProgress,type AgentLaunch,type AgentInstallation as Installation,AgentUpdate,AgentInstall,installDescription} from '../../ui/InstallInfo';
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {useDevicePicker} from './DevicePicker';
 import {Dialog} from '@base-ui/react/dialog';
 import {Switch} from '@base-ui/react/switch';
 import {CheckCircle2,CircleMinus,Eye,EyeOff,ChevronUp,ChevronDown,ChevronRight,Ellipsis,ExternalLink,LoaderCircle,Pencil,Plus,RefreshCw,Search,Trash2} from 'lucide-react';
@@ -21,14 +20,12 @@ export function AgentModelsSettings({api,subscriptionsHost}:{api:WorkspaceApi;su
  const [hostId,setHostId]=useState(subscriptionsHost??''),[pending,setPending]=useState<string|null>(null);
  const dirty=useRef(new Set<string>());
  const markDirty=useCallback((id:string,value:boolean)=>{if(value)dirty.current.add(id);else dirty.current.delete(id)},[]);
- const {online,peerError,picker}=useDevicePicker(api,hostId,switchHost);
  useEffect(()=>{
    if(subscriptionsHost!==undefined&&subscriptionsHost!==hostId)switchHost(subscriptionsHost);
  },[subscriptionsHost]);
  function switchHost(id:string){if(dirty.current.size){setPending(id);return}setHostId(id)}
- return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1>{picker}</header>
- {peerError&&<p className="settings-error" role="alert">{peerError}</p>}
- {online?<DeviceModels key={hostId} showSources={subscriptionsHost===hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
+ return <div className="settings-page-content agent-models-page"><header className="settings-page-heading"><h1>{uiText('agentsLabel')}</h1></header>
+ {!hostId?<DeviceModels key={hostId} showSources={subscriptionsHost===hostId} {...{api,hostId,markDirty}}/>:<div className="settings-empty" role="status">{uiText('deviceOffline')}</div>}
  <Dialog.Root open={pending!==null} onOpenChange={open=>{if(!open)setPending(null)}}><Dialog.Portal container={document.querySelector('.workspace-app')}><Dialog.Backdrop className="am-backdrop"/><Dialog.Popup className="am-confirm"><Dialog.Title>{uiText('discardUnsavedChanges')}</Dialog.Title><div className="settings-row-actions"><Dialog.Close className="settings-button">{uiText('keepEditing')}</Dialog.Close><button type="button" className="settings-button settings-primary" onClick={()=>{dirty.current.clear();setHostId(pending!);setPending(null)}}>{uiText('discardSwitch')}</button></div></Dialog.Popup></Dialog.Portal></Dialog.Root>
  </div>;
 }

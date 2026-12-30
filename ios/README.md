@@ -2,7 +2,7 @@
 
 [iOS 页面](../desktop/src/ios/App.tsx)独立构建。Swift 管理应用生命周期、系统配色、相机取景、网络传输和钥匙串。WKWebView 从包内加载 HTML。iOS 和桌面 Core 都使用 [cala-mesh](../crates/cala-mesh/src/lib.rs) 解析邀请、合并设备目录、选择线路和处理断线。iOS 将它作为 Rust 静态库链接进 App，无需运行 Core 进程。
 
-手机 Web 和 iOS 的入口、能力差异与桌面专属操作见[手机端功能表](../docs/mobile-features.md)。
+iOS 的入口、能力与桌面专属操作见[手机端功能表](../docs/mobile-features.md)。
 
 ## 构建与安装
 

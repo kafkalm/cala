@@ -8,11 +8,11 @@ const code = buildSync({
   bundle: true, platform: 'node', format: 'cjs', write: false,
 }).outputFiles[0].text;
 const loaded = { exports: {} };
-new Function('module', 'exports', 'window', 'navigator', 'require', code)(loaded, loaded.exports, {}, {language: 'en'}, require);
+new Function('module', 'exports', 'window', 'navigator', 'require', code)(loaded, loaded.exports, {calaMobile: {scope: ''}}, {language: 'en'}, require);
 const { sessionHistory } = loaded.exports;
 const event = (id, task_id = 'a') => ({ id, task_id, kind: 'file.opened', payload: {path: 'report.pdf'} });
 
-test('opening one desktop session reads just its tail and follows its own cursor', async () => {
+test('opening an uncached session reads just its tail and follows its own cursor', async () => {
   const calls = [];
   let shown, older;
   const history = sessionHistory('a', async (op, query) => {

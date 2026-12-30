@@ -23,8 +23,7 @@ export const defaults = {
   fullscreen: primary,
 };
 export type Action = keyof typeof defaults;
-export const toolActions = ['tools', 'newTerminal', 'newBrowserTab', 'terminal'] as const;
-export type ToolAction = typeof toolActions[number];
+const toolActions = ['tools', 'newTerminal', 'newBrowserTab', 'terminal'] as const;
 export const paneActions: Action[] = ['splitRight', 'splitDown', 'nextPane', 'zoomPane'];
 export const actions = Object.keys(defaults) as Action[];
 const key = 'cala.shortcuts';

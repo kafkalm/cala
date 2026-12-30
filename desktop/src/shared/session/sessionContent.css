@@ -428,8 +428,6 @@ button.session-context-meter:hover,button.session-context-meter[data-popup-open]
 .session-tool-tabs .tool-tab-close,.tool-add {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:6px}
 .tool-add {width:32px;height:32px}
 .tool-tab-close:hover,.tool-add:hover {background:var(--selected)}
-.tool-add-menu kbd {margin-left:auto;padding-left:16px;font:inherit;color:var(--text-secondary)}
-.tool-add-menu {white-space:nowrap;width:max-content!important}
 .tool-start {display:flex;flex-direction:column;gap:12px}
 .tool-start button {display:flex;align-items:center;gap:10px;padding:10px 16px;border:1px solid var(--seam);border-radius:8px}
 .tool-document-bar button {display:flex;align-items:center;justify-content:center;gap:6px;width:auto;min-width:28px;height:32px;padding:4px 8px;border-radius:6px;white-space:nowrap;line-height:20px}

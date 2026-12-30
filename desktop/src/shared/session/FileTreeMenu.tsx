@@ -1,10 +1,10 @@
 import React from 'react';
 import {ContextMenu} from '@base-ui/react/context-menu';
 import {Menu} from '@base-ui/react/menu';
-import {Check,Clipboard,Copy,CopyPlus,FilePlus,FolderPlus,FolderSearch,Link,MoreHorizontal,Pencil,Scissors,Search,Terminal,Trash2,Undo2,type LucideIcon} from 'lucide-react';
+import {Check,Clipboard,Copy,CopyPlus,FilePlus,FolderPlus,FolderSearch,Link,MoreHorizontal,Pencil,Scissors,Search,Trash2,Undo2,type LucideIcon} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
 
-export type TreeAction='newFile'|'newFolder'|'openInTerminal'|'findInFolder'|'cut'|'copy'|'paste'|'duplicateFile'|'copyFullPath'|'copyRelativePath'|'rename'|'moveToTrash'|'undoMove';
+export type TreeAction='newFile'|'newFolder'|'findInFolder'|'cut'|'copy'|'paste'|'duplicateFile'|'copyFullPath'|'copyRelativePath'|'rename'|'moveToTrash'|'undoMove';
 type Props={
   desktop:boolean; writable:boolean; root:boolean; multiple:boolean; canPaste:boolean; canUndo:boolean;
   run:(action:TreeAction)=>void; children:React.ReactElement;
@@ -25,7 +25,6 @@ export function FileTreeMenu({desktop,writable,root,multiple,canPaste,canUndo,ru
         <ContextMenu.Popup className="agent-picker-menu base-popup file-context-menu">
           {writable&&!multiple&&<>{item('newFile',FilePlus)}{item('newFolder',FolderPlus)}<ContextMenu.Separator/></>}
           {desktop&&!multiple&&<>
-            {item('openInTerminal',Terminal)}
             {item('findInFolder',FolderSearch)}
             <ContextMenu.Separator/>
           </>}

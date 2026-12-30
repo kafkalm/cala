@@ -6,8 +6,6 @@ export function useAppearance(defaultChatSize: '15' | '17' = '15') {
   const {
     chatFontSize,
     setChatFontSize,
-    terminalTheme,
-    setTerminalTheme,
     darkMode,
     toggleTheme,
     themeMode,
@@ -16,8 +14,6 @@ export function useAppearance(defaultChatSize: '15' | '17' = '15') {
   return {
     chatFontSize: chatFontSize ?? defaultChatSize,
     setChatFontSize,
-    terminalTheme,
-    setTerminalTheme,
     darkMode,
     toggleTheme,
     themeMode,

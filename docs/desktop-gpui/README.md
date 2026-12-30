@@ -2,7 +2,7 @@
 
 [日用前评审与修复](review-8ae6b107.md)　[开发规范](../../crates/cala-desktop/README.md#开发规范)　[对齐 main 的验收报告](main-sync/README.md)　[新旧界面拖动对照](main-sync/index.html)　[上轮报告](transition.html)　[上轮数据](transition-data.json)　[历史总览](index.html)　[性能对比](performance.md)　[UI 还原度](ui.md)　[拖动对照](compare.html)　[复现步骤](../../scripts/desktop/README.md)　[早期调研](../desktop-rendering-research.md)
 
-**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供内嵌页面与共用资源。最新消息功能对照为 `main` 的 `17b5fe62`，较早的拖动对照为 `f45f5c9d`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
+**当前分支只启动 GPUI。** 桌面代码在 [crates/cala-desktop](../../crates/cala-desktop/README.md)。Core 继续管理工作区、Git 和 Agent 任务。`desktop/` 提供 iOS 包内页面和共用资源。最新消息功能对照为 `main` 的 `17b5fe62`，较早的拖动对照为 `f45f5c9d`，旧报告和旧交付包保留任务起点 `68b9ac73` 的基线。
 
 ## 运行
 
@@ -17,7 +17,7 @@ npm --prefix desktop start
 
 要对照 Electron，请用 `git worktree add --detach ../cala-main f45f5c9d` 独立检出。任务起点另有标签 `electron-before-gpui`（`68b9ac73`）。后续合并已改动入口、构建和依赖，单独撤销旧的入口切换提交无法保证恢复完整客户端。正式切换时可将迁移集中在一笔合并提交，回退时先核对主线父提交，再撤销该合并。Git 只回退代码。涉及数据库升级时请使用[升级前的备份](../testing-and-release.md#升级和回退)。
 
-[日用前评审](review-8ae6b107.md)对应的 Apple 芯片 Mac 包位于原工作树的 `.cala/delivery/reef-cefc936f/`，版本 0.1.0（435）。本地临时签名，未公证。[此前的对照验收](main-sync/README.md)保留各自的包和报告。
+侧聊迁入 Core 之前的[日用前评审](review-8ae6b107.md)对应的 Apple 芯片 Mac 包位于原工作树的 `.cala/delivery/reef-cefc936f/`，版本 0.1.0（435）。本地临时签名，未公证。[此前的对照验收](main-sync/README.md)保留各自的包和报告。
 
 以下是切换前生成的本地交付包，存放在原工作树的 `.cala/delivery/`，不随 Git 分支分发。
 
@@ -28,7 +28,7 @@ npm --prefix desktop start
 | 查看本次验收 | `Cala-GPUI-architecture-68b9ac73.html` | 单文件，离线查看 |
 | 查看所有对照 | `Cala-GPUI-reports.zip` 内的 `index.html` | 先解压整个目录，离线使用 |
 
-启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 旧 Electron 的本地草稿和打开的标签不会自动迁移。从旧 GPUI 升级前完全退出应用，按[升级和回退](../testing-and-release.md#升级和回退)备份数据。新版侧聊单独保存在 `desktop-side/`。
+启动时优先连接现有的本地 Core。默认地址为 `http://127.0.0.1:4318`。首次启动可能进入配置流程，偏好文件在 `~/.cala/desktop.json`。**用默认配置启动会操作真实工作区。** 旧 Electron 的本地草稿和打开的标签不会自动迁移。从旧 GPUI 升级前完全退出应用，按[升级和回退](../testing-and-release.md#升级和回退)备份数据。新版侧聊历史由执行机 Core 保存。详见[数据归属评审](ownership.md)。
 
 **语音**　GPUI 与 Electron 分开管理模型。测试用 [Whisper.cpp Tiny 量化权重](../../crates/cala-desktop/src/speech.rs) 不随安装包分发。在 Mac 和 Linux 上，重新安装后都通过长度和 SHA-256 检查，文件为 43,537,433 字节。两端用同一段合成中文转写，均把「代码」听成了「代馬」。没有采集麦克风音频，未测试真实对话的识别率。
 
@@ -81,7 +81,7 @@ flowchart TB
 | 去掉空白后的字节 | 1,713,540 | 1,713,310 | -0.01% |
 
 - **排版**　原版常把多条 CSS 声明或一组 JSX 属性合在一行。仅将原版副本排成 100 列，CSS 就多了 18,871 行，TypeScript 和 TSX 多了 17,547 行。GPUI 大量使用链式布局，单独以 `.方法(` 起行的有 14,950 行。行首缩进比原版多 873,116 字节。
-- **新增实现**　原版的[终端图片](../../desktop/src/desktop/session/terminalImages.ts)由 xterm 插件处理 Kitty 和 SIXEL。GPUI 在[终端图层](../../crates/cala-desktop/src/terminal/graphics.rs)中维护图像位置、解码和回收。100 列副本中，这部分自有代码分别为 149 和 906 行。两边的第三方库均未计入。
+- **新增实现**　原版的[终端图片](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/terminalImages.ts)由 xterm 插件处理 Kitty 和 SIXEL。GPUI 在[终端图层](../../crates/cala-desktop/src/terminal/graphics.rs)中维护图像位置、解码和回收。100 列副本中，这部分自有代码分别为 149 和 906 行。两边的第三方库均未计入。
 - **表单复用**　[Form](../../crates/cala-desktop/src/forms.rs)按 11 种用途分派，项目、会话和 API 有各自的校验或保存分支。账号、API 和 Slack 共用[输入、回车处理、字段布局、聚焦效果和错误反馈](../../crates/cala-desktop/src/ui/form.rs)。登录、授权和保存仍按各自的 Core 接口处理。
 - **迁移成本**　Core、译文、图标和数据协议继续使用。移植时不能直接运行 JSX 组件。原版和 GPUI 并存期间，两份界面都需要维护，仓库净增约 80,170 行原生产品代码。
 

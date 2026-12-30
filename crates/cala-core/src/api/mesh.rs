@@ -493,6 +493,7 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | ["mesh", "identity" | "memory" | "board"]
                 | ["spaces", _, "monitor" | "token-activity" | "archive"]
                 | ["mesh", "spaces", _, "snapshot"]
+                | ["topics", _, "card-extensions"]
                 | ["tasks", _, "session", "side", _]
         ),
         Method::POST => matches!(
@@ -524,6 +525,14 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
         ),
         _ => false,
     }
+}
+
+#[test]
+fn paired_devices_can_read_topic_cards_through_a_gateway() {
+    let path = "topics/a/card-extensions";
+    assert!(allowed(&Method::GET, path, false));
+    assert!(!allowed(&Method::GET, path, true));
+    assert!(!allowed(&Method::POST, path, false));
 }
 
 #[test]

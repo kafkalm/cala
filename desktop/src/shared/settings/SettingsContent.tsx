@@ -1,8 +1,6 @@
 import type { WorkspaceApi } from '../../api/workspace';
 import { uiText } from '../../i18n';
-import { supportsTerminal } from '../../api/host';
 import { chatFontSizes } from '../../useTheme';
-import { presets, terminalColors, type TerminalTheme } from '../session/terminalThemes';
 import { AgentModelsSettings } from './AgentModelsSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { Switch } from '@base-ui/react/switch';
@@ -32,7 +30,6 @@ export type SettingsProps = {
   applySpace: (value: Space) => void;
   projects: { id: string; name: string; deviceName?: string; workdir?: string | null }[];
   openProject: (id: string) => void;
-  openRemoteProject: (host: string, project: import('./RemoteConnect').RemoteProject) => Promise<void>;
   project?: import('../projects/project').ProjectSummary;
   hostId: string;
   refresh: () => Promise<void>;
@@ -47,23 +44,19 @@ export function settingsPage(view: string) {
 
 type Slots = {
   voiceModels?: React.ComponentProps<typeof VoiceSettings>['Models'];
-  readOnlyConnections?: boolean;
   advancedActions?: React.ReactNode;
   projectSummary?: (p: SettingsProps['projects'][number]) => React.ReactNode;
   shortcuts?: React.ReactNode;
   appOptions?: React.ReactNode;
-  pairingMark?: React.ComponentProps<typeof DevicesPage>['PairingMark'];
   deviceTools: React.ComponentProps<typeof DevicesPage>['tools'];
 };
 export function SettingsContent({
   voiceModels,
-  readOnlyConnections,
   advancedActions,
   projectSummary,
   shortcuts,
   appOptions,
   deviceTools,
-  pairingMark,
   view,
   setView,
   appearance,
@@ -72,7 +65,6 @@ export function SettingsContent({
   applySpace,
   projects,
   openProject,
-  openRemoteProject,
   project,
   hostId,
   refresh,
@@ -189,31 +181,6 @@ export function SettingsContent({
                   labelStyle: { fontSize: size + 'px' },
                 }))}
               />
-              {supportsTerminal && (
-                <ChoicePicker
-                  label={uiText('terminalTheme')}
-                  value={appearance.terminalTheme}
-                  onChange={appearance.setTerminalTheme}
-                  items={(['auto', ...Object.keys(presets)] as TerminalTheme[]).map((value) => {
-                    const colors = terminalColors(value, appearance.darkMode);
-                    return {
-                      value,
-                      label: value === 'auto' ? uiText('followCala') : value,
-                      icon: (
-                        <span
-                          aria-hidden="true"
-                          className="terminal-swatch"
-                          style={{ background: colors.background }}
-                        >
-                          {[colors.red, colors.green, colors.blue, colors.magenta].map((color) => (
-                            <i key={color} style={{ background: color }} />
-                          ))}
-                        </span>
-                      ),
-                    };
-                  })}
-                />
-              )}
               <ChoicePicker
                 label={appearance.t('language')}
                 value={appearance.selectedLocale}
@@ -268,15 +235,9 @@ export function SettingsContent({
             onSaved={refresh}
           />
         ) : current === 'DEVICES' ? (
-          <DevicesPage
-            api={api}
-            tools={deviceTools}
-            PairingMark={pairingMark}
-            spaceId={space.id}
-            openProject={openRemoteProject}
-          />
+          <DevicesPage api={api} tools={deviceTools} />
         ) : (
-          <ConnectionsPage readOnly={readOnlyConnections} api={api} />
+          <ConnectionsPage api={api} />
         )}
       </div>
     </div>

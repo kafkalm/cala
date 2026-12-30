@@ -32,26 +32,21 @@ gpui_cargo() {
     --manifest-path crates/cala-desktop/Cargo.toml --target-dir target --profile "$cargo_profile" "$@"
 }
 
-desktop_assets_changed() {
-  # Core embeds this file. Avoid rebuilding it for Rust-only UI edits.
-  local html=desktop/dist/index.html helper=desktop/dist/cala-speech
-  [[ -f $html ]] || return 0
-  if [[ $OSTYPE == darwin* && ( ! -x $helper || desktop/AppleSpeech.swift -nt $helper ) ]]; then
-    local sdk
-    sdk=$(xcrun --sdk macosx --show-sdk-version)
-    if (( ${sdk%%.*} >= 26 )); then return 0; fi
-  fi
-  # Include directories so removing a source also invalidates the bundle.
-  [[ -n $(find desktop/src desktop/build.mjs desktop/*.cjs desktop/package*.json \
-    assets/desktop assets/shared -path desktop/src/ios -prune -o -newer "$html" -print -quit) ]]
-}
-
 build_core() {
-  if desktop_assets_changed; then
-    npm --prefix desktop run build:desktop
-  fi
   cargo build --locked -p cala-core --bin cala-core \
     --target-dir target --profile "$cargo_profile"
+}
+
+build_speech_helper() {
+  local helper=desktop/dist/cala-speech sdk
+  if [[ $OSTYPE == darwin* && ( ! -x $helper || desktop/AppleSpeech.swift -nt $helper ) ]]; then
+    sdk=$(xcrun --sdk macosx --show-sdk-version)
+    if (( ${sdk%%.*} >= 26 )); then
+      mkdir -p desktop/dist
+      xcrun swiftc -parse-as-library -O -module-cache-path desktop/dist/swift-cache \
+        desktop/AppleSpeech.swift -o "$helper"
+    fi
+  fi
 }
 
 case "$command_name" in
@@ -65,6 +60,7 @@ case "$command_name" in
     if (( ! $# )); then usage >&2; exit 2; fi
     node scripts/desktop/check.cjs --native --list "$@" > /dev/null
     build_core
+    build_speech_helper
     gpui_cargo build --example capture
     exec node scripts/desktop/check.cjs --native "$@"
     ;;
@@ -74,6 +70,7 @@ case "$command_name" in
     ;;
   run|build)
     build_core
+    build_speech_helper
     gpui_cargo build --bin cala-desktop
     if [[ "$command_name" == run ]]; then
       if [[ -n ${CALA_DATA_DIR:-} && $CALA_DATA_DIR != "$HOME/.cala" ]]; then

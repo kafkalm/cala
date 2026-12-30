@@ -34,7 +34,7 @@ flowchart TB
 
 | 归属 | 放什么 | 依赖边界 |
 | --- | --- | --- |
-| 公开 `cala/crates/cala-relay` | [独立中继程序](../../crates/cala-relay/src/main.rs)包含主机准入、三条 WebSocket 路由和转发。后续增加的用量计量和日志字段也应公开。 | 单独构建，脱离 [Core 的网页打包脚本](../../crates/cala-core/build.rs)。无账号数据库、私有 SDK 或官方专用插件。 |
+| 公开 `cala/crates/cala-relay` | [独立中继程序](../../crates/cala-relay/src/main.rs)包含主机准入、三条 WebSocket 路由和转发。后续增加的用量计量和日志字段也应公开。 | 可单独构建。无账号数据库、私有 SDK 或官方专用插件。 |
 | 公开 `cala` 的 Core 与客户端 | [主机身份与加密](../../crates/cala-core/src/relay/mod.rs)、[选路与证书信任](../../crates/cala-core/src/peers/mod.rs)、[iOS 通道](../../ios/Cala/MeshChannel.swift)、[邀请与设备撤销](../../crates/cala-core/src/api/pairing.rs)、[Mesh 授权](../../crates/cala-core/src/api/mesh.rs)。也公开账号客户端的请求字段和线路凭证格式。 | 各端共用协议样例和兼容测试。现有 [accounts](../../crates/cala-core/src/api/accounts.rs) 管模型订阅，与 Cala 登录分开。 |
 | 公开 `cala/crates/cala-pair` | [独立短码程序](../../crates/cala-pair/src/main.rs)负责 8 位短码登记与解析。与 [Worker](../../infra/cloudflare/pair.mjs) 共用接口回归。 | 配对后重连不查 Pair。官方账号服务无需接收邀请。 |
 | 私有 `cala-cloud` | 账号登录、主机归属、套餐与名额、签发线路凭证、官方域名、密钥、部署和回滚。以后如恢复托管 Tunnel，供应商开通逻辑放这里。 | 只消费公开镜像。账号库只存业务需要的账号与主机绑定、权益、必要的汇总用量。设备令牌、主机证书私钥、项目与会话正文留在端点。 |

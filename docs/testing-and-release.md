@@ -6,16 +6,16 @@
 
 - Core 默认目录 `~/.cala`、端口 `4318`；可用 `CALA_DATA_DIR`、`CALA_LISTEN` 覆盖。
 - GPUI 用 `CALA_URL` 选择 Core；Core token 从 `CALA_DATA_DIR/token` 读取，也可由 `CALA_TOKEN` 指定。只改数据目录而不改 URL，会连接到已运行的正式 Core。
-- GPUI 的草稿与界面偏好保存在 `CALA_DATA_DIR/desktop.json`，侧聊历史在同目录的 `desktop-side/` 下。新版通过 `desktop.lock` 限制同一目录只能运行一个 GPUI 写入进程。用 `bash scripts/desktop/dev.sh ui 组名/用例名` 可自动隔离数据、用户目录和端口。
+- GPUI 的草稿与界面偏好保存在 `CALA_DATA_DIR/desktop.json`，`desktop.lock` 限制同一目录只有一个写入进程。侧聊历史由会话所在的 Core 存入 SQLite。
 - iOS 目前只有 `now.cala.mobile` 一个 Bundle ID；没有独立 Beta Target。
-- 当前 SQLite schema 为 v15。首次升级会在事务内回填日用量和每个会话的统计进度。旧二进制不能直接接管已升级的数据库。
+- SQLite 的 `user_version` 为 24。侧聊使用新增的独立表，随任务永久删除。
 - Peer protocol 为 2；它不是逐功能的能力表。新界面访问旧 Core 的新接口可能收到 404，目前不能承诺新旧任意混用。
 
 ## 现在怎么测
 
 [性能回归与复测步骤](performance-review.md) 包含万级会话、归档、审批、并行会话和统计查询。
 
-1. **桌面与 Web**　[GPUI 增量测试](../scripts/desktop/README.md#日常开发)按平台选用例。Core 内嵌的 `/app` 由 `npm --prefix desktop run build:desktop` 生成，重新编译 Core 后验证配对与读写。
+1. **桌面与 iOS**　按改动选择 [GPUI 用例](../scripts/desktop/README.md#日常开发)与 [iOS 测试](../ios/README.md)。使用 `bash scripts/desktop/dev.sh ui 组名/用例名` 自动隔离数据、用户目录和端口。
 2. **验证业务**：先构建 Core，再运行仓库 smoke 脚本。这些脚本使用临时数据、临时端口和 fixture Agent，不接管日常数据。见下方命令。
 3. **人工验收**：独立测试项目和测试群，走创建 Topic → 执行/审批 → 重启恢复；再测统计分组、来源跳转、跨设备读取、断线恢复和 Worktree 回收。飞书/Slack 的真实外链必须在已登录客户端里确认最终落点。
 4. **手机**：按 `ios/README.md` 使用专用模拟器和测试 Host；界面共享不代表原生配对、外链或键盘已自动通过。
@@ -41,7 +41,9 @@ npm test --prefix connectors/feishu
 npm test --prefix connectors/slack
 ```
 
-浏览器真实 Host 的端口代理还可运行 `python3 scripts/smoke_preview.py`，先安装 `crates/cala-core/browser` 依赖和 Playwright Chromium（完整安装步骤见 `.github/workflows/ci.yml`）。
+装好 `crates/cala-core/browser` 的依赖和 Chrome 后，运行 `node scripts/smoke_side_ui.cjs` 验证两个 iOS 客户端之间的侧聊历史，运行 `node scripts/smoke_workspace_ui.cjs --journeys` 验证工作区和会话操作。这些测试在隔离的浏览器中加载 iOS 包内页面，原生配对另用 [iPhone 模拟器](../ios/README.md#隔离验收)验证。
+
+使用 `python3 scripts/smoke_preview.py` 检查 Core 的任务浏览器和文件预览。Playwright Chromium 的安装步骤见 [CI](../.github/workflows/ci.yml)。
 
 ## 建议落地的双通道（以下尚未实现）
 
@@ -76,7 +78,9 @@ iOS 两个安装身份还应隔离钥匙串命名空间；Beta 重新配对，�
 
 ## 升级和回退
 
-- 升级前完全退出旧 GPUI，备份数据目录。新版第一次保存会把内嵌的侧聊按会话写入 `desktop-side/`，全部写成功后才替换 `desktop.json`。旧版无法读取拆分后的侧聊，也不检查新锁。切勿同时用两版写同一目录。若偏好有无法解码的字段，新版先将原始内容另存到 `desktop-recovery-*.json`，再恢复能读取的字段。
+- 先完全退出旧 GPUI，备份整个数据目录。不要用两版同时写同一目录。若偏好有无法解码的字段，GPUI 先把原始内容另存到 `desktop-recovery-*.json`，再恢复能读取的字段。
+- 先升级并重启任务所在的 Core，再更新 GPUI 与 iOS。已有的 GPUI `desktop.json` 和 `desktop-side/`、iOS 当前配对下的本地侧聊会在首次打开对应侧聊时分批导入。读取确认后才删除旧副本。导入中断后重开可再试。旧 Core 缺少历史接口，旧客户端也无法读取 Core 新增的记录。回退时同时保留升级前备份和新的 Core 数据库。
+- 被移除的浏览器工作区和旧 Electron 的独立存储不由 GPUI 或 iOS 访问。换客户端前请另存仍需保留的内容。
 - 在旧版本生成包含 Topic、会话、附件、来源和配对的 fixture；停止服务并备份，启动新版验证迁移与行为，重启后再次核对。
 - 使用真实数据演练时，先停止所有会写入该目录的 Core/连接器，备份完整数据目录；项目工作区另行备份。在线 SQLite 备份应使用 [Backup API](https://sqlite.org/backup.html)，不能只复制正在使用的 `.sqlite` 主文件。
 - 验证启动失败时迁移不留半成品；新版连续启动不会重复迁移。

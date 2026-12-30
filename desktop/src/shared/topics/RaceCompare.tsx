@@ -18,9 +18,7 @@ import type { ExecutionTask } from './TopicExecutionCard';
 
 export type RaceView = {
   round: BoardRace;
-  compare?: boolean;
-  chatOnly?: boolean;
-  checks?: boolean;
+  focus: { compare?: boolean; checks?: boolean };
   index: number;
   select: (task: ExecutionTask, attention?: boolean) => void;
   adopted: (id: string, origin: DOMRect) => void;
@@ -31,27 +29,25 @@ export type RacePageProps = {
   children: (tabs: React.ReactNode) => React.ReactNode;
 };
 
-export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>, startInComparison: boolean) {
-  const { round, index, select } = view;
+export function useComparison({ session, view }: Pick<RacePageProps, 'session' | 'view'>) {
+  const { round, index, select, focus } = view;
   const { groups } = round;
-  const [comparing, setComparing] = useState(
-    Boolean(view.compare) || (!view.chatOnly && !view.checks && startInComparison && !session.attentionVisit),
-  );
-  const [directory, showDirectory] = useState(!!view.checks);
-  const [condition,setCondition]=useState(view.checks&&round.race.acceptance&&round.race.roots.some(root=>checkState(round.race.acceptance!,root)!=='passed')?'pending':'all');
+  const [comparing, setComparing] = useState(Boolean(focus.compare));
+  const [directory, showDirectory] = useState(!!focus.checks);
+  const [condition,setCondition]=useState(focus.checks&&round.race.acceptance&&round.race.roots.some(root=>checkState(round.race.acceptance!,root)!=='passed')?'pending':'all');
   const scroll=useRef(0);
-  const [pinned, pin] = useState<number | undefined>(groups.length > 3 || !startInComparison ? 0 : undefined);
+  const [pinned, pin] = useState<number | undefined>(0);
   const [previous, setPrevious] = useState(index === 0 ? 1 : 0);
   const [query, search] = useState('');
   const [filter, setFilter] = useState('all');
   const focusTab = useRef(false);
   const { api, attentionVisit } = session;
-  // The same race remains mounted when the sidebar opens another view.
+  // Opening another view of the same race leaves the comparison mounted.
   useLayoutEffect(() => {
-    if (view.compare) setComparing(true);
-    else if (attentionVisit || view.checks) setComparing(false);
-    if (view.checks) showDirectory(true);
-  }, [session.openLayout, attentionVisit, view.compare, view.checks]);
+    if (focus.compare) setComparing(true);
+    else if (attentionVisit || focus.checks) setComparing(false);
+    if (focus.checks) showDirectory(true);
+  }, [focus, attentionVisit]);
   function choose(i: number, chat = false) {
     const group = groups[i];
     if (!group?.length) return;

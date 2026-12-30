@@ -1,12 +1,12 @@
 import type { WorkspaceApi } from './workspace';
 import { type CoreSnapshot, pairedSnapshot, workspaceKey, workspaceRef } from './workspaceSnapshot';
-import { nativeMobile, pairedStorageScope } from './host';
+import { pairedStorageScope } from './host';
 import { scopedKey } from './offline';
 import { operations as routes } from '../../workspace-routes.cjs';
 import { uiText } from '../i18n';
 
-type Node = { host_id: string; name: string; available: boolean; via?: string; paired?: boolean };
-type Directory = Node & { personal: boolean; phone?: boolean; default_host?: string; targets: Node[] };
+type Node = { host_id: string; name: string; available: boolean; paired?: boolean };
+type Directory = { default_host: string; targets: Node[] };
 type Args = Record<string, any>;
 type Cursor = Record<string, number>;
 
@@ -24,11 +24,11 @@ export function subscribeBotHost(listener: () => void) {
   return () => { botListeners.delete(listener); };
 }
 export function phoneBotHost() {
-  return nativeMobile?.scope ? localStorage.getItem(scopedKey('bot.host')) || '' : '';
+  return pairedStorageScope() ? localStorage.getItem(scopedKey('bot.host')) || '' : '';
 }
 export function selectBotHost(id: string) {
   const node = current?.targets.find((t) => t.host_id === id);
-  if (!current?.phone || !node || !nativeMobile?.scope) return;
+  if (!node || !pairedStorageScope()) return;
   localStorage.setItem(scopedKey('bot.host'), id);
   localStorage.setItem(scopedKey('bot.name'), node.name || id);
   for (const notify of botListeners) notify();
@@ -48,12 +48,10 @@ export function invalidateDirectory() {
 export function meshTarget(host: string) {
   return current?.targets.some((t) => t.host_id === host && t.available) ?? false;
 }
-const computers = (d: Directory) => d.phone ? d.targets : [d, ...d.targets];
 export const defaultHost = () => current?.default_host ?? '';
-export const entryName = () => current?.name;
-export const meshDevices = () => current?.phone ? current.targets : [
-  {host_id: '', name: entryName() || uiText('executionDevice'), available: current?.available !== false},
-  ...(current?.targets ?? []),
+// Cached workspaces can open before the native host has resolved its directory.
+export const meshDevices = () => current?.targets ?? [
+  {host_id: '', name: uiText('executionDevice'), available: true},
 ];
 export function ownerOf(ref?: string) {
   const pos = ref?.indexOf('~') ?? -1;
@@ -83,7 +81,7 @@ async function directory(api: WorkspaceApi) {
         if (loading === request) {
           current = d;
           expires = Date.now() + 5000;
-          if (d.phone && !phoneBotHost() && d.default_host) selectBotHost(d.default_host);
+          if (!phoneBotHost()) selectBotHost(d.default_host);
         }
         return d;
       })
@@ -101,8 +99,8 @@ async function directory(api: WorkspaceApi) {
 
 // Flow, item and delivery IDs live in a Core's namespace. Keep session targets
 // in the same representation as the project board. Never rewrite message text.
-function qualify(row: Args, src: Node, home: string) {
-  const host = src.host_id === home ? '' : src.host_id;
+function qualify(row: Args, src: Node) {
+  const host = src.host_id;
   const ref = (id: string) => (id ? src.host_id + '~' + id : id);
   const key = (id: string) => (id ? workspaceKey(host, id) : id);
   for (const k of ['id', 'flow', 'parent', 'forward', 'result', 'anchor', 'schedule', 'series'])
@@ -112,10 +110,9 @@ function qualify(row: Args, src: Node, home: string) {
   row.ownerName = src.name;
   for (const task of row.tasks ?? []) {
     const executor = task.host || src.host_id;
-    task.id = workspaceKey(executor === home ? '' : executor, task.id);
-    if (task.topic) task.topic = workspaceKey(executor === home ? '' : executor, task.topic);
-    task.name =
-      executor === home ? current?.name : current?.targets.find((t) => t.host_id === executor)?.name;
+    task.id = workspaceKey(executor, task.id);
+    if (task.topic) task.topic = workspaceKey(executor, task.topic);
+    task.name = current?.targets.find((t) => t.host_id === executor)?.name;
   }
   if (row.effect?.action === 'connect' || row.effect?.action === 'bot_agent') row.hostId = host;
   if (row.effect?.action === 'reveal' || row.effect?.action === 'navigate') {
@@ -128,28 +125,28 @@ function qualify(row: Args, src: Node, home: string) {
     for (const {target, host: executor} of data.links ?? []) {
       const owner = executor || src.host_id;
       for (const k of ['projectId', 'topicId', 'taskId'])
-        if (target[k]) target[k] = workspaceKey(owner === home ? '' : owner, target[k]);
+        if (target[k]) target[k] = workspaceKey(owner, target[k]);
     }
   }
   return row;
 }
 
-function qualifyMemory(row: Args, src: Node, home: string) {
+function qualifyMemory(row: Args, src: Node) {
   row.source = src.host_id;
   row.sourceName = src.name;
   row.id = src.host_id + '~' + row.revision;
   if (row.flow) row.flow = src.host_id + '~' + row.flow;
-  if (row.scope === 'project') row.project = workspaceKey(src.host_id === home ? '' : src.host_id, row.owner);
+  if (row.scope === 'project') row.project = workspaceKey(src.host_id, row.owner);
 }
 
 // Apply the same owner IDs to filtered results and merged pages.
-function qualifyPage(op: string, page: Args, source: Node, local: string) {
+function qualifyPage(op: string, page: Args, source: Node) {
   if (op === 'botMemory') {
-    for (const row of page.items) qualifyMemory(row, source, local);
+    for (const row of page.items) qualifyMemory(row, source);
     return;
   }
   for (const rows of [page.items, page.jobs, page.active, page.changes, page.watches]) {
-    if (Array.isArray(rows)) for (const row of rows) qualify(row, source, local);
+    if (Array.isArray(rows)) for (const row of rows) qualify(row, source);
   }
 }
 
@@ -175,18 +172,17 @@ const details = new Set([
 ]);
 
 async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
-  const local = d.host_id;
-  const bound = d.phone ? phoneBotHost() : '';
-  const hosts = computers(d);
+  const bound = phoneBotHost() || d.default_host;
+  const hosts = d.targets;
   const sources = hosts.filter((t) => t.available !== false);
   const input = { ...args };
   // The composer captured the binding before awaiting client capabilities.
   // A quoted Flow can have a different owner.
-  const phoneSend = bound && op === 'botSend';
+  const phoneSend = op === 'botSend';
   if (phoneSend && input.source && input.source !== bound) throw Error(uiText('botMissing'));
-  if (bound && (op === 'getBotAgent' || op === 'saveBotAgent') && input.hostId && input.hostId !== bound)
+  if ((op === 'getBotAgent' || op === 'saveBotAgent') && input.hostId && input.hostId !== bound)
     throw Error(uiText('botMissing'));
-  let target = phoneSend ? '' : input.source || (bound && input.hostId) || '';
+  let target = phoneSend ? '' : input.source || input.hostId || '';
   delete input.source;
   function useOwner(owner: string) {
     if (target && owner !== target) throw Error(uiText('botMissing'));
@@ -197,11 +193,11 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     if (owner) useOwner(owner);
     return native(id);
   }
-  function useWorkspaceRef(key: string) {
-    if (!input[key]) return;
-    const ref = workspaceRef(input[key]);
-    useOwner(ref.hostId || bound || local);
-    input[key] = ref.id;
+  function useWorkspaceRef(key: string, data = input) {
+    if (!data[key]) return;
+    const ref = workspaceRef(data[key]);
+    useOwner(ref.hostId || bound);
+    data[key] = ref.id;
   }
   if (op === 'botRead') input.ids = input.ids.map(use);
   if (op === 'botSchedules' || op === 'botSaveSchedule') {
@@ -210,6 +206,12 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   }
   if (op === 'botWatch') useWorkspaceRef('topic');
   if ((details.has(op) || op === 'botAction') && input.id) input.id = use(input.id);
+  // Navigation is verified against workspace keys in the UI. Its owner checks
+  // the receipt against the same native IDs it sent with the client action.
+  if (op === 'botClientResult' && input.actual?.project) {
+    input.actual = { ...input.actual };
+    for (const key of ['project', 'topic', 'task']) useWorkspaceRef(key, input.actual);
+  }
   for (const k of ['flow', 'reference', 'series', 'anchor']) if (input[k]) input[k] = use(input[k]);
   if (op !== 'botSend') useWorkspaceRef('project');
   if (op === 'botSend' && input.flow) {
@@ -219,25 +221,18 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     delete input.host;
   }
   if (op === 'botSend') {
-    if (bound) {
-      // The project is context for the selected Core. Only that Core can
-      // resolve a remote project and dispatch work through its own Mesh.
-      if (input.host === bound) delete input.host;
-    } else if (!input.flow && !target && input.host) {
-      if (!meshTarget(input.host)) throw Error(uiText('deviceOffline'));
-      target = input.host;
-      delete input.host;
-    }
+    // The selected Core resolves the project and dispatches through its own Mesh.
+    if (input.host === bound) delete input.host;
     if (input.id) input.idempotencyKey = input.id;
   }
   if (target || !lists.has(op)) {
-    const write = !!bound && (routes[op](input)[1] ?? 'GET') !== 'GET';
+    const write = (routes[op](input)[1] ?? 'GET') !== 'GET';
     const receiver = write ? sources.find((s) => s.host_id === bound) : undefined;
     if (write && !receiver) throw Error(uiText('deviceOffline'));
-    const source = sources.find((s) => s.host_id === (target || bound || d.default_host || local));
+    const source = sources.find((s) => s.host_id === (target || bound));
     if (!source) throw Error(uiText('deviceOffline'));
-    const hostId = source.host_id === local ? '' : source.host_id;
-    if (hostId && ['botAction', 'botSend'].includes(op)) contacted.add(hostId);
+    const hostId = source.host_id;
+    if (['botAction', 'botSend'].includes(op)) contacted.add(hostId);
     const forwarded = receiver && hostId !== bound;
     const destination = forwarded ? { hostId: bound, botOwner: hostId } : { hostId };
     const data = await api<Args>(op, { ...input, ...destination }).catch((error) => {
@@ -247,9 +242,9 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
         });
       throw error;
     });
-    if (lists.has(op) || op === 'botRuns') qualifyPage(op, data, source, local);
+    if (lists.has(op) || op === 'botRuns') qualifyPage(op, data, source);
     else if (op === 'botFile' || op === 'botSchedule' || op === 'botSaveSchedule')
-      qualify(data, source, local);
+      qualify(data, source);
     return data;
   }
   const cursors: Cursor | undefined = typeof input.before === 'string' ? JSON.parse(input.before) : undefined;
@@ -257,9 +252,9 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
   const revoked = new Set<string>();
   const pages = await Promise.all(
     sources.map(async (src) => {
-      const hostId = src.host_id === local ? '' : src.host_id;
+      const hostId = src.host_id;
       if (cursors && !(src.host_id in cursors)) return;
-      if (op === 'botClientActions' && hostId && !contacted.has(hostId)) return;
+      if (op === 'botClientActions' && !contacted.has(hostId)) return;
       const req: Args = { ...input, hostId };
       delete req.lastSeen;
       if (cursors) req.before = cursors[src.host_id];
@@ -280,9 +275,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
         page = await api<Args>(op, req);
       } catch (e) {
         if (cursors) throw e;
-        const denied = accessLost(e);
-        if (!hostId && (denied || op !== 'botActivity' || sources.length === 1)) throw e;
-        if (denied) revoked.add(src.host_id);
+        if (accessLost(e)) revoked.add(src.host_id);
         return;
       }
       // Fill each independent gap before advancing that source's watermark.
@@ -298,7 +291,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
         }
       }
       if (page.next) next[src.host_id] = page.next;
-      qualifyPage(op, page, src, local);
+      qualifyPage(op, page, src);
       return { ...page, owner: src.host_id } as Args;
     }),
   );
@@ -329,40 +322,33 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
 
 export function withMesh(api: WorkspaceApi): WorkspaceApi {
   return async <T>(op: string, args?: unknown): Promise<T> => {
-    if (op === 'meshGrant' || op === 'pairCode' || op === 'removePeer' || op === 'revokeDevice') expires = 0;
     if (op === 'snapshot' || op === 'spaces') {
       const d = await directory(api);
-      if (!d?.phone && (!d?.personal || op === 'snapshot')) return api<T>(op, args);
+      if (!d) return api<T>(op, args);
       const unavailable: Args[] = [];
       const input = (args ?? {}) as Args;
       const focus = input.git_focus && workspaceRef(input.git_focus);
       const parts = await Promise.all(
-        computers(d)
-          .map(async (t) => {
-            const hostId = t === d ? '' : t.host_id;
-            const offline = { host_id: hostId, name: t.name || t.host_id, state: 'unavailable', available: false, stale: true };
-            if (t.available === false) {
-              unavailable.push(offline);
-              return;
+        d.targets.map(async (t) => {
+          const hostId = t.host_id;
+          const offline = { host_id: hostId, name: t.name || t.host_id, state: 'unavailable', available: false, stale: true };
+          if (t.available === false) {
+            unavailable.push(offline);
+            return;
+          }
+          try {
+            if (op === 'spaces') return await api('spaces', { hostId });
+            // A cursor on one computer cannot validate the combined snapshot.
+            const query = { id: input.id, git_focus: focus?.hostId === hostId ? focus.id : undefined };
+            if (t.paired) {
+              const board = await api<CoreSnapshot>('snapshot', { ...query, hostId, local: true });
+              return pairedSnapshot(board, t, hostId);
             }
-            try {
-              if (op === 'spaces') return await api('spaces', { hostId, ...(t.via ? { meshRoute: true } : {}) });
-              // A cursor on one computer cannot validate the combined snapshot.
-              const query = { id: input.id, git_focus: focus?.hostId === hostId ? focus.id : undefined };
-              if (t === d || t.paired) {
-                const board = await api<CoreSnapshot>('snapshot', { ...query, hostId, local: true });
-                return pairedSnapshot(board, t, hostId);
-              }
-              return await api<any>('directSnapshot', {
-                ...query,
-                hostId,
-                ...(t.via ? { meshRoute: true } : {}),
-              });
-            } catch (e) {
-              if (!hostId) throw e;
-              if (!accessLost(e)) unavailable.push(offline);
-            }
-          }),
+            return await api<any>('directSnapshot', { ...query, hostId });
+          } catch (e) {
+            if (!accessLost(e)) unavailable.push(offline);
+          }
+        }),
       );
       const live = parts.filter(Boolean);
       if (!live.length) throw Error(uiText('connectionFailed'));
@@ -377,32 +363,11 @@ export function withMesh(api: WorkspaceApi): WorkspaceApi {
       board.devices.push(...unavailable);
       return board as T;
     }
-    const agent = nativeMobile && (op === 'getBotAgent' || op === 'saveBotAgent');
-    if (!op.startsWith('bot') && !agent) {
-      const host = (args as Args)?.hostId;
-      if (host && current?.targets.some((t) => t.host_id === host && t.via))
-        return api<T>(op, { ...(args as Args), meshRoute: true });
-      return api<T>(op, args);
-    }
+    if (!op.startsWith('bot') && op !== 'getBotAgent' && op !== 'saveBotAgent') return api<T>(op, args);
     const expected = phoneBotHost();
     const d = await directory(api);
-    if (nativeMobile && !d?.phone) throw Error(uiText('deviceOffline'));
+    if (!d) throw Error(uiText('deviceOffline'));
     if (expected && expected !== phoneBotHost()) throw Error(uiText('botMissing'));
-    if (!d?.personal && !d?.phone) {
-      const input = { ...(args as Args) };
-      if (op==='botSchedules' || op==='botSaveSchedule') {
-        for (const key of ['task','topic','project']) if (input[key]) {
-          const ref=workspaceRef(input[key]);
-          input[key]=ref.id;
-          if(ref.hostId) input.hostId=ref.hostId;
-        }
-      }
-      delete input.lastSeen;
-      delete input.changes;
-      if (input.source || (input.flow && ownerOf(input.flow)) || (input.id && ownerOf(input.id)))
-        throw Error(uiText('deviceOffline'));
-      return api<T>(op, input);
-    }
     return (await bot(api, d, op, (args ?? {}) as Args)) as T;
   };
 }

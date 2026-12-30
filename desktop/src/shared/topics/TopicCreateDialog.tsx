@@ -11,8 +11,7 @@ import {readCommander} from '../../api/projectExecution';
 import {workspaceError} from '../../api/workspace';
 import {workspaceRef} from '../../api/workspaceSnapshot';
 import {scopedKey,offlineDrafts} from '../../api/offline';
-import {meshTarget,entryName,defaultHost} from '../../api/mesh';
-import {canManageDevices} from '../../api/host';
+import {meshTarget,defaultHost} from '../../api/mesh';
 import {newId} from '../../ui/newId';
 import {ComposerInput} from '../session/ComposerInput';
 import {CreationAttachments} from './CreationAttachments';
@@ -120,7 +119,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
   const available:TopicProject[]=[];
   for(const item of projects){
     const ref=workspaceRef(item.id);
-    if(ref.hostId&&(canManageDevices()||meshTarget(ref.hostId)))hosts.set(ref.hostId,item.deviceName||ref.hostId);
+    if(ref.hostId&&meshTarget(ref.hostId))hosts.set(ref.hostId,item.deviceName||ref.hostId);
     if(ref.hostId===hostId)available.push({...item,id:ref.id});
   }
   const selected=available.find(item=>item.id===project);
@@ -296,7 +295,7 @@ export function TopicCreateDialog({DiscussionView,voiceSettings,openExisting,bra
         {destination?<div className="task-destination" title={selected?.name+' / '+destination.title}>
           <FolderOpen size={15} aria-hidden="true"/>
           <span>{selected?.name}</span><span aria-hidden="true">/</span><span>{destination.title}</span>
-        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{(canManageDevices()||hosts.size>0)&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[...(defaultHost()?[]:[{value:'',label:canManageDevices()?uiText('thisMac'):entryName()||uiText('device'),icon:<Laptop size={19}/>}]),...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
+        </div>:source?<div className="race-source">{source.title}{source.commander&&source.lead&&<span>{appearance.t('commanderRole')} <AgentIcon agent={source.lead.agent} size={16}/>{agentNames[source.lead.agent]}</span>}</div>:<div className="topic-destination">{hosts.size>0&&<ChoicePicker label={uiText('device')} value={hostId} onChange={switchHost} disabled={busy} items={[...(defaultHost()?[]:[{value:'',label:uiText('device'),icon:<Laptop size={19}/>}]),...Array.from(hosts,([value,label])=>({value,label,icon:<Monitor size={19}/>}))]}/>}<ChoicePicker label={uiText('project')} value={project} onChange={setProject} disabled={busy||!available.length} items={available.map(p=>({value:p.id,label:p.name,icon:<FolderOpen size={19}/>}))}/></div>}
       {!!candidates.length&&<div className="topic-destination fork-source">
         <ChoicePicker label={uiText('forkFrom')} disabled={busy} value={parent?.id??''}
           items={[{value:'',label:uiText('blankSession'),triggerLabel:''},...candidates.map(t=>({value:t.id,label:t.turn?.preview||t.title,icon:<AgentIcon agent={t.session.agent} size={16}/>}))]}

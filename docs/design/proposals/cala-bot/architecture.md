@@ -51,9 +51,9 @@ flowchart TB
 ### 与主线共用的边界
 
 - **入口**　保留 [GoTo](../../../../desktop/src/shared/navigation/useGoTo.tsx) 的最近访问、搜索、`>`、快速创建和键盘行为。Bot 有独立输入、候选与提交事件。禁止把语音或 Bot 文本交给 `GoTo.activate()`。两者可以复用结果行、虚拟列表和目标路由。
-- **快捷键**　[现有监听器](../../../../desktop/src/desktop/spaces/Workspace.tsx) 对 K 只检查 Meta 或 Ctrl，有 Shift 也会匹配。改为同一工作区监听器按平台精确分支，主修饰键单独加 K 打开搜索，加 Shift 和 K 唤起管家。排除 Alt、额外修饰键、长按重复、组词、已处理事件、编辑器和其他模态占用。尊重[终端](../../../../desktop/src/desktop/session/SessionTerminal.tsx)的冒泡边界。只在匹配成功后阻止默认行为。单次事件只触发一条路径。
+- **快捷键**　[现有监听器](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/spaces/Workspace.tsx) 对 K 只检查 Meta 或 Ctrl，有 Shift 也会匹配。改为同一工作区监听器按平台精确分支，主修饰键单独加 K 打开搜索，加 Shift 和 K 唤起管家。排除 Alt、额外修饰键、长按重复、组词、已处理事件、编辑器和其他模态占用。尊重[终端](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/SessionTerminal.tsx)的冒泡边界。只在匹配成功后阻止默认行为。单次事件只触发一条路径。
 - **路由**　用 [sessionTree / raceBoard](../../../../desktop/src/shared/topics/raceBoard.ts) 关联父子会话和竞赛。复用[全部会话](../../../../desktop/src/shared/topics/SessionDirectory.tsx)的标题、Agent、模型、分组、状态和检索字段，保留业务 ID 和可见顺序。命中真实请求就调用现有 openPending 路径，普通会话用 openTask。现有 visit 对归档项只定位卡片，补回执锚点前不保证跳入更深层。
-- **复用范围**　[Space 通知](../../../../desktop/src/desktop/monitor/WorkspaceNotifications.tsx) 管理待合入和需要你。[看板模型](../../../../desktop/src/shared/spaces/boardModel.ts) 管理分组、筛选、Git 队列。管家「跟进」只管显式委托。多 Space 查询逐个取可见范围并显示来源，不能写回当前 Space 的数字。
+- **复用范围**　[Space 通知](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/monitor/WorkspaceNotifications.tsx) 管理待合入和需要你。[看板模型](../../../../desktop/src/shared/spaces/boardModel.ts) 管理分组、筛选、Git 队列。管家「跟进」只管显式委托。多 Space 查询逐个取可见范围并显示来源，不能写回当前 Space 的数字。
 - **双端与语言**　所有界面用[七套语言目录](../language-map/README.md)，用户内容、外部选项原文保留。UI 统一用「会话 / Session」，Task 仅在内部 API 和数据库出现。历史保存结构化事件与参数，界面语言可切换。旧名称与用户原话保留。
 - **卡片**　[卡片扩展](../../../api.md#card-extensions)的有效配置和可见结果由目标 Core 决定。Bot 摘要可引用已返回的事实。详情回到原 Topic 卡，不能另起扩展进程、重复请求或改变项目的显示设置。
 

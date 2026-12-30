@@ -1,7 +1,6 @@
 mod acp_registry;
 mod agent_defaults;
 mod agent_install;
-mod application;
 pub(crate) mod bot;
 mod branches;
 mod card_extensions;
@@ -414,7 +413,6 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
         .route("/v1/terminal/{ticket}", get(terminal::connect))
-        .route("/app", application::route())
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
 }
