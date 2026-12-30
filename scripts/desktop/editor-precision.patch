@@ -277,7 +277,16 @@
  
          if !HAND_OVER_SHAPED_TEXT {
              self.styled_text = StyledText::new(self.text.clone()).with_runs(runs);
-@@ -3293,6 +3316,7 @@
+@@ -1710,5 +1733,6 @@
+                         .map(|marker| {
+-                            cx.observe_release(&marker, move |state, _, cx| {
++                            let watch = cx.observe_release(&marker, move |state, _, cx| {
+                                 state.report_link_hover_gone(window_handle, cx);
+-                            })
++                            });
++                            (marker.entity_id(), watch)
+                         });
+@@ -3293,6 +3317,7 @@
              RangePaint {
                  background: gpui::white(),
                  foreground: Some(gpui::red()),
@@ -424,3 +433,19 @@
 +        // Keep inheriting the surrounding transcript's foreground even when
 +        // the component supplies a custom Markdown layout.
 +        if defaults.is_some_and(|d| d.inherit_text_color) {
+@@ -1256,5 +1258,8 @@
+                 && state
+-                    .link_tooltip_target
++                    // A reflow can move this view entirely outside its old
++                    // bounds. Identify the rendering by its paint marker.
++                    .link_hover_watch
+                     .as_ref()
+-                    .is_some_and(|((_, owner), _)| bounds.intersects(owner))
++                    .zip(state.link_hover_marker.as_ref())
++                    .is_some_and(|((owner, _), current)| *owner == current.entity_id())
+         };
+--- a/src/text/state.rs
++++ b/src/text/state.rs
+@@ -165 +165 @@
+-    pub(super) link_hover_watch: Option<gpui::Subscription>,
++    pub(super) link_hover_watch: Option<(gpui::EntityId, gpui::Subscription)>,

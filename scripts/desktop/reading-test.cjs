@@ -53,8 +53,14 @@ async function hover(c){
         'move=1071,480 expect=link_preview:false until=link_preview:true wait=245 hover-actions '+
         'move=1162,563 wait=435 expect=link_preview:true key=escape wait=340 expect=link_preview:false,session:true '+
         'move=1131,480 wait=480 hover-path expect=link_preview:true move=1122,708 until=link_preview:false '+
+        // Reflow the link completely outside its old bounds, then remove its
+        // entire text view without sending a mouse move.
+        'move=1131,480 until=link_preview:true resize=870,750 wait=480 hover-resize expect=link_preview:false '+
+        'move=5,3 resize=1440,868 wait=680 reduce-motion=true move=1131,480 until=link_preview:true '+
+        'key=cmd-w until=session:false wait=420 hover-board expect=link_preview:false '+
+        'reduce-motion=false move=5,3 click=1150,302 until=session:true wait=710 '+
         'move=1015,480 until=link_preview:true wait=220 move=1129,566 wait=332 expect=link_preview:true click=1129,566 until=web_title:Checkout,web_error:false,tab:browser '+
-        'move=5,3 wait=390 expect=link_preview:false hover-open key=cmd-w wait=510 expect=tools:false,session:true').split(' '));
+        'move=5,3 wait=390 expect=link_preview:false hover-open key=cmd-w until=tabs:0,tab:null,session:true').split(' '));
     assert(hits.includes(order),'local webview should preserve the query and strip the fragment');
   }finally{
     server.close();server.closeAllConnections();

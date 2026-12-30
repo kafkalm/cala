@@ -7,6 +7,9 @@ use std::sync::LazyLock;
 /// Keep a single popover above the clipped message list. It must not steal
 /// the draft focus when the pointer crosses the gap between link and menu.
 pub(super) struct LinkPreview {
+    // The text state watches its paint marker for removal. Keep that
+    // observer alive even when a virtualized row drops its last handle.
+    source: Entity<gpui_base::TextViewState>,
     href: SharedString,
     anchor: Bounds<Pixels>,
     interactive: bool,
@@ -55,11 +58,23 @@ pub(super) fn on_hover(
 ) -> impl Fn(Option<&SharedString>, &mut Window, &mut App) + Send + Sync {
     move |url, w, cx| {
         let _ = owner.update(cx, |a, cx| {
+            let Some(source) = field.upgrade() else {
+                return;
+            };
+            let Some(url) = url else {
+                if a.popup
+                    .link
+                    .as_ref()
+                    .is_some_and(|link| link.source == source)
+                {
+                    a.leave_link(cx);
+                }
+                return;
+            };
             let point = w.mouse_position();
-            let anchor = url
-                .and_then(|_| link_bounds(field.upgrade()?.read(cx), point))
+            let anchor = link_bounds(source.read(cx), point)
                 .unwrap_or_else(|| Bounds::new(point, size(px(0.), px(0.))));
-            a.hover_link(url, anchor, cx)
+            a.hover_link(source, url, anchor, cx)
         });
     }
 }
@@ -82,15 +97,19 @@ pub(super) fn on_click(
     }
 }
 impl Cala {
-    fn hover_link(&mut self, url: Option<&SharedString>, anchor: Bounds<Pixels>, cx: &mut Cx) {
-        let Some(url) = url else {
-            return self.leave_link(cx);
-        };
+    fn hover_link(
+        &mut self,
+        source: Entity<gpui_base::TextViewState>,
+        url: &SharedString,
+        anchor: Bounds<Pixels>,
+        cx: &mut Cx,
+    ) {
         if self.panel.is_some() {
             return;
         }
         if let Some(link) = &mut self.popup.link
             && link.visible
+            && link.source == source
             && link.href == *url
             && link.anchor == anchor
         {
@@ -113,6 +132,7 @@ impl Cala {
             })
         });
         self.popup.link = Some(LinkPreview {
+            source,
             href: url.clone(),
             anchor,
             interactive,
@@ -129,8 +149,9 @@ impl Cala {
         if link.over_menu {
             return;
         }
-        if !link.visible {
+        if !link.visible || !link.interactive {
             self.popup.link = None;
+            cx.notify();
             return;
         }
         link.delay = Some(cx.spawn(async move |a, cx| {
