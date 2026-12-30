@@ -1,5 +1,26 @@
 """Extra deterministic turns for the isolated Core protocol peer."""
 def transcript(prompt, thread, turn, complete, event):
+    if prompt == '逐项复核退款日志':
+        for i in range(112):
+            event('item/completed', dict(threadId=thread, turnId=turn, item=dict(
+                id=f'log-{i}', type='commandExecution', command=f'cat refund-{i}.log',
+                aggregatedOutput='金额一致', exitCode=0, status='completed')))
+        complete(turn, text='112 笔退款均已到账。')
+        return True
+    if prompt == '分批核对流水':
+        import os, time
+        from pathlib import Path
+        text = '\n\n'.join(f'流水 {i:02} 已核对，金额一致。' for i in range(45))
+        event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,itemId='msg',delta=text))
+        for phase in ['append', 'finish']:
+            for i in range(300):
+                if (Path(os.environ['CALA_DATA_DIR']) / phase).exists():
+                    break
+                time.sleep(.05)
+            if phase == 'append':
+                event('item/agentMessage/delta',dict(threadId=thread,turnId=turn,itemId='msg',delta='\n\n已完成。'))
+        complete(turn, text=text+'\n\n已完成。')
+        return True
     if prompt == '按序检查入账流水':
         rows = []
         for i in range(1, 57):

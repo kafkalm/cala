@@ -1821,6 +1821,44 @@ impl Cala {
         Some(pane)
     }
 
+    // A hundred Core events can collapse into a single reply. Keep a measured
+    // buffer above the reader even before the first wheel event, in every pane.
+    pub(super) fn history_layout(
+        &self,
+        ch: &Chat,
+        cx: &Cx,
+    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+        let state = ch.list.clone();
+        let old_width = state.viewport_bounds().size.width;
+        let estimate = session::message_height(&self.prefs);
+        let earlier = (self.error.is_empty() && ch.can_load_earlier())
+            .then(|| (cx.weak_entity(), ch.id.clone()));
+        move |_, w, cx| {
+            let viewport = state.viewport_bounds();
+            // GPUI drops offscreen height hints on width changes.
+            if state.item_count() > 0 && viewport.size.width != old_width {
+                state.clone().with_uniform_item_height(estimate);
+                let view = w.current_view();
+                cx.defer(move |cx| cx.notify(view));
+            }
+            if let Some((owner, id)) = &earlier
+                && viewport.size.height > px(0.)
+                && !state.is_scrollbar_dragging()
+                && state.scroll_px_offset_for_scrollbar().y >= -px(440.)
+            {
+                let owner = owner.clone();
+                let id = id.clone();
+                w.defer(cx, move |w, cx| {
+                    let _ = owner.update(cx, |a, cx| {
+                        if a.entry(&id).is_some_and(Chat::can_load_earlier) {
+                            a.fetch_for(id, true, w, cx);
+                        }
+                    });
+                });
+            }
+        }
+    }
+
     fn messages(&self, ch: &Chat, track: &HistoryTrack, w: &mut Window, cx: &mut Cx) -> Div {
         let id = ch.id.clone();
         // A list's bounds still describe its previous frame during expand/collapse.
@@ -1905,8 +1943,7 @@ impl Cala {
         .flex_1()
         .w_full();
         let state = ch.list.clone();
-        let old_width = state.viewport_bounds().size.width;
-        let estimate = session::message_height(&self.prefs);
+        let layout = self.history_layout(ch, cx);
         let later = (ch.later && !ch.loading && ch.later_error.is_none())
             .then(|| (cx.weak_entity(), ch.id.clone()));
         let receipt = (self.error.is_empty() && ch.awaiting_read(self.board.task(&ch.id)))
@@ -1918,7 +1955,7 @@ impl Cala {
             .pr(px(gutter + scrollbar))
             .relative()
             .child(feed)
-            .on_children_prepainted(move |_, w, cx| {
+            .on_children_prepainted(move |bounds, w, cx| {
                 // Check the actual tail bounds in the frame that shows them.
                 // A quick return to the board can precede the next poll.
                 if let Some(owner) = receipt.clone() {
@@ -1947,18 +1984,12 @@ impl Cala {
                         });
                     });
                 }
-                // GPUI drops every offscreen hint when the viewport changes
-                // width (including the first frame with a scrollbar gutter).
-                let resized =
-                    state.item_count() > 0 && state.viewport_bounds().size.width != old_width;
-                if resized {
-                    state.clone().with_uniform_item_height(estimate);
-                }
+                layout(bounds, w, cx);
                 // An embedded page can make the transcript overflow after its
                 // first layout, even when the viewport width hasn't changed.
                 let gutter_changed = side_gutter > 0.
                     && (state.max_offset_for_scrollbar().y > px(0.)) != (scrollbar > 0.);
-                if resized || gutter_changed {
+                if gutter_changed {
                     let view = w.current_view();
                     cx.defer(move |cx| cx.notify(view));
                 }

@@ -507,14 +507,6 @@ impl Cala {
             }
         }
     }
-    pub(crate) fn previous_peer(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
-        if self
-            .peer(id)
-            .is_some_and(|ch| ch.transcript.older && !ch.paging && ch.earlier.is_none())
-        {
-            self.fetch_for(id.into(), true, w, cx)
-        }
-    }
     pub(crate) fn poll_peers(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(r) = &self.race else { return };
         let ids = r
@@ -1587,6 +1579,7 @@ impl Cala {
             .w_full()
             .relative()
             .child(feed)
+            .on_children_prepainted(self.history_layout(ch, cx))
             .vertical_scrollbar(&ch.list);
         pane.child(
             col()

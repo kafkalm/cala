@@ -233,6 +233,9 @@ impl Chat {
             self.transcript.compact_id(panel)
         }
     }
+    pub(super) fn can_load_earlier(&self) -> bool {
+        self.transcript.older && !self.paging && self.earlier.is_none() && self.seeking.is_none()
+    }
     pub(crate) fn away_from_latest(&self) -> bool {
         if self.later {
             return true;
@@ -508,26 +511,18 @@ impl Cala {
         }
     }
     pub(super) fn scrolled(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
-        let Some(ch) = self.entry(id) else { return };
-        let top = ch.list.logical_scroll_top().item_ix;
         let Some(ch) = self.chat.as_mut().filter(|ch| ch.id == id) else {
-            if top < 8 {
-                self.previous_peer(id, w, cx)
-            }
             return;
         };
+        let top = ch.list.logical_scroll_top().item_ix;
         ch.find.align = None;
         ch.turn_index = ch
             .transcript
             .prompts
             .partition_point(|i| *i <= top.saturating_sub(ch.prefix()))
             .saturating_sub(1);
-        let has_parent = ch.prefix() > 1;
-        if top < 8 {
-            self.previous(w, cx);
-            if has_parent {
-                cx.defer_in(w, Self::older_parent)
-            }
+        if top < 8 && ch.prefix() > 1 {
+            cx.defer_in(w, Self::older_parent)
         }
     }
     pub(crate) fn make_chat(&self, id: &str, full: bool, w: &mut Window, cx: &mut Cx) -> Chat {
@@ -770,9 +765,7 @@ impl Cala {
         self.refresh_commands(w, cx);
     }
     pub(crate) fn previous(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.chat.as_ref().is_some_and(|c| {
-            !c.paging && c.seeking.is_none() && c.earlier.is_none() && c.transcript.older
-        }) {
+        if self.chat.as_ref().is_some_and(Chat::can_load_earlier) {
             self.fetch_events(true, w, cx)
         }
     }
@@ -904,6 +897,12 @@ impl Cala {
                     let last = chat.transcript.last;
                     let was_ended = chat.transcript.ended;
                     let paging_forward = chat.later;
+                    let top = chat.list.logical_scroll_top();
+                    let reading = top
+                        .item_ix
+                        .checked_sub(chat.prefix())
+                        .and_then(|i| chat.transcript.rows.get(i))
+                        .map(|row| row.event);
                     let changed = chat.transcript.apply(&page);
                     if !chat.later {
                         chat.follow_live(page.events.len(), w, cx);
@@ -944,6 +943,20 @@ impl Cala {
                             changed + chat.prefix()..previous + chat.prefix(),
                             n - changed,
                         );
+                        // Splicing a streaming answer resets the reader to its first line.
+                        // The completion retains the original event even after folding tools.
+                        if !pinned
+                            && top.item_ix >= changed + chat.prefix()
+                            && let Some(event) = reading
+                            && let Some(index) = chat.transcript.rows[changed..]
+                                .iter()
+                                .position(|row| row.owns_event(event))
+                        {
+                            chat.list.scroll_to(ListOffset {
+                                item_ix: chat.prefix() + changed + index,
+                                ..top
+                            });
+                        }
                         if paging_forward {
                             // Spliced rows start with zero height. Give this page
                             // the same estimate as a restored slice, or the next

@@ -88,10 +88,60 @@ async function retry(ctx,electron,jump=false){
     console.log(jump?'PASS jump retry preserves position and follows new replies':'PASS retry the same page once');
   }finally{server.close();server.closeAllConnections()}
 }
+// A completed turn can occupy more than one API page but only one visible row.
+async function collapsed(ctx){
+  const {id}=await longSession(ctx,4);
+  const board=await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const peer=board.topics.find(t=>t.title==='对比终端布局方案').races[0].roots[2];
+  async function reply(task,prompt){
+    await ctx.api('tasks/'+task+'/reply',{prompt,expected_idle:true});
+    await ctx.until(async()=>(await ctx.api('tasks/'+task)).status==='completed');
+  }
+  for(let i=1;i<=4;i++)await reply(peer,'核对退款记录 #'+i);
+  for(const task of [peer,id])await reply(task,'逐项复核退款日志');
+  for(const [pane,open] of [
+    ['session','click=65,354 wait=550 click=1150,302'],
+    ['race','click=814,273 move=5,3 wait=720 click=789,502 until=comparison:true,entry:2']
+  ]){
+    const {start,moved}=await native(ctx,[
+      'until=connected:true,done_cards:2 wait=950',open,
+      'until=turns:6 wait=530 anchor=end spot=start collapsed-'+pane,
+      'scroll=1,1180,436,12 wait=330 spot=moved'
+    ].join(' ').split(' '));
+    assert.ok(start.visible.length>1,pane+' only showed the final reply');
+    const [event,,y]=start.visible.at(-1);
+    assert.equal(moved.visible.at(-1)[0],event);
+    assert.equal(moved.visible.at(-1)[2]-y,12,pane+' jumped on first scroll');
+  }
+}
+
+async function streaming(ctx){
+  const {id}=await longSession(ctx,3);
+  const text=Array.from({length:45},(_,i)=>'流水 '+String(i).padStart(2,'0')+' 已核对，金额一致。').join('\n\n');
+  const {append,finish,done}=await native(ctx,[
+    'until=connected:true,done_cards:2 wait=550 click=65,354 wait=620 click=1150,302 until=session:true wait=650',
+    'probe=send until=answer_bytes:'+Buffer.byteLength(text)+' wait=500 scroll=3 wait=330 probe=append',
+    'until=answer_bytes:'+Buffer.byteLength(text+'\n\n已完成。')+' wait=450 probe=finish',
+    'until=status:completed wait=650 spot=done'
+  ].join(' ').split(' '),name=>{
+    if(name==='send')return ctx.api('tasks/'+id+'/reply',{prompt:'分批核对流水',expected_idle:true});
+    require('node:fs').writeFileSync(ctx.env.CALA_DATA_DIR+'/'+name,'');
+  });
+  assert.ok(append.anchor[1]>500&&!append.anchor[2]);
+  assert.deepEqual(finish.anchor,append.anchor,'text appended above the reader');
+  assert.equal(done.anchor[1],append.anchor[1],'completion moved the reader');
+}
+
 withCore(async ctx=>{
+  if(process.argv[2]==='collapsed')return collapsed(ctx);
+  if(process.argv[2]==='streaming')return streaming(ctx);
   if(process.argv[2]==='latest')return retry(ctx,false,true);
   if(['retry','electron-retry'].includes(process.argv[2]))return retry(ctx,process.argv[2]==='electron-retry');
-  await longSession(ctx,Number(process.env.TURNS||120));
+  const {id}=await longSession(ctx,Number(process.env.TURNS||120));
+  // Only read sessions restore their saved position. An inactive capture
+  // window cannot acknowledge the latest completion on its own.
+  const task=(await ctx.api('snapshot')).tasks.find(t=>t.id===id);
+  if(task.unread_event)await ctx.api('tasks/read',{[id]:task.unread_event});
   const reduced=process.argv[2]==='reduced';
   const shot=name=>reduced?[]:[name];
   const steps=[0,4,8,12,16,20,24,28,32,36,40,43];

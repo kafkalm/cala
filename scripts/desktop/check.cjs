@@ -22,7 +22,7 @@ const tests={
   connection:'default picker',
   reading:'review links hover',
   bubble:'',
-  history:'default reduced retry latest',
+  history:'default reduced retry latest collapsed streaming',
   fullscreen:'rail tools preferences display search',
   rail:'directory',
   attachments:'default only',
