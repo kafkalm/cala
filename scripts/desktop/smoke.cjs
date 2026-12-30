@@ -27,4 +27,3 @@ withCore(async({root,dir,env,out})=>{
   }
   fs.writeFileSync(path.join(out,'package-smoke.json'),JSON.stringify(data)+'\n');
 }).catch(e=>{console.error(e);process.exitCode=1});
-

@@ -44,4 +44,3 @@ async function progress(c){
   console.log('PASS board progress');
 }
 withCore(progress).catch(e=>{console.error(e);process.exitCode=1});
-

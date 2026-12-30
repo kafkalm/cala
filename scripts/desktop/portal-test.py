@@ -90,4 +90,3 @@ if __name__ == "__main__":
     GLib.timeout_add(100, done)
     loop.run()
     sys.exit(driver.wait())
-

@@ -68,4 +68,3 @@ def check(folder, renderer="native", ext="png", *, cropped=False):
 
 if __name__ == "__main__":
     print(json.dumps(check(Path(sys.argv[1])), indent=2))
-

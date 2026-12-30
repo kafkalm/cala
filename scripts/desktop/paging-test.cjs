@@ -42,4 +42,3 @@ withCore(async c => {
     assert.ok(max <= 2, 'visible content moved during page prepend');
   }
 }).catch(e=>{console.error(e);process.exitCode=1});
-

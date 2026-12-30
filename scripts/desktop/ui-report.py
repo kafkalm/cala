@@ -1752,4 +1752,3 @@ if __name__ == "__main__":
     else:
         build(args.input, args.out, args.workers, args.linux, args.reuse_capture,
               args.patch_capture, args.refresh, args.scroll_controls, args.linux_patch)
-

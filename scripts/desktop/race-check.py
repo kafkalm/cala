@@ -45,4 +45,3 @@ if sys.argv[2] == "reverse":
     check("hover-last", preview="T")
 else:
     check("focus-second", preview="B")
-

@@ -84,4 +84,3 @@ if(require.main===module)(async()=>{
     await withCore(async c=>{c.trial=trial;await run(c,test)});
   }
 })().catch(e=>{console.error(e);process.exitCode=1})
-

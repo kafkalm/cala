@@ -159,4 +159,3 @@ async function offline(c){
   }finally{proxy.close();proxy.closeAllConnections()}
 }
 withCore(offline).catch(e=>{console.error(e);process.exitCode=1});
-

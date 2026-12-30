@@ -284,4 +284,3 @@ module.exports = {
   directDevice:deviceActions(false),
   meshDevice:deviceActions(true),
 };
-

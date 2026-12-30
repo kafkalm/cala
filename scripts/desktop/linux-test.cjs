@@ -670,4 +670,3 @@ async function measureStream(c) {
   }
 }
 withCore(process.argv.includes('topic-submitted')?pairedTopic:process.argv[2]==='geometry'?geometry:process.env.CALA_TEST_STREAM?measureStream:run).catch(e=>{console.error(e);process.exitCode=1});
-

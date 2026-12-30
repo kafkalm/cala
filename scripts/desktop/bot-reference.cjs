@@ -301,4 +301,3 @@ module.exports = {
     await shot('bot-delivery-reply');
   }),
 };
-

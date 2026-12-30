@@ -230,4 +230,3 @@ async function panes(c){
     await withCore(test);
   }
 })().catch(e=>{console.error(e);process.exitCode=1});
-

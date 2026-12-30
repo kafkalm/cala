@@ -25,4 +25,3 @@ cp assets/desktop/cala.png "$app/Resources/"
 cp LICENSE "$app/"
 tar -C "$dest" -czf "$dest/$name.tar.gz" "$name/bin" "$name/Resources" "$name/LICENSE"
 sha256sum "$dest/$name.tar.gz"
-

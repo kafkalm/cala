@@ -140,4 +140,3 @@ process.env.PROFILE=process.env.PROFILE||'release';
 process.env.CALA_DESKTOP_BENCH='1';
 module.exports={sampleCPU,delta};
 if(require.main===module)withCore(run).catch(e=>{console.error(e);process.exitCode=1});
-

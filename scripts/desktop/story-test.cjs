@@ -199,4 +199,3 @@ async function run(which){
 }
 module.exports={prepareStory,verifyAttachment};
 if(require.main===module)run(process.argv[2]).catch(e=>{console.error(e);process.exitCode=1});
-

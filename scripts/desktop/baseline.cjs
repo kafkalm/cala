@@ -37,4 +37,3 @@ function baseline(profile = process.env.PROFILE || 'release') {
 
 module.exports = { baseline };
 if (require.main === module) console.log(JSON.stringify(baseline(), null, 2));
-

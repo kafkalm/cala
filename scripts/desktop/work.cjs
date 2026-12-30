@@ -168,4 +168,3 @@ async function run(c){
 process.env.PROFILE=process.env.PROFILE||'release';
 process.env.CALA_DESKTOP_BENCH='1';
 withCore(run).catch(e=>{console.error(e);process.exitCode=1});
-

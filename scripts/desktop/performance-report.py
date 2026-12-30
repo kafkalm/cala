@@ -1550,4 +1550,3 @@ if __name__ == "__main__":
     (args.out / "performance.md").write_text(markdown)
     chart(result, args.out / "memory.svg")
     print(markdown.splitlines()[4])
-

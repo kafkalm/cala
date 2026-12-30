@@ -84,4 +84,3 @@ if(require.main===module){
     console.log('PASS hover, pin, Escape, Enter, outside, batch, purpose');
   }).catch(e=>{ console.error(e);process.exitCode=1; });
 }
-

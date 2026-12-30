@@ -128,4 +128,3 @@ withCore(async c=>{
   assert.equal(snap.tasks.length,count);
   assert.ok(snap.tasks.every(t=>t.status==='completed'));
 }).catch(error=>{console.error(error);process.exitCode=1});
-

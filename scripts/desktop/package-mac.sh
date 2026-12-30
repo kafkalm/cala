@@ -37,4 +37,3 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$dest/Cala-GPUI-macOS-$(uname -m).zip"
 shasum -a 256 "$dest"/Cala-GPUI-macOS-*.zip
-

@@ -53,4 +53,3 @@ def package(source, destination):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
     package(root / "docs/desktop-gpui", root / ".cala/delivery/Cala-GPUI-reports.zip")
-

@@ -122,4 +122,3 @@ export const traceControls = `<figure id="retention" hidden>
   <input id="scrub" type="range" step="1" aria-label="距离最后关闭的秒数">
   <figcaption>每秒约一次采样，两端分别运行。以最后关闭为零点，显示离选定时刻最近的实测值。<span></span></figcaption>
 </figure>`;
-

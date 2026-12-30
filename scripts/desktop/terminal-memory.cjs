@@ -95,4 +95,3 @@ async function chromium(c,{text,images}){
     }
   }
 })().catch(e=>{console.error(e);process.exitCode=1});
-

@@ -65,4 +65,3 @@ async function measure({win,menu,pid,core},action){
   return {elapsedMs,clientMs,coreMs,stable,before,after,trace,samples,p50:p(.50),p95:p(.95),max:p(1)};
 }
 module.exports={measure};
-

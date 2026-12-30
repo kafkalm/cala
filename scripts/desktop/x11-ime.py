@@ -107,4 +107,3 @@ for i in range(1, count + 1):
         print("confirmed", i, file=sys.stderr, flush=True)
 (out / "ime-positions.json").write_text(json.dumps(rows))
 print(expected, end="")
-

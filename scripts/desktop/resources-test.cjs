@@ -39,4 +39,3 @@ async function stop(c){
     console.log('PASS',name);
   }
 })().catch(e=>{console.error(e);process.exitCode=1});
-

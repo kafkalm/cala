@@ -172,4 +172,3 @@ def completed(folder):
             comparison.add("long")
             passed.add("long")
     return comparison, passed
-

@@ -56,4 +56,3 @@ async function run(ctx) {
   assert.deepEqual(baseline(), result.source);
 }
 withCore(run).catch(e=>{console.error(e);process.exitCode=1});
-
