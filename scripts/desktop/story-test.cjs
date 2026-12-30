@@ -90,8 +90,8 @@ const stories={
     key=cmd-f wait=360 expect=find_file:true text=到账后 wait=460 expect=file_hits:1 key=escape wait=190
     tap=源码 wait=530 expect=preview:false key=cmd-f wait=290 expect=find_file:true text=visualize wait=320 expect=file_hits:1
     key=escape wait=220 tap=预览 wait=430 expect=doc_diagrams:1,preview:true key=cmd-w wait=330 expect=tabs:0,tools:true,files:true`],
-  manual:['检查手册',`click=1011,455 ${documentStage} wait=720 until=preview:true,tab:file,files:true wait=820
-    until=doc_photos:1 wait=410 doc-picture
+  manual:['检查手册',`click=1011,455 until=doc_photos:1 wait=720 ${documentStage}
+    until=preview:true,tab:file,files:true,doc_photos:1 wait=820 doc-picture
     click=868,502 wait=580 until=tab:file,image_zoom:100,tabs:2 wait=450 doc-picture-open
     key=cmd-w wait=470 expect=tabs:1,preview:true key=end wait=540 until=doc_failed:1 wait=370 doc-picture-last`],
   artwork:['核对封面',`click=1011,455 ${documentStage} wait=720 until=preview:true,tab:file,files:true wait=460 notes-metadata
