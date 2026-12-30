@@ -206,7 +206,11 @@ impl Cala {
         if activity::git_session(&self.board, self.board.topic(id)).is_some() {
             v.push(("file-diff", "gitViewChanges"))
         }
-        v.extend([("link-2", "linkedSources"), ("pencil", "rename")]);
+        v.extend([
+            ("link-2", "linkedSources"),
+            ("calendar-clock", "botSchedules"),
+            ("pencil", "rename"),
+        ]);
         if self.board.tasks(id).next().is_none()
             || self.board.tasks(id).any(|t| t.s("status") == "queued")
         {
@@ -224,6 +228,10 @@ impl Cala {
             "start" => {
                 self.dismiss(w, cx);
                 self.run_topic(id, w, cx)
+            }
+            "botSchedules" => {
+                self.dismiss(w, cx);
+                self.show_scope(id.into(), true, w, cx)
             }
             "archive" => self.archive_card(id, w, cx),
             _ => (),

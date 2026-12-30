@@ -1,4 +1,5 @@
 use super::*;
+mod binding;
 #[path = "../schedules.rs"]
 mod scoped;
 use gpui_component::label::Label;
@@ -37,6 +38,7 @@ impl ScheduleTarget {
     }
 }
 struct Editor {
+    binding: Option<binding::Binding>,
     item: Value,
     name: Entity<InputState>,
     time: Entity<InputState>,
@@ -72,7 +74,7 @@ fn days(item: &Value) -> Vec<u8> {
         .filter_map(|v| v.as_u64().map(|d| d as u8))
         .collect()
 }
-fn frequency(item: &Value, locale: &str) -> String {
+pub(crate) fn frequency(item: &Value, locale: &str) -> String {
     let rule = &item["rule"];
     if let Some(every) = rule["every"].as_i64() {
         return tr("botEveryMinutes").replace("{count}", &every.to_string());
@@ -121,7 +123,7 @@ fn schedule_day(when: &jiff::Zoned, locale: &str) -> String {
         _ => when.strftime("%b %-d").to_string(),
     }
 }
-fn in_zone(time: i64, zone: &str) -> String {
+pub(crate) fn in_zone(time: i64, zone: &str) -> String {
     let (Ok(zone), Ok(instant)) = (TimeZone::get(zone), Timestamp::from_millisecond(time)) else {
         return stamp(time);
     };
@@ -154,7 +156,7 @@ fn preset(days: &[u8]) -> &'static str {
         _ => "custom",
     }
 }
-fn status(item: &Value) -> Option<String> {
+pub(crate) fn status(item: &Value) -> Option<String> {
     let key = if item.yes("archived") {
         "scheduleArchive"
     } else if item.yes("busy") {
@@ -170,6 +172,7 @@ fn status(item: &Value) -> Option<String> {
             "firstTurn" => "sessionHasNotStarted",
             _ if item.yes("blocked") && item.s("taskStatus") == "queued" => "sessionHasNotStarted",
             "attention" => "needsYou",
+            "target" => "planUnavailable",
             _ if item.yes("blocked") => "needsYou",
             _ => "",
         }
@@ -214,7 +217,7 @@ enum Save {
 }
 impl Cala {
     pub(super) fn load_bot_plan(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
-        let path = resource("bot/schedules", id, "");
+        let path = resource("schedules", id, "");
         self.assistant.schedules.generation += 1;
         let generation = self.assistant.schedules.generation;
         let id = id.to_string();
@@ -247,7 +250,7 @@ impl Cala {
             .schedules
             .scope
             .as_ref()
-            .filter(|_| item.is_null());
+            .filter(|s| !s.project && item.is_null());
         let topic = scope.filter(|s| s.topic).map(|s| s.id.as_str());
         let task = scope
             .filter(|s| !s.topic)
@@ -255,32 +258,6 @@ impl Cala {
             .to_owned();
         let bound = !task.is_empty();
         let follow = bound || topic.is_some();
-        let targets = self.board.data["tasks"]
-            .items()
-            .iter()
-            .filter_map(|t| {
-                let parent = self.board.topic(t.s("topic_id"));
-                if t.s("race_state") == "inactive"
-                    || parent.is_null()
-                    || parent.s("status") == "archived"
-                    || topic.is_some_and(|id| id != parent.s("id"))
-                    || (!item.is_null() && owner(item.s("id")) != owner(t.s("id")))
-                {
-                    return None;
-                }
-                let label = if topic.is_some() {
-                    t.s("title").to_owned()
-                } else {
-                    format!(
-                        "{} / {} / {}",
-                        self.board.project(parent.s("project_id")).s("name"),
-                        parent.s("title"),
-                        t.s("title")
-                    )
-                };
-                Some((t.s("id").to_owned(), label))
-            })
-            .collect();
         let project = if !item.is_null() {
             item.s("project").to_owned()
         } else if bound {
@@ -291,6 +268,46 @@ impl Cala {
         } else {
             self.prefs.project.clone()
         };
+        let project = topic.map_or(project, |id| self.board.topic(id).s("project_id").into());
+        let binding = (item.s("owner") != "legacy_bot"
+            && (self.schedule_open() || !item.s("owner").is_empty()))
+        .then(|| binding::Binding::initial(&item, topic, &task));
+        let targets = if binding.is_some() {
+            vec![]
+        } else {
+            self.board.data["tasks"]
+                .items()
+                .iter()
+                .filter_map(|t| {
+                    let parent = self.board.topic(t.s("topic_id"));
+                    if t.s("race_state") == "inactive"
+                        || parent.is_null()
+                        || parent.s("status") == "archived"
+                        || (!item.is_null() && owner(item.s("id")) != owner(t.s("id")))
+                    {
+                        return None;
+                    }
+                    let label = format!(
+                        "{} / {} / {}",
+                        self.board.project(parent.s("project_id")).s("name"),
+                        parent.s("title"),
+                        t.s("title")
+                    );
+                    Some((t.s("id").to_owned(), label))
+                })
+                .collect()
+        };
+        if binding.is_some() {
+            self.load(
+                "schedule-agents",
+                &routed(
+                    &owner(&project),
+                    "agents/installations?executables_only=true",
+                ),
+                w,
+                cx,
+            );
+        }
         let name = cx.new(|cx| InputState::new(w, cx).default_value(item.s("name").to_owned()));
         name.update(cx, |field, cx| field.focus(w, cx));
         let prompt = cx.new(|cx| {
@@ -339,6 +356,7 @@ impl Cala {
             .detach();
         }
         self.assistant.schedules.editing = Some(Editor {
+            binding,
             item,
             name,
             time,
@@ -369,6 +387,12 @@ impl Cala {
             return;
         };
         match k {
+            Filter::PlanTopic | Filter::PlanSession | Filter::PlanAgent => {
+                let Some(binding) = &mut edit.binding else {
+                    return;
+                };
+                binding.select(k, key);
+            }
             Filter::Schedule if edit.follow => {
                 edit.task = key.into();
                 edit.project = self
@@ -412,7 +436,7 @@ impl Cala {
             s.next = Some(edit.item.n("next"));
             return;
         }
-        let mut path = format!("bot/schedules/next?zone={}", enc(&edit.zone));
+        let mut path = format!("schedules/next?zone={}", enc(&edit.zone));
         for (key, v) in fields.as_object().unwrap() {
             let value = if key == "days" {
                 edit.days
@@ -427,14 +451,7 @@ impl Cala {
             };
             path.push_str(&format!("&{key}={}", enc(&value)));
         }
-        let host = owner(first(
-            edit.item.s("id"),
-            if edit.follow {
-                &edit.task
-            } else {
-                &edit.project
-            },
-        ));
+        let host = owner(first(edit.item.s("id"), first(&edit.task, &edit.project)));
         let path = routed(&host, &path);
         cx.spawn_in(w, async move |this, cx| {
             cx.background_executor()
@@ -473,7 +490,7 @@ impl Cala {
         if next <= 0 || name.is_empty() || name.encode_utf16().count() > 120 || prompt.is_empty() {
             return None;
         }
-        if edit.follow && edit.task.is_empty() {
+        if edit.binding.is_none() && edit.follow && edit.task.is_empty() {
             return None;
         }
         let timing = edit.timing(cx)?;
@@ -486,15 +503,21 @@ impl Cala {
         body["prompt"] = json!(prompt);
         body["zone"] = json!(edit.zone);
         body["space"] = json!(first(edit.item.s("space"), &self.prefs.space));
-        body["task"] = json!(edit.follow.then_some(&edit.task));
-        if !edit.follow {
-            body["project"] = json!((!edit.project.is_empty()).then_some(&edit.project))
+        if let Some(b) = &edit.binding {
+            b.apply(&mut body, &edit.item, &edit.project)?;
+        } else {
+            body["task"] = json!(edit.follow.then_some(&edit.task));
+            if !edit.follow {
+                body["project"] = json!((!edit.project.is_empty()).then_some(&edit.project))
+            }
         }
         if !edit.item.is_null() {
             body["id"] = edit.item["id"].clone();
             body["updated"] = edit.item["updated"].clone()
         }
-        if let Some(value) = self.data("bot-agent")["selection"].as_object() {
+        if edit.binding.is_none()
+            && let Some(value) = self.data("bot-agent")["selection"].as_object()
+        {
             body.as_object_mut().unwrap().extend(value.clone())
         }
         Some(body)
@@ -508,11 +531,11 @@ impl Cala {
         let (verb, path) = match op {
             Save::Delete => {
                 payload = Value::Null;
-                ("DELETE", resource("bot/schedules", &id, ""))
+                ("DELETE", resource("schedules", &id, ""))
             }
             Save::Run => {
                 payload = json!({});
-                ("POST", resource("bot/schedules", &id, "run"))
+                ("POST", resource("schedules", &id, "run"))
             }
             _ => {
                 let host = owner(first(&id, first(payload.s("task"), payload.s("project"))));
@@ -533,7 +556,21 @@ impl Cala {
                     }
                     payload["project"] = json!(native_id(payload.s("project")));
                 }
-                ("POST", routed(&host, "bot/schedules"))
+                for field in ["topic", "target_topic", "target_task"] {
+                    if !payload.s(field).is_empty() {
+                        if owner(payload.s(field)) != host {
+                            self.assistant.error = tr("botMissing");
+                            return;
+                        }
+                        payload[field] = json!(native_id(payload.s(field)));
+                    }
+                }
+                let route = if payload.get("owner").is_some() || op != Save::Edit {
+                    "schedules"
+                } else {
+                    "bot/schedules"
+                };
+                ("POST", routed(&host, route))
             }
         };
         let key = s.write.begin(verb, &path, &payload);
@@ -560,9 +597,15 @@ impl Cala {
                         a.assistant.error =
                             tr("operationUnknown").replace("{id}", result.s("operation_id"))
                     }
-                    Ok(_) => {
+                    Ok(result) => {
                         s.write = Default::default();
                         s.removing = false;
+                        if op == Save::Edit && s.scope.as_ref().is_some_and(|s| s.project) {
+                            a.close_schedules(w, cx);
+                            a.planner_saved(result, w, cx);
+                            a.poll_board(true, w, cx);
+                            return;
+                        }
                         if matches!(op, Save::Edit | Save::Delete)
                             && depth == a.assistant.nav.stack.len()
                         {
@@ -667,6 +710,9 @@ impl Cala {
                 });
                 groups[index].1.push(plan);
             }
+            if !scope.topic {
+                groups.sort_by_key(|(id, _)| id.is_empty())
+            }
             let collapse = scope.topic && groups.len() > 1 && term.is_empty();
             for (i, (id, rows)) in groups.into_iter().enumerate() {
                 let open = !collapse
@@ -698,8 +744,32 @@ impl Cala {
                             ))
                         })
                         .child(icon("message-square", 13., c.sub))
-                        .child(strong(rows[0].s("taskName").to_owned(), 13., c.text).flex_1())
+                        .child(
+                            strong(
+                                if id.is_empty() {
+                                    tr("topics")
+                                } else {
+                                    rows[0].s("taskName").to_owned()
+                                },
+                                13.,
+                                c.text,
+                            )
+                            .flex_1(),
+                        )
                         .child(label(rows.len().to_string(), 12., c.sub)),
+                    );
+                } else {
+                    body = body.child(
+                        strong(
+                            tr(if id.is_empty() {
+                                "planExternal"
+                            } else {
+                                "planHere"
+                            }),
+                            12.,
+                            c.sub,
+                        )
+                        .py(px(8.)),
                     );
                 }
                 if open {
@@ -729,6 +799,24 @@ impl Cala {
         }
         let empty = plans.is_empty() && archived == 0;
         body = body.child(self.collect_end("plans", empty, cx));
+        if let Some(scope) = scope {
+            let topic = if scope.topic {
+                scope.id.as_str()
+            } else {
+                self.board.task(&scope.id).s("topic_id")
+            };
+            let project = self.board.topic(topic).s("project_id").to_string();
+            if !project.is_empty() {
+                body = body.child(button(
+                    "to-project",
+                    tr("planProject"),
+                    false,
+                    c,
+                    cx,
+                    move |a, w, cx| a.open_plan_source(&project, "", 0, w, cx),
+                ));
+            }
+        }
         if scope.is_none() && archived > 0 {
             let searching = !term.is_empty();
             let open = self.assistant.schedules.archived || searching;
@@ -813,7 +901,15 @@ impl Cala {
         } else {
             frequency(plan, &self.prefs.locale)
         };
-        let origin = if self.schedule_open() {
+        let external = matches!(plan.s("owner"), "project" | "topic");
+        let project = plan.s("project").to_owned();
+        let origin = if external {
+            if plan.s("owner") == "topic" {
+                plan.s("topicName").to_owned()
+            } else {
+                plan.s("projectName").to_owned()
+            }
+        } else if self.schedule_open() {
             String::new()
         } else if !plan.s("task").is_empty() {
             plan.s("taskName").to_owned()
@@ -831,7 +927,11 @@ impl Cala {
             .child(
                 action("open-plan", cx, move |a, w, cx| {
                     a.assistant.error.clear();
-                    a.inspect_bot(Detail::Plan(id.clone()), w, cx)
+                    if external {
+                        a.open_plan_source(&project, &id, 0, w, cx)
+                    } else {
+                        a.inspect_bot(Detail::Plan(id.clone()), w, cx)
+                    }
                 })
                 .aria_label(plan.s("name").to_owned())
                 .gap(px(10.))
@@ -867,7 +967,7 @@ impl Cala {
                         ),
                 ),
             )
-            .when(!plan.yes("archived"), |v| {
+            .when(!external && !plan.yes("archived"), |v| {
                 let item = plan.clone();
                 v.child(
                     tool("quick-edit-plan", "pencil", c, cx, move |a, w, cx| {
@@ -952,7 +1052,7 @@ impl Cala {
         let s = &self.assistant.schedules;
         let archived = current.yes("archived");
         let busy = s.pending || current.yes("busy");
-        let disabled = busy || current.yes("blocked");
+        let disabled = busy || (current.yes("blocked") && !current.yes("retryable"));
         let next = status(current)
             .unwrap_or_else(|| format!("{} · {}", tr("botNext"), next_stamp(current)));
         let destination = ScheduleTarget::new(current, current);
@@ -1226,67 +1326,74 @@ impl Cala {
         let repeat = edit.repeat.as_str();
         let locked =
             edit.item.yes("busy") || matches!(edit.item.s("blockedReason"), "approval" | "input");
-        let mut modes = row()
-            .gap(px(3.))
-            .p(px(3.))
-            .rounded(px(10.))
-            .bg(c.text.opacity(0.08));
-        for (follow, key) in [(true, "scheduleFollow"), (false, "scheduleIndependent")] {
-            let selected = edit.follow == follow;
-            modes = modes.child(
-                action(key, cx, move |a, w, cx| {
-                    if !locked
-                        && !selected
-                        && let Some(edit) = &mut a.assistant.schedules.editing
-                    {
-                        edit.follow = follow;
-                        a.bot_next_time(w, cx)
-                    }
-                })
-                .h(px(30.))
-                .flex_1()
-                .rounded(px(7.))
-                .justify_center()
-                .when(selected, |v| v.bg(c.card).shadow_sm())
-                .when(!selected && locked, |v| v.opacity(0.48).tab_stop(false))
-                .child(
-                    label(tr(key), 12., if selected { c.text } else { c.sub })
-                        .font_weight(FontWeight::MEDIUM),
-                ),
-            );
-        }
-        let mut target = col().gap(px(6.)).child(cap("scheduleMode")).child(modes);
-        if edit.follow && edit.bound {
-            let name = first(
-                edit.item.s("taskName"),
-                self.board.task(&edit.task).s("title"),
-            );
-            target = target.child(
-                row()
-                    .gap(px(8.))
-                    .h(px(36.))
-                    .px(px(10.))
-                    .bg(surface)
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(c.line)
-                    .child(icon("message-square", 14., c.sub))
-                    .child(label(name.to_owned(), 13., c.text)),
-            )
+        let target = if let Some(b) = &edit.binding {
+            self.plan_binding(edit, b, locked, cx)
         } else {
-            let (items, value) = if edit.follow {
-                let mut choices = vec![(String::new(), tr("schedulePick"))];
-                choices.extend(edit.targets.iter().cloned());
-                (choices, &edit.task)
+            let mut modes = row()
+                .gap(px(3.))
+                .p(px(3.))
+                .rounded(px(10.))
+                .bg(c.text.opacity(0.08));
+            for (follow, key) in [(true, "scheduleFollow"), (false, "scheduleIndependent")] {
+                let selected = edit.follow == follow;
+                modes = modes.child(
+                    action(key, cx, move |a, w, cx| {
+                        if !locked
+                            && !selected
+                            && let Some(edit) = &mut a.assistant.schedules.editing
+                        {
+                            edit.follow = follow;
+                            a.bot_next_time(w, cx)
+                        }
+                    })
+                    .h(px(30.))
+                    .flex_1()
+                    .rounded(px(7.))
+                    .justify_center()
+                    .when(selected, |v| v.bg(c.card).shadow_sm())
+                    .when(!selected && locked, |v| v.opacity(0.48).tab_stop(false))
+                    .child(
+                        label(tr(key), 12., if selected { c.text } else { c.sub })
+                            .font_weight(FontWeight::MEDIUM),
+                    ),
+                );
+            }
+            let mut target = col().gap(px(6.)).child(cap("scheduleMode")).child(modes);
+            if edit.follow && edit.bound {
+                let name = first(
+                    edit.item.s("taskName"),
+                    self.board.task(&edit.task).s("title"),
+                );
+                target = target.child(
+                    row()
+                        .gap(px(8.))
+                        .h(px(36.))
+                        .px(px(10.))
+                        .bg(surface)
+                        .rounded(px(9.))
+                        .border_1()
+                        .border_color(c.line)
+                        .child(icon("message-square", 14., c.sub))
+                        .child(label(name.to_owned(), 13., c.text)),
+                )
             } else {
-                let mut choices = self.bot_projects("allProjects");
-                if !edit.item.is_null() {
-                    choices.retain(|(id, _)| id.is_empty() || owner(id) == owner(edit.item.s("id")))
-                }
-                (choices, &edit.project)
-            };
-            target = target.child(select(self.bot_choice(Filter::Schedule, items, value, cx)))
-        }
+                let (items, value) = if edit.follow {
+                    let mut choices = vec![(String::new(), tr("schedulePick"))];
+                    choices.extend(edit.targets.iter().cloned());
+                    (choices, &edit.task)
+                } else {
+                    let mut choices = self.bot_projects("allProjects");
+                    if !edit.item.is_null() {
+                        choices.retain(|(id, _)| {
+                            id.is_empty() || owner(id) == owner(edit.item.s("id"))
+                        })
+                    }
+                    (choices, &edit.project)
+                };
+                target = target.child(select(self.bot_choice(Filter::Schedule, items, value, cx)))
+            }
+            target
+        };
         // Both controls reserve 10px of padding and a 1px border per side
         // before sharing the remaining width with the CSS flex factors.
         let clock = match repeat {
@@ -1426,10 +1533,13 @@ impl Cala {
                     .gap(px(6.))
                     .child(cap("botName"))
                     .child(field(&edit.name)),
-            )
-            .child(target)
-            .child(timing)
-            .child(col().gap(px(6.)).child(cap("botPrompt")).child(prompt));
+            );
+        let instruction = col().gap(px(6.)).child(cap("botPrompt")).child(prompt);
+        let form = if s.scope.as_ref().is_some_and(|scope| scope.project) {
+            form.child(instruction).child(timing).child(target)
+        } else {
+            form.child(target).child(timing).child(instruction)
+        };
         let footer = col()
             .flex_none()
             .gap(px(8.))
@@ -1554,6 +1664,7 @@ pub(super) fn state(a: &Cala, out: &mut Value, cx: &App) {
     out["schedule_open"] = a.schedule_open().into();
     out["schedule_scope"] = json!(s.scope.as_ref().map(|scope| &scope.id));
     out["schedule_rule"] = json!(s.editing.as_ref().map(|edit| &edit.repeat));
+    a.inspect_planner(out);
     out["schedule_follow"] = json!(s.editing.as_ref().map(|edit| edit.follow));
     out["schedule_count"] = a.results("plans").len().into();
     out["schedule_preview_error"] = (!s.preview_error.is_empty()).into();

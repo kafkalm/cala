@@ -38,7 +38,7 @@ function scheduleData(bound) {
 async function editor(c, bound) {
   const task = bound ? await session(c) : null;
   const start = task ? openSession(task) : startup +
-    'click=1355,30 until=bot:true,bot_pane:Pulse wait=550 tap=定时任务 until=bot_pane:Schedules ';
+    'tap=Cala~Bot until=bot:true,bot_pane:Pulse wait=550 tap=定时任务 until=bot_pane:Schedules ';
   const {name,prompt,shot} = scheduleData(bound);
   const scope = task ? '?task=' + task.id : '';
   const list = async () => (await c.api(route + scope)).items;
@@ -197,7 +197,56 @@ async function reference(ctx, bound) {
   });
 }
 
-const cases = {botInterval:c=>editor(c,false),sessionInterval:c=>editor(c,true),queue,crossSpace,archivedTarget};
+async function project(c) {
+  const board = await c.api('workspace/spaces/personal/snapshot?cards=true');
+  const id = board.projects.find(p => p.name === 'Checkout').id;
+  const list = async () => (await c.api('schedules?project=' + id)).items;
+  const steps = [
+    startup, 'until=connected:true project-board tap=Checkout until=scoped:true wait=420 tap=定时任务 wait=420 project-empty',
+    'tap=新建定时任务 until=bot_edit:true text=三组巡查 key=tab text=fixture-brief project-editor',
+    'tap=继续会话 until=bot_valid:true project-continue tap=保存 until=bot_edit:false,plan_count:1,plan_name:三组巡查',
+    'project-plans tap=暂停~·~三组巡查 until=plan_enabled:false tap=立即运行',
+    'until=plan_state:idle,plan_enabled:false project-result tap=运行历史 until=plan_history:true,plan_runs:1,plan_state:idle',
+    'tap=执行参数 project-history tap=查看这一轮 until=session:true,status:completed project-turn',
+    'tap=三组巡查|right until=session:false,plan_name:三组巡查,plan_runs:1',
+  ];
+  await native(c,steps.join(' ').trim().split(/\s+/));
+  const [plan] = await list();
+  assert.equal(plan.owner,'project');
+  assert.equal(plan.execution,'continue_session');
+  assert.equal(plan.enabled,false);
+  assert.ok(plan.target_task);
+  const {items} = await c.api('schedule-runs?project=' + id);
+  assert.equal(items.length,1);
+  assert.equal(items[0].task,plan.target_task);
+}
+async function sources(c) {
+  const task = await session(c);
+  const plan = await c.api('schedules', {task:task.id,name:'评审提醒',prompt:'跟进评审结论',rule:{every:30}});
+  const project = plan.project;
+  const create = (name, params, every) => c.api('schedules', {
+    project, name, prompt:'检查支付、退款和对账三组任务的新失败，列出需要跟进的订单。', rule:{every}, ...params
+  });
+  const external = await create('支付链路巡查',{execution:'continue_session',target_task:task.id},10);
+  await create('整理发布说明',{execution:'new_session',topic:task.topic_id},20);
+  await create('同步夜间集成测试结果到发布记录',{execution:'new_session'},60);
+  for (let i=1; i<=42; i++) {
+    await create('归档核对 '+i,{execution:'new_session',enabled:false},60+i);
+  }
+  const steps = [
+    openSession(task), 'until=schedule_count:2 session-groups tap=支付链路巡查',
+    'until=plan_name:支付链路巡查,plan_count:40 project-mixed',
+    'scroll=-32,455,595 wait=500 until=plan_count:46 project-page-two',
+    'tap=编辑 until=bot_edit:true,bot_valid:true key=cmd-a text=支付链路复查 tap=保存',
+    'until=plan_name:支付链路复查,bot_edit:false tap=运行历史 until=plan_history:true',
+    'tap=失败 tap=近~7~天 project-filter',
+  ];
+  await native(c,steps.join(' ').trim().split(/\s+/));
+  const current = await c.api('schedules/'+external.id);
+  assert.equal(current.target_task,task.id);
+  assert.equal(current.name,'支付链路复查');
+}
+const cases = {project,sources,botInterval:c=>editor(c,false),sessionInterval:c=>editor(c,true),queue,crossSpace,archivedTarget};
 if (require.main===module) (async()=>{
   if (process.argv[2]==='reference') {
     for (const bound of [true,false]) await withCore(ctx=>reference(ctx,bound));
@@ -212,7 +261,7 @@ if (require.main===module) (async()=>{
 
 // Each launch starts in the personal Space with the same isolated Core.
 function openGlobalPlan(plan) {
-  return (startup + 'click=1355,30 until=bot:true,bot_pane:Pulse wait=550 tap=定时任务 until=bot_pane:Schedules ' +
+  return (startup + 'tap=Cala~Bot until=bot:true,bot_pane:Pulse wait=550 tap=定时任务 until=bot_pane:Schedules ' +
     (plan.archived ? 'tap=已归档|right ' : 'until=schedule_count:1 ') +
     'tap=' + plan.name + ' until=bot_detail:1').split(/\s+/);
 }

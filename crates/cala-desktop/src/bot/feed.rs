@@ -65,8 +65,20 @@ pub(super) fn qualify(row: &mut Value, host: &str, home: &str) {
         row,
         host,
         &[
-            "id", "flow", "parent", "forward", "result", "anchor", "schedule", "series", "task",
-            "topic", "project",
+            "id",
+            "flow",
+            "parent",
+            "forward",
+            "result",
+            "anchor",
+            "schedule",
+            "series",
+            "task",
+            "topic",
+            "project",
+            "target_topic",
+            "target_task",
+            "executionTopic",
         ],
     );
     if let Some(tasks) = row.get_mut("tasks").and_then(Value::as_array_mut) {

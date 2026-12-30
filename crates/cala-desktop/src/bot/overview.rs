@@ -85,9 +85,9 @@ impl Cala {
         let mut host = None;
         let path = match key {
             "preview" => "bot/files?limit=3".into(),
-            "plan-preview" => "bot/schedules?archived=false".into(),
+            "plan-preview" => "schedules?archived=false".into(),
             "plans" => return self.query_schedules(more, w, cx),
-            "archived-plans" => format!("bot/schedules?archived=true&q={q}"),
+            "archived-plans" => format!("schedules?archived=true&q={q}"),
             "files" => {
                 let mut path = format!("bot/files?q={q}");
                 if !project.is_empty() {
@@ -112,7 +112,7 @@ impl Cala {
             "runs" => {
                 if let Some(Detail::Plan(id)) = b.nav.stack.last() {
                     host = Some(owner(id));
-                    format!("bot/schedules/{}/runs", enc(&native_id(id)))
+                    format!("schedules/{}/runs", enc(&native_id(id)))
                 } else {
                     return;
                 }
@@ -362,9 +362,15 @@ impl Cala {
         for plan in plans.iter().take(schedules) {
             let id = plan.s("id").to_owned();
             let status = schedules::next_stamp(plan);
+            let project = plan.s("project").to_owned();
+            let external = matches!(plan.s("owner"), "project" | "topic");
             body = body.child(
                 action(format!("preview-{id}"), cx, move |a, w, cx| {
-                    a.inspect_bot(Detail::Plan(id.clone()), w, cx)
+                    if external {
+                        a.open_plan_source(&project, &id, 0, w, cx)
+                    } else {
+                        a.inspect_bot(Detail::Plan(id.clone()), w, cx)
+                    }
                 })
                 .h(px(42.))
                 .gap(px(10.))

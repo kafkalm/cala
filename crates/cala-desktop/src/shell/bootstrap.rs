@@ -168,6 +168,7 @@ impl Cala {
             navigation: Default::default(),
             popup: Default::default(),
             assistant: Default::default(),
+            planner: Default::default(),
             preferences: Default::default(),
             tools: Default::default(),
             parked_terminals: HashMap::new(),

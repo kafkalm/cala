@@ -933,7 +933,12 @@ impl Cala {
         };
         let mut actions = row().gap(px(4.)).justify_end();
         if t.s("race_state") != "inactive" {
-            actions = actions.child(self.schedule_button(&ch.id, false, t.n("schedule_count"), cx));
+            actions = actions.child(self.schedule_button(
+                &ch.id,
+                false,
+                t.n("schedule_count") + t.n("external_schedule_count"),
+                cx,
+            ));
         }
         if full {
             actions = actions.child(self.session_meta(ch, cx));
@@ -1308,14 +1313,30 @@ impl Cala {
         let event = m.event;
         if m.role == Role::User {
             if !m.schedule_name.is_empty() {
+                let project = self
+                    .board
+                    .topic(self.board.task(&ch.id).s("topic_id"))
+                    .s("project_id")
+                    .to_owned();
+                let id = forms::qualified(&owner(&ch.id), &m.schedule_id);
+                let can_open = !project.is_empty() && !m.schedule_id.is_empty() && !parent;
                 body = body.child(
-                    row()
-                        .justify_end()
-                        .w_full()
-                        .mb(px(6.))
+                    row().justify_end().w_full().mb(px(6.)).child(
+                        action(("schedule-source", i), cx, move |a, w, cx| {
+                            if can_open {
+                                a.open_plan_source(&project, &id, event, w, cx);
+                            }
+                        })
+                        .tab_stop(can_open)
+                        .aria_label(m.schedule_name.clone())
                         .gap(px(4.))
                         .child(icon("calendar-clock", 13., c.sub))
-                        .child(label(m.schedule_name.clone(), 12., c.sub)),
+                        .child(label(
+                            m.schedule_name.clone(),
+                            12.,
+                            if can_open { c.accent } else { c.sub },
+                        )),
+                    ),
                 );
             }
             let ink = if parent {

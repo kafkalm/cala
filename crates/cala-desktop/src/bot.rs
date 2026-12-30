@@ -15,7 +15,7 @@ mod history;
 mod markup;
 mod overview;
 mod preferences;
-mod schedules;
+pub(crate) mod schedules;
 mod sending;
 mod surface;
 
@@ -175,7 +175,10 @@ fn destination_button(
 fn pane_bg(c: Colors) -> Hsla {
     rgb(if c.dark { 0x252527 } else { 0xf4f4f6 }).into()
 }
-fn stamp(at: i64) -> String {
+pub(crate) fn qualify_schedule(value: &mut Value, host: &str) {
+    feed::qualify(value, host, "");
+}
+pub(crate) fn stamp(at: i64) -> String {
     let Some(d) =
         chrono::DateTime::from_timestamp_millis(at).map(|d| d.with_timezone(&chrono::Local))
     else {

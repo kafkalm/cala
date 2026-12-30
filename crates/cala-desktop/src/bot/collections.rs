@@ -25,6 +25,9 @@ pub(super) enum Filter {
     Type,
     State,
     Schedule,
+    PlanTopic,
+    PlanSession,
+    PlanAgent,
     Days,
     Zone,
 }
@@ -390,7 +393,14 @@ impl Cala {
     ) -> Stateful<Div> {
         let c = self.colors;
         let items = items.into();
-        let field = matches!(which, Filter::Schedule | Filter::Days);
+        let field = matches!(
+            which,
+            Filter::Schedule
+                | Filter::PlanTopic
+                | Filter::PlanSession
+                | Filter::PlanAgent
+                | Filter::Days
+        );
         let zone = which == Filter::Zone;
         let font = if (zone || field) && self.schedule_open() {
             13.
@@ -408,6 +418,9 @@ impl Cala {
             .unwrap_or_default();
         let selected = value.to_owned();
         let label_key = match which {
+            Filter::PlanTopic => "topics",
+            Filter::PlanSession => "planSession",
+            Filter::PlanAgent => "defaultAgent",
             Filter::Project | Filter::Schedule => "project",
             Filter::Zone => "botZone",
             Filter::Days => "botRepeat",
@@ -474,7 +487,12 @@ impl Cala {
                 self.assistant.find.project = key.clone()
             }
             Filter::State | Filter::Type => self.assistant.find.kind = key.clone(),
-            Filter::Schedule | Filter::Days | Filter::Zone => {
+            Filter::Schedule
+            | Filter::PlanTopic
+            | Filter::PlanSession
+            | Filter::PlanAgent
+            | Filter::Days
+            | Filter::Zone => {
                 self.select_bot_schedule(menu.which, key, w, cx);
                 return;
             }

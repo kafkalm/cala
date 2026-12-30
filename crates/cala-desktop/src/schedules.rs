@@ -6,6 +6,7 @@ use gpui_base::FocusTrapElement;
 pub(super) struct Scope {
     pub id: String,
     pub topic: bool,
+    pub project: bool,
     anchor: Bounds<Pixels>,
     focus: Option<WeakFocusHandle>,
     nav: Navigation,
@@ -25,6 +26,7 @@ impl Scope {
         Self {
             id,
             topic,
+            project: false,
             anchor,
             focus,
             nav: std::mem::take(&mut bot.nav),
@@ -49,10 +51,65 @@ impl Scope {
     }
 }
 impl Cala {
+    pub(crate) fn edit_project_plan(&mut self, item: Value, w: &mut Window, cx: &mut Cx) {
+        let bot = &mut self.assistant;
+        if bot.schedules.pending {
+            return;
+        }
+        let mut scope = Scope::suspend(
+            bot,
+            self.prefs.project.clone(),
+            false,
+            Bounds::default(),
+            w.focused(cx).map(|f| f.downgrade()),
+        );
+        scope.project = true;
+        bot.schedules.generation = scope.schedules.generation + 1;
+        bot.schedules.scope = Some(scope);
+        bot.nav.pane = Pane::Schedules;
+        self.inspect_bot(Detail::Edit(item), w, cx);
+    }
+    pub(crate) fn open_schedule_turn(
+        &mut self,
+        task: &str,
+        topic: &str,
+        start: i64,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        self.reveal_schedule(
+            ScheduleTarget {
+                space: self.prefs.space.clone(),
+                task: task.to_owned(),
+                topic: topic.to_owned(),
+                start,
+            },
+            w,
+            cx,
+        );
+    }
     pub(crate) fn scheduled_turn(task: &Value) -> bool {
         !task["session"].s("active_schedule").is_empty()
     }
 
+    pub(crate) fn show_scope(&mut self, id: String, topic: bool, w: &mut Window, cx: &mut Cx) {
+        let bot = &mut self.assistant;
+        if bot.schedules.pending {
+            return;
+        }
+        let scope = Scope::suspend(
+            bot,
+            id,
+            topic,
+            self.popup.trigger,
+            w.focused(cx).map(|f| f.downgrade()),
+        );
+        bot.schedules.generation = scope.schedules.generation + 1;
+        bot.nav.side = scope.nav.side;
+        bot.schedules.scope = Some(scope);
+        self.panel_focus.focus(w, cx);
+        self.open_bot_pane(Pane::Schedules, w, cx);
+    }
     pub(crate) fn schedule_button(
         &self,
         id: &str,
@@ -69,22 +126,7 @@ impl Cala {
         let id = id.to_owned();
         let c = self.colors;
         trigger(format!("calendar-{topic}-{id}"), cx, move |a, w, cx| {
-            let bot = &mut a.assistant;
-            if bot.schedules.pending {
-                return;
-            }
-            let scope = Scope::suspend(
-                bot,
-                id.clone(),
-                topic,
-                a.popup.trigger,
-                w.focused(cx).map(|f| f.downgrade()),
-            );
-            bot.schedules.generation = scope.schedules.generation + 1;
-            bot.nav.side = scope.nav.side;
-            bot.schedules.scope = Some(scope);
-            a.panel_focus.focus(w, cx);
-            a.open_bot_pane(Pane::Schedules, w, cx);
+            a.show_scope(id.clone(), topic, w, cx);
         })
         .tool_label(tr("botSchedules"))
         .when(active, |v| v.bg(c.text.opacity(0.08)))
@@ -120,6 +162,16 @@ impl Cala {
         if self.assistant.schedules.pending {
             return;
         }
+        if self
+            .assistant
+            .schedules
+            .scope
+            .as_ref()
+            .is_some_and(|s| s.project)
+        {
+            self.close_schedules(w, cx);
+            return;
+        }
         if self.assistant.schedules.removing {
             self.assistant.schedules.removing = false;
         } else if self.assistant.nav.stack.is_empty() {
@@ -130,7 +182,7 @@ impl Cala {
         }
         cx.notify()
     }
-    pub(super) fn close_schedules(&mut self, w: &mut Window, cx: &mut Cx) {
+    pub(crate) fn close_schedules(&mut self, w: &mut Window, cx: &mut Cx) {
         let bot = &mut self.assistant;
         let Some(mut scope) = bot.schedules.scope.take() else {
             return;
@@ -174,7 +226,7 @@ impl Cala {
             _ => self.bot_plans(w, cx).into_any_element(),
         };
         let panel = col()
-            .w(px(388.).min(w.viewport_size().width - px(24.)))
+            .w(px(if scope.project { 550. } else { 388. }).min(w.viewport_size().width - px(24.)))
             .max_h(w.viewport_size().height * 0.76)
             .rounded(px(16.))
             .shadow_lg()
@@ -195,6 +247,24 @@ impl Cala {
             })
             .child(page)
             .focus_trap("schedule-popup", &self.panel_focus);
+        let panel = if scope.project {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(black().opacity(0.2))
+                .child(panel)
+                .into_any_element()
+        } else {
+            anchored()
+                .attach(scope.anchor, Anchor::BottomRight)
+                .anchor(Anchor::TopRight)
+                .offset(point(px(0.), px(8.)))
+                .snap_to_window_with_margin(px(12.))
+                .child(panel)
+                .into_any_element()
+        };
         Some(
             div()
                 .id("schedule-shade")
@@ -210,14 +280,7 @@ impl Cala {
                         cx.stop_propagation()
                     }),
                 )
-                .child(
-                    anchored()
-                        .attach(scope.anchor, Anchor::BottomRight)
-                        .anchor(Anchor::TopRight)
-                        .offset(point(px(0.), px(8.)))
-                        .snap_to_window_with_margin(px(12.))
-                        .child(panel),
-                ),
+                .child(panel),
         )
     }
 
@@ -227,15 +290,19 @@ impl Cala {
             self.collect_bot(
                 "archived-plans",
                 None,
-                format!("bot/schedules?archived=true&q={q}"),
+                format!("schedules?archived=true&q={q}"),
                 false,
                 w,
                 cx,
             );
         }
-        let mut route = format!("bot/schedules?archived=false&q={q}");
+        let mut route = format!("schedules?archived=false&q={q}");
         let host = self.assistant.schedules.scope.as_ref().map(|scope| {
-            let field = if scope.topic { "topic" } else { "task" };
+            let field = if scope.topic {
+                "topic"
+            } else {
+                "include_targets=true&task"
+            };
             route.push_str(&format!("&{field}={}", enc(&native_id(&scope.id))));
             owner(&scope.id)
         });

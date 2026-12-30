@@ -36,6 +36,7 @@ mod navigation;
 mod panels;
 mod parallel;
 mod pdf;
+mod planner;
 mod preferences;
 mod pty;
 mod race;
@@ -150,6 +151,7 @@ struct Cala {
     navigation: navigation::Navigation,
     popup: panels::Popup,
     assistant: bot::Assistant,
+    planner: planner::Planner,
     preferences: settings::Settings,
     tools: tools::Tools,
     parked_terminals: HashMap<String, tools::ParkedTerminals>,

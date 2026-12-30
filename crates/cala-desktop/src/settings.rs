@@ -196,6 +196,7 @@ impl Cala {
         let project = self.prefs.project.clone();
         match self.page {
             Page::Board => self.refresh_meter(w, cx),
+            Page::Schedules => self.start_planner(w, cx),
             Page::Settings(i) => {
                 let input = cx.new(|cx| {
                     InputState::new(w, cx).placeholder(tr(match i {
@@ -276,6 +277,7 @@ impl Cala {
                 .h_full()
                 .child(Entrance::Tools.reveal(self.tools_view(w, cx), cx)),
             Page::Radar => self.radar_view(w, cx),
+            Page::Schedules => self.planner_view(w, cx),
             _ => self.board_view(w, cx),
         }
     }

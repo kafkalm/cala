@@ -106,6 +106,7 @@ pub struct Message {
     pub path: String,
     pub status: String,
     pub schedule_name: String,
+    pub schedule_id: String,
     pub subagents: Vec<NativeAgent>,
     pub(super) automation_titles: Option<Arc<HashMap<String, String>>>,
     pub attachments: Vec<String>,
@@ -380,6 +381,7 @@ impl Transcript {
         row.attachments = files;
         row.references = references;
         row.schedule_name = payload.s("schedule_name").into();
+        row.schedule_id = payload.s("schedule").into();
     }
     fn finish(&mut self, p: &Value, kind: &str) {
         self.finish_native(kind);

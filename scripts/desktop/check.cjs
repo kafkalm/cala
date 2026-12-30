@@ -36,7 +36,7 @@ const tests={
   tools:'fileDrop filePreferences fileActions fileTransfer folderSearch resize syntax hunks diffSelection limit reader files web terminal completion references failedLinks split scrollback reflow close narrow',
   terminal:'images folder',
   bot:'summary markup multiple zone version stream paging anchoring unread client navigate reveal moved created empty work respond delivery schedules remove memory lists cancelQuestion',
-  schedules:'botInterval sessionInterval queue crossSpace archivedTarget',
+  schedules:'project sources botInterval sessionInterval queue crossSpace archivedTarget',
   recent:'',
   monitor:'meters notices unread related',
   archive:'scenes paging retention purge',

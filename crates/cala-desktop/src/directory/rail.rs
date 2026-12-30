@@ -875,7 +875,8 @@ impl Cala {
         let topic = self.board.topic(&rail.topic);
         let project = self.board.project(topic.s("project_id"));
         let (tasks, show_progress) = self.board.card_tasks(topic);
-        let schedules = tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
+        let schedules =
+            topic.n("schedule_count") + tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
         let add = rail.topic.clone();
         let menu = rail.topic.clone();
         let bar = row()

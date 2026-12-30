@@ -15,6 +15,7 @@ pub(crate) enum Page {
     Archive,
     Tools,
     Radar,
+    Schedules,
     Setup(usize),
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -83,6 +84,9 @@ impl Cala {
         }
         self.leave_project_settings();
         self.leave_radar();
+        if self.page == Page::Schedules {
+            self.leave_planner();
+        }
         if page != Page::Archive {
             self.archived = None
         }

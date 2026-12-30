@@ -249,7 +249,8 @@ impl Cala {
         let title_id = id.to_owned();
         let folding = motion.clone();
         let clicking = motion.clone();
-        let schedules = tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
+        let schedules =
+            topic.n("schedule_count") + tasks.iter().map(|t| t.n("schedule_count")).sum::<i64>();
         let compact = !all && compact_lane(width);
         let head = col()
             .relative()

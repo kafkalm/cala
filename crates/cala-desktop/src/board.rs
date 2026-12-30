@@ -195,7 +195,8 @@ impl Cala {
     ) -> Stateful<Div> {
         let rail = self.prefs.compact;
         let c = self.colors;
-        let selected = matches!(self.page, Page::Board | Page::Archive) && self.prefs.project == id;
+        let selected = matches!(self.page, Page::Board | Page::Archive | Page::Schedules)
+            && self.prefs.project == id;
         let target = self.project_target(id, name, w, cx);
         let focused = target.handle.contains_focused(w, cx);
         let group = SharedString::from(format!("project-{id}"));
@@ -433,7 +434,7 @@ impl Cala {
             .gap(px(8.))
             .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
             .when(!all, |v| {
-                v.child(
+                v.child(self.planner_tabs(cx)).child(
                     tool("radar", "radar", c, cx, |a, w, cx| a.go(Page::Radar, w, cx))
                         .tool_label(tr("radar")),
                 )
