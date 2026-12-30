@@ -193,7 +193,7 @@ pub(super) fn agent_line(agent: &str, turn: usize, c: Colors, w: &Window) -> Div
         .h(row_leading(w, AUTHOR_HEIGHT, turn))
         .mb(px(8.))
         .gap(px(8.))
-        .child(icon(agent_icon(agent), 16., c.sub))
+        .child(agent_mark(agent, 16., Colors { text: c.sub, ..c }))
         .child(label(agent_name(agent).to_owned(), 11., c.sub))
 }
 pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut App) -> Div {
@@ -415,6 +415,19 @@ impl Find {
     }
 }
 impl Chat {
+    fn turn_answer(&self, event: i64) -> Option<String> {
+        let rows = &self.transcript.rows;
+        let prompts = &self.transcript.prompts;
+        let turn = prompts
+            .iter()
+            .position(|&index| rows[index].event == event)?;
+        let end = prompts.get(turn + 1).copied().unwrap_or(rows.len());
+        rows[prompts[turn] + 1..end]
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Agent && !m.text.trim().is_empty())
+            .map(|m| m.answer_preview().chars().take(180).collect())
+    }
     fn previous_message(&self, i: usize) -> Option<&Message> {
         i.checked_sub(self.prefix())
             .and_then(|end| self.transcript.rows.get(..end))
@@ -750,7 +763,6 @@ impl Cala {
                 range
                     .filter_map(|i| {
                         let target = *starts.get(i)?;
-                        let end = starts.get(i + 1).copied().unwrap_or(rows.len());
                         let msg = &rows[target];
                         let question = if msg.text.trim().is_empty() {
                             msg.references
@@ -760,12 +772,11 @@ impl Cala {
                         } else {
                             msg.text.chars().take(160).collect()
                         };
-                        let answer = rows[target + 1..end]
-                            .iter()
-                            .rev()
-                            .find(|m| m.role == Role::Agent && !m.text.trim().is_empty())
-                            .map(|m| m.answer_preview().chars().take(180).collect::<String>())
-                            .unwrap_or_default();
+                        // Scrolling rebuilds the visible ticks. Read the answer
+                        // only when the user actually hovers one of them.
+                        let owner = cx.weak_entity();
+                        let event = msg.event;
+                        let chat_id = ch.id.clone();
                         Some(
                             action(("turn", i), cx, move |a, w, cx| {
                                 let Some(ch) = a.chat.as_mut() else { return };
@@ -788,7 +799,12 @@ impl Cala {
                             .rounded_sm()
                             .tooltip(move |_, cx| {
                                 let question = question.clone();
-                                let answer = answer.clone();
+                                let answer = owner
+                                    .upgrade()
+                                    .and_then(|owner| {
+                                        owner.read(cx).entry(&chat_id)?.turn_answer(event)
+                                    })
+                                    .unwrap_or_default();
                                 cx.new(move |_| TurnPreview {
                                     question,
                                     answer,
@@ -824,7 +840,7 @@ impl Cala {
         let c = self.colors;
         let task = self.board.task(&ch.id);
         let topic = self.board.topic(task.s("topic_id"));
-        let (glyph, _, base) = cards::task_style(task, c);
+        let (_, _, base) = cards::task_style(task, c);
         let restoring = !session::active(task) && self.outbox.show_restore(&ch.id);
         let (status_text, tone) = if restoring {
             (tr("restoringSession"), c.work)
@@ -848,7 +864,11 @@ impl Cala {
                 _ => (tr("boardWorking"), c.work),
             }
         };
-        let glyph = if restoring { "loader-circle" } else { glyph };
+        let glyph = if restoring {
+            "loader-circle"
+        } else {
+            "session-working"
+        };
         let dot = !restoring && !matches!(status(task), "running" | "starting");
         let pill = row()
             .px(px(8.))
@@ -1889,6 +1909,8 @@ impl Cala {
         let estimate = session::message_height(&self.prefs);
         let later = (ch.later && !ch.loading && ch.later_error.is_none())
             .then(|| (cx.weak_entity(), ch.id.clone()));
+        let receipt = (self.error.is_empty() && ch.awaiting_read(self.board.task(&ch.id)))
+            .then(|| cx.weak_entity());
         let content = col()
             .h_full()
             .w_full()
@@ -1897,6 +1919,13 @@ impl Cala {
             .relative()
             .child(feed)
             .on_children_prepainted(move |_, w, cx| {
+                // Check the actual tail bounds in the frame that shows them.
+                // A quick return to the board can precede the next poll.
+                if let Some(owner) = receipt.clone() {
+                    w.defer(cx, move |w, cx| {
+                        let _ = owner.update(cx, |a, cx| a.acknowledge_sessions(w, cx));
+                    });
+                }
                 // The next page begins at the measured footer, not the
                 // scrollbar estimate. Recheck after layout in case a page
                 // only added events to an already collapsed tool group.

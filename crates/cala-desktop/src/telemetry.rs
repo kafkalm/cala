@@ -18,6 +18,7 @@ pub(super) struct Meter {
     revision: String,
     ticks: [Cell<Option<(f64, f32, Instant)>>; 4],
     toggle: Option<(usize, Instant)>,
+    dial: std::rc::Rc<gpui_base::TransitionState<f32>>,
 }
 pub(super) fn scope(space: &str, id: &str) -> (String, String) {
     let prefix = format!("workspace/spaces/{}", enc(space));
@@ -43,6 +44,66 @@ pub(super) fn midnight(day: NaiveDate) -> i64 {
                 .earliest()
         })
         .map_or(0, |d| d.timestamp_millis())
+}
+fn dial_ratio(rate: Option<f64>) -> f32 {
+    rate.filter(|v| *v > 0.)
+        .map_or(0., |v| (v / 120.).sqrt().clamp(0.08, 1.) as f32)
+}
+
+fn rate_dial(value: Option<f64>, meter: &Meter, c: Colors) -> impl IntoElement {
+    let ratio = dial_ratio(value);
+    let dial = meter.dial.clone();
+    canvas(
+        |_, _, _| (),
+        move |b, _, w, cx| {
+            let center = b.origin + point(px(9.), px(11.));
+            let at = |t: f32, radius: f32| {
+                let (sin, cos) = (std::f32::consts::PI * t).sin_cos();
+                center - point(px(radius * cos), px(radius * sin))
+            };
+            let stroke = |width| {
+                PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
+                    line_width: width,
+                    line_cap: LineCap::Round,
+                    ..Default::default()
+                }))
+            };
+            let sweep = dial
+                .sample(
+                    (ratio * 100.).round() / 100.,
+                    gpui_base::Transition::new(Duration::from_millis(280))
+                        .ease(gpui_base::animation::cubic_bezier(0.22, 1., 0.36, 1.)),
+                    w,
+                    cx,
+                )
+                .value;
+            let tone = if ratio > 0. { c.work } else { c.muted };
+            let track = if ratio > 0. { c.work } else { c.sub };
+            for (end, width, color) in [(1., 1.75, track.opacity(0.22)), (sweep, 1.85, c.work)] {
+                if end <= 0. {
+                    continue;
+                }
+                let mut arc = stroke(width);
+                arc.move_to(at(0., 6.8));
+                arc.arc_to(point(px(6.8), px(6.8)), px(0.), false, true, at(end, 6.8));
+                if let Ok(path) = arc.build() {
+                    w.paint_path(path, color)
+                }
+            }
+            let mut hand = stroke(1.3);
+            hand.move_to(center);
+            hand.line_to(at(ratio.max(0.08), 4.8));
+            if let Ok(path) = hand.build() {
+                w.paint_path(path, tone)
+            }
+            let pivot = Bounds::centered_at(center, size(px(2.7), px(2.7)));
+            w.paint_quad(fill(pivot, tone).corner_radii(px(1.35)));
+        },
+    )
+    .w(px(18.))
+    .h(px(13.))
+    .relative()
+    .bottom(px(1.))
 }
 fn compact(v: f64, locale: &str) -> String {
     short(v, locale, 1)
@@ -150,17 +211,16 @@ impl Cala {
     }
     fn metric_glyph(&self, i: usize) -> Div {
         let c = self.colors;
-        let active = self.meter_value(i).is_some_and(|n| n > 0.);
-        let color = if active {
-            [c.sub, c.info, c.work, c.done][i]
-        } else {
-            c.sub
-        };
+        let value = self.meter_value(i);
+        let active = value.is_some_and(|n| n > 0.);
         let mut v = row()
             .w(px(if i == 1 { 18. } else { 16. }))
             .flex_none()
             .justify_center();
-        if i == 2 {
+        if i == 1 {
+            v = v.child(rate_dial(value, &self.meter, c));
+        } else if i == 2 {
+            let color = if active { c.work } else { c.sub };
             for h in [8., 14., 6.] {
                 v = v.child(
                     div()
@@ -172,11 +232,11 @@ impl Cala {
                 )
             }
         } else {
-            v = v.child(icon(
-                ["token-stack", "gauge", "", "circle-check"][i],
-                if i == 3 { 14. } else { 16. },
-                color,
-            ))
+            v = v.child(if i == 3 {
+                icon("circle-check", 14., if active { c.done } else { c.sub })
+            } else {
+                icon("token-stack", 16., c.sub)
+            })
         }
         v
     }
@@ -428,6 +488,15 @@ impl Cala {
 mod tests {
     use super::{compact, complete, scope};
     use serde_json::json;
+    #[test]
+    fn rate_dial_is_idle_at_zero_and_saturates_at_120() {
+        use super::dial_ratio;
+        assert_eq!(dial_ratio(None), 0.);
+        assert_eq!(dial_ratio(Some(0.)), 0.);
+        assert_eq!(dial_ratio(Some(0.1)), 0.08);
+        assert_eq!(dial_ratio(Some(30.)), 0.5);
+        assert_eq!(dial_ratio(Some(149.)), 1.);
+    }
     #[test]
     fn workspace_subtotal_is_not_a_completed_revision() {
         assert!(!complete(

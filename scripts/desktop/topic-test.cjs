@@ -16,23 +16,23 @@ async function slide(c){
   const state=await native(c,[
     'wait=720 wait=1880 click=65,354 wait=450 reduce-motion=false',
     'click=1150,302 wait=0 wait=43 spot=opening wait=460 spot=open',
-    'click=1403,87 wait=0 wait=64 spot=growing wait=340 spot=wide',
-    'click=1403,87 wait=0 wait=40 spot=shrinking click=1403,87 wait=0 wait=64 spot=back wait=310 spot=wideAgain',
-    'click=1362,88 wait=0 wait=62 spot=toolsIn wait=320 expect=tools:true click=1362,88 wait=340 expect=tools:false',
-    'click=1403,87 wait=360 spot=small',
+    'tap=展开会话 wait=0 wait=64 spot=growing wait=340 spot=wide',
+    'tap=收回会话 wait=0 wait=40 spot=shrinking tap=展开会话 wait=0 wait=64 spot=back wait=310 spot=wideAgain',
+    'expect=tools:true,rail_width:240 key=cmd-shift-b wait=0 wait=62 spot=toolsOut wait=320 expect=tools:false key=cmd-shift-b wait=340 expect=tools:true',
+    'tap=收回会话 wait=360 spot=small',
     'click=995,86 wait=0 wait=85 spot=leaving wait=270 expect=session:false',
     'click=1150,302 wait=0 wait=28 spot=partial key=cmd-w wait=0 wait=78 spot=reverse',
     // A second open before the close timer fires must not lose the new chat.
     'click=781,238 wait=0 wait=530 expect=session:true spot=reopened',
     'click=995,86 wait=260 expect=session:false reduce-motion=true click=1150,302 wait=0 spot=immediate',
-    'click=1403,87 wait=0 spot=instantWide click=1403,87 wait=0 spot=instantSmall',
+    'tap=展开会话 wait=0 spot=instantWide tap=收回会话 wait=0 spot=instantSmall',
     'click=995,86 wait=0 expect=session:false'
   ].join(' ').split(' '));
   const x=Object.fromEntries(Object.entries(state).filter(([,s])=>s.sessionLeft!=null).map(([k,s])=>[k,s.sessionLeft]));
   console.log('Session viewport left',JSON.stringify(x));
   const clip = name => state[name].clip;
   console.log('Session clip',JSON.stringify(Object.fromEntries(Object.keys(state).filter(k=>clip(k)!=null).map(k=>[k,clip(k)]))));
-  assert(x.wide<400 && x.wide>0);
+  assert.equal(x.wide, 260 + 240); // project sidebar and Topic rail
   assert(clip('growing')>461 && clip('growing')<1431-x.wide);
   assert(clip('shrinking')>461 && clip('shrinking')<1431-x.wide);
   assert(clip('back')>clip('shrinking') && clip('back')<1431-x.wide);
@@ -40,7 +40,7 @@ async function slide(c){
   assert.equal(x.shrinking,x.open);
   assert.equal(x.wideAgain,x.wide);
   assert.equal(x.small,x.open);
-  assert(clip('toolsIn')>1000);
+  assert(Math.abs(clip('toolsOut') - (1431 - x.wide)) <= 0.5); // Retina pixel rounding
   assert.equal(clip('instantWide'),null);
   assert.equal(x.instantWide,x.wide);
   assert.equal(x.instantSmall,x.open);
@@ -100,7 +100,7 @@ async function heading(c){
     'right=334,226','until=card_menu:true','wait=280','key=end','key=up','key=enter','until=form:true','wait=340',
     'click=712,425','key=cmd-a','text='+longTitle,'key=enter','until=form:false,error:false',
     'button=Topic~·~'+longTitle.replaceAll(' ','~'),'move=5,3','wait=520','heading-long',
-    'drag=321,233,381,233','move=5,3','wait=380','selected=验证局域',onBoard(1),'heading-partial',
+    'drag=321,233,386,233','move=5,3','wait=380','selected=验证局域',onBoard(1),'heading-partial',
     `click=${title}`,'idle=200',onBoard(1),'idle=160',onBoard(0),'move=5,3','wait=380',onBoard(0),
   ];
   await native(c,steps);

@@ -573,7 +573,7 @@ impl Cala {
                         .pl(px(19.))
                         .gap(px(4.))
                         .when(result.is_none() && alert.is_none(), |v| {
-                            v.child(icon(agent_icon(agent), 12., c.sub))
+                            v.child(agent_mark(agent, 12., Colors { text: c.sub, ..c }))
                         })
                         .child(
                             label(info, 11., if alert.is_some() { tone } else { c.sub })

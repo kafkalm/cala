@@ -733,7 +733,7 @@ pub(crate) fn badges(counts: Counts, c: Colors) -> Div {
             ),
             (
                 counts.active,
-                Some("circle-dashed"),
+                Some("project-working"),
                 c.info,
                 c.info.opacity(0.11),
             ),
@@ -1214,7 +1214,7 @@ impl Cala {
                             let mark = match rank {
                                 0 => icon("diamond", 12., c.attention).into_any_element(),
                                 1 => unread_dot(c, 6.).into_any_element(),
-                                2 => icon("circle-dashed", 12., c.work).into_any_element(),
+                                2 => icon("project-working", 12., c.work).into_any_element(),
                                 _ => icon("git-branch", 12., c.sub).into_any_element(),
                             };
                             row()

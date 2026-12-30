@@ -133,7 +133,7 @@ fn compact_lane(width: f32) -> bool {
 fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool) -> Div {
     let cfg = config(t);
     let agent = first(cfg.s("agent"), t["session"].s("agent"));
-    let mark = icon(agent_icon(agent), 14., c.sub);
+    let mark = agent_mark(agent, 14., Colors { text: c.sub, ..c });
     if icon_only {
         return row().flex_none().child(mark);
     }
@@ -178,6 +178,15 @@ pub(super) fn unread_panel(c: Colors) -> (Hsla, Hsla, BoxShadow) {
         accent.opacity(if c.dark { 0.26 } else { 0.22 }),
         BoxShadow::new(px(2.5), px(0.), accent).inset(),
     )
+}
+// Dark glass is 64% of the 10% selection tint. Let the dimmed Topic
+// surface show through instead of painting every session the same gray.
+fn session_inset(c: Colors) -> Hsla {
+    if c.dark {
+        Hsla::from(rgb(0xd4d4da)).opacity(0.064)
+    } else {
+        c.weak
+    }
 }
 fn glow(color: Hsla, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow {
@@ -605,7 +614,7 @@ impl Cala {
         } else if child {
             c.text.opacity(if c.dark { 0.064 } else { 0.046 })
         } else if named || preview.is_some() {
-            c.weak
+            session_inset(c)
         } else {
             transparent_black()
         };
@@ -973,7 +982,7 @@ impl Cala {
                     .bg(if !c.dark && lane(topic) == 1 && status(t) == "completed" {
                         c.card.blend(c.work.opacity(0.028))
                     } else {
-                        c.weak
+                        session_inset(c)
                     })
                     .when(active, |v| {
                         v.bg(c.work.opacity(0.055))

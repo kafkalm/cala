@@ -696,21 +696,25 @@ pub fn speed_mark(id: &str, color: Hsla) -> Option<AnyElement> {
     }
 }
 pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
-    let name = match name {
-        "history" => "rotate-ccw-clock",
-        "trash-2" => "trash",
-        "circle-help" => "circle-question-mark",
-        other => other,
+    // GPUI rotates the sprite at presentation time and honors reduced
+    // motion without invalidating the sidebar or the transcript.
+    let (name, period) = match name {
+        "project-working" => ("circle-dashed", Some(7000)),
+        "circle-dashed" => (name, Some(8000)),
+        "session-working" => ("loader-circle", Some(1000)),
+        "loader-circle" => (name, Some(950)),
+        "race-running" => (name, Some(1250)),
+        "history" => ("rotate-ccw-clock", None),
+        "trash-2" => ("trash", None),
+        "circle-help" => ("circle-question-mark", None),
+        other => (other, None),
     };
     svg()
         .path(format!("icons/{name}.svg"))
-        .when(matches!(name, "loader-circle" | "race-running"), |v| {
+        .when_some(period, |v, ms| {
             v.with_timed_transformation(
-                TimedTransformation::rotation(
-                    Duration::from_millis(if name == "race-running" { 1250 } else { 950 }),
-                    Transformation::default(),
-                )
-                .with_max_fps(30.),
+                TimedTransformation::rotation(Duration::from_millis(ms), Transformation::default())
+                    .with_max_fps(30.),
             )
         })
         .size(px(size))

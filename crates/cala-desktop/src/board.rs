@@ -477,8 +477,9 @@ impl Cala {
                 cx,
                 |a, w, cx| a.new_topic(None, w, cx),
             ));
-        // The previous frame's viewport can belong to the undocked workspace.
-        let column = ((self.stage_width(w) - 44.) / 3.).max(248.);
+        // The session rail overlays the board. Keep lane widths and measured
+        // card heights stable through both directions of the fullscreen slide.
+        let column = ((self.workspace_width(w) - 44.) / 3.).max(248.);
         let narrow = column <= 248.;
         let grid_left = self.sidebar_width(w) + 11.;
         // Like the desktop stage wash, fade over 165 logical pixels regardless of window height.

@@ -246,13 +246,20 @@ impl Chat {
             .is_none_or(|last| last.bottom() - viewport.bottom() > px(48.))
     }
 
+    pub(super) fn retry_read(&mut self, event: i64) {
+        if self.acknowledged == event {
+            self.acknowledged = 0;
+        }
+    }
+    pub(super) fn awaiting_read(&self, task: &Value) -> bool {
+        unread(task)
+            && self.acknowledged != task.n("unread_event")
+            && self.seeking.is_none()
+            && self.pending.is_none()
+    }
     fn can_acknowledge(&self, task: &Value) -> bool {
         let event = task.n("unread_event");
-        if !unread(task)
-            || self.acknowledged == event
-            || self.seeking.is_some()
-            || self.pending.is_some()
-        {
+        if !self.awaiting_read(task) {
             return false;
         }
         let viewport = self.list.viewport_bounds();
@@ -640,7 +647,11 @@ impl Cala {
         if !host.is_empty() {
             self.load("session-agents", &routed(&host, "agents"), w, cx)
         }
-        if let Some(&(event, offset)) = self.prefs.reading.get(id) {
+        // New completions open at the latest reply, even if the last visit
+        // left a reading position in an older page.
+        if !unread(self.board.task(id))
+            && let Some(&(event, offset)) = self.prefs.reading.get(id)
+        {
             self.seek_history(event, offset, w, cx)
         } else {
             self.fetch_events(false, w, cx)

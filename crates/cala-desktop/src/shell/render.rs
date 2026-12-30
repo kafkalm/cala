@@ -298,11 +298,13 @@ impl Render for Cala {
                     {
                         div().size_full()
                     }
-                    Page::Board if self.chat.is_some() => div().size_full().child(
-                        self.board_layer
-                            .clone()
-                            .cached(StyleRefinement::default().size_full()),
-                    ),
+                    Page::Board if self.chat.is_some() || self.panel == Some(Panel::Form) => {
+                        div().size_full().child(
+                            self.board_layer
+                                .clone()
+                                .cached(StyleRefinement::default().size_full()),
+                        )
+                    }
                     Page::Board => self.board_view(w, cx),
                     other => self.page_view(other, w, cx),
                 }

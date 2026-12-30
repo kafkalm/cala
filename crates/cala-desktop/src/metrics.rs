@@ -149,17 +149,24 @@ pub(crate) fn plan_badge(plan: &str, sm: bool, c: Colors) -> Div {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    let tone = if !c.dark && text.starts_with("Plus") {
-        rgb(0x3a5f94).into()
-    } else {
-        c.info
+    let tier = text
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let tone: Hsla = match tier.as_str() {
+        "pro" | "max" => rgb(if c.dark { 0x9466e8 } else { 0x8269b0 }).into(),
+        "plus" => rgb(if c.dark { 0x388ddd } else { 0x527cb1 }).into(),
+        "team" | "business" | "enterprise" => rgb(if c.dark { 0xcc8518 } else { 0xb27324 }).into(),
+        _ => c.sub,
     };
-    strong(text, 11., tone)
+    strong(text, 11., c.text.blend(tone.opacity(0.68)))
+        .font_weight(FontWeight::SEMIBOLD)
         .line_height(px(16.))
-        .rounded(px(5.))
+        .rounded(px(6.))
         .px(px(if sm { 4. } else { 8. }))
         .py(px(2.))
-        .bg(tone.opacity(0.115))
+        .bg(tone.opacity(0.13))
 }
 pub(crate) fn duration(p: &Value, zh: bool) -> String {
     match p.n("window_minutes") {
@@ -208,15 +215,19 @@ pub(crate) fn reset_label(p: &Value, zh: bool) -> Option<String> {
             .replace("{value2}", &time),
     )
 }
-pub(crate) fn quota_bar(left: f64, height: f32, c: Colors) -> Div {
-    let tint = if left <= 20. {
-        c.attention
-    } else if c.dark {
-        c.work
-    } else {
+fn quota_tone(left: f64, c: Colors, summary: bool) -> Hsla {
+    if left == 0. {
+        c.red
+    } else if left <= 20. {
+        rgb(if c.dark { 0xcf851d } else { 0xb27324 }).into()
+    } else if !c.dark {
         rgb(0x3264c5).into()
-    };
-    div().h(px(height)).rounded_full().bg(c.seam).child(
+    } else {
+        rgb(if summary { 0x219d97 } else { 0x218e89 }).into()
+    }
+}
+fn meter_bar(left: f64, height: f32, tint: Hsla, track: Hsla) -> Div {
+    div().h(px(height)).rounded_full().bg(track).child(
         div()
             .h_full()
             .rounded_full()
@@ -224,15 +235,15 @@ pub(crate) fn quota_bar(left: f64, height: f32, c: Colors) -> Div {
             .w(relative((left / 100.).clamp(0., 1.) as f32)),
     )
 }
+pub(crate) fn quota_bar(left: f64, height: f32, c: Colors) -> Div {
+    let tint = quota_tone(left, c, false);
+    meter_bar(left, height, tint, tint.opacity(0.13))
+}
 pub(crate) fn remaining(p: &Value, c: Colors) -> Div {
     let left = p["remaining_percent"].as_f64();
-    let tint = match left {
-        Some(0.) => c.red,
-        Some(n) if n <= 20. => c.attention,
-        None => c.sub,
-        _ if c.dark => c.work,
-        _ => rgb(0x2754a0).into(),
-    };
+    let tint = left.map_or(c.sub, |n| {
+        c.text.blend(quota_tone(n, c, false).opacity(0.70))
+    });
     strong(
         left.map_or_else(
             || "—".into(),
@@ -348,6 +359,11 @@ impl Cala {
         if rows.is_empty() && (rail || !self.quota.loading && !self.quota.error) {
             return None;
         }
+        let track = if c.dark {
+            Hsla::from(rgb(0xc4d4f5)).opacity(0.08)
+        } else {
+            c.seam.opacity(0.52)
+        };
         let many = rows.iter().take(3).any(|q| periods(q).len() > 1);
         let mut summary = trigger("quota", cx, |a, w, cx| a.show(Panel::Quota, w, cx))
             .flex_col()
@@ -406,7 +422,7 @@ impl Cala {
                     "\n{} · {left}%",
                     window_label(p, self.prefs.locale.starts_with("zh"))
                 );
-                let bar = quota_bar(
+                let bar = meter_bar(
                     left,
                     if rail {
                         3.
@@ -415,7 +431,8 @@ impl Cala {
                     } else {
                         5.
                     },
-                    c,
+                    quota_tone(left, c, true),
+                    track,
                 );
                 if rail {
                     bars = bars.child(bar);
@@ -603,6 +620,17 @@ mod tests {
     use ::core::prelude::v1::test;
     fn report(q: Value) -> Value {
         json!({"providers":[{"id":"one","builtin":true,"agents":["codex"],"config":"not display data","quota":q}]})
+    }
+    #[test]
+    fn sidebar_quota_uses_the_summary_palette_and_low_threshold() {
+        let dark = Colors::new(true);
+        assert_eq!(quota_tone(91., dark, true), Hsla::from(rgb(0x219d97)));
+        assert_eq!(quota_tone(20., dark, true), Hsla::from(rgb(0xcf851d)));
+        assert_eq!(quota_tone(0., dark, true), dark.red);
+        assert_eq!(
+            quota_tone(91., Colors::new(false), true),
+            Hsla::from(rgb(0x3264c5))
+        );
     }
     #[test]
     fn retry_and_identity() {

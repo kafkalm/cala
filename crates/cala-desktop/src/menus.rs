@@ -45,6 +45,7 @@ impl Cala {
                 .or_default()
                 .insert(forms::native_id(id), t["unread_event"].clone());
         }
+        let receipt = task.map(|id| (id.to_owned(), self.board.task(id).n("unread_event")));
         let all = task.is_none();
         if groups.is_empty() || all && self.popup.alerts.reading {
             return;
@@ -68,7 +69,14 @@ impl Cala {
                 }
                 match r {
                     Ok(()) => a.poll_board(true, w, cx),
-                    Err(e) => a.error = e.to_string(),
+                    Err(e) => {
+                        if let Some((id, event)) = receipt
+                            && let Some(ch) = a.chat_mut(&id)
+                        {
+                            ch.retry_read(event);
+                        }
+                        a.error = e.to_string();
+                    }
                 }
                 cx.notify()
             },
