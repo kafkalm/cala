@@ -497,7 +497,7 @@ impl Cala {
             panel = panel.child(
                 row()
                     .gap(px(8.))
-                    .child(label(tr("draftSaveFailed"), 12., c.red).flex_1())
+                    .child(label(tr("draftSaveFailed"), ty::CONTROL, c.red).flex_1())
                     .child(button(
                         "retry-draft",
                         tr("retry"),
@@ -515,7 +515,14 @@ impl Cala {
                 row()
                     .flex_none()
                     .gap(px(8.))
-                    .child(label(tr("previousDeliveryIsUnconfirmed"), 12., c.attention).flex_1())
+                    .child(
+                        label(
+                            tr("previousDeliveryIsUnconfirmed"),
+                            ty::CONTROL,
+                            c.attention,
+                        )
+                        .flex_1(),
+                    )
                     .child(button(
                         "confirm-last",
                         tr("iCheckedTheConversation"),
@@ -535,8 +542,7 @@ impl Cala {
             panel = panel.child(
                 div()
                     .text_color(c.attention)
-                    .text_size(px(12.))
-                    .line_height(px(18.))
+                    .typography(ty::CAPTION)
                     .child(error.clone()),
             )
         }
@@ -550,8 +556,7 @@ impl Cala {
                 || ch.attachment_count() + item.uploads.len() > attachment::MAX_FILES;
             let mut entry = col()
                 .flex_none()
-                .text_size(px(11.))
-                .line_height(px(16.5))
+                .typography(ty::NOTE)
                 .text_color(c.text)
                 .child(
                     div()
@@ -564,10 +569,12 @@ impl Cala {
                         .child(item.preview().to_owned()),
                 );
             if sending {
-                entry = entry.child(label(tr("sending"), 10., c.attention))
+                entry = entry.child(label(tr("sending"), ty::FINE_PRINT, c.attention))
             }
             if !item.error.is_empty() {
-                entry = entry.child(label(item.error.clone(), 10., c.attention).whitespace_normal())
+                entry = entry.child(
+                    label(item.error.clone(), ty::FINE_PRINT, c.attention).whitespace_normal(),
+                )
             }
             let contents = queue_scroll(format!("queued-{}", item.id), entry, 100., w, cx);
             let restore = if disabled {

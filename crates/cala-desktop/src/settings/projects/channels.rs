@@ -283,7 +283,7 @@ impl Cala {
         let mut header = row()
             .gap(px(10.))
             .child(connections::brand_logo("feishu", 30., cx))
-            .child(strong(tr("feishuAndLark"), 16., c.text))
+            .child(label(tr("feishuAndLark"), ty::BRAND_TITLE, c.text))
             .child(spacer());
         if available {
             header = header.child(
@@ -300,7 +300,7 @@ impl Cala {
                 .border_color(c.seam)
                 .hover(move |s| s.bg(c.weak))
                 .child(icon("plus", 14., c.text))
-                .child(strong(tr("addProjectBot"), 13., c.text))
+                .child(label(tr("addProjectBot"), ty::ACTION, c.text))
                 .child(icon("chevron-down", 13., c.sub)),
             );
         }
@@ -309,7 +309,7 @@ impl Cala {
             view = view.child(
                 div()
                     .text_color(c.red)
-                    .text_size(px(12.))
+                    .text_size(ty::CONTROL.size())
                     .child(p.bots.error.clone()),
             )
         }
@@ -320,7 +320,7 @@ impl Cala {
                 } else {
                     "noConnectionEnabledInThisSpace"
                 }),
-                13.,
+                ty::FIELD,
                 c.sub,
             ));
         }
@@ -407,11 +407,15 @@ impl Cala {
                     row()
                         .gap(px(8.))
                         .child(
-                            div().text_size(px(13.)).flex_1().text_color(c.text).child(
-                                tr("confirmRemoveBoundBot")
-                                    .replace("{name}", bot.s("name"))
-                                    .replace("{count}", &count.to_string()),
-                            ),
+                            div()
+                                .text_size(ty::BODY.size())
+                                .flex_1()
+                                .text_color(c.text)
+                                .child(
+                                    tr("confirmRemoveBoundBot")
+                                        .replace("{name}", bot.s("name"))
+                                        .replace("{count}", &count.to_string()),
+                                ),
                         )
                         .child(button(
                             "cancel",
@@ -450,7 +454,7 @@ impl Cala {
                         .pl(px(12.))
                         .h(px(36.))
                         .child(group_avatar(g, c))
-                        .child(label(name, 13., c.text).flex_1())
+                        .child(label(name, ty::BODY, c.text).flex_1())
                         .child(button(
                             "unbind",
                             tr("unbind"),
@@ -471,7 +475,7 @@ impl Cala {
                     .p(px(6.))
                     .child(label(
                         tr("showMoreGroups").replace("{count}", &(count - 4).to_string()),
-                        12.,
+                        ty::CONTROL,
                         c.accent,
                     )),
                 );

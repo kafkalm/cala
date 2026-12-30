@@ -269,7 +269,7 @@ impl Cala {
             .gap(px(6.))
             .rounded(px(8.))
             .hover(move |s| s.bg(c.selected))
-            .child(label(name, 12., c.sub).font_features(tabular_numbers()))
+            .child(label(name, ty::CONTROL, c.sub).font_features(tabular_numbers()))
             .child(icon("chevron-right", 14., c.sub)),
         )
     }

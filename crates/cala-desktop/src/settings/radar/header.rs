@@ -46,19 +46,19 @@ impl Cala {
             .border_color(color.opacity(0.2))
             .bg(color.opacity(0.09));
         if phase == Phase::Analyzing || phase == Phase::Restarting {
-            pill = pill.child(spinner("radar-spin", color, cx)).child(strong(
+            pill = pill.child(spinner("radar-spin", color, cx)).child(label(
                 tr(if phase == Phase::Restarting {
                     "radarRestarting"
                 } else {
                     "radarAnalyzing"
                 }),
-                12.,
+                ty::CONTROL_ACTION,
                 color,
             ));
             if phase == Phase::Analyzing
                 && let Some(time) = a.elapsed()
             {
-                pill = pill.child(label(time, 12., color))
+                pill = pill.child(label(time, ty::CONTROL, color))
             }
         } else if retry {
             let error = data["analysis_errors"][0].s("error").to_owned();
@@ -67,7 +67,7 @@ impl Cala {
                     .id("retry-reason")
                     .gap(px(6.))
                     .child(icon("clock", 13., color))
-                    .child(strong(tr("radarRetryPending"), 12., color))
+                    .child(label(tr("radarRetryPending"), ty::CONTROL_ACTION, color))
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(error.clone()).build(w, cx)
                     }),
@@ -78,10 +78,12 @@ impl Cala {
         let pending = data.n("analysis_pending");
         if pending > 0 {
             pill = pill
-                .when(phase != Phase::Queued, |v| v.child(label("·", 12., color)))
+                .when(phase != Phase::Queued, |v| {
+                    v.child(label("·", ty::CONTROL, color))
+                })
                 .child(label(
                     tr("radarAwaitingAnalysis").replace("{count}", &pending.to_string()),
-                    12.,
+                    ty::CONTROL,
                     color,
                 ))
         }
@@ -102,9 +104,9 @@ impl Cala {
                     .hover(move |v| v.bg(color.opacity(0.12)))
                     .when(self.busy || a.saving.is_some(), |v| v.opacity(0.5))
                     .child(icon("rotate-ccw", 12., color))
-                    .child(strong(
+                    .child(label(
                         tr(if retry { "retry" } else { "radarRestartAction" }),
-                        12.,
+                        ty::CONTROL_ACTION,
                         color,
                     )),
                 )
@@ -142,19 +144,25 @@ impl Cala {
                 .rounded(px(7.))
                 .when(chosen, |v| v.bg(c.card).shadow_sm())
                 .when(!chosen, |v| v.hover(move |v| v.bg(c.selected)))
-                .child(
-                    label(tr(key), 12., if chosen { c.text } else { c.sub })
-                        .font_weight(FontWeight(if chosen { 600. } else { 450. })),
-                )
+                .child(label(
+                    tr(key),
+                    ty::tab(chosen),
+                    if chosen { c.text } else { c.sub },
+                ))
                 .when(source, |v| {
                     let count = self.data("radar")["sources"]
                         .as_array()
                         .map(|v| v.len().to_string())
                         .unwrap_or_else(|| "—".into());
-                    v.child(
-                        label(count, 11., if chosen { c.sub } else { c.muted })
-                            .font_weight(FontWeight(if chosen { 600. } else { 500. })),
-                    )
+                    v.child(label(
+                        count,
+                        if chosen {
+                            ty::ACTIVE_TAB_COUNT
+                        } else {
+                            ty::TAB_COUNT
+                        },
+                        if chosen { c.sub } else { c.muted },
+                    ))
                 })
                 .when(settings && !source, |v| {
                     v.child(icon("arrow-up-right", 13., c.sub))
@@ -178,11 +186,11 @@ impl Cala {
         let pill = self.analysis_pill(cx);
         let compact = self.stage_width(w) < if pill.is_some() { 910. } else { 650. };
         let head = if settings {
-            row()
-                .gap(px(10.))
-                .min_w_0()
-                .flex_1()
-                .child(strong(tr("radarLabel"), 15., c.text).font_weight(FontWeight::SEMIBOLD))
+            row().gap(px(10.)).min_w_0().flex_1().child(label(
+                tr("radarLabel"),
+                ty::MESSAGE_TITLE,
+                c.text,
+            ))
         } else {
             self.project_page_heading(
                 "radar",
@@ -215,13 +223,12 @@ impl Cala {
                 dot(active, c).into_any_element()
             },
         )
-        .child(label(state, 12., c.text).font_weight(FontWeight::MEDIUM))
+        .child(label(state, ty::CAPTION_VALUE, c.text))
         .when(data.yes("auto_start"), |v| {
             v.child(
-                strong(tr("radarAutoBadge"), 11., c.accent)
+                label(tr("radarAutoBadge"), ty::RADAR_BADGE, c.accent)
                     .bg(c.accent.opacity(0.13))
                     .px(px(6.))
-                    .line_height(px(18.))
                     .rounded(px(5.)),
             )
         })
@@ -261,7 +268,7 @@ impl Cala {
             .child(
                 line()
                     .child(row().w(px(16.)).justify_center().child(dot(active, c)))
-                    .child(label(tr("radarRunSwitch"), 13., c.text).flex_1())
+                    .child(label(tr("radarRunSwitch"), ty::BODY, c.text).flex_1())
                     .child(
                         action("radar-run", cx, move |a, w, cx| {
                             a.set_radar(Setting::Run(!active), false, w, cx)
@@ -283,7 +290,7 @@ impl Cala {
                         .gap(px(5.))
                         .h(px(32.))
                         .aria_label(tr("autoStartTopicsHint"))
-                        .child(label(tr("autoStartTopics"), 13., c.text))
+                        .child(label(tr("autoStartTopics"), ty::BODY, c.text))
                         .child(icon("info", 14., if r.help { c.accent } else { c.sub }))
                         .when(!r.help, |v| {
                             v.tooltip(|w, cx| {
@@ -306,8 +313,7 @@ impl Cala {
                     div()
                         .px(px(10.))
                         .py(px(6.))
-                        .text_size(px(12.))
-                        .line_height(px(18.))
+                        .typography(ty::CAPTION)
                         .text_color(c.text)
                         .child(tr("autoStartTopicsHint")),
                 )

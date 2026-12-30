@@ -82,10 +82,13 @@ impl Attention {
             .child(
                 div()
                     .text_color(color)
-                    .text_size(px(12.))
+                    .typography(if direct {
+                        ty::CONTROL_TITLE
+                    } else {
+                        ty::CARD_PREVIEW
+                    })
                     .min_w_0()
-                    .line_height(px(if direct { 15. } else { 17.4 }))
-                    .when(direct, |v| v.flex_1().font_weight(FontWeight::SEMIBOLD))
+                    .when(direct, |v| v.flex_1())
                     // The macOS system font can narrow a full-width CJK
                     // punctuation mark. Use its native advance for wrapping.
                     .when(
@@ -102,8 +105,7 @@ impl Attention {
                     .child(title.to_owned()),
             )
             .children(self.wait.map(|ms| {
-                label(duration(ms), 11., color)
-                    .line_height(px(15.))
+                label(duration(ms), ty::LIST_META, color)
                     .font_features(tabular_numbers())
                     .flex_none()
                     .id("wait-duration")
@@ -249,7 +251,7 @@ impl Preview {
         }
     }
     pub fn render(self, c: Colors, compact: bool, issue: bool, indent: f32) -> Stateful<Div> {
-        self.render_line(c, compact, issue, indent, px(17.4))
+        self.render_line(c, compact, issue, indent, ty::CARD_PREVIEW.leading())
     }
     pub fn render_line(
         self,
@@ -274,7 +276,7 @@ impl Preview {
             .flex_1()
             .min_w_0()
             .overflow_hidden()
-            .text_size(px(12.))
+            .text_size(ty::CONTROL.size())
             .font_weight(FontWeight::NORMAL)
             .line_height(leading)
             .text_color(color)
@@ -289,7 +291,9 @@ impl Preview {
                     v.relative().bottom(px(1.))
                 }
             })
-            .when(self.mono, |v| v.font_family(MONO).text_size(px(11.28)));
+            .when(self.mono, |v| {
+                v.font_family(MONO).text_size(ty::CARD_CODE.size())
+            });
         let body = if compact {
             body.truncate().child(full.clone())
         } else if self.tail {

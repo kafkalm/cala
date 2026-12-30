@@ -137,7 +137,7 @@ impl Cala {
         .hover(move |s| s.bg(c.selected))
         .child(icon("calendar-clock", if topic { 14. } else { 16. }, c.sub))
         .when(count > 0, |v| {
-            v.child(strong(count.to_string(), 12., c.sub))
+            v.child(label(count.to_string(), ty::CONTROL_ACTION, c.sub))
         })
     }
 
@@ -217,7 +217,7 @@ impl Cala {
                             .h(px(28.))
                             .gap(px(4.))
                             .child(icon("chevron-left", 15., c.sub))
-                            .child(strong(tr("back"), 13., c.sub)),
+                            .child(label(tr("back"), ty::ACTION, c.sub)),
                     ),
                 )
                 .child(self.bot_plan_detail(id, cx).flex_none().w_full())
@@ -243,7 +243,7 @@ impl Cala {
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!self.assistant.error.is_empty(), |v| {
-                v.child(label(self.assistant.error.clone(), 13., c.red).p(px(12.)))
+                v.child(label(self.assistant.error.clone(), ty::BODY, c.red).p(px(12.)))
             })
             .child(page)
             .focus_trap("schedule-popup", &self.panel_focus);

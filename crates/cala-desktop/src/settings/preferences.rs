@@ -52,8 +52,7 @@ pub(crate) fn options(id: &str) -> Vec<&'static str> {
         _ => shortcuts::find(id).map_or_else(Vec::new, |b| b.choices.to_vec()),
     }
 }
-fn content(id: &str, value: &str, menu: bool, c: Colors) -> Div {
-    let text = choice_text(id, value);
+fn content(id: &str, value: &str, text: String, menu: bool, c: Colors) -> Div {
     let mut line = row().gap(px(10.)).flex_1().min_w_0();
     if id == "dockIcon" {
         line = line.child(
@@ -88,21 +87,25 @@ fn content(id: &str, value: &str, menu: bool, c: Colors) -> Div {
     } else if id == "language" {
         line = line.child(flag(value))
     }
-    let size = if menu && id == "chatFontSize" {
-        value.parse().unwrap_or(13.)
+    let style = if menu && id == "chatFontSize" {
+        ty::font_preview(value.parse().unwrap_or_else(|_| ty::BODY.size().into()))
     } else {
-        12.
+        ty::CONTROL
     };
-    line.child(
-        label(text, size, c.text)
-            .truncate()
-            .line_height(px(size + 4.)),
-    )
+    line.child(label(text, style, c.text))
 }
 impl Cala {
+    fn choice_options(&self, id: &str) -> Vec<SharedString> {
+        if id == "sessionRetention" {
+            return self.retention_options();
+        }
+        options(id).into_iter().map(Into::into).collect()
+    }
+
     pub(crate) fn choice_value(&self, id: &str) -> String {
         let p = &self.prefs;
         match id {
+            "sessionRetention" => self.retention_days().to_string(),
             "language" => p.locale.clone(),
             "terminalTheme" => p.terminal_theme.clone(),
             "chatFontSize" => p.chat_size.to_string(),
@@ -119,9 +122,9 @@ impl Cala {
     }
     pub(super) fn open_choices(&mut self, id: &'static str, w: &mut Window, cx: &mut Cx) {
         let current = self.choice_value(id);
+        let values = self.choice_options(id);
         let keys = &mut self.preferences.keys;
-        let values = options(id);
-        keys.active = values.iter().position(|&value| value == current);
+        keys.active = values.iter().position(|value| value.as_ref() == current);
         keys.choices = ScrollHandle::new();
         if let Some(index) = keys.active {
             let (_, rows) = choice_rows(self.popup.trigger, w.viewport_size().height, values.len());
@@ -141,8 +144,7 @@ impl Cala {
             .flex_none()
             .pl(px(16.))
             .child(
-                label(tr(label_key), 13., c.text)
-                    .font_weight(FontWeight::MEDIUM)
+                label(tr(label_key), ty::FIELD_LABEL, c.text)
                     .flex_1()
                     .truncate(),
             )
@@ -159,12 +161,16 @@ impl Cala {
                     .border_color(if open { c.accent } else { c.seam })
                     .bg(c.card)
                     .hover(move |s| s.border_color(c.muted))
-                    .child(content(id, &current, false, c))
+                    .child(content(id, &current, choice_text(id, &current), false, c))
                     .child(icon("chevrons-up-down", 14., c.sub)),
             )
     }
     fn choose_preference(&mut self, id: &str, value: &str, w: &mut Window, cx: &mut Cx) {
-        self.apply_preference(id, value, w, cx);
+        if id == "sessionRetention" {
+            self.select_retention(value.parse().unwrap(), false, w, cx);
+        } else {
+            self.apply_preference(id, value, w, cx);
+        }
         self.dismiss(w, cx)
     }
     pub(crate) fn apply_preference(&mut self, id: &str, value: &str, w: &mut Window, cx: &mut Cx) {
@@ -217,7 +223,7 @@ impl Cala {
     }
     pub(crate) fn choice_popup(&self, id: &str, w: &Window, cx: &Cx) -> impl IntoElement + use<> {
         let c = self.colors;
-        let values = options(id);
+        let values = self.choice_options(id);
         let anchor = self.popup.trigger;
         let (above, rows) = choice_rows(anchor, w.viewport_size().height, values.len());
         let (side, alignment, dy) = if above {
@@ -238,16 +244,22 @@ impl Cala {
             .max_h(px(rows as f32 * CHOICE_ROW + 10.))
             .overflow_y_scroll();
         for (i, value) in values.into_iter().enumerate() {
-            let checked = current == value;
+            let checked = current == value.as_ref();
+            let text = if id == "sessionRetention" {
+                worktree::duration_label(value.parse().unwrap(), 2, &self.prefs.locale)
+            } else {
+                choice_text(id, &value)
+            };
+            let item = content(id, &value, text.clone(), true, c);
             let selected = self.preferences.keys.active.map_or(checked, |n| n == i);
             let key = id.to_owned();
             items = items.child(
                 action(("choice", i), cx, move |a, w, cx| {
-                    a.choose_preference(&key, value, w, cx)
+                    a.choose_preference(&key, &value, w, cx)
                 })
                 .tab_stop(false)
                 .role(gpui::Role::MenuItemRadio)
-                .aria_label(choice_text(id, value))
+                .aria_label(text)
                 .aria_toggled(if checked {
                     gpui::Toggled::True
                 } else {
@@ -271,7 +283,7 @@ impl Cala {
                     )
                 })
                 .hover(move |v| v.bg(c.selected))
-                .child(content(id, value, true, c))
+                .child(item)
                 .when(checked, |v| v.child(icon("check", 15., c.text))),
             );
         }
@@ -285,10 +297,15 @@ impl Cala {
             .rounded(px(10.))
             .child(items)
             .when(clipped, |v| v.child(Scrollbar::vertical(scroll)));
+        let dx = if id == "sessionRetention" {
+            (anchor.size.width - px(width)) * 0.5
+        } else {
+            px(0.)
+        };
         anchored()
             .attach(anchor, side)
             .anchor(alignment)
-            .offset(point(px(0.), px(dy)))
+            .offset(point(dx, px(dy)))
             .snap_to_window_with_margin(px(8.))
             .child(menu)
     }
@@ -349,7 +366,7 @@ impl Cala {
     }
     pub(crate) fn preference_key(&mut self, k: &Keystroke, w: &mut Window, cx: &mut Cx) -> bool {
         if let Some(Panel::Preference(id)) = self.panel.clone() {
-            let values = options(&id);
+            let values = self.choice_options(&id);
             if values.is_empty() {
                 return false;
             }
@@ -361,7 +378,7 @@ impl Cala {
                 "home" => 0,
                 "end" => n - 1,
                 "enter" | "space" => {
-                    self.choose_preference(&id, values[i], w, cx);
+                    self.choose_preference(&id, &values[i], w, cx);
                     return true;
                 }
                 _ => return false,
@@ -492,19 +509,24 @@ impl Cala {
                             .flex_none()
                             .pl(px(16.))
                             .pt(px(if matches == 0 { 14. } else { 8. }))
-                            .child(label(tr(title), 12., c.sub).font_weight(FontWeight::MEDIUM)),
+                            .child(label(tr(title), ty::CAPTION_TITLE, c.sub)),
                     );
                     started = true
                 }
                 panel = panel.child(self.choice_row(item.id, cx));
                 if item.id == "bot" && self.shortcut_conflict {
-                    panel = panel.child(label(tr("botShortcutLocal"), 12., c.sub).pl(px(16.)))
+                    panel =
+                        panel.child(label(tr("botShortcutLocal"), ty::CONTROL, c.sub).pl(px(16.)))
                 }
                 matches += 1
             }
         }
         panel.when(matches == 0, |v| {
-            v.child(label(tr("noMatches"), 13., c.sub).mt(px(32.)).text_center())
+            v.child(
+                label(tr("noMatches"), ty::BODY, c.sub)
+                    .mt(px(32.))
+                    .text_center(),
+            )
         })
     }
 }

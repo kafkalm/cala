@@ -18,8 +18,47 @@ pub(crate) struct Popup {
     pub(super) frost: Option<std::sync::Arc<RenderImage>>,
     pub image: Option<rich::Zoom>,
     pub selection: Option<(Point<Pixels>, rich::Selection)>,
-    pub selection_origin: Option<(String, i64, i64)>,
+    pub selection_origin: Option<(ElementId, SharedString)>,
 }
+// Rows and their nested controls share a menu. The innermost target wins.
+pub(super) fn context_actions<E: InteractiveElement + ParentElement + Styled>(
+    element: E,
+    panel: Panel,
+    cx: &Cx,
+) -> E {
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+    let capture = bounds.clone();
+    let keyboard = panel.clone();
+    element
+        .relative()
+        .child(
+            canvas(move |b, _, _| capture.set(b), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
+        )
+        .on_key_down(cx.listener(move |a, e: &KeyDownEvent, w, cx| {
+            if e.keystroke.key == "f10" && e.keystroke.modifiers.shift {
+                cx.stop_propagation();
+                w.prevent_default();
+                a.popup.trigger = bounds.get();
+                a.show(keyboard.clone(), w, cx)
+            }
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |a, e: &MouseDownEvent, w, cx| {
+                if gpui_base::TextSelection::has_selection(w, cx)
+                    && gpui_base::TextSelection::is_selectable_at(e.position, w, cx)
+                {
+                    return;
+                }
+                cx.stop_propagation();
+                a.popup.trigger = Bounds::new(e.position, Size::default());
+                a.show(panel.clone(), w, cx)
+            }),
+        )
+}
+
 impl Cala {
     pub(crate) fn show(&mut self, panel: Panel, w: &mut Window, cx: &mut Cx) {
         self.error.clear();
@@ -95,17 +134,18 @@ impl Cala {
             ),
             Panel::Task(ref id) | Panel::Git(ref id) => {
                 let whole = matches!(panel, Panel::Git(_));
+                let left = whole || self.popup.trigger.size.width == px(0.);
                 shade.child(
                     anchored()
                         .attach(
                             self.popup.trigger,
-                            if whole {
+                            if left {
                                 Anchor::BottomLeft
                             } else {
                                 Anchor::BottomRight
                             },
                         )
-                        .anchor(if whole {
+                        .anchor(if left {
                             Anchor::TopLeft
                         } else {
                             Anchor::TopRight
@@ -281,7 +321,7 @@ impl Cala {
                     .rounded(px(7.))
                     .hover(move |s| s.bg(c.selected))
                     .aria_label(title.clone())
-                    .child(label(title, 13., color))
+                    .child(label(title, ty::BODY, color))
                 };
                 modal(shade).child(
                     dialog("discard-edits", 440., c)
@@ -290,10 +330,7 @@ impl Cala {
                         .rounded(px(16.))
                         .bg(c.card)
                         .child(
-                            strong(tr("discardUnsavedChanges"), 15., c.text)
-                                .font_weight(FontWeight(650.))
-                                .line_height(px(22.5))
-                                .m(px(4.)),
+                            label(tr("discardUnsavedChanges"), ty::MODAL_TITLE, c.text).m(px(4.)),
                         )
                         .child(
                             row()

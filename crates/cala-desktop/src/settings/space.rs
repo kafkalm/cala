@@ -8,6 +8,14 @@ pub(super) fn account_caption(v: &Value) -> String {
     }
     name
 }
+fn row_label(service: &str, account: &Value, c: Colors) -> Div {
+    row()
+        .gap(px(8.))
+        .when(service == "feishu", |v| {
+            v.child(connections::brand_badge(account, c))
+        })
+        .child(label(account_caption(account), ty::ROW_ACTION, c.text))
+}
 pub(super) fn icon_control(
     symbol: &str,
     label: String,
@@ -28,8 +36,7 @@ pub(super) fn icon_control(
         .bg(c.card)
         .justify_center()
         .gap(px(3.))
-        .text_size(px(20.))
-        .line_height(px(25.))
+        .typography(ty::EMOJI_TRIGGER)
         .hover(move |s| s.bg(c.selected))
         .when(expanded, |v| v.bg(c.selected))
         .child(symbol.to_string())
@@ -49,7 +56,7 @@ fn connections_link(key: &'static str, c: Colors, cx: &Cx) -> Stateful<Div> {
         .gap(px(8.))
         .rounded(px(6.))
         .hover(move |v| v.bg(c.weak))
-        .child(label(tr(key), 12., c.sub))
+        .child(label(tr(key), ty::CAPTION, c.sub))
         .child(icon("arrow-up-right", 13., c.sub))
 }
 impl Cala {
@@ -199,7 +206,7 @@ impl Cala {
                             Input::new(field)
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(14.))
+                                .text_size(ty::ITEM.size())
                                 .readonly(self.busy)
                                 .flex_1(),
                         ),
@@ -218,34 +225,48 @@ impl Cala {
         let mut options = row()
             .h(px(44.))
             .flex_none()
-            .w(px(174.))
             .gap(px(4.))
-            .bg(c.bg)
+            .bg(rgba(0x8585a60b))
             .border_1()
-            .border_color(c.line)
+            .border_color(rgba(0x8585a625))
             .rounded(px(14.))
-            .p(px(3.));
+            .p(px(4.));
         for (key, inherit) in [("allFromUser", true), ("choose", false)] {
-            options = options.child(segment(
-                key,
-                tr(key),
-                inherit == all,
-                c,
-                cx,
-                move |a, w, cx| {
-                    if all != inherit {
+            let selected = inherit == all;
+            options = options.child(
+                action(key, cx, move |a, w, cx| {
+                    if !selected {
                         a.set_connections(inherit, None, w, cx)
                     }
-                },
-            ))
+                })
+                .aria_label(tr(key))
+                .aria_selected(selected)
+                .h_full()
+                .px(px(16.))
+                .rounded(px(10.))
+                .when(selected, |v| {
+                    v.bg(c.card)
+                        .shadow_sm()
+                        .border_1()
+                        .border_color(c.line)
+                        .px(px(15.))
+                })
+                .child(label(
+                    tr(key),
+                    ty::CAPTION,
+                    if selected { c.accent } else { c.text },
+                )),
+            );
         }
         let mut view = col()
             .flex_none()
             .child(top)
             .child(separator(c).bg(c.seam).mt(px(32.)).mb(px(28.)))
-            .child(strong(tr("connections"), 17., c.text).line_height(px(22.)))
+            .child(label(tr("connections"), ty::SECTION, c.text))
             .child(
                 row()
+                    .flex_wrap()
+                    .gap_y(px(8.))
                     .mt(px(24.))
                     .child(options)
                     .child(spacer())
@@ -253,13 +274,13 @@ impl Cala {
             );
         let catalog = self.data("workspace-connections");
         if catalog.is_null() {
-            return view.child(label(tr("loading"), 13., c.sub).p(px(16.)));
+            return view.child(label(tr("loading"), ty::BODY, c.sub).p(px(16.)));
         }
         if !catalog.s("error").is_empty() {
             return view.child(
                 row()
                     .mt(px(14.))
-                    .child(label(catalog.s("error").to_owned(), 12., c.red))
+                    .child(label(catalog.s("error").to_owned(), ty::CONTROL, c.red))
                     .child(button("retry", tr("retry"), false, c, cx, |a, w, cx| {
                         a.load("workspace-connections", "workspace/connections", w, cx)
                     })),
@@ -268,22 +289,23 @@ impl Cala {
         for service in SERVICES {
             let accounts = catalog[service].items();
             let ids = self.space_connections(service);
-            let mut list = box_view(c).id(service);
-            for row in accounts {
+            let mut list = box_view(c).rounded(px(12.)).px(px(16.)).id(service);
+            for (index, row) in accounts.iter().enumerate() {
                 let id = first(row.s("key"), row.s("id")).to_string();
                 let active = ids.contains(&id);
                 list = list.child(
                     setting_row(c)
                         .h(px(68.))
-                        .border_b_1()
-                        .border_color(c.line)
-                        .child(connections::brand_logo(service, 24., cx))
+                        .px(px(4.))
+                        .gap(px(16.))
+                        .when(index > 0, |v| v.border_t_1().border_color(c.line))
+                        .child(connections::brand_logo(service, 30., cx))
                         .child(
                             col()
                                 .flex_1()
                                 .gap(px(4.))
-                                .child(strong(account_caption(row), 14., c.text))
-                                .child(label(tr("fromUser"), 12., c.sub)),
+                                .child(row_label(service, row, c))
+                                .child(label(tr("fromUser"), ty::CONTROL, c.sub)),
                         )
                         .child(
                             action(id.clone(), cx, move |a, w, cx| {
@@ -298,7 +320,7 @@ impl Cala {
                 )
             }
             if accounts.is_empty() {
-                list = list.child(row().h(px(72.)).px(px(20.)).child(connections_link(
+                list = list.child(row().h(px(72.)).px(px(4.)).child(connections_link(
                     "addConnection",
                     c,
                     cx,
@@ -306,18 +328,17 @@ impl Cala {
             }
             view = view
                 .child(
-                    strong(
+                    label(
                         if service == "slack" {
                             "Slack".into()
                         } else {
                             tr("feishuAndLark")
                         },
-                        17.,
+                        ty::SECTION,
                         c.text,
                     )
                     .mt(px(24.))
-                    .line_height(px(24.))
-                    .mb(px(14.)),
+                    .mb(px(16.)),
                 )
                 .child(list)
         }

@@ -184,9 +184,9 @@ impl Cala {
                 14.,
                 c.sub,
             ))
-            .child(strong(
+            .child(label(
                 format!("{} · {}", tr("subagent"), rows.len()),
-                13.,
+                ty::ACTION,
                 c.text,
             ))
             .child(spacer());
@@ -203,7 +203,7 @@ impl Cala {
                     } else {
                         n.to_string()
                     };
-                    header = header.child(label(format!("{value} {}", tr(key)), 11., color));
+                    header = header.child(label(format!("{value} {}", tr(key)), ty::META, color));
                 }
             }
             card = card.child(header);
@@ -240,7 +240,7 @@ impl Cala {
                     .when(active, |v| v.bg(c.selected))
                     .child(label(
                         format!("{} {n}", tr(key)),
-                        12.,
+                        ty::CONTROL,
                         if status.is_empty() { c.text } else { color },
                     )),
                 );
@@ -321,18 +321,18 @@ impl Cala {
                     color,
                 ))
                 .when(single, |v| {
-                    v.child(strong(tr("subagent"), 13., c.text).flex_none())
-                        .child(label("·", 13., c.muted).mx(px(-2.)).flex_none())
+                    v.child(label(tr("subagent"), ty::ACTION, c.text).flex_none())
+                        .child(label("·", ty::BODY, c.muted).mx(px(-2.)).flex_none())
                 })
                 .child(
-                    label(name, 13., c.text)
+                    label(name, ty::BODY, c.text)
                         .when(!single, |v| v.font_weight(FontWeight::SEMIBOLD))
                         .flex_1()
                         .min_w_0(),
                 )
                 .when(r.round > 1, |v| {
                     v.child(
-                        label(tr("subagentFollowup"), 11., c.sub)
+                        label(tr("subagentFollowup"), ty::META, c.sub)
                             .px(px(6.))
                             .py(px(1.))
                             .bg(c.selected)
@@ -343,14 +343,14 @@ impl Cala {
                 })
                 .when(open && !r.model.is_empty() && width > 360., |v| {
                     v.child(
-                        label(r.model.clone(), 11., c.sub)
+                        label(r.model.clone(), ty::META, c.sub)
                             .max_w(relative(0.35))
                             .truncate(),
                     )
                 })
-                .when(!open, |v| v.child(label(tr(key), 11., color)));
+                .when(!open, |v| v.child(label(tr(key), ty::META, color)));
             if let Some(time) = elapsed(r, !ch.transcript.ended && !ch.later) {
-                line = line.child(label(time, 11., c.sub));
+                line = line.child(label(time, ty::META, c.sub));
             }
             if has_detail && !(large && side) {
                 line = line.child(icon(
@@ -396,7 +396,7 @@ impl Cala {
                             .chars()
                             .take(160)
                             .collect::<String>(),
-                        12.,
+                        ty::CONTROL,
                         if anomaly(r) { color } else { c.sub },
                     )
                     .ml(px(23.))
@@ -462,7 +462,7 @@ impl Cala {
                 .child(label(
                     tr("subagentMoreAnomalies")
                         .replace("{count}", &(visible.len() - 2).to_string()),
-                    12.,
+                    ty::CONTROL,
                     c.red,
                 )),
             );
@@ -477,8 +477,8 @@ impl Cala {
                 })
                 .p(px(8.))
                 .gap(px(12.))
-                .child(label(tr("noMatchingResults"), 12., c.sub))
-                .child(label(tr("extensionReset"), 12., c.accent)),
+                .child(label(tr("noMatchingResults"), ty::CONTROL, c.sub))
+                .child(label(tr("extensionReset"), ty::CONTROL, c.accent)),
             );
         }
         card.child(list)
@@ -535,13 +535,17 @@ impl Cala {
                 color,
             ))
             .child(
-                strong(title(r, j), 13., c.text)
+                label(title(r, j), ty::ACTION, c.text)
                     .flex_1()
                     .min_w_0()
                     .truncate(),
             );
         if order.len() > 1 {
-            header = header.child(label(format!("{}/{}", at + 1, order.len()), 11., c.sub));
+            header = header.child(label(
+                format!("{}/{}", at + 1, order.len()),
+                ty::META,
+                c.sub,
+            ));
             for (name, key, next) in [
                 ("arrow-up", "subagentPrevious", at.checked_sub(1)),
                 (
@@ -635,11 +639,7 @@ impl Cala {
         let prior = state.is_some_and(|s| s.prior);
         let prompt = state.is_some_and(|s| s.prompt);
         let (_, key, color) = tone(r.status, c);
-        let section = |key: &str| {
-            label(tr(key), 11., c.sub)
-                .font_weight(FontWeight::MEDIUM)
-                .line_height(px(14.3))
-        };
+        let section = |key: &str| label(tr(key), ty::RELATED_BADGE, c.sub);
         let mut actions = row().flex_none().gap(px(2.));
         let copy = if r.message.is_empty() {
             &r.prompt
@@ -673,13 +673,12 @@ impl Cala {
                 .child(icon("maximize-2", 14., c.sub)),
             );
         }
-        let mut body = col().flex_none().text_size(px(13.)).line_height(px(19.5));
+        let mut body = col().flex_none().typography(ty::FIELD);
         let long_prompt = r.prompt.contains('\n') || r.prompt.chars().nth(160).is_some();
         let prompt_text = || {
             div()
-                .text_size(px(12.))
+                .typography(if pane { ty::RELATED_TEXT } else { ty::CAPTION })
                 .text_color(c.sub)
-                .line_height(px(if pane { 19.2 } else { 18. }))
                 .when(!pane && long_prompt && !prompt, |v| {
                     v.line_clamp(3).overflow_hidden()
                 })
@@ -691,9 +690,7 @@ impl Cala {
         let mut result = col().gap(px(8.));
         if pane {
             let mut meta = row().flex_wrap().gap(px(8.)).child(
-                label(tr(key), 11., color)
-                    .font_weight(FontWeight(550.))
-                    .line_height(px(16.5))
+                label(tr(key), ty::NOTE_ACTION, color)
                     .bg(color.opacity(0.14))
                     .rounded_full()
                     .px(px(8.))
@@ -707,15 +704,19 @@ impl Cala {
             .flatten()
             .filter(|t| !t.is_empty())
             {
-                meta = meta.child(label(text.to_owned(), 12., c.sub).min_w_0().max_w_full());
+                meta = meta.child(
+                    label(text.to_owned(), ty::CONTROL, c.sub)
+                        .min_w_0()
+                        .max_w_full(),
+                );
             }
             if let Some(time) = elapsed(r, !ch.transcript.ended && !ch.later) {
-                meta = meta.child(label(time, 12., c.sub));
+                meta = meta.child(label(time, ty::CONTROL, c.sub));
             }
             if r.round > 1 {
                 meta = meta.child(label(
                     tr("subagentRound").replace("{count}", &r.round.to_string()),
-                    11.,
+                    ty::META,
                     c.info,
                 ));
             }
@@ -758,7 +759,7 @@ impl Cala {
                     14.,
                     c.sub,
                 ))
-                .child(strong(tr("subagentPrompt"), 12., c.text).flex_none())
+                .child(label(tr("subagentPrompt"), ty::CONTROL_ACTION, c.text).flex_none())
                 .child(
                     label(
                         r.prompt
@@ -768,7 +769,7 @@ impl Cala {
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" "),
-                        11.,
+                        ty::META,
                         c.sub,
                     )
                     .min_w_0()
@@ -794,7 +795,7 @@ impl Cala {
                         .aria_expanded(prompt)
                         .child(label(
                             tr(if prompt { "collapse" } else { "readMore" }),
-                            12.,
+                            ty::CONTROL,
                             c.accent,
                         )),
                     );
@@ -858,9 +859,9 @@ impl Cala {
                     14.,
                     c.sub,
                 ))
-                .child(strong(
+                .child(label(
                     tr("subagentPreviousRounds").replace("{count}", &(r.round - 1).to_string()),
-                    12.,
+                    ty::CONTROL_ACTION,
                     c.text,
                 )),
             );
@@ -878,7 +879,7 @@ impl Cala {
                             tr(key),
                             elapsed(old, false).unwrap_or_default()
                         ),
-                        12.,
+                        ty::CONTROL,
                         color,
                     ));
                     if !old.prompt.is_empty() {

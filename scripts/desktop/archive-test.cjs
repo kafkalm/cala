@@ -57,8 +57,10 @@ async function retention(c){
   assert.ok(task.session.native_session_id);
   await c.api('tasks/'+task.id,undefined,'DELETE');
   await policy(c,30,[task.id]);
-  const shorten=['tap=30~天|bottom',...bottom,'tap=7~天|bottom','button=保存|bottom'];
-  await native(c,[...devices,'until=trash_count:1',...shorten,'tap=取消|bottom','button=30~天|bottom','probe=cancel',
+  const open=['tap=30~天|bottom','until=preference:true'];
+  const shorten=[...open,'tap=7~天|bottom','until=preference:false','button=保存|bottom'];
+  await native(c,[...devices,'until=trash_count:1',...open,'key=up','key=escape',
+    'until=settings:3,preference:false','button=30~天|bottom',...shorten,'tap=取消|bottom','button=30~天|bottom','probe=cancel',
     ...shorten,'tap=保存|bottom','button=已删除的会话~·~1','button=7~天|bottom','probe=saved',
     'tap=已删除的会话~·~1',...bottom,'button=恢复','trash-restore','tap=恢复',
     'until=trash_count:0','key=escape','button=核对退款金额~·~已完成',

@@ -29,8 +29,7 @@ impl Cala {
             .border_1()
             .border_color(rgba(0xa88b5933))
             .bg(c.card)
-            .text_size(px(12.))
-            .line_height(px(18.))
+            .typography(ty::CAPTION)
             .text_color(c.text)
             .role(gpui::Role::Status);
         if !self.sync.error.is_empty() {
@@ -108,13 +107,12 @@ impl Cala {
                     .bg(rgba(if dark { 0xa0b0fa14 } else { 0x788ceb15 }))
                     .child(symbol),
             )
-            .child(label("Cala", 12., muted).line_height(px(24.)).flex_none())
+            .child(label("Cala", ty::WORKSPACE_BRAND, muted).flex_none())
             .child(
-                strong(title.clone(), 19., text)
+                label(title.clone(), ty::WORKSPACE_STATUS, text)
                     .id("workspace-status")
                     .role(gpui::Role::Status)
                     .aria_label(title)
-                    .line_height(px(28.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .mt(px(8.))
                     .mb(px(10.))
@@ -124,12 +122,15 @@ impl Cala {
             );
         if !busy {
             panel = panel.child(
-                label(tr("connectionRetryHint"), 12., tint(0x656f83, 0xadb6c9))
-                    .line_height(px(21.6))
-                    .text_center()
-                    .mb(px(24.))
-                    .flex_none()
-                    .whitespace_normal(),
+                label(
+                    tr("connectionRetryHint"),
+                    ty::WORKSPACE_HINT,
+                    tint(0x656f83, 0xadb6c9),
+                )
+                .text_center()
+                .mb(px(24.))
+                .flex_none()
+                .whitespace_normal(),
             )
         }
         if !self.sync.error.is_empty() {
@@ -151,7 +152,7 @@ impl Cala {
                         .when(busy, |v| v.tab_stop(false).opacity(0.6).cursor_default())
                         .when(!busy, |v| v.hover(|h| h.bg(rgb(0x4b5db8))))
                         .child(icon("refresh-cw", 15., white))
-                        .child(label(button, 13., white)),
+                        .child(label(button, ty::BODY, white)),
                 )
                 .child(
                     action("details", cx, |a, _, _| a.sync.details = !a.sync.details)
@@ -163,8 +164,12 @@ impl Cala {
                         .px(px(4.))
                         .mt(px(24.))
                         .gap(px(4.))
-                        .child(label(if self.sync.details { "▼" } else { "▶" }, 8., muted))
-                        .child(label(details, 11., muted)),
+                        .child(label(
+                            if self.sync.details { "▼" } else { "▶" },
+                            ty::SMALL_SYMBOL,
+                            muted,
+                        ))
+                        .child(label(details, ty::META, muted)),
                 );
             if self.sync.details {
                 panel = panel.child(
@@ -180,13 +185,11 @@ impl Cala {
                         .p(px(12.))
                         .text_color(muted)
                         .font_family(MONO)
-                        .text_size(px(11.))
-                        .line_height(px(16.5))
+                        .typography(ty::NOTE)
                         .child(
                             Label::new(self.sync.error.clone())
                                 .text_color(muted)
-                                .text_size(px(11.))
-                                .line_height(px(18.))
+                                .typography(ty::SMALL_NOTE)
                                 .selectable(true),
                         ),
                 )

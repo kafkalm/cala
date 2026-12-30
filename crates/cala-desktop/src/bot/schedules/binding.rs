@@ -120,7 +120,7 @@ impl Cala {
         let line = |name: String, field: Div| {
             row()
                 .gap(px(6.))
-                .child(label(name, 12., c.sub).w(px(76.)).flex_none())
+                .child(label(name, ty::CONTROL, c.sub).w(px(76.)).flex_none())
                 .child(field.flex_1())
         };
         let segmented = |opts: &[(&'static str, bool)]| {
@@ -160,9 +160,9 @@ impl Cala {
                     .h(px(29.))
                     .when(on, |v| v.bg(c.card).shadow_sm())
                     .when(locked && !on, |v| v.opacity(0.45).tab_stop(false))
-                    .child(strong(
+                    .child(label(
                         tr(key),
-                        12.,
+                        ty::CONTROL_ACTION,
                         if on { c.text } else { c.sub },
                     )),
                 );
@@ -177,7 +177,7 @@ impl Cala {
             if locked && key != Filter::PlanAgent {
                 return row().h(px(32.)).child(label(
                     items.iter().find(|(id, _)| id == value).unwrap().1.clone(),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 ));
             }
@@ -309,7 +309,7 @@ fn prose_preview(text: String, c: Colors) -> Div {
         .px(px(8.))
         .py(px(7.))
         .bg(c.accent.opacity(0.08))
-        .text_size(px(12.))
+        .text_size(ty::CONTROL.size())
         .text_color(c.accent)
         .child(text)
 }

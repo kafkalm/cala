@@ -216,7 +216,7 @@ impl Cala {
                     .take(2)
                     .map(|p| source_icon(p, 14., c, cx)),
             )
-            .child(label(format!("+{}", count - 1), 12., c.sub))
+            .child(label(format!("+{}", count - 1), ty::CONTROL, c.sub))
             .child(icon(
                 if matches!(self.panel, Some(Panel::SourceMenu(_))) {
                     "chevron-up"
@@ -248,7 +248,7 @@ impl Cala {
                     .rounded(px(6.))
                     .hover(move |s| s.bg(c.selected))
                     .child(source_icon(kind, 14., c, cx))
-                    .child(label(primary.s("label").to_owned(), 12., c.sub))
+                    .child(label(primary.s("label").to_owned(), ty::CONTROL, c.sub))
                     .when(url, |v| v.child(icon("arrow-up-right", 12., c.sub))),
                 )
                 .child(spacer())
@@ -263,10 +263,7 @@ impl Cala {
         let linked = web(&url);
         let fallback = item.s("fallback_url").to_string();
         let quote = item.s("excerpt");
-        let title = label(item.s("label").to_owned(), 13., c.text)
-            .line_height(px(18.))
-            .font_weight(FontWeight::MEDIUM)
-            .whitespace_normal();
+        let title = label(item.s("label").to_owned(), ty::INLINE_VALUE, c.text).whitespace_normal();
         let mut body = col().flex_1().min_w_0();
         if linked {
             body = body.child(
@@ -296,8 +293,7 @@ impl Cala {
                         .pl(px(10.))
                         .border_l_2()
                         .border_color(c.seam)
-                        .text_size(px(13.))
-                        .line_height(px(20.))
+                        .typography(ty::TEXT_ROW)
                         .text_color(c.text)
                         .when(!expanded, |v| v.line_clamp(2))
                         .child(Label::new(quote.to_owned()).selectable(true)),
@@ -314,7 +310,7 @@ impl Cala {
                         .mt(px(6.))
                         .child(label(
                             tr(if expanded { "collapse" } else { "readMore" }),
-                            11.,
+                            ty::META,
                             c.sub,
                         )),
                     )
@@ -340,7 +336,7 @@ impl Cala {
                             .h_full()
                             .child(label(
                                 format!("{} {}", item.n("evidence_count"), tr("reportsUnit")),
-                                11.,
+                                ty::META,
                                 c.sub,
                             )),
                         )
@@ -350,7 +346,7 @@ impl Cala {
                             action("chat", cx, move |_, _, cx| cx.open_url(&fallback))
                                 .h_full()
                                 .gap(px(4.))
-                                .child(label(tr("openChat"), 11., c.sub))
+                                .child(label(tr("openChat"), ty::META, c.sub))
                                 .child(icon("arrow-up-right", 12., c.sub)),
                         )
                     })
@@ -364,7 +360,7 @@ impl Cala {
                             .h_full()
                             .gap(px(4.))
                             .child(icon("copy", 12., c.sub))
-                            .when(copied, |v| v.child(label(tr("copied"), 11., c.sub))),
+                            .when(copied, |v| v.child(label(tr("copied"), ty::META, c.sub))),
                         )
                     })
                     .when(!manual.is_empty(), |v| {
@@ -415,8 +411,8 @@ impl Cala {
             .border_color(c.line);
         if targets {
             head = head
-                .child(strong(tr("linkedSources"), 17., c.text))
-                .child(label(s.targets.to_string(), 17., c.sub).ml(px(4.)))
+                .child(label(tr("linkedSources"), ty::SECTION, c.text))
+                .child(label(s.targets.to_string(), ty::SECTION_TEXT, c.sub).ml(px(4.)))
                 .child(spacer())
                 .child(
                     action("add-link", cx, Self::source_form)
@@ -426,7 +422,7 @@ impl Cala {
                         .h(px(28.))
                         .hover(move |v| v.bg(c.selected))
                         .child(icon("plus", 14., c.sub))
-                        .child(label(tr("add"), 12., c.sub)),
+                        .child(label(tr("add"), ty::CONTROL, c.sub)),
                 )
         } else {
             head = head
@@ -436,7 +432,7 @@ impl Cala {
                     })
                     .tool_label(tr("backToSources")),
                 )
-                .child(strong(tr("originalFeedback"), 17., c.text))
+                .child(label(tr("originalFeedback"), ty::SECTION, c.text))
                 .child(spacer())
         }
         let empty = s.items.is_empty();
@@ -465,7 +461,7 @@ impl Cala {
             .when(s.busy || empty && s.error.is_empty(), |v| {
                 v.child(row().h(px(66.)).flex_none().child(label(
                     tr(if s.busy { "loading" } else { "noLinkedSources" }),
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 )))
             })
@@ -475,7 +471,7 @@ impl Cala {
                         .h(px(40.))
                         .flex_none()
                         .justify_center()
-                        .child(label(tr("loadMore"), 12., c.sub)),
+                        .child(label(tr("loadMore"), ty::CONTROL, c.sub)),
                 )
             });
         dialog("sources", 360., c)
@@ -498,7 +494,7 @@ impl Cala {
                         .pt(px(12.))
                         .gap(px(6.))
                         .flex_none()
-                        .child(label(tr("sourceLink"), 12., c.text).line_height(px(18.)))
+                        .child(label(tr("sourceLink"), ty::CAPTION, c.text))
                         .child(
                             row()
                                 .gap(px(8.))
@@ -514,7 +510,7 @@ impl Cala {
                                         .bg(c.card)
                                         .child(
                                             Input::new(field)
-                                                .text_size(px(13.))
+                                                .text_size(ty::BODY.size())
                                                 .appearance(false)
                                                 .bordered(false)
                                                 .focus_bordered(false)
@@ -530,7 +526,7 @@ impl Cala {
                                         .bg(c.selected)
                                         .child(label(
                                             if s.saving { "…".into() } else { tr("add") },
-                                            12.,
+                                            ty::CONTROL,
                                             c.text,
                                         )),
                                 ),
@@ -540,7 +536,7 @@ impl Cala {
             .child(list)
             .when(!s.mutation_error.is_empty(), |v| {
                 v.child(
-                    label(s.mutation_error.clone(), 12., c.red)
+                    label(s.mutation_error.clone(), ty::CONTROL, c.red)
                         .whitespace_normal()
                         .py(px(6.)),
                 )
@@ -550,7 +546,7 @@ impl Cala {
                     row()
                         .gap(px(8.))
                         .child(
-                            label(s.error.clone(), 12., c.red)
+                            label(s.error.clone(), ty::CONTROL, c.red)
                                 .whitespace_normal()
                                 .flex_1(),
                         )
@@ -576,7 +572,7 @@ impl Cala {
                                 s.evidence,
                                 tr("reportsUnit")
                             ),
-                            11.,
+                            ty::META,
                             c.sub,
                         )),
                 )

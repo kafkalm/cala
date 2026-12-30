@@ -75,9 +75,7 @@ fn wrap_project(value: &Value) -> Value {
     v
 }
 pub(super) fn heading_line(key: &str, c: Colors) -> Div {
-    strong(tr(key), 15., c.text)
-        .line_height(px(20.))
-        .flex_none()
+    label(tr(key), ty::TITLE, c.text).flex_none()
 }
 pub(super) fn search_box(input: &Entity<InputState>, name: &str, c: Colors) -> Div {
     row()
@@ -95,7 +93,7 @@ pub(super) fn search_box(input: &Entity<InputState>, name: &str, c: Colors) -> D
                     .aria_label(tr(name))
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .cleanable(true),
             ),
         )
@@ -105,9 +103,9 @@ pub(super) fn crumb(name: String, next: String, c: Colors, cx: &Cx) -> Stateful<
         .h(px(20.))
         .gap(px(10.))
         .flex_none()
-        .child(label(name, 12., c.sub))
+        .child(label(name, ty::CAPTION, c.sub))
         .child(icon("chevron-right", 13., c.sub))
-        .child(label(next, 12., c.text))
+        .child(label(next, ty::CAPTION, c.text))
 }
 impl Cala {
     pub(super) fn project_settings_state(&self, state: &mut Value) {
@@ -192,9 +190,9 @@ impl Cala {
                     col()
                         .flex_1()
                         .gap(px(6.))
-                        .child(strong(name, 13., c.text).line_height(px(18.)))
+                        .child(label(name, ty::FIELD_TITLE, c.text))
                         .when(!workdir.is_empty(), |v| {
-                            v.child(label(workdir, 12., c.sub).line_height(px(18.)))
+                            v.child(label(workdir, ty::CAPTION, c.sub))
                         }),
                 )
                 .child(icon("chevron-right", 16., c.sub)),
@@ -202,7 +200,7 @@ impl Cala {
             n += 1;
         }
         if n == 0 {
-            view.child(label(tr("noMatchingProjects"), 13., c.sub).p(px(20.)))
+            view.child(label(tr("noMatchingProjects"), ty::BODY, c.sub).p(px(20.)))
         } else {
             view.child(list)
         }
@@ -298,7 +296,7 @@ impl Cala {
                     })
                 },
             ))
-            .child(strong(name.clone(), 22., c.text));
+            .child(label(name.clone(), ty::PAGE, c.text));
         let mut tabs = row()
             .h(px(40.))
             .flex_none()
@@ -317,8 +315,13 @@ impl Cala {
                     .justify_center()
                     .px(px(8.))
                     .relative()
-                    .hover(move |s| s.bg(c.weak))
-                    .child(label(tr(key), 12., if selected { c.text } else { c.sub }))
+                    .aria_label(tr(key))
+                    .aria_selected(selected)
+                    .rounded(px(6.))
+                    .typography(ty::CONTROL)
+                    .text_color(if selected { c.text } else { c.sub })
+                    .hover(move |s| s.text_color(c.text))
+                    .child(tr(key))
                     .when(selected, |v| {
                         v.child(
                             div()
@@ -365,11 +368,11 @@ impl Cala {
                                                 .w(px(146.))
                                                 .flex_none()
                                                 .child(icon("laptop", 21., c.sub))
-                                                .child(label(name, 13., c.text).flex_1()),
+                                                .child(label(name, ty::ROW, c.text).flex_1()),
                                         )
                                         .child(divider(c).h(px(20.)))
                                         .child(
-                                            label(directory.clone(), 13., c.sub)
+                                            label(directory.clone(), ty::FIELD, c.sub)
                                                 .font_family(MONO)
                                                 .flex_1(),
                                         )
@@ -508,7 +511,7 @@ impl Cala {
                     |v| v.border_color(c.accent),
                 )
                 .child(agent_mark(value.s("agent"), 20., c))
-                .child(label(name, 13., c.text).flex_1())
+                .child(model_label(name, ty::FIELD, c.text).flex_1())
                 .child(icon("chevron-down", 15., c.text)),
             )
     }
@@ -528,7 +531,7 @@ impl Cala {
             body = body.child(
                 row()
                     .h(px(46.))
-                    .child(label(tr("codexAccountFallback"), 13., c.text).flex_1())
+                    .child(label(tr("codexAccountFallback"), ty::BODY, c.text).flex_1())
                     .child(
                         action("fallback", cx, move |a, w, cx| {
                             let policy = a.data("project-account");
@@ -555,7 +558,7 @@ impl Cala {
         let mut commander = col().gap(px(12.)).flex_none().child(
             row()
                 .h(px(42.))
-                .child(label(tr("commanderRole"), 13., c.text).flex_1())
+                .child(label(tr("commanderRole"), ty::FIELD, c.text).flex_1())
                 .child(
                     action("commander", cx, move |a, w, cx| {
                         if a.queries.loaded("project-commander") {
@@ -582,7 +585,7 @@ impl Cala {
             body = body.child(
                 row()
                     .gap(px(6.))
-                    .child(label(tr("commanderLoadError"), 13., c.red))
+                    .child(label(tr("commanderLoadError"), ty::BODY, c.red))
                     .child(
                         tool(
                             "retry-commander",
@@ -790,7 +793,7 @@ impl Cala {
                 .rounded(px(6.))
                 .hover(move |s| s.bg(c.weak))
                 .when(selected, |v| v.bg(c.selected))
-                .child(label(name, 13., c.text).flex_1())
+                .child(label(name, ty::ROW, c.text).flex_1())
                 .when(selected, |v| v.child(icon("check", 15., c.accent))),
             )
         }
@@ -804,7 +807,11 @@ impl Cala {
             return view.child(
                 row()
                     .gap(px(12.))
-                    .child(label(tr("couldNotLoadMessageDestinations"), 13., c.red))
+                    .child(label(
+                        tr("couldNotLoadMessageDestinations"),
+                        ty::BODY,
+                        c.red,
+                    ))
                     .child(
                         tool(
                             "retry-channels",
@@ -820,7 +827,7 @@ impl Cala {
         {
             let service = "slack";
             let Some(row_data) = p.channels.get(service) else {
-                return view.child(label(tr("loading"), 14., c.sub));
+                return view.child(label(tr("loading"), ty::ITEM, c.sub));
             };
             let accounts = self.channels(service);
             let current = accounts
@@ -838,16 +845,12 @@ impl Cala {
                         .gap(px(10.))
                         .mb(px(4.))
                         .child(connections::brand_logo(service, 30., cx))
-                        .child(strong("Slack", 16., c.text)),
+                        .child(label("Slack", ty::BRAND_TITLE, c.text)),
                 )
                 .child(
                     col()
                         .gap(px(8.))
-                        .child(
-                            label(tr("connection"), 13., c.sub)
-                                .h(px(19.5))
-                                .line_height(px(19.5)),
-                        )
+                        .child(label(tr("connection"), ty::FIELD_TITLE, c.sub).h(px(19.5)))
                         .child(
                             trigger(service, cx, move |a, w, cx| {
                                 if !a.preferences.project.saving {
@@ -860,7 +863,7 @@ impl Cala {
                             .border_1()
                             .border_color(c.seam)
                             .bg(c.card)
-                            .child(label(current, 12., c.text).flex_1())
+                            .child(label(current, ty::CONTROL, c.text).flex_1())
                             .child(icon(
                                 "chevrons-up-down",
                                 14.,
@@ -880,9 +883,7 @@ impl Cala {
             }
             if accounts.is_empty() {
                 group = group.child(
-                    label(tr("noConnectionEnabledInThisSpace"), 13., c.sub)
-                        .h(px(19.5))
-                        .line_height(px(19.5)),
+                    label(tr("noConnectionEnabledInThisSpace"), ty::FIELD, c.sub).h(px(19.5)),
                 )
             }
             view = view.child(group)

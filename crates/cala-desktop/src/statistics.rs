@@ -242,9 +242,7 @@ fn surface(c: Colors) -> Div {
         .bg(c.card)
 }
 fn section_heading(key: &str, c: Colors) -> Div {
-    strong(tr(key), 17., c.text)
-        .line_height(px(22.))
-        .font_weight(FontWeight(600.))
+    label(tr(key), ty::SECTION, c.text)
 }
 fn tint(level: usize, c: Colors) -> Hsla {
     let colors = if c.dark {
@@ -442,16 +440,25 @@ impl Cala {
                                 24.
                             }))
                         })
-                        .child(
-                            label(tr(key), if width < 720. { 11. } else { 13. }, c.sub)
-                                .line_height(px(19.5)),
-                        )
+                        .child(label(
+                            tr(key),
+                            if width < 720. {
+                                ty::STAT_NOTE
+                            } else {
+                                ty::FIELD
+                            },
+                            c.sub,
+                        ))
                         .when(!loading, |v| {
-                            v.child(
-                                strong(value.to_owned(), if narrow { 20. } else { 26. }, c.text)
-                                    .line_height(px(if narrow { 26. } else { 34. }))
-                                    .font_weight(FontWeight(600.)),
-                            )
+                            v.child(label(
+                                value.to_owned(),
+                                if narrow {
+                                    ty::STAT_COMPACT
+                                } else {
+                                    ty::STAT_TOTAL
+                                },
+                                c.text,
+                            ))
                         })
                         .when(loading, |v| {
                             v.child(
@@ -505,7 +512,7 @@ impl Cala {
                         .border_1()
                         .border_color(c.line),
                     )
-                    .child(strong(tr("tokenStatistics"), 22., c.text).font_weight(FontWeight(600.)))
+                    .child(label(tr("tokenStatistics"), ty::PAGE, c.text))
                     .child(spacer())
                     .child(
                         tool("refresh-stats", "refresh-cw", c, cx, Self::redo_stats)
@@ -526,7 +533,7 @@ impl Cala {
                     .child(
                         row()
                             .gap(px(9.))
-                            .child(label(tr("statisticsUnavailable"), 13., c.red))
+                            .child(label(tr("statisticsUnavailable"), ty::BODY, c.red))
                             .child(button(
                                 "retry-stats",
                                 tr("retry"),
@@ -541,12 +548,14 @@ impl Cala {
                                 })
                                 .child(label(
                                     tr("details"),
-                                    13.,
+                                    ty::BODY,
                                     c.sub,
                                 )),
                             ),
                     )
-                    .when(s.details, |v| v.child(label(s.error.clone(), 13., c.sub))),
+                    .when(s.details, |v| {
+                        v.child(label(s.error.clone(), ty::BODY, c.sub))
+                    }),
             )
         }
         let mut charts = div()
@@ -583,7 +592,7 @@ impl Cala {
                                 "unavailableDevices"
                             })
                         ),
-                        13.,
+                        ty::BODY,
                         c.sub,
                     ))
                     .child(button(

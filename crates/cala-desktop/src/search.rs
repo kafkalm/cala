@@ -622,7 +622,7 @@ impl Cala {
                 .flex_none()
                 .when(i == j, |v| v.bg(c.selected))
                 .hover(move |v| v.bg(c.selected))
-                .child(label(name, 12., c.text).flex_1())
+                .child(label(name, ty::CONTROL, c.text).flex_1())
                 .when(self.scope_project() == id, |v| {
                     v.child(icon("check", 15., c.text))
                 }),
@@ -709,8 +709,7 @@ impl Cala {
                 .child(
                     div()
                         .truncate()
-                        .line_height(px(20.))
-                        .text_size(px(if command { 16. } else { 13. }))
+                        .typography(if command { ty::LARGE } else { ty::TEXT_ROW })
                         .text_color(c.text)
                         .font_weight(if selected || submit {
                             FontWeight::SEMIBOLD
@@ -723,18 +722,17 @@ impl Cala {
                     v.child(
                         div()
                             .truncate()
-                            .line_height(px(16.))
-                            .text_size(px(11.))
+                            .typography(ty::INLINE_META)
                             .text_color(c.sub)
                             .child(marked(&h.hint, pattern, c)),
                     )
                 }),
         )
         .when(more && submit, |v| {
-            v.child(label(h.hint.clone(), 11., c.sub).max_w(relative(0.52)))
+            v.child(label(h.hint.clone(), ty::META, c.sub).max_w(relative(0.52)))
         })
         .when(!kind.is_empty(), |v| {
-            v.child(label(tr(kind), 11., c.sub).flex_none())
+            v.child(label(tr(kind), ty::META, c.sub).flex_none())
         })
         .child(icon("corner-down-left", 15., c.sub).when(!selected, |v| v.invisible()))
     }
@@ -780,7 +778,7 @@ impl Cala {
         if s.term.is_empty() {
             rows = rows.child(row().h(px(32.5)).px(px(12.)).flex_none().child(label(
                 tr(if s.command { "actions" } else { "recent" }),
-                11.,
+                ty::NOTE,
                 c.sub,
             )))
         }
@@ -791,7 +789,7 @@ impl Cala {
                 } else {
                     "noResults"
                 }),
-                13.,
+                ty::FIELD,
                 c.sub,
             )))
         }
@@ -841,9 +839,18 @@ impl Cala {
             .pt(px(2.))
             .pb(px(8.))
             .gap(px(5.))
-            .child(label(first(self.space().s("icon"), "🏝️").to_owned(), 12., c.text).flex_none())
-            .child(label(self.space().s("name").to_owned(), 12., c.sub).max_w(relative(0.4)))
-            .child(label("/", 12., c.sub))
+            .child(
+                label(
+                    first(self.space().s("icon"), "🏝️").to_owned(),
+                    ty::CAPTION,
+                    c.text,
+                )
+                .flex_none(),
+            )
+            .child(
+                label(self.space().s("name").to_owned(), ty::CAPTION, c.sub).max_w(relative(0.4)),
+            )
+            .child(label("/", ty::CAPTION, c.sub))
             .child(
                 action("scope-project", cx, Self::open_scope)
                     .relative()
@@ -857,7 +864,7 @@ impl Cala {
                             .absolute()
                             .inset_0(),
                     )
-                    .child(label(name, 12., c.sub))
+                    .child(label(name, ty::CONTROL, c.sub))
                     .child(icon("chevrons-up-down", 12., c.sub)),
             );
         let tabs = row()
@@ -882,7 +889,7 @@ impl Cala {
                         .when(on, |v| v.border_b_2().border_color(c.text))
                         .child(label(
                             tr(key),
-                            12.,
+                            ty::CAPTION,
                             if on { c.text } else { c.muted },
                         ))
                     }),
@@ -899,7 +906,7 @@ impl Cala {
                     .h(px(32.))
                     .rounded(px(7.))
                     .hover(move |v| v.bg(c.selected))
-                    .child(label(tr("createOptions"), 12., c.sub)),
+                    .child(label(tr("createOptions"), ty::CAPTION, c.sub)),
             )
             .child(spacer())
             .child(
@@ -928,9 +935,13 @@ impl Cala {
                 self.has_unavailable_hosts() || !s.error.is_empty() && s.next.is_some(),
                 |v| {
                     v.child(
-                        label(tr("someDevicesUnavailableCachedResults"), 12., c.sub)
-                            .px(px(16.))
-                            .py(px(8.)),
+                        label(
+                            tr("someDevicesUnavailableCachedResults"),
+                            ty::CONTROL,
+                            c.sub,
+                        )
+                        .px(px(16.))
+                        .py(px(8.)),
                     )
                 },
             )
@@ -939,7 +950,7 @@ impl Cala {
                     row()
                         .p(px(12.))
                         .gap(px(8.))
-                        .child(label(s.error.clone(), 12., c.red).flex_1())
+                        .child(label(s.error.clone(), ty::CONTROL, c.red).flex_1())
                         .when(s.next.is_some(), |v| {
                             v.child(button(
                                 "again",
@@ -998,7 +1009,7 @@ impl Cala {
                     .child(
                         col().flex_1().child(
                             Input::new(&self.query)
-                                .text_size(px(13.))
+                                .text_size(ty::BODY.size())
                                 .px_0()
                                 .appearance(false)
                                 .bordered(false)

@@ -217,8 +217,7 @@ impl Cala {
             .border_l_1()
             .border_color(c.seam)
             .mb(px(16.))
-            .text_size(px(12.))
-            .line_height(px(18.6))
+            .typography(ty::LOG_TEXT)
             .text_color(c.sub);
         if let Some((a, b)) = m.interval {
             view = view.child(
@@ -226,11 +225,15 @@ impl Cala {
                     .gap(px(6.))
                     .h(px(25.05))
                     .flex_none()
-                    .child(label(format!("{}  {}", tr("start"), clock(a)), 11., c.sub))
-                    .child(label("→", 11., c.sub))
+                    .child(label(
+                        format!("{}  {}", tr("start"), clock(a)),
+                        ty::META,
+                        c.sub,
+                    ))
+                    .child(label("→", ty::META, c.sub))
                     .child(label(
                         format!("{}  {}", tr("boardDone"), clock(b)),
-                        11.,
+                        ty::META,
                         c.sub,
                     )),
             );
@@ -263,11 +266,7 @@ impl Cala {
                     .py(px(4.))
                     .gap(px(6.))
                     .child(icon("file-text", 14., c.sub))
-                    .child(
-                        label(text, 12., c.sub)
-                            .whitespace_normal()
-                            .line_height(px(18.)),
-                    )
+                    .child(label(text, ty::CAPTION, c.sub).whitespace_normal())
             })
         }
         view
@@ -300,7 +299,7 @@ impl Cala {
             .gap(px(8.))
             .flex_none()
             .child(icon(glyph, 14., tone))
-            .child(label(name.clone(), 13., c.sub).flex_1());
+            .child(label(name.clone(), ty::BODY, c.sub).flex_1());
         if !expandable {
             return header;
         }
@@ -355,15 +354,14 @@ impl Cala {
                     .max_h(px(180.))
                     .overflow_scroll()
                     .font_family(MONO)
-                    .text_size(px(12.))
+                    .typography(ty::CAPTION)
                     .text_color(c.sub)
-                    .line_height(px(18.))
                     .whitespace_nowrap();
                 block = block.child(
                     detail.child(
                         div().flex_none().child(
                             Label::new(value)
-                                .line_height(px(18.))
+                                .line_height(ty::CAPTION.leading())
                                 .text_color(c.sub)
                                 .selectable(true),
                         ),
@@ -411,7 +409,7 @@ impl File {
             ))
             .child(icon("file-text", 14., c.sub))
             .child(
-                label(self.path.clone(), 12., c.text)
+                label(self.path.clone(), ty::CONTROL, c.text)
                     .flex_1()
                     .id("name")
                     .tooltip(move |w, cx| {
@@ -420,12 +418,12 @@ impl File {
             )
             .when(self.patches.iter().any(|p| p.len() > 0), |x| {
                 x.child(
-                    label(format!("+{added}"), 12., c.done)
+                    label(format!("+{added}"), ty::CONTROL, c.done)
                         .w(px(31.))
                         .text_right(),
                 )
                 .child(
-                    label(format!("−{removed}"), 12., rgb(0xc36f78).into())
+                    label(format!("−{removed}"), ty::CONTROL, rgb(0xc36f78).into())
                         .w(px(31.))
                         .text_right(),
                 )
@@ -445,7 +443,7 @@ impl File {
     }
 }
 fn unavailable(c: Colors) -> Div {
-    label(tr("noPatchSuppliedByThisEvent"), 11., c.sub).p(px(12.))
+    label(tr("noPatchSuppliedByThisEvent"), ty::META, c.sub).p(px(12.))
 }
 fn diff_head(n: usize, c: Colors) -> Div {
     row()
@@ -457,7 +455,7 @@ fn diff_head(n: usize, c: Colors) -> Div {
         .bg(c.panel)
         .border_b_1()
         .border_color(c.seam)
-        .child(label(summary(n), 12., c.sub).flex_1())
+        .child(label(summary(n), ty::CONTROL, c.sub).flex_1())
 }
 
 pub(crate) struct DiffTab {
@@ -747,7 +745,7 @@ impl Cala {
         .child(
             label(
                 summary.unwrap_or_else(|| activity_label(latest)),
-                13.,
+                ty::BODY,
                 if active.is_some() { c.text } else { c.sub },
             )
             .flex_shrink_1(),
@@ -756,7 +754,7 @@ impl Cala {
             v.child(
                 label(
                     tr("sessionSteps").replace("{count}", &entries.len().to_string()),
-                    11.,
+                    ty::META,
                     c.sub,
                 )
                 .flex_none(),
@@ -772,7 +770,7 @@ impl Cala {
                     } else {
                         duration(ms)
                     },
-                    11.,
+                    ty::META,
                     c.sub,
                 )
                 .flex_none(),
@@ -783,7 +781,7 @@ impl Cala {
             head = head.child(
                 label(
                     tr("workedFor").replace("{duration}", &duration(span)),
-                    11.,
+                    ty::META,
                     c.sub,
                 )
                 .flex_none(),
@@ -826,11 +824,9 @@ impl Cala {
         let n = m.text.lines().count();
         let done = m.text.lines().filter(|s| s.starts_with('✓')).count();
         let running = session::active(self.board.task(&ch.id));
-        let mut view = col().gap(px(8.)).child(
-            label(format!("{done} / {n}"), 12., c.sub)
-                .h(px(18.))
-                .line_height(px(18.)),
-        );
+        let mut view = col()
+            .gap(px(8.))
+            .child(label(format!("{done} / {n}"), ty::CAPTION, c.sub).h(px(18.)));
         for step in m.text.lines() {
             let (status, text) = step.split_once(' ').unwrap_or(("", step));
             let mark = match status {
@@ -845,11 +841,10 @@ impl Cala {
                     .into_any_element(),
             };
             view = view.child(
-                row().gap(px(8.)).child(mark).child(
-                    label(text.to_owned(), 13., c.text)
-                        .line_height(px(19.5))
-                        .whitespace_normal(),
-                ),
+                row()
+                    .gap(px(8.))
+                    .child(mark)
+                    .child(label(text.to_owned(), ty::FIELD, c.text).whitespace_normal()),
             )
         }
         view
@@ -867,10 +862,8 @@ impl Cala {
         let c = self.colors;
         let ok = !matches!(status, "declined" | "cancelled" | "unavailable");
         let color = if ok { c.done } else { c.sub };
-        let text = label(body.to_string(), 12., c.sub)
-            .line_height(px(18.))
-            .whitespace_normal();
-        let title = label(caption, 11., color).line_height(px(17.));
+        let text = label(body.to_string(), ty::CAPTION, c.sub).whitespace_normal();
+        let title = label(caption, ty::LIST_TIME, color);
         let content = if nested {
             row().gap(px(6.))
         } else {
@@ -987,7 +980,7 @@ fn console(ch: &Chat, m: &Message, row_ix: usize, c: Colors, w: &mut Window, cx:
                         Label::new(line)
                             .id(("log-line", i))
                             .text_color(c.sub)
-                            .line_height(px(18.))
+                            .line_height(ty::CAPTION.leading())
                             .selectable(true),
                     )
             })
@@ -1021,8 +1014,7 @@ fn console(ch: &Chat, m: &Message, row_ix: usize, c: Colors, w: &mut Window, cx:
             }
         })
         .font_family(MONO)
-        .text_size(px(12.))
-        .line_height(px(18.))
+        .typography(ty::CAPTION)
         .flex_none()
         .child(
             uniform_list("command-log", count, draw)

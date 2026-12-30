@@ -56,14 +56,18 @@ impl Cala {
         trigger("settings-host", cx, |a, w, cx| {
             a.show(Panel::SettingsHosts, w, cx)
         })
-        .gap(px(9.))
+        .gap(px(8.))
         .px(px(10.))
         .h(px(36.))
         .min_w(px(92.))
         .max_w(px(260.))
         .rounded(px(8.))
         .border_1()
-        .bg(c.card)
+        .bg(if c.dark {
+            rgba(0x202022c7).into()
+        } else {
+            c.card
+        })
         .border_color(if self.panel == Some(Panel::SettingsHosts) {
             c.accent
         } else {
@@ -71,7 +75,7 @@ impl Cala {
         })
         .hover(move |v| v.border_color(c.muted))
         .child(icon("monitor", 16., c.sub))
-        .child(label(self.host_name(id), 12., c.text))
+        .child(label(self.host_name(id), ty::CONTROL, c.text))
         .child(icon("chevrons-up-down", 14., c.sub))
     }
     pub(crate) fn hosts_view(&self, cx: &Cx) -> Stateful<Div> {
@@ -111,7 +115,7 @@ impl Cala {
                 .hover(move |s| s.bg(c.weak))
                 .when(selected, |v| v.bg(c.selected))
                 .child(icon("monitor", 17., c.text))
-                .child(label(self.host_name(id), 13., c.text).flex_1())
+                .child(label(self.host_name(id), ty::BODY, c.text).flex_1())
                 .when(selected, |v| v.child(icon("check", 16., c.text))),
             )
         }

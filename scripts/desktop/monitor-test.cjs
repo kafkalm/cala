@@ -38,7 +38,8 @@ async function unread(c){
   console.log('Marked only the unread group seen, verified against the Core.');
 }
 async function meters(c){
-  await run(c,'expect=metrics:3 click=1247,88 move=5,3 wait=430 expect=metric_menu:true meters click=1230,339 wait=400 click=1230,378 move=5,3 wait=530 expect=metrics:15 meters-all '+
+  await run(c,'expect=metrics:3 click=1247,88 move=5,3 wait=430 expect=metric_menu:true meters '+
+    'key=end key=space wait=24 expect=metrics:11 key=up key=space wait=24 expect=metrics:15 key=down key=space wait=400 expect=metrics:7 click=1230,378 move=5,3 wait=530 expect=metrics:15 meters-all '+
     'key=escape wait=440 meters-bar click=1246,87 wait=390 click=1232,222 wait=385 click=1233,257 move=5,3 wait=400 expect=metrics:12 meters-work '+
     'key=escape wait=350 click=1293,32 move=5,3 wait=440 alerts');
   assert.deepEqual(read(c).telemetry,[false,false,true,true]);

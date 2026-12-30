@@ -204,7 +204,7 @@ pub(super) fn preview_style(c: Colors, cx: &App) -> gpui_base::TextViewStyle {
         .with_link(theme.link)
         .with_link_hover(theme.link_hover)
         .with_code_background(c.panel)
-        .with_code_block(conversation::code_style(12., 21.6, c))
+        .with_code_block(conversation::code_style(ty::DOCUMENT_CODE, c))
         .with_table(table)
         .with_table_head(
             StyleRefinement::default()
@@ -215,21 +215,19 @@ pub(super) fn preview_style(c: Colors, cx: &App) -> gpui_base::TextViewStyle {
             StyleRefinement::default()
                 .px(px(10.))
                 .py(px(8.))
-                .text_size(px(12.))
-                .line_height(px(18.)),
+                .typography(ty::CAPTION),
         )
         .with_table_row_hover(theme.table_hover)
         .with_paragraph_gap(rems(12. / 16.))
         .with_block_style("top-inset", StyleRefinement::default().pb_0())
         .with_heading(|level| {
-            let (size, height) = match level {
-                1 => (21., 29.4),
-                2 => (16., 24.),
-                _ => (14., 21.),
+            let heading = match level {
+                1 => ty::DOCUMENT_TITLE,
+                2 => ty::BRAND,
+                _ => ty::ROW,
             };
             let style = StyleRefinement::default()
-                .text_size(px(size))
-                .line_height(px(height))
+                .typography(heading)
                 .pb(px(if level == 1 { 11.5 } else { 8. }));
             // The preceding paragraph already has a 12px gap.
             let style = match level {
@@ -242,7 +240,7 @@ pub(super) fn preview_style(c: Colors, cx: &App) -> gpui_base::TextViewStyle {
             {
                 style
                     .font_family(cjk_family())
-                    .font_weight(FontWeight(550.))
+                    .font_weight(ty::ACTION_WEIGHT)
             } else {
                 style
             }

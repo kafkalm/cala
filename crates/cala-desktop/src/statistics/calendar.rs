@@ -46,10 +46,10 @@ impl Render for DayInfo {
             .shadow_lg()
             .px(px(12.))
             .py(px(10.))
-            .child(label(day_title(self.day, self.zh), 12., c.text))
-            .child(strong(
+            .child(label(day_title(self.day, self.zh), ty::CONTROL, c.text))
+            .child(label(
                 format!("{} {}", count(self.tokens), tr("tokenUnit")),
-                13.,
+                ty::ACTION,
                 c.text,
             ))
     }
@@ -115,7 +115,7 @@ impl Cala {
             width - 42. - 8. - 38.
         };
         let weekday_width = if narrow { 18. } else { 30. };
-        let label_size = if narrow { 10. } else { 11. };
+        let label_style = if narrow { ty::FINE_NOTE } else { ty::NOTE };
         let mut panel = surface(c).child(
             row()
                 .h(px(22.1))
@@ -126,24 +126,24 @@ impl Cala {
                 .child(
                     row()
                         .gap(px(6.))
-                        .child(label(tr("activeDays"), 12., c.sub))
-                        .child(strong(
+                        .child(label(tr("activeDays"), ty::CAPTION, c.sub))
+                        .child(label(
                             if stats.tokens.is_none() {
                                 "—".into()
                             } else {
                                 stats.active.to_string()
                             },
-                            12.,
+                            ty::BUTTON,
                             c.text,
                         )),
                 )
                 .child(
                     row()
                         .gap(px(6.))
-                        .child(label(tr("peakDay"), 12., c.sub))
-                        .child(strong(
+                        .child(label(tr("peakDay"), ty::CAPTION, c.sub))
+                        .child(label(
                             compact(stats.tokens.map(|_| stats.peak), &self.prefs.locale),
-                            12.,
+                            ty::BUTTON,
                             c.text,
                         )),
                 ),
@@ -157,11 +157,14 @@ impl Cala {
         if short {
             area = area
                 .child(
-                    strong(short_range(period.from, period.to, zh), 13., c.text)
-                        .h(px(19.5))
-                        .line_height(px(19.5))
-                        .text_center()
-                        .mb(px(12.)),
+                    label(
+                        short_range(period.from, period.to, zh),
+                        ty::FIELD_ACTION,
+                        c.text,
+                    )
+                    .h(ty::FIELD_ACTION.leading())
+                    .text_center()
+                    .mb(px(12.)),
                 )
                 .child(
                     row()
@@ -169,7 +172,7 @@ impl Cala {
                         .gap(px(spacing))
                         .mb(px(10.))
                         .children((0..7).map(|i| {
-                            label(weekday(i, zh, false), label_size, c.sub)
+                            label(weekday(i, zh, false), label_style, c.sub)
                                 .flex_1()
                                 .text_center()
                         })),
@@ -186,10 +189,14 @@ impl Cala {
                 let slot = (first + i) / 7;
                 if (i == 0 && day.day() <= 14 || day.day() == 1) && slot + 1 < weeks {
                     months = months.child(
-                        label(month(day, zh), label_size, c.sub)
-                            .absolute()
-                            .left(px(slot as f32 * stride))
-                            .top_0(),
+                        label(
+                            month(day, zh),
+                            if narrow { ty::FINE_PRINT } else { ty::META },
+                            c.sub,
+                        )
+                        .absolute()
+                        .left(px(slot as f32 * stride))
+                        .top_0(),
                     )
                 }
             }
@@ -247,7 +254,7 @@ impl Cala {
                     .when(short, |v| {
                         v.child(label(
                             date.day().to_string(),
-                            12.,
+                            ty::CONTROL,
                             if level >= 3 { c.ink } else { c.text },
                         ))
                     })
@@ -278,7 +285,7 @@ impl Cala {
                     .when(y > 0, |v| v.mt(px(4.)))
                     .when(!short, |v| {
                         v.child(
-                            label(weekday(y, zh, false), label_size, c.sub)
+                            label(weekday(y, zh, false), label_style, c.sub)
                                 .w(px(weekday_width))
                                 .mr(px(if narrow { 4. } else { 8. })),
                         )
@@ -293,9 +300,9 @@ impl Cala {
                 .mt(px(4.))
                 .justify_end()
                 .gap(px(4.))
-                .child(label(tr("less"), 11., c.sub))
+                .child(label(tr("less"), ty::NOTE, c.sub))
                 .children((0..5).map(|i| div().size(px(12.)).rounded(px(3.)).bg(tint(i, c))))
-                .child(label(tr("more"), 11., c.sub)),
+                .child(label(tr("more"), ty::NOTE, c.sub)),
         )
     }
     pub(super) fn daily(&self, width: f32) -> Div {
@@ -327,12 +334,12 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .child(icon("calendar-days", 15., c.text))
-                    .child(label(date, 13., c.text)),
+                    .child(label(date, ty::BODY, c.text)),
             )
             .child(
                 part()
-                    .child(strong(count(number(day)), 17., c.text))
-                    .child(label(tr("tokenUnit"), 13., c.text)),
+                    .child(label(count(number(day)), ty::SECTION, c.text))
+                    .child(label(tr("tokenUnit"), ty::BODY, c.text)),
             )
             .child(
                 part()
@@ -347,22 +354,22 @@ impl Cala {
                                 "turnsUnit"
                             })
                         ),
-                        13.,
+                        ty::BODY,
                         c.text,
                     )),
             );
         if let Some(f) = m.cache {
             line = line.child(
                 part()
-                    .child(label(tr("cacheHit"), 13., c.sub))
-                    .child(strong(percent(f), 13., c.text)),
+                    .child(label(tr("cacheHit"), ty::BODY, c.sub))
+                    .child(label(percent(f), ty::ACTION, c.text)),
             )
         }
         if m.cost.is_some() {
             line = line.child(
                 part()
-                    .child(label(tr("costEstimate"), 13., c.sub))
-                    .child(strong(cost(m.cost, &self.prefs.locale), 13., c.text)),
+                    .child(label(tr("costEstimate"), ty::BODY, c.sub))
+                    .child(label(cost(m.cost, &self.prefs.locale), ty::ACTION, c.text)),
             )
         }
         let mut body = surface(c).child(line);
@@ -392,8 +399,8 @@ impl Cala {
                     .h(px(31.))
                     .gap(px(8.))
                     .child(icon("monitor", 14., c.sub))
-                    .child(label(name, 12., c.sub).flex_1())
-                    .child(strong(n, 12., c.text)),
+                    .child(label(name, ty::CONTROL, c.sub).flex_1())
+                    .child(label(n, ty::CONTROL_ACTION, c.text)),
             )
         }
         body

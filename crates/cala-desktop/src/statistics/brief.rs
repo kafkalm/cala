@@ -132,15 +132,15 @@ impl Cala {
                     .gap(px(12.))
                     .border_b_1()
                     .border_color(c.seam)
-                    .child(strong(scope, 13., c.text).flex_1())
-                    .child(label(tr("tokenUnit"), 12., c.sub)),
+                    .child(label(scope, ty::ACTION, c.text).flex_1())
+                    .child(label(tr("tokenUnit"), ty::CONTROL, c.sub)),
             );
         if let Some(last) = days.last() {
             let pair = |title: &str, tokens| {
                 col()
                     .gap(px(4.))
-                    .child(label(tr(title), 12., c.sub))
-                    .child(strong(count(tokens), 17., c.text).line_height(px(21.)))
+                    .child(label(tr(title), ty::CONTROL, c.sub))
+                    .child(label(count(tokens), ty::STAT_HEADING, c.text))
             };
             panel = panel.child(
                 row()
@@ -166,7 +166,7 @@ impl Cala {
                                 col()
                                     .h(px(46.))
                                     .justify_end()
-                                    .when(n.is_none(), |v| v.child(label("—", 12., c.sub)))
+                                    .when(n.is_none(), |v| v.child(label("—", ty::CONTROL, c.sub)))
                                     .when_some(n.filter(|v| *v > 0), |v, n| {
                                         v.child(
                                             div()
@@ -183,7 +183,7 @@ impl Cala {
                                     zh,
                                     true,
                                 ),
-                                11.,
+                                ty::META,
                                 c.sub,
                             )),
                     )
@@ -198,7 +198,7 @@ impl Cala {
                     } else {
                         "statisticsUnavailable"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(16.)),

@@ -125,12 +125,19 @@ fn config_model_effort(cfg: &Value) -> String {
     }
 }
 
+fn race_letter(index: usize, color: Hsla) -> Div {
+    label(race::letter(index), ty::LETTER_BADGE, color)
+        .text_center()
+        .size(px(20.))
+        .rounded(px(6.))
+}
+
 // The lane includes the 10 px inset at either edge of the card.
 fn compact_lane(width: f32) -> bool {
     width - 20. <= 280.
 }
 
-fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool) -> Div {
+fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool, style: ty::Style) -> Div {
     let cfg = config(t);
     let agent = first(cfg.s("agent"), t["session"].s("agent"));
     let mark = agent_mark(agent, 14., Colors { text: c.sub, ..c });
@@ -148,9 +155,9 @@ fn agent_chip(t: &Value, c: Colors, max_width: f32, icon_only: bool) -> Div {
         .min_w_0()
         .max_w(relative(max_width))
         .child(mark)
-        .child(label(model.to_owned(), 11., c.sub).min_w_0())
+        .child(label(model.to_owned(), style, c.sub).min_w_0())
         .when(!effort.is_empty(), |v| {
-            v.child(label(effort, 11., c.muted).flex_none())
+            v.child(label(effort, style, c.muted).flex_none())
         })
 }
 
@@ -253,7 +260,6 @@ impl Cala {
                 cx,
             )
             .value;
-        let context = id.to_owned();
         let key = id.to_owned();
         let title_id = id.to_owned();
         let folding = motion.clone();
@@ -288,56 +294,58 @@ impl Cala {
                     c,
                 ))
             });
-        let title_text =
-            row()
-                .flex_1()
-                .gap(px(if compact { 4. } else { 8. }))
-                .min_h(px(20.))
-                .child(icon("chevron-down", 14., c.sub).with_transformation(
-                    Transformation::rotate(radians((turn - 1.) * std::f32::consts::FRAC_PI_2)),
-                ))
-                .child(
-                    selectable_label("heading-title", title(topic).to_owned(), 15., c.text)
-                        .min_w_0()
-                        .on_click(cx.listener(move |a, event: &ClickEvent, w, cx| {
-                            a.click_topic_title(&title_id, &clicking, event, w, cx);
-                        }))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .when(
-                            cfg!(target_os = "macos") && contains_han(title(topic)),
-                            |v| v.font_family(cjk_family()),
-                        )
-                        .line_height(px(20.))
-                        .tooltip({
-                            let title = title(topic).to_owned();
-                            move |w, cx| {
-                                gpui_component::tooltip::Tooltip::new(title.clone()).build(w, cx)
-                            }
-                        }),
+        let title_text = row()
+            .flex_1()
+            .gap(px(if compact { 4. } else { 8. }))
+            .min_h(px(20.))
+            .child(
+                icon("chevron-down", 14., c.sub).with_transformation(Transformation::rotate(
+                    radians((turn - 1.) * std::f32::consts::FRAC_PI_2),
+                )),
+            )
+            .child(
+                selectable_label(
+                    "heading-title",
+                    title(topic).to_owned(),
+                    ty::CARD_TITLE,
+                    c.text,
                 )
-                .when(beacon || highlight > 0., |v| {
-                    v.child(
-                        div()
-                            .id("unread")
-                            .ml(px(2.))
-                            .when(beacon, |v| {
-                                v.role(gpui::Role::Label).aria_label(tr("unread"))
-                            })
-                            .size(px(8.))
-                            .relative()
-                            .rounded_full()
-                            .flex_none()
-                            .bg(accent)
-                            .opacity(highlight)
-                            .child(
-                                div()
-                                    .absolute()
-                                    .inset(px(-3.5))
-                                    .rounded_full()
-                                    .bg(accent.opacity(if c.dark { 0.24 } else { 0.18 })),
-                            ),
-                    )
-                });
+                .min_w_0()
+                .on_click(cx.listener(move |a, event: &ClickEvent, w, cx| {
+                    a.click_topic_title(&title_id, &clicking, event, w, cx);
+                }))
+                .when(
+                    cfg!(target_os = "macos") && contains_han(title(topic)),
+                    |v| v.font_family(cjk_family()),
+                )
+                .tooltip({
+                    let title = title(topic).to_owned();
+                    move |w, cx| gpui_component::tooltip::Tooltip::new(title.clone()).build(w, cx)
+                }),
+            )
+            .when(beacon || highlight > 0., |v| {
+                v.child(
+                    div()
+                        .id("unread")
+                        .ml(px(2.))
+                        .when(beacon, |v| {
+                            v.role(gpui::Role::Label).aria_label(tr("unread"))
+                        })
+                        .size(px(8.))
+                        .relative()
+                        .rounded_full()
+                        .flex_none()
+                        .bg(accent)
+                        .opacity(highlight)
+                        .child(
+                            div()
+                                .absolute()
+                                .inset(px(-3.5))
+                                .rounded_full()
+                                .bg(accent.opacity(if c.dark { 0.24 } else { 0.18 })),
+                        ),
+                )
+            });
         let title_row = row()
             .gap(px(if compact { 6. } else { 8. }))
             .when(!all, |v| v.pr(px(if compact { 50. } else { 58. })))
@@ -417,25 +425,11 @@ impl Cala {
                     blur_radius: px(if c.dark { 2. } else { 3. }),
                     spread_radius: px(0.),
                 }])
-            })
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |a, e: &MouseDownEvent, w, cx| {
-                    // Leave a right-click within selected text to the window's Copy menu.
-                    if gpui_base::TextSelection::has_selection(w, cx)
-                        && gpui_base::TextSelection::is_selectable_at(e.position, w, cx)
-                    {
-                        return;
-                    }
-                    cx.stop_propagation();
-                    a.popup.trigger = Bounds::new(e.position, Size::default());
-                    a.show(Panel::Topic(context.clone()), w, cx)
-                }),
-            )
-            .child(
-                head.child(title_row)
-                    .child(self.topic_buttons(id, compact, cx)),
-            );
+            });
+        let card = panels::context_actions(card, Panel::Topic(id.into()), cx).child(
+            head.child(title_row)
+                .child(self.topic_buttons(id, compact, cx)),
+        );
         if collapsed && fraction == 0. {
             return card;
         }
@@ -572,16 +566,17 @@ impl Cala {
                     } else {
                         name
                     },
-                    if named { 13. } else { 12. },
+                    if !named {
+                        ty::CONTROL_VALUE
+                    } else if unseen {
+                        ty::BODY_TITLE
+                    } else if child {
+                        ty::CHILD_SESSION
+                    } else {
+                        ty::BODY_VALUE
+                    },
                     if named { c.text } else { color },
                 )
-                .font_weight(if named && unseen {
-                    FontWeight::SEMIBOLD
-                } else if child {
-                    FontWeight::NORMAL
-                } else {
-                    FontWeight::MEDIUM
-                })
                 .min_w_0(),
             )
             .when(unseen && multi, |v| {
@@ -597,7 +592,20 @@ impl Cala {
                 )
             })
             .when(show_agent, |v| {
-                v.child(agent_chip(t, c, 0.46, named && compact_lane(width)).ml_auto())
+                v.child(
+                    agent_chip(
+                        t,
+                        c,
+                        0.46,
+                        named && compact_lane(width),
+                        if named {
+                            ty::INLINE_META
+                        } else {
+                            ty::CARD_META
+                        },
+                    )
+                    .ml_auto(),
+                )
             });
         let running = !c.dark && status(t) == "running";
         let in_progress = !c.dark && lane(topic_row) == 1 && status(t) == "completed";
@@ -735,7 +743,9 @@ impl Cala {
             t,
             cx,
         );
-        panel.child(row).children(team)
+        panel
+            .child(row)
+            .children(team.map(|v| panels::context_actions(v, Panel::Task(id.into()), cx)))
     }
     pub(super) fn race_row(
         &self,
@@ -771,7 +781,7 @@ impl Cala {
                     .h(px(38.))
                     .px(px(8.))
                     .gap(px(4.))
-                    .child(label(label_text, 12., c.sub).min_w_0())
+                    .child(label(label_text, ty::CONTROL, c.sub).min_w_0())
                     .child(icon("chevron-right", 14., c.sub)),
             )
         }
@@ -797,7 +807,12 @@ impl Cala {
         if race.yes("automatic") {
             role.push_str(&format!(" · {}", tr("judgeCommander")))
         }
-        let show_count = !round.decided && (n > 3 || expanded);
+        let letters = !round.decided && n <= 3 && !expanded;
+        let selected = if c.dark {
+            Hsla::from(rgb(0xd4d4da)).opacity(0.10)
+        } else {
+            c.selected
+        };
         let tally = if round.decided {
             race["roots"]
                 .items()
@@ -805,26 +820,52 @@ impl Cala {
                 .position(|v| v == &race["decision"])
                 .map(|i| format!("{} {}", tr("selected"), race::letter(i)))
                 .unwrap_or_else(|| tr("noSelection"))
-        } else if n <= 3 && !expanded {
+        } else if letters {
             (0..n).map(race::letter).collect::<Vec<_>>().join("  ")
         } else {
             format!("{done}/{n} {}", tr("progressDone"))
         };
+        let arrow = w
+            .use_keyed_state(format!("race-arrow-{key}"), cx, |_, _| {
+                Rc::<TransitionState<f32>>::default()
+            })
+            .read(cx)
+            .clone();
+        let turn = arrow
+            .sample(
+                if expanded { 1. } else { 0. },
+                Transition::new(Duration::from_millis(270)).ease(cubic_bezier(0.22, 1., 0.36, 1.)),
+                w,
+                cx,
+            )
+            .value;
         let header = body.child(
             action("race", cx, fold.toggle(key.clone(), tid.clone()))
                 .aria_label(format!("{role} · {tally}"))
                 .aria_expanded(expanded)
-                .h(px(34.))
-                .when(expanded || round.continuation.is_some(), |v| v.mb(px(2.)))
+                .h(px(if letters { 35. } else { 34. }))
+                .when(letters || expanded || round.continuation.is_some(), |v| {
+                    v.mb(px(2.))
+                })
                 .gap(px(6.))
                 .px(px(6.))
                 .rounded(px(9.))
                 .bg(c.accent.opacity(0.08))
                 .hover(move |s| s.bg(c.info.opacity(0.13)))
-                .child(icon("trophy", 14., c.info))
-                .child(strong(role, 12., c.info))
+                .child(icon("trophy", 14., c.accent))
+                .child(model_label(role, ty::CONTROL_TITLE, c.accent).min_w_0())
                 .child(spacer())
-                .child(if show_count {
+                .child(if round.decided {
+                    label(tally, ty::CONTROL_VALUE, c.accent).flex_none()
+                } else if letters {
+                    row().gap(px(4.)).flex_none().children((0..n).map(|i| {
+                        label(race::letter(i), ty::CONTROL_TITLE, c.accent)
+                            .px(px(4.))
+                            .py(px(2.))
+                            .rounded(px(5.))
+                            .bg(selected)
+                    }))
+                } else {
                     row()
                         .gap(px(2.))
                         .flex_none()
@@ -833,20 +874,19 @@ impl Cala {
                             color: c.info,
                             stage: None,
                         })
-                        .child(label("/", 12., c.sub))
-                        .child(label(n.to_string(), 12., c.sub).font_features(tabular_numbers()))
-                } else {
-                    label(tally, 12., c.info)
+                        .child(label("/", ty::CONTROL, c.sub))
+                        .child(
+                            label(n.to_string(), ty::CONTROL, c.sub)
+                                .font_features(tabular_numbers()),
+                        )
                 })
-                .child(icon(
-                    if expanded {
-                        "chevron-down"
-                    } else {
-                        "chevron-right"
-                    },
-                    15.,
-                    c.info,
-                )),
+                .child(
+                    icon("chevron-right", 15., c.accent)
+                        .ml(px(2.))
+                        .with_transformation(Transformation::rotate(radians(
+                            turn * std::f32::consts::FRAC_PI_2,
+                        ))),
+                ),
         );
         let header = header.children(self.race_check_summary(race, &round, cx));
         let mut body = col().gap(px(6.));
@@ -873,7 +913,7 @@ impl Cala {
                 let (glyph, _, tone) = group.style(c);
                 let (letter, fill) = match glyph {
                     "circle-check" | "circle-alert" => (tone, tone.opacity(0.11)),
-                    _ => (c.accent, c.selected),
+                    _ => (c.accent, selected),
                 };
                 let history =
                     round.decided && forms::native_id(&id) != forms::native_id(race.s("decision"));
@@ -891,35 +931,18 @@ impl Cala {
                             row()
                                 .flex_none()
                                 .gap(px(8.))
-                                .child(
-                                    strong(race::letter(i), 12., letter)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_center()
-                                        .size(px(20.))
-                                        .line_height(px(20.))
-                                        .rounded(px(6.))
-                                        .bg(fill),
-                                )
+                                .child(race_letter(i, letter).bg(fill))
                                 .child(icon(glyph, 14., tone)),
                         ),
                     )
                     .child(
-                        model_label(
-                            heading,
-                            if !forked && cfg!(target_os = "macos") {
-                                13.25
-                            } else {
-                                13.
-                            },
-                            c.text,
-                        )
-                        .opacity(detail_opacity)
-                        .font_weight(FontWeight::MEDIUM)
-                        .flex_1(),
+                        model_label(heading, ty::BODY_VALUE, c.text)
+                            .opacity(detail_opacity)
+                            .flex_1(),
                     )
                     .when(forked, |v| {
                         v.child(
-                            agent_chip(t, c, 0.4, compact_lane(width))
+                            agent_chip(t, c, 0.4, compact_lane(width), ty::INLINE_META)
                                 .flex_none()
                                 .opacity(detail_opacity),
                         )
@@ -939,6 +962,7 @@ impl Cala {
                         ))
                         .relative()
                         .bottom(px(2.))
+                        .ml(px(-8.))
                         .w(px(30.))
                         .h(px(28.))
                         .flex_none()
@@ -1121,11 +1145,6 @@ impl Cala {
                 )
             }))));
         }
-        let alert = round
-            .groups
-            .iter()
-            .enumerate()
-            .find_map(|(i, g)| Some((i, g.attention()?)));
         // Match the mouse preview when tabbing, including in a virtualized lane.
         // The window drops these handles when the grid leaves the viewport.
         let cells = (n > 3).then(|| {
@@ -1140,16 +1159,7 @@ impl Cala {
         } else {
             self.selected_race.get(&key).copied()
         };
-        let latest = round
-            .groups
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| highlight.is_none_or(|x| x == *i))
-            .flat_map(|(i, g)| g.members().map(move |t| (i, t)))
-            .filter(|(_, t)| {
-                highlight.is_some() || !matches!(status(t), "needs_input" | "waiting_for_approval")
-            })
-            .max_by_key(|(_, t)| t["preview"].n("event_id"));
+        let latest = round.preview(highlight);
         if let Some(cells) = cells {
             let capacity = cols * 4;
             let visible = n.min(capacity - usize::from(n > capacity));
@@ -1185,7 +1195,7 @@ impl Cala {
                                 })
                                 .flex_1()
                                 .justify_center()
-                                .child(label(format!("+{}", n - visible), 12., c.sub)),
+                                .child(label(format!("+{}", n - visible), ty::BODY_TITLE, c.sub)),
                         );
                     } else if let Some(group) = round.groups[..visible].get(i) {
                         let (glyph, status, tone) = group.style(c);
@@ -1245,7 +1255,11 @@ impl Cala {
                                                 .gap(px(7.))
                                                 .flex_none()
                                                 .child(icon(glyph, 14., tone))
-                                                .child(strong(race::letter(i), 12., c.text)),
+                                                .child(label(
+                                                    race::letter(i),
+                                                    ty::BODY_TITLE,
+                                                    c.text,
+                                                )),
                                         ),
                                     ),
                             ),
@@ -1259,27 +1273,31 @@ impl Cala {
             body = body.child(grid)
         }
         if let Some((i, t)) = latest {
-            let (glyph, _, tone) = task_style(t, c);
+            let (glyph, state, tone) = race::mark(t, c);
             let id = t.s("id").to_owned();
             let summary = Preview::new(t, t["attention"]["title"].as_str());
+            let mut name = agent_info(t);
+            if t.s("id") != round.groups[i].root.s("id") && !t.s("title").is_empty() {
+                name = format!("{} · {name}", t.s("title"));
+            }
+            let mut description = format!("{} · {name} · {state}", race::letter(i));
+            if let Some(detail) = &summary {
+                description.push_str(&format!(" · {}", detail.plain()));
+            }
             body = body.child(
                 action("candidate", cx, move |a, w, cx| {
                     a.open_session(&id, true, w, cx)
                 })
-                .aria_label(format!(
-                    "{} · {} · {}",
-                    race::letter(i),
-                    race::describe(t),
-                    task_style(t, c).1
-                ))
+                .aria_label(description)
                 .flex_col()
                 .items_start()
                 .h(px(75.))
-                .gap(px(6.))
-                .p(px(10.))
-                .bg(c.weak)
+                .gap(px(4.))
+                .px(px(10.))
+                .py(px(8.))
+                .bg(session_inset(c))
                 .rounded(px(9.))
-                .hover(move |s| s.bg(c.selected))
+                .hover(move |s| s.bg(selected))
                 .child(
                     row()
                         .w_full()
@@ -1289,12 +1307,7 @@ impl Cala {
                                 .gap(px(8.))
                                 .flex_none()
                                 .child(icon(glyph, 14., tone))
-                                .child(
-                                    strong(race::letter(i), 12., c.info)
-                                        .rounded(px(4.))
-                                        .px(px(5.))
-                                        .bg(c.selected),
-                                );
+                                .child(race_letter(i, c.accent).bg(selected));
                             if n <= 3 {
                                 fold.badge(i, mark)
                             } else {
@@ -1302,23 +1315,31 @@ impl Cala {
                             }
                         })
                         .child(
-                            model_label(race::short_name(t), 13., c.text)
-                                .font_weight(FontWeight::MEDIUM),
+                            model_label(name, ty::BODY_VALUE, c.text)
+                                .min_w_0()
+                                .flex_1()
+                                .relative()
+                                .bottom(px(0.5))
+                                .opacity(detail_opacity),
                         )
-                        .child(spacer())
-                        .child(icon("chevron-right", 13., c.sub)),
+                        .child(icon("chevron-right", 14., c.muted)),
                 )
                 .child(match summary {
                     Some(p) => p.render(c, false, false, 22.).into_any_element(),
-                    None => label(task_style(t, c).1, 12., c.sub)
+                    None => label(state, ty::CONTROL, c.sub)
                         .pl(px(22.))
                         .into_any_element(),
                 }),
             )
         }
-        if let Some((i, t)) = alert {
+        if let Some((i, t)) = round.alert() {
             let id = t.s("id").to_owned();
-            let (glyph, text, color) = task_style(t, c);
+            let (glyph, text, color) = race::mark(t, c);
+            let detail = if matches!(status(t), "failed" | "interrupted") {
+                first(t["preview"].s("text"), &text)
+            } else {
+                &text
+            };
             body = body.child(
                 action("attention", cx, move |a, w, cx| {
                     a.open_session(&id, true, w, cx)
@@ -1330,11 +1351,11 @@ impl Cala {
                 .rounded(px(8.))
                 .bg(color.opacity(0.09))
                 .child(icon(glyph, 14., color))
-                .child(strong(race::letter(i), 12., color))
+                .child(label(race::letter(i), ty::CONTROL_ACTION, color))
                 .child(
                     label(
-                        first(t["attention"].s("title"), &text).to_owned(),
-                        12.,
+                        first(t["attention"].s("title"), detail).to_owned(),
+                        ty::CONTROL,
                         color,
                     )
                     .flex_1(),

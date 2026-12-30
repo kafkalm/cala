@@ -164,7 +164,7 @@ fn destination_button(
         .bg(tint(c))
         .hover(move |s| s.bg(c.selected))
         .rounded(px(9.))
-        .child(strong(caption, 13., c.accent).line_height(px(18.2)))
+        .child(label(caption, ty::BOT_NAV_ACTION, c.accent))
         .child(icon(
             "arrow-up-right",
             14.,
@@ -462,9 +462,9 @@ impl Cala {
                         .rounded_full()
                         .justify_center()
                         .bg(rgb(0x467eda))
-                        .child(strong(
+                        .child(label(
                             if n > 99 { "99+".into() } else { n.to_string() },
-                            11.,
+                            ty::META_ACTION,
                             rgb(0xffffff).into(),
                         )),
                 )
@@ -488,9 +488,16 @@ impl Cala {
                 })
             })
             .child(
-                strong("Cala Bot", if side { 17. } else { 19. }, c.text)
-                    .font_weight(FontWeight(650.))
-                    .pl(px(if side { 4. } else { 24. })),
+                label(
+                    "Cala Bot",
+                    if side {
+                        ty::BOT_SIDE_TITLE
+                    } else {
+                        ty::BOT_TITLE
+                    },
+                    c.text,
+                )
+                .pl(px(if side { 4. } else { 24. })),
             )
             .child(spacer());
         let mut menu = row()
@@ -593,8 +600,7 @@ impl Cala {
             .overflow_hidden()
             .bg(c.surface)
             .track_focus(bot.focus.as_ref().unwrap())
-            .text_size(px(14.))
-            .line_height(px(21.))
+            .typography(ty::ROW)
             .child(self.bot_heading(width, cx));
         let mut body = row().flex_1().min_h_0().items_stretch();
         if bot.chat_visible() || self.schedule_open() {
@@ -657,7 +663,7 @@ impl Cala {
                             .border_color(c.seam)
                             .shadow_lg()
                             .gap(px(10.))
-                            .child(label(error, 13., c.red))
+                            .child(label(error, ty::BODY, c.red))
                             .child(button(
                                 "bot-retry",
                                 tr("retry"),
@@ -726,9 +732,7 @@ impl Cala {
                     .child(mark(72., c, cx)),
             )
             .child(
-                strong("Cala Bot", 19., c.text)
-                    .font_weight(FontWeight(620.))
-                    .line_height(px(26.))
+                label("Cala Bot", ty::BOT_WELCOME, c.text)
                     .mt(px(20.))
                     .mb(px(2.)),
             )
@@ -743,7 +747,7 @@ impl Cala {
                 .rounded(px(9.))
                 .hover(move |s| s.bg(c.selected))
                 .child(agent_mark(agent, 15., c))
-                .child(label(name, 13., c.sub))
+                .child(label(name, ty::BOT_AGENT, c.sub))
                 .child(icon("chevron-right", 13., c.sub).ml(px(-4.))),
             )
     }
@@ -764,9 +768,9 @@ impl Cala {
             .pl(px(4.))
             .flex_none()
             .child(mark(22., c, cx))
-            .child(strong("Cala Bot", 13., c.sub).flex_none())
+            .child(label("Cala Bot", ty::BOT_AUTHOR, c.sub).flex_none())
             .when(offline, |v| {
-                v.child(label(tr("deviceOffline"), 12., c.attention))
+                v.child(label(tr("deviceOffline"), ty::CONTROL, c.attention))
             });
         if !bot.quote.is_null() {
             bar = bar.child(
@@ -783,7 +787,7 @@ impl Cala {
                 .rounded(px(9.))
                 .max_w(relative(0.5))
                 .child(icon("reply", 14., c.accent))
-                .child(label(bot.quote.s("name").to_string(), 13., c.accent))
+                .child(label(bot.quote.s("name").to_string(), ty::BODY, c.accent))
                 .child(icon("x", 14., c.accent)),
             )
         }
@@ -842,8 +846,7 @@ impl Cala {
             .gap(px(4.))
             .child(
                 div()
-                    .text_size(px(15.))
-                    .line_height(px(23.))
+                    .typography(ty::BOT_PROMPT)
                     .textarea(draft, |area| area.appearance(false).bordered(false)),
             )
             .children(self.voice_error(voice::Target::Bot))
@@ -946,7 +949,7 @@ fn bot_line(
         .rounded(px(8.))
         .hover(move |s| s.bg(c.selected))
         .child(icon(glyph, 16., c.sub))
-        .child(strong(tr(key), 13., c.text))
+        .child(label(tr(key), ty::ACTION, c.text))
 }
 fn bot_button(
     id: impl Into<ElementId>,
@@ -976,5 +979,5 @@ fn bot_button(
         .when(!primary, |v| v.border_1().border_color(c.seam))
         .hover(move |s| s.opacity(0.85))
         .when(!glyph.is_empty(), |v| v.child(icon(glyph, 15., fg)))
-        .child(strong(tr(key), 13., fg).font_weight(FontWeight(570.)))
+        .child(label(tr(key), ty::BOT_ACTION, fg))
 }

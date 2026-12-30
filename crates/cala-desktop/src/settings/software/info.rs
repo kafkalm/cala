@@ -247,8 +247,7 @@ impl RenderOnce for InstallInfo {
             .cursor_default()
             .max_h(room)
             .overflow_y_scroll()
-            .text_size(px(13.))
-            .line_height(px(19.5))
+            .typography(ty::FIELD)
             .max_w(width)
             .when(!purpose, |v| {
                 v.bg(c.bg)

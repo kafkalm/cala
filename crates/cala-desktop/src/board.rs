@@ -59,14 +59,14 @@ impl Cala {
                     .rounded(px(7.))
                     .when(self.panel == Some(Panel::Spaces), |v| v.bg(c.weak))
                     .hover(move |s| s.bg(c.selected))
-                    .child(label(first(space.s("icon"), "🏝️").to_string(), 14., c.text))
+                    .child(label(
+                        first(space.s("icon"), "🏝️").to_string(),
+                        ty::SPACE_NAME,
+                        c.text,
+                    ))
                     .when(!rail, |v| {
-                        v.child(
-                            label(space.s("name").to_string(), 13., c.text)
-                                .font_weight(FontWeight::MEDIUM)
-                                .flex_1(),
-                        )
-                        .child(icon("chevrons-up-down@1.7", 14., c.sub))
+                        v.child(label(space.s("name").to_string(), ty::SPACE_NAME, c.text).flex_1())
+                            .child(icon("chevrons-up-down@1.7", 14., c.sub))
                     }),
             )
             .child(
@@ -212,12 +212,16 @@ impl Cala {
             "layout-grid" => symbol_box.child(icon("layout-grid@1.7", 16., c.text)),
             "📁" => symbol_box.child(icon("folder@1.7", 16., c.sub)),
             "lightbulb" => symbol_box.child(icon("lightbulb@1.7", 16., c.text)),
-            _ => symbol_box.child(label(symbol.to_owned(), 14., c.text).flex_none()),
+            _ => symbol_box.child(
+                label(symbol.to_owned(), ty::COMPACT_ITEM, c.text)
+                    .when(selected, |v| v.font_weight(FontWeight::SEMIBOLD))
+                    .flex_none(),
+            ),
         });
         if !rail {
             line = line
                 .child(
-                    label(name.to_owned(), 13., c.text)
+                    label(name.to_owned(), ty::BODY, c.text)
                         .min_w_0()
                         .truncate()
                         .when(selected, |v| v.font_weight(FontWeight::SEMIBOLD))
@@ -226,7 +230,7 @@ impl Cala {
                 .child(
                     label(
                         navigation::badge(counts.total),
-                        11.,
+                        ty::META,
                         if selected { c.sub } else { c.muted },
                     )
                     .font_features(tabular_numbers())
@@ -327,15 +331,16 @@ impl Cala {
                     .bg(c.surface)
                     .hover(move |s| s.border_color(c.seam))
                     .child(icon("search", 15., c.sub))
-                    .child(label(tr("goToOrStartWork"), 13., c.sub).flex_1())
+                    .child(label(tr("goToOrStartWork"), ty::FIELD, c.sub).flex_1())
                     .when(!self.prefs.binding("search").is_empty(), |v| {
                         v.child(
-                            label(self.prefs.hint("search"), 10., c.sub)
+                            label(self.prefs.hint("search"), ty::META, c.sub)
+                                .font_family(MONO)
                                 .bg(c.card)
                                 .border_1()
                                 .border_color(c.line)
                                 .rounded(px(5.))
-                                .py(px(3.))
+                                .py(px(2.))
                                 .px(px(4.)),
                         )
                     }),
@@ -382,7 +387,7 @@ impl Cala {
                             .px(px(3.))
                             .rounded_full()
                             .bg(c.attention)
-                            .child(strong(navigation::badge(count), 10., c.ink)),
+                            .child(label(navigation::badge(count), ty::META_HEADING, c.ink)),
                     )
                 }),
             )
@@ -440,12 +445,7 @@ impl Cala {
                 .ml(px(-6.)),
             )
             .child(icon(symbol, 19., c.sub))
-            .child(
-                label(tr(title), 16., c.text)
-                    .line_height(px(24.))
-                    .ml(px(-2.))
-                    .flex_none(),
-            )
+            .child(label(tr(title), ty::BRAND, c.text).ml(px(-2.)).flex_none())
             .when_some(project, |v, id| {
                 v.child(
                     row()
@@ -457,10 +457,12 @@ impl Cala {
                         .bg(c.text.opacity(0.05))
                         .child(icon("folder", 13.5, c.sub))
                         .child(
-                            label(self.project_label(self.board.project(id)), 12., c.sub)
-                                .line_height(px(18.))
-                                .font_weight(FontWeight(450.))
-                                .min_w_0(),
+                            label(
+                                self.project_label(self.board.project(id)),
+                                ty::ITEM_HINT,
+                                c.sub,
+                            )
+                            .min_w_0(),
                         ),
                 )
             })
@@ -489,7 +491,7 @@ impl Cala {
             .pb(px(2.))
             .px(px(6.))
             .gap(px(8.))
-            .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
+            .child(label(heading, ty::PAGE, c.text).pb(px(4.)))
             .when(!all, |v| {
                 // The two button insets already provide the space between glyphs.
                 v.child(
@@ -535,14 +537,12 @@ impl Cala {
                     },
                 )),
             )
-            .child(workspace_button(
-                "topic-create",
-                "plus",
-                "newTopic",
-                c,
-                cx,
-                |a, w, cx| a.new_topic(None, w, cx),
-            ));
+            .child(
+                workspace_button("topic-create", "plus", "newTopic", c, cx, |a, w, cx| {
+                    a.new_topic(None, w, cx)
+                })
+                .font_weight(FontWeight::SEMIBOLD),
+            );
         // The session rail overlays the board. Keep lane widths and measured
         // card heights stable through both directions of the fullscreen slide.
         let column = ((self.workspace_width(w) - 44.) / 3.).max(248.);
@@ -649,7 +649,7 @@ impl Cala {
                                 .px(px(14.))
                                 .gap(px(8.))
                                 .child(icon(ICONS[i], 19., tone))
-                                .child(strong(tr(LANES[i]), 17., c.text).line_height(px(22.)))
+                                .child(label(tr(LANES[i]), ty::SECTION, c.text))
                                 .child(spacer())
                                 .when(i == 2 && unmerged > 0, |v| {
                                     let color = if filtered { c.text } else { c.sub };
@@ -679,11 +679,14 @@ impl Cala {
                                         .hover(move |v| v.bg(c.selected))
                                         .child(icon("git-branch", 14., color))
                                         .child(
-                                            label(tr("gitUnmerged"), 12., color)
+                                            label(tr("gitUnmerged"), ty::CONTROL, color)
                                                 .min_w_0()
                                                 .truncate(),
                                         )
-                                        .child(label(unmerged.to_string(), 12., color).flex_none()),
+                                        .child(
+                                            label(unmerged.to_string(), ty::CONTROL, color)
+                                                .flex_none(),
+                                        ),
                                     )
                                 })
                                 .child(

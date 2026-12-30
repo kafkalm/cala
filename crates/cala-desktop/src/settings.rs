@@ -67,6 +67,34 @@ pub(crate) fn box_view(c: Colors) -> Div {
         .border_color(c.line)
         .overflow_hidden()
 }
+fn compact_action(control: Stateful<Div>, c: Colors) -> Stateful<Div> {
+    control
+        .h(px(32.))
+        .flex_none()
+        .justify_center()
+        .px(px(10.))
+        .gap(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(c.seam)
+        .bg(if c.dark { rgb(0x2c2c2f).into() } else { c.card })
+        .shadow_sm()
+        .hover(move |s| s.bg(c.selected))
+        .active(|s| s.opacity(0.8))
+}
+
+fn compact_button(
+    id: &'static str,
+    text: String,
+    c: Colors,
+    cx: &Cx,
+    click: impl Fn(&mut Cala, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    compact_action(action(id, cx, click), c)
+        .aria_label(text.clone())
+        .child(label(text, ty::CONTROL_ACTION, c.text))
+}
+
 fn setting_row(c: Colors) -> Div {
     row()
         .h(px(60.))
@@ -317,30 +345,28 @@ impl Cala {
                     .px(px(10.))
                     .mb(px(10.))
                     .child(icon("x", 16., c.sub))
-                    .child(label(tr("close"), 12., c.sub)),
+                    .child(label(tr("close"), ty::BODY, c.sub)),
             )
             .child(
-                strong(tr("settings"), 17., c.text)
+                label(tr("settings"), ty::SECTION, c.text)
                     .px(px(10.))
                     .flex_none()
                     .pt(px(8.))
-                    .pb(px(12.))
-                    .line_height(px(22.)),
+                    .pb(px(12.)),
             );
         for (i, (key, symbol)) in SECTIONS.into_iter().enumerate() {
             if i == 2 || i == 5 {
                 nav = nav.child(
                     label(
                         tr(if i == 2 { "resources" } else { "workspace" }),
-                        11.,
+                        ty::NOTE,
                         c.muted,
                     )
                     .px(px(10.))
                     .flex_none()
                     .mt(px(20.))
                     .mb(px(6.))
-                    .h(px(16.5))
-                    .line_height(px(16.5)),
+                    .h(px(16.5)),
                 )
             }
             nav = nav.child(
@@ -356,10 +382,15 @@ impl Cala {
                 .hover(move |s| s.bg(c.weak))
                 .when(active == i, |v| v.bg(c.selected))
                 .child(icon(symbol, 16., if active == i { c.text } else { c.sub }))
-                .child(
-                    label(tr(key), 13., c.text)
-                        .when(active == i, |v| v.font_weight(FontWeight(550.))),
-                ),
+                .child(label(
+                    tr(key),
+                    if active == i {
+                        ty::SETTINGS_HEADING
+                    } else {
+                        ty::BODY
+                    },
+                    c.text,
+                )),
             )
         }
         let nav = col()
@@ -400,18 +431,18 @@ impl Cala {
                     .tool_label(tr("back")),
                 )
             })
-            .child(strong(title, 22., c.text))
+            .child(label(title, ty::PAGE, c.text))
             .child(spacer());
         if matches!(active, 2 | 4) {
             head = head.child(self.host_control(cx));
             if active == 2 {
-                head = head.child(
-                    tool("refresh", "refresh-cw", c, cx, Self::connections_data)
+                head = head.h(px(36.)).gap(px(8.)).child(
+                    compact_action(action("refresh", cx, Self::connections_data), c)
                         .tool_label(tr("refreshConnections"))
-                        .size(px(32.))
-                        .border_1()
-                        .border_color(c.seam)
-                        .bg(c.card),
+                        .w(px(32.))
+                        .h(px(36.))
+                        .px_0()
+                        .child(icon("refresh-cw", 16., c.text)),
                 )
             }
         }
@@ -445,9 +476,9 @@ impl Cala {
             .flex_none()
             .gap(px(12.))
             .pt(px(
-                if self.preferences.detail == "voiceInput" || matches!(active, 2 | 4) {
+                if self.preferences.detail == "voiceInput" || active == 4 {
                     30.
-                } else if active == 5 {
+                } else if matches!(active, 2 | 5) {
                     28.
                 } else if active == 6 {
                     24.
@@ -480,17 +511,17 @@ impl Cala {
                         .gap(px(6.))
                         .h(px(18.))
                         .child(icon("arrow-left", 15., c.sub))
-                        .child(label(tr("back"), 12., c.sub)),
+                        .child(label(tr("back"), ty::CAPTION, c.sub)),
                 )
                 .child(
                     row()
                         .h(px(26.))
                         .mt(px(5.))
                         .mb(px(13.))
-                        .child(strong(tr("voiceInput"), 22., c.text))
+                        .child(label(tr("voiceInput"), ty::PAGE, c.text))
                         .child(spacer())
                         .child(
-                            label(tr("thisDevice"), 12., c.sub)
+                            label(tr("thisDevice"), ty::CAPTION, c.sub)
                                 .h(px(28.))
                                 .flex()
                                 .items_center()
@@ -505,10 +536,10 @@ impl Cala {
         }
         let section = match active {
             2 | 4 if !self.host_online() => {
-                col().child(label(tr("deviceOffline"), 15., c.sub).p(px(22.)))
+                col().child(label(tr("deviceOffline"), ty::PROMPT, c.sub).p(px(22.)))
             }
             1 => self.shortcuts_view(w, cx),
-            2 => self.connections(cx),
+            2 => self.connections(self.settings_content_width(w, cx), cx),
             3 => self.devices_view(w, cx),
             4 => self.agents_view(w, cx),
             5 => self.space_view(cx),
@@ -615,7 +646,7 @@ impl Cala {
                 .px(px(16.))
                 .hover(move |s| s.bg(c.weak))
                 .child(icon(symbol, 17., c.sub))
-                .child(label(tr(name), 13., c.text))
+                .child(label(tr(name), ty::FIELD, c.text))
                 .child(spacer())
                 .child(icon("chevron-right", 14., c.sub)),
             )
@@ -628,10 +659,10 @@ impl Cala {
                         .child(
                             col()
                                 .gap(px(6.))
-                                .child(strong(tr("theme"), 13., c.text))
+                                .child(label(tr("theme"), ty::SETTINGS_HEADING, c.text))
                                 .child(label(
                                     tr(if c.dark { "dark" } else { "light" }),
-                                    12.,
+                                    ty::CAPTION,
                                     c.muted,
                                 )),
                         )
@@ -655,7 +686,7 @@ impl Cala {
                     })
                     .px(px(16.))
                     .h(px(48.))
-                    .child(label(tr("followSystem"), 13., c.text))
+                    .child(label(tr("followSystem"), ty::FIELD, c.text))
                     .child(spacer())
                     .switch_label(tr("followSystem"), follow)
                     .child(toggle(follow, c)),
@@ -676,7 +707,9 @@ impl Cala {
                     .map(|name| self.choice_row(name, cx)),
                 )
                 .when(self.preferences.dock_error, |view| {
-                    view.child(label(tr("couldNotUpdateTheDockIconTry"), 12., c.red).ml(px(16.)))
+                    view.child(
+                        label(tr("couldNotUpdateTheDockIconTry"), ty::CONTROL, c.red).ml(px(16.)),
+                    )
                 }),
         )
     }
@@ -720,7 +753,7 @@ impl Cala {
         &self,
         id: &'static str,
         trigger: &FocusHandle,
-        label: String,
+        caption: String,
         cx: &Cx,
         submit: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
     ) -> Div {
@@ -741,14 +774,14 @@ impl Cala {
             .child(
                 action("confirm-remove", cx, submit)
                     .when(busy, |v| v.tab_stop(false).cursor_default().opacity(0.48))
-                    .aria_label(label.clone())
+                    .aria_label(caption.clone())
                     .h(px(32.))
                     .px(px(10.))
                     .rounded(px(7.))
                     .border_1()
                     .border_color(c.red.opacity(0.45))
                     .hover(move |v| v.bg(c.red.opacity(0.08)))
-                    .child(strong(label, 12., c.red)),
+                    .child(label(caption, ty::CONTROL_ACTION, c.red)),
             )
     }
 }
@@ -812,13 +845,9 @@ impl Cala {
                 blur_radius: px(60.),
                 spread_radius: px(0.),
             }])
-            .child(
-                label(title, 17., c.text)
-                    .line_height(px(25.5))
-                    .whitespace_normal(),
-            )
+            .child(label(title, ty::DIALOG_TEXT, c.text).whitespace_normal())
             .when(!self.error.is_empty(), |v| {
-                v.child(label(self.error.clone(), 13., c.red).whitespace_normal())
+                v.child(label(self.error.clone(), ty::BODY, c.red).whitespace_normal())
             })
             .child(
                 row()
@@ -834,7 +863,7 @@ impl Cala {
                             .border_color(c.seam)
                             .hover(move |v| v.bg(c.weak))
                             .when(busy, |v| v.cursor_default().opacity(0.45).tab_stop(false))
-                            .child(label(tr(cancel), 12., c.text)),
+                            .child(label(tr(cancel), ty::CONTROL, c.text)),
                     )
                     .child(
                         submit
@@ -855,7 +884,7 @@ impl Cala {
                                     ink,
                                 ))
                             })
-                            .when(!busy, |v| v.child(strong(tr(confirm), 13., ink))),
+                            .when(!busy, |v| v.child(label(tr(confirm), ty::ACTION, ink))),
                     ),
             )
     }

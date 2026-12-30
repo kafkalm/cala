@@ -17,7 +17,6 @@ pub(super) struct Meter {
     loading: bool,
     revision: String,
     ticks: [Cell<Option<(f64, f32, Instant)>>; 4],
-    toggle: Option<(usize, Instant)>,
     dial: std::rc::Rc<gpui_base::TransitionState<f32>>,
 }
 pub(super) fn scope(space: &str, id: &str) -> (String, String) {
@@ -257,7 +256,7 @@ impl Cala {
         }
         let mut item = label(
             self.metric_number(i),
-            12.,
+            ty::METRIC,
             if i == 3 && active {
                 c.done
             } else if i == 2 && active {
@@ -266,7 +265,6 @@ impl Cala {
                 c.sub
             },
         )
-        .font_weight(FontWeight::MEDIUM)
         .flex_none();
         if !cx.reduce_motion()
             && let Some((_, amount, t)) = last.get()
@@ -301,7 +299,7 @@ impl Cala {
                     "monitorNoTelemetry"
                 })
             );
-            let caption = label(tr(LABELS[i]), 12., c.sub).flex_none();
+            let caption = label(tr(LABELS[i]), ty::METRIC_LABEL, c.sub).flex_none();
             let value = self.toolbar_reading(i, w, cx);
             let cell = row()
                 .id(("metric-cell", i))
@@ -364,7 +362,6 @@ impl Cala {
         enabled[i] = !enabled[i];
         self.prefs.telemetry = Some(enabled);
         self.prefs.save();
-        self.meter.toggle = Some((i, Instant::now()));
         if i < 2 {
             self.refresh_meter(w, cx)
         }
@@ -390,7 +387,7 @@ impl Cala {
         true
     }
 
-    pub(super) fn meter_menu(&self, w: &mut Window, cx: &Cx) -> Stateful<Div> {
+    pub(super) fn meter_menu(&self, w: &mut Window, cx: &mut Cx) -> Stateful<Div> {
         let c = self.colors;
         let mut menu = popup("wm-config", 304., c)
             .border_color(c.seam)
@@ -412,7 +409,7 @@ impl Cala {
                     .border_b_1()
                     .border_color(c.seam)
                     .child(icon("sliders-horizontal", 16., c.accent))
-                    .child(strong(tr("toolbarMetrics"), 13., c.text).flex_1())
+                    .child(label(tr("toolbarMetrics"), ty::ACTION, c.text).flex_1())
                     .child(
                         tool("close-meters", "x", c, cx, Self::back)
                             .tool_label(tr("close"))
@@ -427,23 +424,18 @@ impl Cala {
                     .gap(px(8.))
                     .h(px(if j == 0 { 32.5 } else { 42.5 }))
                     .pb(px(if j == 0 { 1. } else { 3. }))
-                    .child(strong(tr(group), 11., c.sub))
+                    .child(label(tr(group), ty::META_ACTION, c.sub))
                     .when(j == 1, |v| v.child(separator(c).flex_1())),
             );
             for (i, key) in METRICS.iter().enumerate().skip(j * 2).take(2) {
                 let on = self.visible_metrics()[i];
-                let mut t = if on { 1. } else { 0. };
-                if let Some((index, time)) = self.meter.toggle
-                    && i == index
-                    && !cx.reduce_motion()
-                {
-                    let x = time.elapsed().as_secs_f32() / 0.18;
-                    if x < 1. {
-                        let rem = (1. - x).powi(3);
-                        t = if on { 1. - rem } else { rem };
-                        w.request_animation_frame()
-                    }
-                }
+                let t = gpui_base::transition(
+                    ElementId::from(("meter-switch", i)),
+                    f32::from(on),
+                    gpui_base::Transition::new(Duration::from_millis(180)),
+                    w,
+                    cx,
+                );
                 let control = row()
                     .flex_none()
                     .w(px(34.))
@@ -470,13 +462,8 @@ impl Cala {
                     .when(self.popup.option == Some(i), |v| v.bg(c.selected))
                     .hover(move |s| s.bg(c.selected))
                     .child(self.metric_glyph(i).w(px(20.)))
-                    .child(
-                        label(tr(key), 12., c.text)
-                            .line_height(px(18.))
-                            .pl(px(0.5))
-                            .flex_1(),
-                    )
-                    .child(label(self.metric_number(i), 11., c.sub))
+                    .child(label(tr(key), ty::CAPTION, c.text).pl(px(0.5)).flex_1())
+                    .child(label(self.metric_number(i), ty::META, c.sub))
                     .child(control),
                 )
             }

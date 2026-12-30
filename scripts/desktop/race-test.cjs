@@ -44,7 +44,7 @@ async function routing(c) {
 }
 async function adopt(c) {
   const r=await round(c);
-  await native(c,`wait=640 wait=2110 click=814,273 wait=620 click=981,397 wait=880 wait=730 race-stop-one click=589,657 wait=850 wait=800 race-stop-two click=589,486 wait=750 until=session:false,done_cards:3 move=5,3 wait=680 expect=done_cards:3 race-winner click=1132,272 move=5,3 wait=690 race-history click=1132,273 wait=520 click=1178,314 wait=750 expect=session:true,task_id:${r.roots[2]} race-adopted`.split(' '));
+  await native(c,`wait=640 wait=2110 click=814,273 wait=620 tap=停止~B wait=880 wait=730 race-stop-one tap=停止~E wait=850 wait=800 race-stop-two tap=采用~C wait=750 until=session:false,done_cards:3 move=5,3 wait=680 expect=done_cards:3 race-winner click=1132,272 move=5,3 wait=690 race-history click=1132,273 wait=520 click=1178,314 wait=750 expect=session:true,task_id:${r.roots[2]} race-adopted`.split(' '));
   const tasks=await Promise.all(r.roots.map(id=>c.api('tasks/'+id)));
   assert.equal((await round(c)).decision,r.roots[2]);
   assert((await prompts(c,r.roots[2])).some(p=>p.startsWith('采用这个方案')));
@@ -98,9 +98,9 @@ async function pending(c){
       });
     }else{
       await native(context,[
-        'wait=580 wait=2100 click=814,273 wait=620 click=981,397 wait=990 wait=670',
-        'click=589,657 wait=990 wait=690 click=589,486 wait=330 button=正在采用~C',
-        'move=4,3 wait=300 race-adopting click=589,486 wait=220 expect=busy:true,session:false probe=forward',
+        'wait=580 wait=2100 click=814,273 wait=620 tap=停止~B wait=990 wait=670',
+        'tap=停止~E wait=990 wait=690 tap=采用~C wait=330 button=正在采用~C',
+        'move=4,3 wait=300 race-adopting tap=正在采用~C wait=220 expect=busy:true,session:false probe=forward',
         'until=done_cards:3,busy:false expect=error:false,session:false'
       ].join(' ').split(' '),release);
     }

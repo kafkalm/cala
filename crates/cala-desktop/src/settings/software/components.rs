@@ -203,9 +203,9 @@ impl Cala {
                     .justify_center()
                     .child(agent_mark(id, 20., c)),
             )
-            .child(label(group.name.to_owned(), 13., c.text).font_weight(FontWeight(550.)))
+            .child(label(group.name.to_owned(), ty::FIELD_ACTION, c.text))
         })
-        .when(!setup, |v| v.child(label(version, 12., c.sub)))
+        .when(!setup, |v| v.child(label(version, ty::VERSION, c.sub)))
         .child(icon(
             if expanded {
                 "chevron-down"
@@ -218,7 +218,7 @@ impl Cala {
         if !summary.is_empty() {
             trigger = trigger
                 .child(spacer())
-                .child(label(summary.clone(), 11., c.sub))
+                .child(label(summary.clone(), ty::NOTE, c.sub))
         }
         let status = |busy: bool| {
             let mut view = row().gap(px(5.)).justify_center();
@@ -228,11 +228,9 @@ impl Cala {
                 } else {
                     "updating"
                 };
-                view = view.child(label(tr(stage), 12., c.accent)).child(icon(
-                    "loader-circle",
-                    14.,
-                    c.accent,
-                ));
+                view = view
+                    .child(label(tr(stage), ty::CONTROL, c.accent))
+                    .child(icon("loader-circle", 14., c.accent));
             } else if !compact {
                 view = view
                     .px(px(8.))
@@ -240,7 +238,7 @@ impl Cala {
                     .rounded_full()
                     .bg(c.done.opacity(0.12))
                     .child(icon("check", 13., c.done))
-                    .child(label(tr("upToDate"), 11., c.done));
+                    .child(label(tr("upToDate"), ty::NOTE, c.done));
             }
             view
         };
@@ -294,11 +292,11 @@ impl Cala {
                 }
                 let requires = p.state.s("requirement");
                 if !requires.is_empty() && !p.update() {
-                    return area.child(label(requires.to_owned(), 11., c.sub));
+                    return area.child(label(requires.to_owned(), ty::META, c.sub));
                 }
                 if update && !p.update() {
                     if p.version.is_null() {
-                        return area.child(label(tr("checking"), 11., c.sub));
+                        return area.child(label(tr("checking"), ty::META, c.sub));
                     }
                     return area.child(status(false));
                 }
@@ -322,7 +320,7 @@ impl Cala {
                 }
                 return area.child(label(
                     first(group.requirement(), &tr("unavailable")).to_owned(),
-                    11.,
+                    ty::META,
                     c.sub,
                 ));
             }
@@ -355,14 +353,15 @@ impl Cala {
             .when(compact, |v| v.h(px(22.)))
             .when(running, |v| v.opacity(0.5).cursor_default().tab_stop(false))
             .when(!running && !compact, |v| v.hover(move |v| v.bg(c.selected)))
-            .child(
-                label(
-                    caption,
-                    if setup { 11. } else { 12. },
-                    if compact { c.accent } else { c.text },
-                )
-                .font_weight(CONTROL_WEIGHT),
-            );
+            .child(label(
+                caption,
+                if setup {
+                    ty::META_ACTION
+                } else {
+                    ty::CONTROL_ACTION
+                },
+                if compact { c.accent } else { c.text },
+            ));
             if compact {
                 return area.child(run);
             }
@@ -424,14 +423,14 @@ impl Cala {
                     );
                 let name = label(
                     p.name.to_string(),
-                    12.,
+                    ty::CONTROL,
                     if setup || compact { c.text } else { c.sub },
                 )
                 .when(setup, |v| v.ml(px(7.)));
                 let caption = p.caption();
                 let version = label(
                     caption.clone(),
-                    if setup { 12. } else { 11. },
+                    if setup { ty::CONTROL } else { ty::META },
                     if setup { c.text } else { c.sub },
                 );
                 if compact {

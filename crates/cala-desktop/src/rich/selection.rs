@@ -111,21 +111,46 @@ fn format_body(source: &str, selected: &str) -> String {
     text.to_owned()
 }
 
+// Keep the same body as the Copy button, including Markdown and card titles.
+// A selection in a different message must not replace this one.
+pub(crate) fn copyable_message(
+    body: Div,
+    id: impl Into<ElementId>,
+    text: SharedString,
+    cx: &Cx,
+) -> Div {
+    if text.is_empty() {
+        return body;
+    }
+    let id = id.into();
+    let origin = (id.clone(), text.clone());
+    body.capture_any_mouse_down(cx.listener(move |a, e: &MouseDownEvent, _, _| {
+        if e.button == MouseButton::Left {
+            a.popup.selection_origin = Some(origin.clone());
+        }
+    }))
+    .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |a, e: &MouseDownEvent, w, cx| {
+            if let Some((origin, _)) = &a.popup.selection_origin
+                && *origin == id
+                && gpui_base::TextSelection::has_selection(w, cx)
+                && gpui_base::TextSelection::is_selectable_at(e.position, w, cx)
+            {
+                // The window handles copying a range, including table formatting.
+                return;
+            }
+            a.copy_text_menu(text.to_string(), e, cx);
+        }),
+    )
+}
+
 impl Cala {
     pub(crate) fn selected_body(&self, text: &str) -> Option<String> {
-        let (task, event, source) = self.popup.selection_origin.as_ref()?;
-        let ch = self
-            .chat
+        self.popup
+            .selection_origin
             .as_ref()
-            .filter(|ch| &ch.id == task)
-            .or_else(|| self.peer(task))?;
-        let m = ch
-            .transcript
-            .rows
-            .iter()
-            .rev()
-            .find(|m| (m.event, m.source) == (*event, *source))?;
-        Some(format_body(&m.text, text))
+            .map(|(_, source)| format_body(source, text))
     }
 }
 

@@ -178,8 +178,7 @@ impl Cala {
             .pt(px(12.))
             .pb(px(24.))
             .child(
-                label(d.name.clone(), 15., c.text)
-                    .line_height(px(22.5))
+                label(d.name.clone(), ty::MESSAGE, c.text)
                     .whitespace_normal()
                     .flex_none(),
             );
@@ -202,16 +201,13 @@ impl Cala {
                     )
                     .when(child.yes("fork"), |v| {
                         v.child(
-                            label(format!("{} ·", tr("forkSession")), 13., c.sub)
-                                .font_weight(FontWeight::BOLD)
-                                .line_height(px(19.5))
+                            label(format!("{} ·", tr("forkSession")), ty::FIELD_BOLD, c.sub)
                                 .mr(px(4.))
                                 .flex_none(),
                         )
                     })
                     .child(
-                        label(child.s("title").to_owned(), 13., c.sub)
-                            .line_height(px(19.5))
+                        label(child.s("title").to_owned(), ty::FIELD, c.sub)
                             .whitespace_normal()
                             .min_w_0(),
                     ),
@@ -219,34 +215,35 @@ impl Cala {
         }
         let fields = content
             .when(d.loading, |v| {
-                v.child(label(tr("loading"), 13., c.sub).mt(px(8.)).flex_none())
+                v.child(label(tr("loading"), ty::BODY, c.sub).mt(px(8.)).flex_none())
             })
             .when(schedules > 0, |v| {
                 v.child(
-                    label(format!("{} · {schedules}", tr("botSchedules")), 13., c.sub)
-                        .mt(px(8.))
-                        .line_height(px(19.5))
-                        .flex_none(),
+                    label(
+                        format!("{} · {schedules}", tr("botSchedules")),
+                        ty::FIELD,
+                        c.sub,
+                    )
+                    .mt(px(8.))
+                    .flex_none(),
                 )
             })
             .when_some(d.blocked(), |v, t| {
                 v.child(
                     label(
                         format!("{} · {}", t.s("title"), t.s("blocked")),
-                        12.,
+                        ty::CAPTION,
                         c.attention,
                     )
                     .mt(px(12.))
-                    .line_height(px(18.))
                     .whitespace_normal()
                     .flex_none(),
                 )
             })
             .when(!d.error.is_empty(), |v| {
                 v.child(
-                    label(d.error.clone(), 12., c.attention)
+                    label(d.error.clone(), ty::CAPTION, c.attention)
                         .mt(px(12.))
-                        .line_height(px(18.))
                         .whitespace_normal()
                         .flex_none(),
                 )
@@ -282,17 +279,17 @@ impl Cala {
                     .when(disabled, |v| {
                         v.opacity(0.45).tab_stop(false).cursor_default()
                     })
-                    .child(strong(text, 12., tint).line_height(px(18.)))
+                    .child(label(text, ty::BUTTON, tint))
             };
         dialog("delete-session", 464., c)
             .max_h(relative(0.92))
             .bg(c.card.opacity(0.94))
             .child(
-                row().flex_none().px(px(24.)).pt(px(24.)).child(
-                    strong(heading, 22., c.text)
-                        .line_height(px(26.))
-                        .whitespace_normal(),
-                ),
+                row()
+                    .flex_none()
+                    .px(px(24.))
+                    .pt(px(24.))
+                    .child(label(heading, ty::PAGE, c.text).whitespace_normal()),
             )
             .child(fields)
             .child(

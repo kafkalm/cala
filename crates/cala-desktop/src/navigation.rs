@@ -27,7 +27,7 @@ impl Group {
         if let Self::Folder { icon, .. } = self
             && icon != "📁"
         {
-            return label(icon.clone(), 16., c.text);
+            return label(icon.clone(), ty::LARGE, c.text);
         }
         div().size(px(16.)).child(icon(
             if collapsed {
@@ -77,7 +77,7 @@ impl Render for Drag {
             .bg(self.c.card)
             .gap(px(8.))
             .child(icon("folder", 16., self.c.accent))
-            .child(label(self.name.clone(), 13., self.c.text).truncate())
+            .child(label(self.name.clone(), ty::BODY, self.c.text).truncate())
     }
 }
 
@@ -204,7 +204,7 @@ impl Cala {
                 .bg(c.surface)
                 .when(!rail, |v| {
                     v.pl(px(10.)).pr(px(4.)).child(
-                        label(notice.message.clone(), 12., c.text)
+                        label(notice.message.clone(), ty::CONTROL, c.text)
                             .flex_1()
                             .truncate(),
                     )
@@ -221,7 +221,11 @@ impl Cala {
                     .justify_center()
                     .rounded(px(6.))
                     .hover(move |s| s.bg(c.selected))
-                    .child(strong(tr("undoMove"), 12., c.accent)),
+                    .child(label(
+                        tr("undoMove"),
+                        ty::CONTROL_ACTION,
+                        c.accent,
+                    )),
                 ),
         )
     }
@@ -262,12 +266,16 @@ impl Cala {
                 })
                 .hover(move |s| s.bg(c.selected))
                 .child(
-                    label(first(space.s("icon"), "🏝️").to_string(), 16., c.text)
-                        .w(px(18.))
-                        .text_center(),
+                    label(
+                        first(space.s("icon"), "🏝️").to_string(),
+                        ty::SPACE_ICON,
+                        c.text,
+                    )
+                    .w(px(18.))
+                    .text_center(),
                 )
                 .child(
-                    label(space.s("name").to_string(), 12., c.text)
+                    label(space.s("name").to_string(), ty::MENU_OPTION, c.text)
                         .flex_1()
                         .truncate(),
                 )
@@ -292,10 +300,10 @@ impl Cala {
                     |v| v.bg(c.selected).shadow(c.focus_ring(1., 1.)),
                 )
                 .child(icon("plus", 18., c.sub))
-                .child(label(tr("newSpace"), 12., c.sub).flex_1()),
+                .child(label(tr("newSpace"), ty::MENU_OPTION, c.sub).flex_1()),
             )
             .when(self.navigation.space_error, |v| {
-                v.child(label(tr("connectionFailed"), 12., c.red).p(px(8.)))
+                v.child(label(tr("connectionFailed"), ty::CONTROL, c.red).p(px(8.)))
             })
     }
     pub(crate) fn open_spaces(&mut self, w: &mut Window, cx: &mut Cx) {
@@ -535,7 +543,7 @@ impl Cala {
             .gap(px(8.))
             .rounded(px(7.))
             .hover(move |s| s.bg(c.selected))
-            .child(label(tr(key), 13., c.text).flex_1())
+            .child(label(tr(key), ty::BODY, c.text).flex_1())
         };
         let nav = &self.navigation;
         let mut layer = div().absolute().inset_0().child(
@@ -602,7 +610,7 @@ impl Cala {
                     option = option
                         .child(group.symbol(true, c))
                         .child(
-                            label(group.name().to_owned(), 13., c.text)
+                            label(group.name().to_owned(), ty::BODY, c.text)
                                 .flex_1()
                                 .truncate(),
                         )
@@ -612,11 +620,11 @@ impl Cala {
                 } else if i + 1 == groups.len() + extra {
                     option = option.child(icon("plus", 14., c.text)).child(label(
                         tr("newProjectGroup") + "…",
-                        13.,
+                        ty::BODY,
                         c.text,
                     ))
                 } else {
-                    option = option.child(label(tr("removeFromGroup"), 13., c.text))
+                    option = option.child(label(tr("removeFromGroup"), ty::BODY, c.text))
                 }
                 menu = menu.child(option)
             }
@@ -723,44 +731,53 @@ pub(crate) fn badge(count: usize) -> String {
 }
 pub(crate) fn badges(counts: Counts, c: Colors) -> Div {
     let unread_ink = rgb(if c.dark { 0x7ab3ff } else { 0x375fa1 }).into();
-    row().w_full().pl(px(26.)).gap(px(4.)).children(
-        [
-            (
-                counts.attention,
-                Some("diamond"),
-                c.attention,
-                c.attention.opacity(0.12),
-            ),
-            (
-                counts.active,
-                Some("project-working"),
-                c.info,
-                c.info.opacity(0.11),
-            ),
-            (
-                counts.unread,
-                None,
-                unread_ink,
-                c.unread_dot().opacity(if c.dark { 0.16 } else { 0.12 }),
-            ),
-            (counts.merge, Some("git-branch"), c.sub, c.selected),
-        ]
-        .into_iter()
-        .filter(|x| x.0 > 0)
-        .map(|(n, symbol, color, background)| {
-            row()
-                .rounded(px(6.))
-                .h(px(19.))
-                .px(px(6.))
-                .gap(px(4.))
-                .bg(background)
-                .child(match symbol {
-                    Some(name) => icon(name, 11., color).into_any_element(),
-                    None => unread_dot(c, 6.).into_any_element(),
-                })
-                .child(strong(badge(n), 11., color).font_features(tabular_numbers()))
-        }),
-    )
+    let flags = [
+        (
+            counts.attention,
+            Some("diamond"),
+            c.attention,
+            c.attention.opacity(0.12),
+        ),
+        (
+            counts.active,
+            Some("project-working"),
+            c.info,
+            c.info.opacity(0.11),
+        ),
+        (
+            counts.unread,
+            None,
+            unread_ink,
+            c.unread_dot().opacity(if c.dark { 0.16 } else { 0.12 }),
+        ),
+        (counts.merge, Some("git-branch"), c.sub, c.selected),
+    ]
+    .into_iter()
+    .filter(|x| x.0 > 0)
+    .map(|(n, symbol, color, background)| {
+        row()
+            .flex_none()
+            .w(px(38.))
+            .h(px(19.))
+            .rounded(px(6.))
+            .justify_center()
+            .gap(px(3.))
+            .bg(background)
+            .child(match symbol {
+                Some(name) => icon(name, 11., color).into_any_element(),
+                None => row()
+                    .w(px(11.))
+                    .justify_center()
+                    .child(unread_dot(c, 6.))
+                    .into_any_element(),
+            })
+            .child(label(badge(n), ty::PROJECT_COUNT, color).font_features(tabular_numbers()))
+    });
+    // In a narrow group, shrink the title indent before the four badges.
+    row()
+        .w_full()
+        .child(div().w(px(26.)))
+        .child(row().flex_none().gap(px(3.)).children(flags))
 }
 pub(crate) fn indicator(counts: Counts, c: Colors) -> Div {
     div()
@@ -903,8 +920,7 @@ impl Cala {
                     .child(group.symbol(collapsed, c))
                     .when(!rail, |v| {
                         v.child(
-                            label(group.name().to_owned(), 13., c.text)
-                                .font_weight(FontWeight::MEDIUM)
+                            label(group.name().to_owned(), ty::BODY_VALUE, c.text)
                                 .flex_1()
                                 .truncate(),
                         )
@@ -950,7 +966,7 @@ impl Cala {
                     .rounded(px(8.))
                     .hover(move |s| s.bg(c.selected))
                     .child(icon("plus@1.7", 16., c.sub))
-                    .child(label(tr("newProjectGroup"), 12., c.sub)),
+                    .child(label(tr("newProjectGroup"), ty::INLINE, c.sub)),
                 )
                 .child(
                     row()
@@ -959,11 +975,7 @@ impl Cala {
                         .h(px(30.))
                         .pl(px(10.))
                         .pr(px(4.))
-                        .child(
-                            label(tr("projects"), 11., c.muted)
-                                .font_weight(FontWeight::MEDIUM)
-                                .flex_1(),
-                        )
+                        .child(label(tr("projects"), ty::BADGE, c.muted).flex_1())
                         .child(
                             tool("new-project", "plus", c, cx, |a, w, cx| {
                                 a.show_form(forms::Kind::Project, w, cx)
@@ -1009,7 +1021,7 @@ pub(crate) fn git_branch(git: &Value) -> String {
 pub(crate) fn git_detail(git: &Value) -> String {
     let mut label = tr(match git.s("state") {
         "dirty" => "gitDirty",
-        "pending" => "gitUnmergedInto",
+        "pending" => "gitUnmerged",
         "unpushed" => "gitUnpushed",
         "unknown" => "gitUnknown",
         "merged" => "gitMergedInto",
@@ -1187,14 +1199,13 @@ impl Cala {
             .px(px(12.))
             .gap(px(8.))
             .when(!items.is_empty(), |v| v.border_b_1().border_color(c.line))
-            .child(label(symbol.to_owned(), 14., c.text).flex_none())
+            .child(label(symbol.to_owned(), ty::ITEM, c.text).flex_none())
             .child(
-                label(hover.name.clone(), 13., c.text)
-                    .font_weight(FontWeight::SEMIBOLD)
+                label(hover.name.clone(), ty::BODY_TITLE, c.text)
                     .flex_1()
                     .min_w_0(),
             )
-            .child(label(summary, 11., c.sub).flex_none());
+            .child(label(summary, ty::META, c.sub).flex_none());
         let card = col()
             .w(px(276.))
             .rounded(px(14.))
@@ -1225,13 +1236,9 @@ impl Cala {
                                     col()
                                         .flex_1()
                                         .gap(px(2.))
-                                        .child(
-                                            label(name.to_owned(), 12., c.text)
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .line_height(px(17.)),
-                                        )
+                                        .child(label(name.to_owned(), ty::LIST_VALUE, c.text))
                                         .when(!detail.is_empty(), |v| {
-                                            v.child(label(detail, 11., c.sub).line_height(px(15.)))
+                                            v.child(label(detail, ty::LIST_META, c.sub))
                                         }),
                                 )
                         })),
@@ -1239,7 +1246,7 @@ impl Cala {
             })
             .when(overflow > 0, |v| {
                 v.child(
-                    label(format!("+{overflow}"), 11., c.muted)
+                    label(format!("+{overflow}"), ty::META, c.muted)
                         .pl(px(36.))
                         .pb(px(8.)),
                 )

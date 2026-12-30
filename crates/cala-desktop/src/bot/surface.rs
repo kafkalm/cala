@@ -215,9 +215,9 @@ impl Cala {
                         .px(px(12.))
                         .rounded(px(9.))
                         .bg(tint(c))
-                        .child(strong(
+                        .child(label(
                             format!("{} · {text} · {status}", e.s("projectName")),
-                            13.,
+                            ty::ACTION,
                             c.accent,
                         ))
                         .child(icon("chevron-right", 15., c.accent)),
@@ -248,7 +248,7 @@ impl Cala {
         }
         let data = &e["data"];
         if e.yes("decision") && !e["answer"].is_null() {
-            let leading = if self.assistant.nav.side { 1.62 } else { 1.72 };
+            let leading = ty::bot_response_leading(self.assistant.nav.side);
             let name = decision_text(e);
             body = body.child(
                 action("decision", cx, {
@@ -269,7 +269,7 @@ impl Cala {
                         .gap(px(4.))
                         .child(
                             div()
-                                .text_size(px(14.))
+                                .text_size(ty::ITEM.size())
                                 .line_height(px(
                                     (self.prefs.chat_size.max(14) as f32 * leading).floor()
                                 ))
@@ -279,10 +279,10 @@ impl Cala {
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
-                                .line_height(px(12. * leading))
+                                .text_size(ty::CONTROL.size())
+                                .line_height(ty::CONTROL.size() * leading)
                                 .text_color(c.sub)
-                                .font_weight(FontWeight(560.))
+                                .font_weight(ty::AUTHOR_WEIGHT)
                                 .child(name),
                         ),
                 )
@@ -294,7 +294,7 @@ impl Cala {
                 .unwrap_or(if interaction(e).is_null() { &text } else { "" });
             if !prose.is_empty() {
                 body = body.child(
-                    div()
+                    rich::copyable_message(div(), id.clone(), prose.to_owned().into(), cx)
                         .max_w_full()
                         .when(cfg!(target_os = "macos") && contains_han(prose), |v| {
                             v.font(prose_font())
@@ -350,7 +350,7 @@ impl Cala {
                 && q.s("id") == target.s("requestId")
                 && q.s("status") == "pending"
         });
-        let label = if let Some(req) = pending {
+        let caption = if let Some(req) = pending {
             tr(if req["interaction"].s("kind") == "approval" {
                 "botApprove"
             } else {
@@ -369,7 +369,7 @@ impl Cala {
             action(key, cx, move |a, w, cx| {
                 a.reveal_bot(&dest, w, cx);
             }),
-            label,
+            caption,
             c,
             pending.is_some(),
         );
@@ -392,12 +392,12 @@ impl Cala {
                 col()
                     .flex_1()
                     .gap(px(4.))
-                    .child(strong(
+                    .child(label(
                         format!("{} / {}", name, title(topic)),
-                        12.,
+                        ty::CONTROL_ACTION,
                         c.attention,
                     ))
-                    .child(strong(title(task).to_owned(), 14., c.text)),
+                    .child(label(title(task).to_owned(), ty::ITEM_ACTION, c.text)),
             )
             .child(link)
             .into_any_element()
@@ -406,12 +406,12 @@ impl Cala {
         let c = self.colors;
         if !entry.yes("pending") {
             if entry["answer"].is_null() {
-                return label(tr("botCancelled"), 12., c.sub).into_any_element();
+                return label(tr("botCancelled"), ty::CONTROL, c.sub).into_any_element();
             }
             return row()
                 .gap(px(8.))
                 .child(icon("circle-check", 16., c.done))
-                .child(label(decision_text(entry), 13., c.done))
+                .child(label(decision_text(entry), ty::BODY, c.done))
                 .into_any_element();
         }
         let Some(i) = self
@@ -436,7 +436,7 @@ impl Cala {
                 .aria_label(tr("botCancel"))
                 .when(q.submitted.is_some(), |v| v.opacity(0.5).tab_stop(false))
                 .h(px(22.))
-                .child(label(tr("botCancel"), 12., c.sub)),
+                .child(label(tr("botCancel"), ty::CONTROL, c.sub)),
             )
             .into_any_element()
     }

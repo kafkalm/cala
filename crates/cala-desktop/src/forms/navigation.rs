@@ -102,14 +102,12 @@ impl Form {
     }
 }
 fn row_label(key: &str, c: Colors) -> Div {
-    label(tr(key), 13., c.text)
-        .font_weight(FontWeight::MEDIUM)
-        .h(px(if matches!(key, "defaultAgent" | "projectName") {
-            19.5
-        } else {
-            19.2
-        }))
-        .line_height(px(19.))
+    let style = if key == "defaultAgent" {
+        ty::FIELD_TITLE
+    } else {
+        ty::FORM_LABEL
+    };
+    label(tr(key), style, c.text)
 }
 fn explain(error: &str) -> String {
     for (snippet, key) in [
@@ -182,7 +180,7 @@ impl Cala {
                     .bordered(false)
                     .focus_bordered(false)
                     .readonly(self.busy)
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .flex_1(),
             )
     }
@@ -213,7 +211,7 @@ impl Cala {
                     folder
                         .map(|v| v.to_string_lossy().to_string())
                         .unwrap_or_else(|| tr("managedFolder")),
-                    13.,
+                    ty::FIELD,
                     c.text,
                 )
                 .flex_1()
@@ -240,7 +238,7 @@ impl Cala {
                 .h(px(32.))
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.selected))
-                .child(label(tr("changeFolder"), 12., c.text)),
+                .child(label(tr("changeFolder"), ty::DIRECTORY_LINK, c.text)),
             )
             .when(folder.is_some(), |v| {
                 v.child(
@@ -290,10 +288,12 @@ impl Cala {
                                     .hover(move |s| s.bg(c.selected))
                                     .when(selected, |v| v.bg(c.card).shadow_sm())
                                     .child(
-                                        label(tr(key), 13., if selected { c.text } else { c.sub })
-                                            .when(selected, |v| {
-                                                v.font_weight(FontWeight::SEMIBOLD)
-                                            }),
+                                        label(
+                                            tr(key),
+                                            ty::FIELD,
+                                            if selected { c.text } else { c.sub },
+                                        )
+                                        .when(selected, |v| v.font_weight(ty::ACTION_WEIGHT)),
                                     )
                             }),
                     ),
@@ -334,7 +334,7 @@ impl Cala {
                                 .hover(move |s| s.bg(c.selected))
                                 .child(label(
                                     f.icon.clone(),
-                                    20.,
+                                    ty::PROJECT_ICON,
                                     c.text,
                                 )),
                             )
@@ -348,9 +348,7 @@ impl Cala {
         }
         let path_error = f.setup.path_error(&self.error);
         let alert = |message| {
-            label(message, 12., c.attention)
-                .line_height(px(18.))
-                .font_weight(FontWeight::MEDIUM)
+            label(message, ty::CAPTION_VALUE, c.attention)
                 .id("project-error")
                 .role(gpui::Role::Alert)
         };
@@ -402,7 +400,11 @@ impl Cala {
             .border_t_1()
             .border_color(c.seam)
             .when(!project && !self.error.is_empty(), |v| {
-                v.child(label(explain(&self.error), 12., c.red).flex_1().truncate())
+                v.child(
+                    label(explain(&self.error), ty::CONTROL, c.red)
+                        .flex_1()
+                        .truncate(),
+                )
             })
             .child(spacer())
             .when(f.kind != Kind::Rename, |v| {
@@ -412,7 +414,7 @@ impl Cala {
                         .px(px(16.))
                         .rounded(px(9.))
                         .hover(move |s| s.bg(c.selected))
-                        .child(strong(tr("cancelEdit"), 12., c.sub)),
+                        .child(label(tr("cancelEdit"), ty::BUTTON, c.sub)),
                 )
             })
             .child(

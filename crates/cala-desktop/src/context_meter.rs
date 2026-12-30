@@ -60,21 +60,17 @@ impl Skill {
     fn row(&self, c: Colors) -> Div {
         let mut name = col()
             .flex_1()
-            .text_size(px(12.))
+            .typography(ty::CAPTION)
             .text_color(c.text)
-            .line_height(px(18.))
             .child(self.name.clone());
         if self.body > 0 {
-            name = name.child(
-                label(
-                    tr("contextSkillSources")
-                        .replace("{catalog}", &count(Some(self.listing)))
-                        .replace("{body}", &count(Some(self.body))),
-                    11.,
-                    c.sub,
-                )
-                .line_height(px(16.5)),
-            );
+            name = name.child(label(
+                tr("contextSkillSources")
+                    .replace("{catalog}", &count(Some(self.listing)))
+                    .replace("{body}", &count(Some(self.body))),
+                ty::NOTE,
+                c.sub,
+            ));
         }
         let times = (self.occurrences > 0).then_some(self.occurrences);
         row()
@@ -86,9 +82,13 @@ impl Skill {
             .py(px(4.))
             .gap(px(6.))
             .child(name)
-            .child(label(count(times), 12., c.text).w(px(56.)).text_right())
             .child(
-                label(count(Some(self.total())), 12., c.text)
+                label(count(times), ty::CONTROL, c.text)
+                    .w(px(56.))
+                    .text_right(),
+            )
+            .child(
+                label(count(Some(self.total())), ty::CONTROL, c.text)
                     .w(px(52.))
                     .text_right(),
             )
@@ -226,7 +226,7 @@ pub fn meter(
         .when(opened, |v| v.bg(c.selected))
         .child(arc)
         .when(layout != session::ComposerWidth::Tiny, |v| {
-            v.child(label(reading, 12., color).font_features(tabular_numbers()))
+            v.child(label(reading, ty::CAPTION, color).font_features(tabular_numbers()))
         })
 }
 impl Cala {
@@ -525,7 +525,7 @@ impl Cala {
                 .flex_wrap()
                 .min_h(px(16.))
                 .mb(px(4.))
-                .child(label(total, 11., c.sub));
+                .child(label(total, ty::META, c.sub));
             if catalog.shared > 0 {
                 let n = count(Some(catalog.shared));
                 let shared = if data["catalog_entries"].items().is_empty() {
@@ -533,7 +533,7 @@ impl Cala {
                 } else {
                     tr("contextCatalogShared").replace("{tokens}", &n)
                 };
-                line = line.child(label(shared, 11., c.sub))
+                line = line.child(label(shared, ty::META, c.sub))
             }
             body = body.child(line)
         }
@@ -564,23 +564,27 @@ impl Cala {
                             .flex_1()
                             .cleanable(true)
                             .p_0()
-                            .text_size(px(11.))
+                            .text_size(ty::META.size())
                             .appearance(false)
                             .bordered(false)
                             .focus_bordered(false),
                     ),
             )
         } else {
-            header = header.child(label(tr("contextSkills"), 11., c.sub).flex_1())
+            header = header.child(label(tr("contextSkills"), ty::META, c.sub).flex_1())
         }
         body = body.child(
             header
                 .child(
-                    label(tr("contextSkillListings"), 11., c.sub)
+                    label(tr("contextSkillListings"), ty::META, c.sub)
                         .w(px(56.))
                         .text_right(),
                 )
-                .child(label(tr("tokenUnit"), 11., c.sub).w(px(52.)).text_right()),
+                .child(
+                    label(tr("tokenUnit"), ty::META, c.sub)
+                        .w(px(52.))
+                        .text_right(),
+                ),
         );
         if let Some(rows) = &state.rows {
             let count = catalog.entries.len();
@@ -592,7 +596,11 @@ impl Cala {
                 .flex_none()
                 .h(px(168.).min(w.viewport_size().height * 0.26));
             if count == 0 {
-                pane = pane.child(label(tr("noMatches"), 12., c.sub).mt(px(12.)).text_center())
+                pane = pane.child(
+                    label(tr("noMatches"), ty::CONTROL, c.sub)
+                        .mt(px(12.))
+                        .text_center(),
+                )
             } else {
                 let scroll = count > 6
                     || catalog
@@ -721,13 +729,11 @@ impl Cala {
                 row()
                     .h(px(24.))
                     .flex_none()
-                    .child(
-                        strong(tr("contextWindow"), 16., c.text).font_weight(FontWeight::SEMIBOLD),
-                    )
+                    .child(label(tr("contextWindow"), ty::LARGE_TITLE, c.text))
                     .child(spacer())
                     .child(label(
                         tr("contextUsedPercent").replace("{value}", &usage_label(used)),
-                        12.,
+                        ty::CONTROL,
                         tone(used, c),
                     )),
             )
@@ -737,19 +743,16 @@ impl Cala {
                     .mt(px(4.))
                     .flex_none()
                     .gap(px(6.))
-                    .child(
-                        label(
-                            format!(
-                                "{} / {} {}",
-                                count(data["used_tokens"].as_i64()),
-                                count(data["limit_tokens"].as_i64()),
-                                tr("tokenUnit")
-                            ),
-                            12.,
-                            c.sub,
-                        )
-                        .line_height(px(18.)),
-                    )
+                    .child(label(
+                        format!(
+                            "{} / {} {}",
+                            count(data["used_tokens"].as_i64()),
+                            count(data["limit_tokens"].as_i64()),
+                            tr("tokenUnit")
+                        ),
+                        ty::CAPTION,
+                        c.sub,
+                    ))
                     .when(loading, |v| v.child(icon("loader-circle", 13., c.sub))),
             )
             .child(meter);
@@ -764,11 +767,11 @@ impl Cala {
                     .h(px(31.))
                     .pr(px(19.))
                     .flex_none()
-                    .child(label(tr("contextEstimate"), 11., c.sub))
+                    .child(label(tr("contextEstimate"), ty::META, c.sub))
                     .child(spacer())
-                    .child(label(tr("tokenUnit"), 11., c.sub))
+                    .child(label(tr("tokenUnit"), ty::META, c.sub))
                     .child(
-                        label(tr("contextShare"), 11., c.sub)
+                        label(tr("contextShare"), ty::META, c.sub)
                             .w(px(64.))
                             .text_right(),
                     ),
@@ -788,15 +791,19 @@ impl Cala {
                         .bg(rgb(colors[i]))
                         .mr(px(8.)),
                 )
-                .child(label(tr(keys[i]), 12., c.text))
+                .child(label(tr(keys[i]), ty::CONTROL, c.text))
                 .child(spacer())
                 .when(loading, |v| {
                     let bar = || div().w(px(42.)).h(px(9.)).rounded(px(4.)).bg(c.selected);
                     v.child(bar()).child(div().w(px(22.))).child(bar())
                 })
                 .when(!loading, |v| {
-                    v.child(label(count((n > 0).then_some(n)), 12., c.text))
-                        .child(label(share(n, total), 12., c.text).w(px(64.)).text_right())
+                    v.child(label(count((n > 0).then_some(n)), ty::CONTROL, c.text))
+                        .child(
+                            label(share(n, total), ty::CONTROL, c.text)
+                                .w(px(64.))
+                                .text_right(),
+                        )
                 });
             if details[i].is_empty() && !(i == 1 && skills) {
                 parts = parts.child(line.pr(px(19.)))
@@ -835,8 +842,8 @@ impl Cala {
                                 .flex_none()
                                 .pl(px(24.))
                                 .pr(px(83.))
-                                .child(label(name.clone(), 12., c.sub).flex_1())
-                                .child(label(count(Some(*tokens)), 12., c.sub)),
+                                .child(label(name.clone(), ty::CONTROL, c.sub).flex_1())
+                                .child(label(count(Some(*tokens)), ty::CONTROL, c.sub)),
                         );
                     }
                     parts = parts.child(group)
@@ -891,7 +898,7 @@ impl Cala {
                 } else {
                     "compact"
                 }),
-                12.,
+                ty::CONTROL,
                 c.text,
             ));
         root.child(parts).child(
@@ -902,7 +909,7 @@ impl Cala {
                 .child(
                     label(
                         notice,
-                        12.,
+                        ty::CONTROL,
                         if op.s("status") == "failed" || !state.error.is_empty() {
                             c.red
                         } else {

@@ -19,7 +19,12 @@ async function slide(c){
     'tap=展开会话 wait=0 wait=64 spot=growing wait=340 spot=wide',
     'tap=收回会话 wait=0 wait=40 spot=shrinking tap=展开会话 wait=0 wait=64 spot=back wait=310 spot=wideAgain',
     'expect=tools:true,rail_width:240 key=cmd-shift-b wait=0 wait=62 spot=toolsOut wait=320 expect=tools:false key=cmd-shift-b wait=340 expect=tools:true',
-    'tap=收回会话 wait=360 spot=small',
+    'tap=收起~Topic~侧栏 wait=0 wait=22 spot=railOut wait=250 expect=rail_width:0',
+    'tap=展开~Topic~侧栏 wait=0 wait=22 spot=railIn wait=250 expect=rail_width:240',
+    'tap=返回看板 wait=0 key=cmd-shift-b wait=68 spot=fullExit wait=280 expect=session:false,rail_width:0,global_tools:false,explorer_preferred:true',
+    'click=1150,302 wait=390 tap=展开会话 wait=0 key=escape wait=0 spot=abortExpand wait=270 expect=session:false',
+    'click=1150,302 wait=390 tap=展开会话 wait=360 tap=收回会话 wait=0 key=escape wait=0 spot=abortShrink wait=270 expect=session:false',
+    'click=1150,302 wait=390 tap=展开会话 wait=360 tap=收回会话 wait=360 spot=small',
     'click=995,86 wait=0 wait=85 spot=leaving wait=270 expect=session:false',
     'click=1150,302 wait=0 wait=28 spot=partial key=cmd-w wait=0 wait=78 spot=reverse',
     // A second open before the close timer fires must not lose the new chat.
@@ -33,14 +38,26 @@ async function slide(c){
   const clip = name => state[name].clip;
   console.log('Session clip',JSON.stringify(Object.fromEntries(Object.keys(state).filter(k=>clip(k)!=null).map(k=>[k,clip(k)]))));
   assert.equal(x.wide, 260 + 240); // project sidebar and Topic rail
-  assert(clip('growing')>461 && clip('growing')<1431-x.wide);
-  assert(clip('shrinking')>461 && clip('shrinking')<1431-x.wide);
-  assert(clip('back')>clip('shrinking') && clip('back')<1431-x.wide);
+  const fullWidth=1431-x.wide+240; // The clip includes the rail.
+  assert(clip('growing')>461 && clip('growing')<fullWidth);
+  assert(clip('shrinking')>461 && clip('shrinking')<fullWidth);
+  assert(clip('back')>clip('shrinking') && clip('back')<fullWidth);
+  for(const name of ['railOut','railIn']){
+    assert(x[name]>260 && x[name]<x.wide);
+    assert(Math.abs(x[name]-state[name].railLeft-(x.wide-state.wide.railLeft))<=0.5);
+    assert.equal(clip(name),null);
+  }
+  for(const name of ['abortExpand','abortShrink']){
+    assert(clip(name)>461 && clip(name)<fullWidth);
+  }
+  const railTravel=state.fullExit.railLeft-state.wideAgain.railLeft;
+  assert(railTravel>0 && railTravel<fullWidth);
+  assert(Math.abs(railTravel-(x.fullExit-x.wideAgain))<=0.5);
   assert.equal(x.growing,x.wide);
   assert.equal(x.shrinking,x.open);
   assert.equal(x.wideAgain,x.wide);
   assert.equal(x.small,x.open);
-  assert(Math.abs(clip('toolsOut') - (1431 - x.wide)) <= 0.5); // Retina pixel rounding
+  assert(Math.abs(clip('toolsOut') - fullWidth) <= 0.5); // Retina pixel rounding
   assert.equal(clip('instantWide'),null);
   assert.equal(x.instantWide,x.wide);
   assert.equal(x.instantSmall,x.open);

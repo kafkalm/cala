@@ -259,9 +259,11 @@ impl Cala {
                     row()
                         .min_w_0()
                         .gap(px(3.5))
-                        .when(!text.is_empty(), |v| v.child(label(text, 13., c.text)))
+                        .when(!text.is_empty(), |v| {
+                            v.child(label(text, ty::FIELD, c.text))
+                        })
                         .when(!level.is_empty(), |v| {
-                            v.child(label(forms::effort(level), 13., c.sub))
+                            v.child(label(forms::effort(level), ty::FIELD, c.sub))
                         }),
                 )
             })
@@ -302,7 +304,7 @@ impl Cala {
                 .pb(px(2.))
                 .h(px(37.))
                 .px(px(10.))
-                .child(label(tr("accountFallback"), 12., c.text).flex_1())
+                .child(label(tr("accountFallback"), ty::CONTROL, c.text).flex_1())
                 .switch_label(tr("accountFallback"), auto.unwrap_or(false))
                 .child(toggle(auto.unwrap_or(false), c))
                 .when(auto.is_none(), |v| {
@@ -311,7 +313,7 @@ impl Cala {
             )
         }
         panel.when(!self.error.is_empty(), |v| {
-            v.child(label(self.error.clone(), 12., c.red))
+            v.child(label(self.error.clone(), ty::CONTROL, c.red))
         })
     }
 }

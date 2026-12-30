@@ -262,11 +262,15 @@ impl Patch {
             &self.text[line.offset..self.lines.get(i + 1).map_or(self.text.len(), |l| l.offset)];
         let (bg, ink, num) = line.palette(c);
         let number = |n: u32| {
-            label(if n == 0 { String::new() } else { n.to_string() }, 13., num)
-                .w(px(47.))
-                .pr(px(8.))
-                .text_right()
-                .flex_none()
+            label(
+                if n == 0 { String::new() } else { n.to_string() },
+                ty::BODY,
+                num,
+            )
+            .w(px(47.))
+            .pr(px(8.))
+            .text_right()
+            .flex_none()
         };
         row()
             .h(px(22.75))
@@ -274,8 +278,7 @@ impl Patch {
             .flex_none()
             .pr(px(12.))
             .font_family(MONO)
-            .text_size(px(13.))
-            .line_height(px(22.75))
+            .typography(ty::PATCH_LINE)
             .when_some(bg, |v, b| v.bg(b))
             .child(number(line.old))
             .child(number(line.new))
@@ -288,7 +291,7 @@ impl Patch {
                     .child(
                         Label::new(value.trim_end_matches(['\r', '\n']).to_owned())
                             .id(("patch-line", i))
-                            .line_height(px(22.75))
+                            .line_height(ty::PATCH_LINE.leading())
                             .font_weight(FontWeight::NORMAL)
                             .text_color(ink)
                             .selectable(true),
@@ -412,7 +415,7 @@ impl Cala {
         .rounded(px(6.))
         .when(selected, |v| v.bg(c.selected))
         .hover(move |v| v.bg(c.selected));
-        let name = label(item.text.clone(), 12., c.text).flex_1();
+        let name = label(item.text.clone(), ty::CAPTION, c.text).flex_1();
         let Some(index) = item.file else {
             let closed = tree.closed.contains(&item.path);
             return line
@@ -441,8 +444,16 @@ impl Cala {
         line.child(icon(glyph, 13., color))
             .child(name)
             .when(file["added"].is_number(), |v| {
-                v.child(strong(format!("+{}", file.n("added")), 12., c.done))
-                    .child(strong(format!("−{}", file.n("removed")), 12., c.red))
+                v.child(label(
+                    format!("+{}", file.n("added")),
+                    ty::CAPTION_BOLD,
+                    c.done,
+                ))
+                .child(label(
+                    format!("−{}", file.n("removed")),
+                    ty::CAPTION_BOLD,
+                    c.red,
+                ))
             })
             .when(file["added"].is_null(), |v| {
                 v.child(label(
@@ -451,7 +462,7 @@ impl Cala {
                     } else {
                         "binary"
                     }),
-                    11.,
+                    ty::META,
                     c.sub,
                 ))
             })
@@ -474,7 +485,7 @@ impl Cala {
                 })
             };
             view = view.child(
-                label(msg, 11., if err.is_empty() { c.sub } else { c.red })
+                label(msg, ty::META, if err.is_empty() { c.sub } else { c.red })
                     .p(px(6.))
                     .whitespace_normal(),
             )
@@ -520,7 +531,7 @@ impl Cala {
                     .h(px(62.))
                     .flex_none()
                     .px(px(16.))
-                    .child(strong(title, 17., c.text).flex_1())
+                    .child(label(title, ty::SECTION, c.text).flex_1())
                     .child(
                         tool("close", "x", c, cx, Self::back)
                             .tool_label(tr("close"))
@@ -549,10 +560,10 @@ impl Cala {
                             .border_b_1()
                             .border_color(c.seam)
                             .child(icon("file-diff", 14., c.text))
-                            .child(strong(tr("changedFiles"), 12., c.text))
+                            .child(label(tr("changedFiles"), ty::CONTROL_ACTION, c.text))
                             .child(spacer())
                             .when(v.tree.data["entries"].is_array(), |x| {
-                                x.child(label(entries.to_string(), 10., c.sub))
+                                x.child(label(entries.to_string(), ty::FINE_PRINT, c.sub))
                             }),
                     )
                     .child(self.file_changes(true, cx)),
@@ -568,7 +579,7 @@ impl Cala {
                     } else {
                         v.error.clone()
                     },
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 )
                 .p(px(12.))
@@ -593,15 +604,15 @@ impl Cala {
                 c.sub,
             ))
             .child(icon("file-text", 14., c.sub))
-            .child(label(v.selected.clone(), 12., c.text).flex_1())
+            .child(label(v.selected.clone(), ty::CONTROL, c.text).flex_1())
             .when(!p.text.is_empty(), |x| {
                 x.child(
-                    label(format!("+{}", p.added), 12., c.done)
+                    label(format!("+{}", p.added), ty::CONTROL, c.done)
                         .w(px(31.))
                         .text_right(),
                 )
                 .child(
-                    label(format!("−{}", p.removed), 12., rgb(0xc36f78).into())
+                    label(format!("−{}", p.removed), ty::CONTROL, rgb(0xc36f78).into())
                         .w(px(31.))
                         .text_right(),
                 )
@@ -611,7 +622,7 @@ impl Cala {
             return body;
         }
         if p.lines.is_empty() {
-            return body.child(label(tr("noPatchSuppliedByThisEvent"), 11., c.sub).p(px(12.)));
+            return body.child(label(tr("noPatchSuppliedByThisEvent"), ty::META, c.sub).p(px(12.)));
         }
         body.child(
             uniform_list(

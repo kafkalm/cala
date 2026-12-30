@@ -50,7 +50,7 @@ pub(crate) fn source_icon(kind: &str, size: f32, c: Colors, cx: &Cx) -> AnyEleme
         "email" => icon("mail", size, rgb(0x7687d7).into()).into_any_element(),
         "github" => icon("github", size, c.sub).into_any_element(),
         "reddit" => icon("message-circle", size, rgb(0xff4500).into()).into_any_element(),
-        "x-mail" | "x" => label("𝕏", size * 0.83, c.sub)
+        "x-mail" | "x" => label("𝕏", ty::BRAND, c.sub)
             .w(px(size))
             .text_center()
             .into_any_element(),
@@ -62,9 +62,7 @@ pub(super) fn pane_background(c: Colors) -> Hsla {
     rgb(if c.dark { 0x1b1b1e } else { 0xfafafb }).into()
 }
 pub(super) fn column_heading(key: &str, c: Colors) -> Div {
-    label(tr(key), 11., c.muted)
-        .font_weight(FontWeight::MEDIUM)
-        .line_height(px(16.5))
+    label(tr(key), ty::NOTE_BADGE, c.muted)
 }
 pub(super) fn state_mark(on: bool, bad: bool, c: Colors) -> Div {
     let color = if bad {
@@ -81,20 +79,17 @@ pub(super) fn state_mark(on: bool, bad: bool, c: Colors) -> Div {
         .rounded_full()
         .when(on || bad, |v| v.bg(color.opacity(0.11)))
         .child(div().size(px(6.)).flex_none().rounded_full().bg(color))
-        .child(
-            label(
-                tr(if bad {
-                    "needsAttention"
-                } else if on {
-                    "sourceEnabled"
-                } else {
-                    "paused"
-                }),
-                12.,
-                color,
-            )
-            .font_weight(FontWeight::MEDIUM),
-        )
+        .child(label(
+            tr(if bad {
+                "needsAttention"
+            } else if on {
+                "sourceEnabled"
+            } else {
+                "paused"
+            }),
+            ty::CONTROL_VALUE,
+            color,
+        ))
 }
 fn control(
     name: &'static str,
@@ -114,7 +109,7 @@ fn control(
         .bg(c.card)
         .hover(move |v| v.bg(c.weak))
         .child(icon(symbol, 15., c.text))
-        .child(label(tr(name), 12., c.text).font_weight(FontWeight(550.)))
+        .child(label(tr(name), ty::BUTTON, c.text))
 }
 impl Cala {
     pub(super) fn radar_state(&self, state: &mut Value) {
@@ -307,7 +302,11 @@ impl Cala {
                 .rounded(px(7.))
                 .h(px(34.))
                 .hover(move |s| s.bg(c.weak))
-                .child(label(tr(name), 13., if remove { c.red } else { c.text })),
+                .child(label(
+                    tr(name),
+                    ty::BODY,
+                    if remove { c.red } else { c.text },
+                )),
             )
         }
         menu
@@ -362,14 +361,10 @@ impl Cala {
                         .min_w_0()
                         .flex_1()
                         .gap(px(2.))
-                        .child(
-                            label(source_name(s).to_owned(), 13., c.text)
-                                .font_weight(FontWeight(580.))
-                                .line_height(px(19.5)),
-                        )
-                        .child(label(metadata, 12., c.muted).line_height(px(18.)))
+                        .child(label(source_name(s).to_owned(), ty::SOURCE_NAME, c.text))
+                        .child(label(metadata, ty::CAPTION, c.muted))
                         .when(bad, |v| {
-                            v.child(label(s.s("error").to_string(), 11., c.attention))
+                            v.child(label(s.s("error").to_string(), ty::META, c.attention))
                         }),
                 ),
             )
@@ -449,7 +444,7 @@ impl Cala {
                     .appearance(false)
                     .bordered(false)
                     .focus_bordered(false)
-                    .text_size(px(12.)),
+                    .text_size(ty::CONTROL.size()),
             )
             .when(!input.read(cx).value().is_empty(), |v| {
                 let input = input.clone();
@@ -508,10 +503,10 @@ impl Cala {
                 "noMatchingSources"
             };
             return view.child(
-                label(tr(key), 12., c.muted)
+                row()
                     .h(px(92.))
-                    .line_height(px(92.))
-                    .text_center()
+                    .justify_center()
+                    .child(label(tr(key), ty::CAPTION, c.muted))
                     .bg(c.card)
                     .rounded(px(14.))
                     .border_1()
@@ -613,7 +608,11 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .flex_none()
-                    .child(label(msg.clone(), 13., c.red).flex_1().whitespace_normal())
+                    .child(
+                        label(msg.clone(), ty::BODY, c.red)
+                            .flex_1()
+                            .whitespace_normal(),
+                    )
                     .child(
                         tool(key, "refresh-cw", c, cx, move |a, w, cx| {
                             if key == "retry-radar" {
@@ -637,7 +636,7 @@ impl Cala {
                     .child(
                         label(
                             first(title(&r.archived), &tr("archived")).to_string(),
-                            13.,
+                            ty::BODY,
                             c.text,
                         )
                         .flex_1()

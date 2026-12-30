@@ -381,17 +381,17 @@ impl Cala {
                         },
                         c.sub,
                     ))
-                    .child(
-                        label(text.to_owned(), 11., c.sub).font_weight(if glyph == "folder" {
-                            FontWeight(450.)
+                    .child(label(text.to_owned(), ty::META, c.sub).font_weight(
+                        if glyph == "folder" {
+                            ty::SUBTLE
                         } else {
                             FontWeight::NORMAL
-                        }),
-                    ),
+                        },
+                    )),
             )
         }
         if device.yes("stale") {
-            context = context.child(label(tr("cached"), 11., c.muted))
+            context = context.child(label(tr("cached"), ty::META, c.muted))
         }
         item.child(
             col()
@@ -400,15 +400,14 @@ impl Cala {
                 .gap(px(5.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .typography(ty::SUMMARY_TEXT)
                         .text_color(c.text)
-                        .line_height(px(16.))
                         .line_clamp(2)
                         .text_ellipsis()
                         .when(cfg!(target_os = "linux") && contains_han(&title), |v| {
                             v.relative().bottom(px(2.))
                         })
-                        .font_weight(CONTROL_WEIGHT)
+                        .font_weight(ty::ACTION_WEIGHT)
                         .child(title),
                 )
                 .child(
@@ -418,11 +417,7 @@ impl Cala {
                         .when(cfg!(target_os = "linux"), |v| v.relative().bottom(px(1.)))
                         .child(context)
                         .when(!label_text.is_empty(), |v| {
-                            v.child(
-                                label(label_text, 11., tone)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .max_w(relative(0.49)),
-                            )
+                            v.child(label(label_text, ty::BADGE, tone).max_w(relative(0.49)))
                         }),
                 ),
         )
@@ -454,7 +449,7 @@ impl Cala {
         {
             let rows = &inbox.sections[section];
             if section == MERGED && inbox.checking {
-                list = list.child(label(tr("gitChecking"), 12., c.muted).p(px(10.)));
+                list = list.child(label(tr("gitChecking"), ty::CONTROL, c.muted).p(px(10.)));
                 any = true;
             }
             if rows.is_empty() {
@@ -483,11 +478,7 @@ impl Cala {
                                     }),
                                 )
                             })
-                            .child(
-                                label(heading, 12., c.sub)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .flex_1(),
-                            )
+                            .child(label(heading, ty::CAPTION_BOLD, c.sub).flex_1())
                             .when(section == UNREAD, |v| {
                                 v.child(
                                     action("mark-activity", cx, |a, w, cx| {
@@ -501,7 +492,7 @@ impl Cala {
                                         } else {
                                             "markAllRead"
                                         }),
-                                        12.,
+                                        ty::CONTROL,
                                         c.accent,
                                     )),
                                 )
@@ -535,7 +526,7 @@ impl Cala {
                     .justify_center()
                     .gap(px(8.))
                     .child(icon("circle-check", 20., c.done))
-                    .child(label(tr("youReAllCaughtUp"), 13., c.sub)),
+                    .child(label(tr("youReAllCaughtUp"), ty::BODY, c.sub)),
             )
         }
         popup("activity", 396., c)
@@ -556,13 +547,13 @@ impl Cala {
                     .border_b_1()
                     .border_color(c.seam)
                     .child(icon("bell", 16., c.attention))
-                    .child(label(tr("activity"), 13., c.text).font_weight(FontWeight::SEMIBOLD))
+                    .child(label(tr("activity"), ty::BODY_TITLE, c.text))
                     .child(spacer())
                     .child(
                         row()
                             .gap(px(4.5))
                             .child(icon("layout-grid", 13., c.sub))
-                            .child(label(tr("allProjects"), 12., c.sub)),
+                            .child(label(tr("allProjects"), ty::CONTROL_HINT, c.sub)),
                     ),
             )
             .child(list)

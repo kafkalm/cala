@@ -160,9 +160,7 @@ pub(crate) fn plan_badge(plan: &str, sm: bool, c: Colors) -> Div {
         "team" | "business" | "enterprise" => rgb(if c.dark { 0xcc8518 } else { 0xb27324 }).into(),
         _ => c.sub,
     };
-    strong(text, 11., c.text.blend(tone.opacity(0.68)))
-        .font_weight(FontWeight::SEMIBOLD)
-        .line_height(px(16.))
+    label(text, ty::META_HEADING, c.text.blend(tone.opacity(0.68)))
         .rounded(px(6.))
         .px(px(if sm { 4. } else { 8. }))
         .py(px(2.))
@@ -244,12 +242,12 @@ pub(crate) fn remaining(p: &Value, c: Colors) -> Div {
     let tint = left.map_or(c.sub, |n| {
         c.text.blend(quota_tone(n, c, false).opacity(0.70))
     });
-    strong(
+    label(
         left.map_or_else(
             || "—".into(),
             |n| tr("quotaRemaining").replace("{value}", &n.to_string()),
         ),
-        12.,
+        ty::QUOTA_VALUE,
         tint,
     )
     .flex_none()
@@ -385,10 +383,10 @@ impl Cala {
                         .w_full()
                         .h(px(23.))
                         .pb(px(4.))
-                        .child(label(tr("remainingQuota"), 11., c.sub))
+                        .child(label(tr("remainingQuota"), ty::NOTE, c.sub))
                         .child(spacer())
                         .when(rows.len() > 3, |v| {
-                            v.child(label(format!("+{}", rows.len() - 3), 11., c.sub))
+                            v.child(label(format!("+{}", rows.len() - 3), ty::META, c.sub))
                         })
                         .when(rows.len() <= 3, |v| {
                             v.child(icon("chevron-right", 13., c.sub))
@@ -414,7 +412,7 @@ impl Cala {
                 .collect::<Vec<_>>()
                 .join(" · ");
             if periods.is_empty() && !rail {
-                bars = bars.child(label("—", 12., c.sub).text_right())
+                bars = bars.child(label("—", ty::CONTROL, c.sub).text_right())
             }
             for p in &periods {
                 let left = p["remaining_percent"].as_f64().unwrap_or_default();
@@ -443,18 +441,19 @@ impl Cala {
                     10080 => "7d",
                     _ => "",
                 };
+                let style = if many { ty::META } else { ty::CAPTION };
                 bars = bars.child(
                     row()
                         .gap(px(5.))
-                        .h(px(if many { 14. } else { 18. }))
+                        .h(style.leading())
                         .when(many, |v| {
-                            v.child(label(time, 11., c.sub).w(px(16.)).text_right())
+                            v.child(label(time, ty::META, c.sub).w(px(16.)).text_right())
                         })
                         .child(bar.flex_1())
                         .child(
                             label(
                                 format!("{left}%"),
-                                if many { 11. } else { 12. },
+                                style,
                                 if left == 0. { c.red } else { c.text },
                             )
                             .w(px(35.))
@@ -472,7 +471,7 @@ impl Cala {
                             .when(periods.len() > 1, |v| v.py(px(4.)))
                             .child(agent_mark(agent, 15., c))
                             .child(
-                                label(r.s("name").to_owned(), 12., c.text)
+                                label(r.s("name").to_owned(), ty::CAPTION, c.text)
                                     .flex_1()
                                     .min_w(px(49.)),
                             )
@@ -507,7 +506,7 @@ impl Cala {
                     } else {
                         "noQuotaData"
                     }),
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 )
                 .py(px(16.)),
@@ -525,14 +524,14 @@ impl Cala {
                         .gap(px(8.))
                         .h(px(20.))
                         .child(agent_mark(agent, 16., c))
-                        .child(strong(r.s("name").to_string(), 13., c.text))
+                        .child(label(r.s("name").to_string(), ty::ACTION, c.text))
                         .when(!q.s("plan").is_empty(), |v| {
                             v.child(plan_badge(q.s("plan"), false, c).max_w(relative(0.5)))
                         }),
                 )
                 .when(!q.s("email").is_empty(), |v| {
                     v.child(
-                        label(q.s("email").to_string(), 12., c.sub)
+                        label(q.s("email").to_string(), ty::CONTROL, c.sub)
                             .ml(px(24.))
                             .mt(px(4.)),
                     )
@@ -547,7 +546,7 @@ impl Cala {
                         } else {
                             "quotaUnavailable"
                         }),
-                        12.,
+                        ty::CONTROL,
                         c.sub,
                     )
                     .mt(px(10.)),
@@ -562,14 +561,14 @@ impl Cala {
                             row()
                                 .gap(px(12.))
                                 .h(px(16.))
-                                .child(label(window_label(p, zh), 12., c.sub).flex_1())
+                                .child(label(window_label(p, zh), ty::CONTROL, c.sub).flex_1())
                                 .child(remaining(p, c)),
                         )
                         .when_some(p["remaining_percent"].as_f64(), |v, n| {
                             v.child(quota_bar(n, 5., c))
                         })
                         .when_some(reset_label(p, zh), |v, s| {
-                            v.child(label(s, 11., c.sub).line_height(px(15.)))
+                            v.child(label(s, ty::LIST_META, c.sub))
                         }),
                 );
             }
@@ -587,7 +586,7 @@ impl Cala {
                     .pr(px(8.))
                     .border_b_1()
                     .border_color(c.seam)
-                    .child(strong(tr("accountQuota"), 13., c.text))
+                    .child(label(tr("accountQuota"), ty::ACTION, c.text))
                     .child(spacer())
                     .child(
                         tool("refresh", "refresh-cw", c, cx, |a, w, cx| {
@@ -607,7 +606,7 @@ impl Cala {
                     .border_color(c.seam)
                     .px(px(16.))
                     .hover(move |s| s.bg(c.weak))
-                    .child(label(tr("manageSubscriptions"), 13., c.text))
+                    .child(label(tr("manageSubscriptions"), ty::BODY, c.text))
                     .child(spacer())
                     .child(icon("chevron-right", 15., c.sub)),
             )

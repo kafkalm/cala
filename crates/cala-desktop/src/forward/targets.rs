@@ -283,7 +283,7 @@ impl Cala {
                         } else {
                             "recentSessions"
                         }),
-                        11.,
+                        ty::META,
                         c.muted,
                     )),
             );
@@ -313,25 +313,28 @@ impl Cala {
                 _ => None,
             }
         };
-        let text = |value: &str, size: f32, color| {
+        let text = |value: &str, style: ty::Style, color| {
             div()
                 .min_w_0()
-                .text_size(px(size))
+                .typography(style)
                 .text_color(color)
-                .line_height(px(if size > 12. { 16. } else { 14. }))
                 .truncate()
                 .child(search::marked(value, targets.pattern.as_ref(), c))
         };
         let line = row()
             .gap(px(6.))
-            .child(text(&t.title, 13., c.text).font_weight(if selected {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::MEDIUM
-            }))
+            .child(text(
+                &t.title,
+                if selected {
+                    ty::BODY_TITLE
+                } else {
+                    ty::BODY_VALUE
+                },
+                c.text,
+            ))
             .when_some(badge, |v, name| {
                 v.child(
-                    label(tr(name), 11., tint)
+                    label(tr(name), ty::META, tint)
                         .flex_none()
                         .rounded_full()
                         .px(px(7.))
@@ -378,7 +381,9 @@ impl Cala {
                 .flex_1()
                 .gap(px(2.))
                 .child(line)
-                .when(!t.meta.is_empty(), |v| v.child(text(&t.meta, 11., c.sub))),
+                .when(!t.meta.is_empty(), |v| {
+                    v.child(text(&t.meta, ty::META, c.sub))
+                }),
         )
         .when(selected, |v| v.child(icon("check", 15., c.accent)));
         row_box.child(button).pb(px(stride - 48.))
@@ -392,7 +397,7 @@ impl Cala {
                 .min_h(px(120.))
                 .items_center()
                 .justify_center()
-                .child(label(tr("noMatchingSessions"), 13., c.sub));
+                .child(label(tr("noMatchingSessions"), ty::BODY, c.sub));
         }
         let (groups, header, stride) = t.layout();
         let content = stride * t.rows.len() as f32 + header * groups as f32 - 2.;

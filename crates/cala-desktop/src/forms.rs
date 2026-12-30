@@ -53,7 +53,7 @@ pub(crate) enum Pick {
 }
 // Match the Electron max-height rule (14lh or 40dvh). Reserve only
 // complete rows for the minimum. The rest of the cap is still scrollable.
-const DRAFT_LINE: f32 = 13. * 1.5;
+use ty::DRAFT_LINE;
 fn draft_limit(w: &Window) -> Pixels {
     px((f32::from(w.viewport_size().height) * 0.4).clamp(3. * DRAFT_LINE, 14. * DRAFT_LINE))
 }
@@ -842,7 +842,7 @@ impl Cala {
                 .bg(c.accent)
                 .child(icon("loader-circle", 16., c.ink))
                 .child(
-                    strong(status, 13., c.ink)
+                    label(status, ty::ACTION, c.ink)
                         .id("progress")
                         .role(gpui::Role::Status),
                 )
@@ -877,8 +877,7 @@ impl Cala {
                         .flex_1()
                         .min_w_0()
                         .mx(px(8.))
-                        .text_size(px(12.))
-                        .line_height(px(15.))
+                        .typography(ty::CONTROL)
                         .text_color(c.attention)
                         .max_h(px(60.))
                         .overflow_y_scroll()
@@ -903,7 +902,7 @@ impl Cala {
                                     v.child(icon("command", 11., c.ink.opacity(0.85)))
                                 })
                                 .when(!cfg!(target_os = "macos"), |v| {
-                                    v.child(strong("Ctrl", 11., c.ink.opacity(0.85)))
+                                    v.child(label("Ctrl", ty::META_ACTION, c.ink.opacity(0.85)))
                                 })
                                 .child(icon("corner-down-left", 14., c.ink.opacity(0.85))),
                         )
@@ -914,6 +913,7 @@ impl Cala {
         let f = &self.form;
         let choice = &f.choices[slot];
         let flat = f.race || f.collab;
+        let style = if flat { ty::BODY } else { ty::FIELD };
         let id = choice.s("agent");
         let agent = self.data(if f.host.is_empty() {
             "agents"
@@ -1001,7 +1001,7 @@ impl Cala {
                     } else {
                         "noInstalledAgentsDetected"
                     }),
-                    13.,
+                    style,
                     c.text,
                 )
                 .flex_1(),
@@ -1016,10 +1016,10 @@ impl Cala {
                     .relative()
                     .top(px(-0.5))
                     .when(flat, |v| v.flex_wrap())
-                    .child(model_label(model, 13., c.text).min_w_0())
+                    .child(model_label(model, style, c.text).min_w_0())
                     .children(speed_mark(choice.s("service_tier"), c.text))
                     .when_some(permission, |v, access| {
-                        v.child(model_label(format!(" · {access}"), 13., tone).flex_none())
+                        v.child(model_label(format!(" · {access}"), style, tone).flex_none())
                     }),
             )
         })

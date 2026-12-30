@@ -145,7 +145,13 @@ const stories={
     tap=展开对比 wait=470 wait=410 expect=tab:diff,expanded:2,patches:1 activity-tab
     click=764,229 wait=210 activity-fold click=764,229 wait=220 activity-unfold`],
   code:['整理返回值', `move=5,3 wait=1800 wait=600 return-value ${wideStage} wait=450 return-wide`],
-  selection:['整理返回值', 'drag=992,269,1055,269 wait=220 selected=支付结果 right=1030,269 wait=250 text-menu expect=copy_menu:text key=escape wait=190 text-dismiss'],
+  selection:['整理返回值', `right=1030,269 until=copy_menu:text message-menu
+    click=1080,292 until=copy_menu: click=1350,779 wait=150 key=cmd-v wait=320 expect-reply=full key=cmd-a key=backspace until=draft:0 wait=420
+    drag=992,269,1055,269 wait=220 selected=支付结果 right=1030,269 wait=250 text-menu expect=copy_menu:text
+    key=enter until=copy_menu: click=1350,779 wait=150 key=cmd-v until=draft:4 expect-input=支付结果 key=cmd-a key=backspace until=draft:0 wait=420
+    right=1345,180 until=copy_menu:text question-menu key=enter until=copy_menu:
+    click=1350,779 wait=150 key=cmd-v until=draft:5 expect-input=整理返回值 key=cmd-a key=backspace until=draft:0 wait=420
+    right=1030,269 until=copy_menu:text key=escape until=copy_menu: text-dismiss`],
   image:['生成图标', `expect=failed_images:1,generated:0 gen-failed
     click=1338,581 until=generated:1,failed_images:1,working_cards:1 wait=390 wait=440 expect=working_cards:1 gen-retried
     right=1193,486 wait=220 gen-menu expect=copy_menu:image focus=save key=escape wait=140 expect=copy_menu: focus=back click=1193,486 wait=320 expect=lightbox:true gen-zoom right=721,451 wait=210 expect=copy_menu:image key=escape expect=lightbox:true key=escape expect=lightbox:false`],
@@ -158,6 +164,11 @@ async function run(which){
     const task=await prepareStory(c,prompt);
     const steps=('wait=600 wait=1550 click=65,354 wait=320 click=1150,302 wait=520 wait=350 '+actions).trim().split(/\s+/);
     if(selections.cases[which])steps.push(...selections.actions(which));
+    if(which==='selection'){
+      const {entries}=await c.api('tasks/'+task.id+'/session/history?turns=true');
+      const reply=entries.at(-1).text;
+      steps.splice(steps.indexOf('expect-reply=full'),1,'expect=draft:'+Array.from(reply).length,'expect-input='+reply);
+    }
     await native(c,steps);
     if(which==='artifacts')await verifyAttachment(c);
     if(which==='context'||which==='compactError'){

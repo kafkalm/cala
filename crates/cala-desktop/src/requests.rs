@@ -669,8 +669,7 @@ fn json_source(text: String, color: Hsla, w: &Window, width: f32) -> Div {
     let mut block = col()
         .w_full()
         .min_w_0()
-        .text_size(px(12.))
-        .line_height(px(20.4))
+        .typography(ty::SOURCE_TEXT)
         .text_color(color)
         .font_weight(FontWeight::NORMAL);
     let mut lines = text.lines().enumerate().peekable();
@@ -697,8 +696,7 @@ fn json_source(text: String, color: Hsla, w: &Window, width: f32) -> Div {
 }
 fn plain(text: String, color: Hsla) -> Label {
     Label::new(text)
-        .text_size(px(12.))
-        .line_height(px(20.4))
+        .typography(ty::SOURCE_TEXT)
         .text_color(color)
         .font_weight(FontWeight::NORMAL)
         .selectable(true)
@@ -820,17 +818,11 @@ impl Cala {
             let (name, description) = summary(d);
             let raw = name.is_empty() && description.is_empty();
             let source_area = Some((w, width - if bot { 0. } else { 2. * inset } - 2. - 32.));
-            let mut view = col()
-                .gap(px(10.))
-                .p(px(16.))
-                .w_full()
-                .text_size(px(13.))
-                .line_height(px(20.));
+            let mut view = col().gap(px(10.)).p(px(16.)).w_full().typography(ty::FIELD);
             if !name.is_empty() {
                 view = view.child(
                     div()
-                        .text_size(px(15.))
-                        .line_height(px(20.))
+                        .typography(ty::PROMPT)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(name),
                 )
@@ -920,7 +912,7 @@ impl Cala {
                         12.,
                         c.sub,
                     ))
-                    .child(label(tr("originalDetails"), 12., c.sub)),
+                    .child(label(tr("originalDetails"), ty::CAPTION, c.sub)),
                 );
                 view = view.child(source.when(req.expanded, |v| {
                     v.child(details(
@@ -945,8 +937,7 @@ impl Cala {
                     .when(ix > 0, |v| v.border_t_1().border_color(c.seam))
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .line_height(px(21.))
+                            .typography(ty::PARAGRAPH)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(item.s("text").to_owned()),
                     );
@@ -970,7 +961,7 @@ impl Cala {
                         .rounded(px(8.))
                         .h(px(34.))
                         .px(px(10.))
-                        .child(label(text, 13., c.text).flex_1())
+                        .child(label(text, ty::BODY, c.text).flex_1())
                         .child(icon("chevron-down", 14., c.sub)),
                     );
                 }
@@ -992,8 +983,7 @@ impl Cala {
                         };
                         let mut main = col()
                             .flex_1()
-                            .text_size(px(13.))
-                            .line_height(px(if bot { 26. } else { 21. }))
+                            .typography(if bot { ty::BOT_CHOICE } else { ty::PARAGRAPH })
                             .when(bot && checked, |v| {
                                 v.font_weight(FontWeight::SEMIBOLD).text_color(c.accent)
                             })
@@ -1001,7 +991,7 @@ impl Cala {
                         if !opt.s("description").is_empty() {
                             main = main.child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(ty::CONTROL.size())
                                     .text_color(c.sub)
                                     .child(opt.s("description").to_owned()),
                             )
@@ -1089,7 +1079,7 @@ impl Cala {
                         .when(!valid, |v| v.tab_stop(false).opacity(0.55))
                         .child(label(
                             submit_label,
-                            12.,
+                            ty::CONTROL,
                             if valid || bot { c.ink } else { c.sub },
                         )),
                     ),
@@ -1098,7 +1088,7 @@ impl Cala {
         if !req.error.is_empty() {
             card = card.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(ty::CONTROL.size())
                     .text_color(c.red)
                     .p(px(12.))
                     .child(req.error.clone()),

@@ -391,22 +391,19 @@ impl Cala {
                     .child(
                         row()
                             .gap(px(7.))
-                            .child(strong(name, 14., c.text).line_height(px(21.)))
+                            .child(label(name, ty::ROW_TITLE, c.text))
                             .children(speed_mark(choice.s("service_tier"), c.text))
                             .child(icon("chevron-down", 14., c.text)),
                     )
-                    .child(
-                        label(
-                            details.join(" · "),
-                            12.,
-                            if permission == "full_access" {
-                                c.red
-                            } else {
-                                c.sub
-                            },
-                        )
-                        .line_height(px(19.)),
-                    ),
+                    .child(label(
+                        details.join(" · "),
+                        ty::VERSION,
+                        if permission == "full_access" {
+                            c.red
+                        } else {
+                            c.sub
+                        },
+                    )),
             );
         let route = self.account_source(id).map(|pool| {
             let source = pool.s("source");
@@ -470,13 +467,14 @@ impl Cala {
                         row()
                             .gap(px(7.))
                             .when(auto, |v| v.child(icon("refresh-cw", 14., c.accent)))
-                            .child(
-                                strong(name, 14., if auto { c.accent } else { c.text })
-                                    .line_height(px(21.)),
-                            )
+                            .child(label(
+                                name,
+                                ty::ROW_TITLE,
+                                if auto { c.accent } else { c.text },
+                            ))
                             .child(icon("chevron-right", 14., c.sub)),
                     )
-                    .child(label(status, 12., c.sub).line_height(px(19.))),
+                    .child(label(status, ty::VERSION, c.sub)),
             )
         });
         (button, route)
@@ -535,7 +533,7 @@ impl Cala {
                 })
                 .h(px(40.))
                 .px(px(8.))
-                .child(label(tr("autoSwitch"), 13., c.text))
+                .child(label(tr("autoSwitch"), ty::BODY, c.text))
                 .child(spacer())
                 .switch_label(tr("autoSwitch"), auto)
                 .child(toggle(auto, c)),
@@ -582,12 +580,15 @@ impl Cala {
                     },
                 ))
                 .child(
-                    label(name, 14., if primary == key { c.accent } else { c.text })
-                        .font_weight(FontWeight::MEDIUM)
-                        .flex_1(),
+                    label(
+                        name,
+                        ty::ITEM_VALUE,
+                        if primary == key { c.accent } else { c.text },
+                    )
+                    .flex_1(),
                 )
                 .when(!api, |s| {
-                    s.child(label(accounts.clone(), 12., c.sub).max_w(relative(0.48)))
+                    s.child(label(accounts.clone(), ty::CONTROL, c.sub).max_w(relative(0.48)))
                 }),
             )
         }
@@ -602,7 +603,7 @@ impl Cala {
             })
             .collect::<Vec<_>>();
         if auto && primary == pool.s("id") && !apis.is_empty() {
-            card = card.child(strong(tr("apiFallbacks"), 13., c.text).p(px(8.)));
+            card = card.child(label(tr("apiFallbacks"), ty::ACTION, c.text).p(px(8.)));
             for api in apis {
                 let is_on = enabled.contains(&api["id"]);
                 let key = api.s("id").to_string();
@@ -613,7 +614,7 @@ impl Cala {
                     })
                     .h(px(40.))
                     .px(px(8.))
-                    .child(label(api.s("name").to_string(), 13., c.text))
+                    .child(label(api.s("name").to_string(), ty::BODY, c.text))
                     .child(spacer())
                     .switch_label(api.s("name").to_owned(), is_on)
                     .child(toggle(is_on, c)),
@@ -626,7 +627,7 @@ impl Cala {
                     let path = a.setting_path(&format!("subscriptions/{}/policy", enc(&source)));
                     a.load(&format!("policy-{source}"), &path, w, cx)
                 })
-                .child(label(tr("retry"), 13., c.red).p(px(10.))),
+                .child(label(tr("retry"), ty::BODY, c.red).p(px(10.))),
             )
         }
         card

@@ -24,7 +24,9 @@ async function deletion(c, tree) {
   const inspect = ['until=git_menu:false,delete_targets:' + ids.length,
     'button=确认删除'];
   let cancelled = false;
-  await native(c, [...scope, ...fullscreen, 'until=session_full:true',
+  const teamMenu = tree ? ['right_button=子会话~·~' + title, 'until=git_menu:true,card_menu:false',
+    'key=escape', 'until=git_menu:false'] : [];
+  await native(c, [...scope, ...teamMenu, ...fullscreen, 'until=session_full:true',
     'tap=' + title, 'until=task_id:' + parent.id, ...menu, name + '-menu', 'tap=删除会话', ...inspect, name, 'tap=取消',
     'until=delete_targets:0,task_id:' + parent.id, 'probe=cancel', ...menu, 'key=end', 'key=enter', ...inspect, 'tap=确认删除',
     'until=session:false,rail_width:240,busy:false', 'button=新建会话|right', name + '-empty',

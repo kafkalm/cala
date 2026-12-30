@@ -18,7 +18,7 @@ def check(name, expanded=False, preview=None):
             return np.sum((g-r > 38) & (g-b > 17)) / scale**2 > 17
 
         if expanded:
-            assert all(status(336, y) for y in (314, 417, 520)), name
+            assert all(status(336, y) for y in (314, 413, 512)), name
             assert not status(450, 360), name
         else:
             assert all(status(x, y) for x in (317, 383, 450, 516, 583)

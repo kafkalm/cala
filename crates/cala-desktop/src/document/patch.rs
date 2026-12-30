@@ -651,7 +651,7 @@ impl Document {
                         .border_color(c.seam)
                         .child(label(
                             format!("{} · 1 {}", tr("changes"), tr("fileUnit")),
-                            12.,
+                            ty::CONTROL,
                             c.sub,
                         )),
                 )
@@ -674,16 +674,16 @@ impl Document {
                         c.sub,
                     ))
                     .child(icon("file-text", 14., c.sub))
-                    .child(label(self.path.clone(), 12., c.text).flex_1())
+                    .child(label(self.path.clone(), ty::CONTROL, c.text).flex_1())
                     .child(
-                        label(format!("+{}", self.patch.additions), 12., c.done)
+                        label(format!("+{}", self.patch.additions), ty::CONTROL, c.done)
                             .w(px(31.))
                             .text_right(),
                     )
                     .child(
                         label(
                             format!("−{}", self.patch.removals),
-                            12.,
+                            ty::CONTROL,
                             rgb(0xc36f78).into(),
                         )
                         .w(px(31.))

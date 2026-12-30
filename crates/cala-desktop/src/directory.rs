@@ -11,7 +11,7 @@ use std::cmp::Reverse;
 const PREVIEW_LINE: f32 = 17.390625;
 const TASK_HEIGHT: f32 = 42. + PREVIEW_LINE;
 
-fn rank(t: &Value) -> i8 {
+pub(super) fn rank(t: &Value) -> i8 {
     if t.s("race_state") == "inactive" {
         return 5;
     }
@@ -24,6 +24,18 @@ fn rank(t: &Value) -> i8 {
         _ => 5,
     }
 }
+pub(super) fn attention_order(t: &Value) -> (bool, i64) {
+    let issue = rank(t) == 1;
+    (
+        issue,
+        if issue {
+            0
+        } else {
+            t["attention"]["since"].as_i64().unwrap_or(i64::MAX)
+        },
+    )
+}
+
 // Only turn boundaries affect recency. Streaming tokens and previews leave rows in place.
 type SessionOrder = (i8, Reverse<i64>, i8);
 fn session_order(t: &Value) -> SessionOrder {
@@ -254,17 +266,7 @@ impl Plan {
             let attention = workers
                 .clone()
                 .filter(|t| rank(t) < 2)
-                .min_by_key(|t| {
-                    let issue = rank(t) == 1;
-                    (
-                        issue,
-                        if issue {
-                            0
-                        } else {
-                            t["attention"]["since"].as_i64().unwrap_or(i64::MAX)
-                        },
-                    )
-                })
+                .min_by_key(|t| attention_order(t))
                 .map(|t| t.s("id").to_owned());
             rows.push(Row {
                 key: n.key.clone(),
@@ -422,7 +424,7 @@ impl Cala {
                 c.sub
             },
         ))
-        .child(label(tr("subSessions"), 12., c.text).font_weight(FontWeight::MEDIUM))
+        .child(label(tr("subSessions"), ty::CONTROL_VALUE, c.text))
         .when(r.count > 0, |v| {
             v.child(
                 row()
@@ -433,9 +435,8 @@ impl Cala {
                     .bg(tone.opacity(0.14))
                     .child(div().size(px(5.)).rounded_full().bg(tone))
                     .child(
-                        label(format!("{}/{}", r.done, r.count), 11., tone)
-                            .font_features(tabular_numbers())
-                            .font_weight(FontWeight::SEMIBOLD),
+                        label(format!("{}/{}", r.done, r.count), ty::SESSION_COUNT, tone)
+                            .font_features(tabular_numbers()),
                     ),
             )
         })
@@ -478,11 +479,7 @@ impl Cala {
             .bg(c.card.blend(tone.opacity(0.09)))
             .hover(move |v| v.bg(c.card.blend(tone.opacity(0.16))))
             .child(icon("diamond", 14., tone))
-            .child(
-                label(text, 12., tone)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex_1(),
-            )
+            .child(label(text, ty::CONTROL_TITLE, tone).flex_1())
             .child(icon("arrow-right", 14., tone)),
         )
     }
@@ -765,8 +762,8 @@ impl Cala {
                 .hover(move |s| s.bg(c.accent.opacity(0.14)))
                 .child(icon("list", 15., c.accent))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(label(tr("allSessions"), 12., c.accent))
-                .child(label(total.to_string(), 12., c.accent))
+                .child(label(tr("allSessions"), ty::CONTROL, c.accent))
+                .child(label(total.to_string(), ty::CONTROL, c.accent))
                 .child(spacer())
                 .child(icon("chevron-right", 15., c.accent)),
             )
@@ -906,7 +903,7 @@ impl Directory {
     fn filters(&self, c: Colors, cx: &Cx) -> Stateful<Div> {
         let host = self.host;
         let rail = host == DirectoryHost::Rail;
-        let size = if rail { 11. } else { 12. };
+        let style = if rail { ty::META } else { ty::CONTROL };
         let button = |i: usize| {
             let name = FILTERS[i];
             let active = i == self.filter;
@@ -947,9 +944,9 @@ impl Directory {
                     .font_weight(FontWeight::MEDIUM)
                     .border_color(if active { tone } else { transparent_black() })
             })
-            .child(label(tr(name), size, tone))
+            .child(label(tr(name), style, tone))
             .child(
-                label(self.counts[i].to_string(), size, tone)
+                label(self.counts[i].to_string(), style, tone)
                     .font_features(tabular_numbers())
                     .when(rail, |v| v.opacity(0.72)),
             )
@@ -1151,17 +1148,18 @@ impl Cala {
                 col()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        label(r.name.clone(), 13., c.text)
-                            .font_weight(FontWeight::MEDIUM)
-                            .line_height(px(19.)),
-                    )
+                    .child(label(r.name.clone(), ty::LIST_NAME, c.text))
                     .when(!r.context.is_empty(), |v| {
-                        v.child(label(r.context.clone(), 12., c.sub).line_height(px(17.)))
+                        v.child(label(r.context.clone(), ty::LIST_DETAIL, c.sub))
                     }),
             )
             .child(
-                label(caption, 12., if r.filter == 1 { tone } else { c.sub }).max_w(relative(0.35)),
+                label(
+                    caption,
+                    ty::CONTROL,
+                    if r.filter == 1 { tone } else { c.sub },
+                )
+                .max_w(relative(0.35)),
             )
     }
     pub(super) fn directory_view(&self, w: &Window, cx: &Cx) -> Stateful<Div> {
@@ -1175,9 +1173,12 @@ impl Cala {
             .pt(px(4.))
             .gap(px(12.))
             .child(
-                strong(title(self.board.topic(&v.topic)).to_owned(), 17., c.text)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex_1(),
+                label(
+                    title(self.board.topic(&v.topic)).to_owned(),
+                    ty::SECTION,
+                    c.text,
+                )
+                .flex_1(),
             )
             .child(
                 tool("dismiss", "x", c, cx, Self::back)
@@ -1200,7 +1201,7 @@ impl Cala {
                 Input::new(&v.field)
                     .aria_label(tr("searchSessions"))
                     .flex_1()
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .appearance(false)
                     .focus_bordered(false)
                     .bordered(false)
@@ -1233,7 +1234,7 @@ impl Cala {
             .when(v.shown.is_empty(), |x| {
                 x.items_center()
                     .pt(px(41.))
-                    .child(label(tr("noResults"), 13., c.sub))
+                    .child(label(tr("noResults"), ty::BODY, c.sub))
             });
         dialog("session-directory", 470., c)
             .h((w.viewport_size().height * 0.85).min(px(520.)))

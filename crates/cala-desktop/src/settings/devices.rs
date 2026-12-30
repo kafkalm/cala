@@ -84,7 +84,7 @@ pub(super) fn small_button(
         .border_color(c.seam)
         .hover(move |s| s.bg(c.weak))
         .child(icon(symbol, 15., c.text))
-        .child(strong(tr(key), 12., c.text))
+        .child(label(tr(key), ty::BUTTON, c.text))
 }
 impl Cala {
     pub(super) fn devices_state(&self, s: &mut Value, cx: &App) {
@@ -275,7 +275,7 @@ impl Cala {
             .min_h(px(52.))
             .px(px(4.))
             .gap(px(4.))
-            .child(strong(tr("keepAwake"), 13., c.text))
+            .child(label(tr("keepAwake"), ty::ACTION, c.text))
             .child(self.awake_button(cx))
             .child(spacer());
         if !busy && (retry.is_some() || state.yes("failed")) {
@@ -286,7 +286,7 @@ impl Cala {
                     } else {
                         "keepAwakeFailed"
                     }),
-                    12.,
+                    ty::CONTROL,
                     c.red,
                 ))
                 .child(button(
@@ -382,7 +382,7 @@ impl Cala {
             col()
                 .flex_none()
                 .gap(px(16.))
-                .child(strong(tr("developerTools"), 17., c.text).line_height(px(22.)))
+                .child(label(tr("developerTools"), ty::SECTION, c.text))
                 .child(
                     box_view(c)
                         .px(px(16.))
@@ -446,11 +446,7 @@ impl Cala {
             .flex_basis(px(85.))
             .gap(px(10.))
             .child(icon("monitor", 24., c.text))
-            .child(
-                label(p.name.clone(), 15., c.text)
-                    .line_height(px(20.))
-                    .whitespace_normal(),
-            );
+            .child(label(p.name.clone(), ty::PROMPT, c.text).whitespace_normal());
         let mut top = row()
             .gap(px(8.))
             .justify_end()
@@ -463,7 +459,7 @@ impl Cala {
                 row()
                     .gap(px(12.))
                     .h(px(44.))
-                    .child(label(tr("calaMesh"), 13., c.text))
+                    .child(label(tr("calaMesh"), ty::BODY, c.text))
                     .child(self.mesh_button(cx).ml(px(-10.)).mr(px(-8.)))
                     .child(
                         action("mesh", cx, move |a, w, cx| {
@@ -517,7 +513,7 @@ impl Cala {
                     .border_1()
                     .border_color(c.red.opacity(0.45))
                     .hover(move |s| s.bg(c.red.opacity(0.08)))
-                    .child(strong(tr(key), 12., c.red)),
+                    .child(label(tr(key), ty::CONTROL_ACTION, c.red)),
                 )
             }
         }
@@ -553,8 +549,12 @@ impl Cala {
                     .child(
                         col()
                             .flex_1()
-                            .child(strong(project.s("name").to_string(), 14., c.text))
-                            .child(label(project.s("workdir").to_string(), 12., c.sub)),
+                            .child(label(
+                                project.s("name").to_string(),
+                                ty::ITEM_ACTION,
+                                c.text,
+                            ))
+                            .child(label(project.s("workdir").to_string(), ty::CONTROL, c.sub)),
                     )
                     .child(icon("arrow-right", 16., c.sub)),
             )
@@ -563,7 +563,7 @@ impl Cala {
             v = v.child(
                 row()
                     .gap(px(10.))
-                    .child(label(projects.s("error").to_string(), 13., c.red))
+                    .child(label(projects.s("error").to_string(), ty::BODY, c.red))
                     .child(button(
                         "retry",
                         tr("retry"),
@@ -623,10 +623,10 @@ impl Cala {
                 })
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("plus", 16., c.sub))
-                .child(strong(tr("openRemoteFolder"), 12., c.sub)),
+                .child(label(tr("openRemoteFolder"), ty::CONTROL_ACTION, c.sub)),
             )
         } else {
-            v.child(label(tr("loading"), 13., c.sub).py(px(16.)))
+            v.child(label(tr("loading"), ty::BODY, c.sub).py(px(16.)))
         };
         card.child(projects_view)
     }
@@ -1076,8 +1076,7 @@ impl Cala {
                     }),
             )
             .child(
-                strong(name, 13., c.text)
-                    .line_height(px(20.))
+                label(name, ty::TEXT_ROW_VALUE, c.text)
                     .max_w_full()
                     .when(selected, |s| s.border_b_1().border_color(rgb(0x64b6ac))),
             );
@@ -1101,7 +1100,7 @@ impl Cala {
                             } else {
                                 c.muted
                             }))
-                            .child(label(message, 11., c.sub).line_height(px(18.))),
+                            .child(label(message, ty::SMALL_NOTE, c.sub)),
                     )
                 }
                 let msg = tr(if !p.outgoing {
@@ -1115,8 +1114,11 @@ impl Cala {
                     gpui_component::tooltip::Tooltip::new(msg.clone()).build(w, cx)
                 })
             } else {
-                node = node
-                    .child(label(first(model, "Cala").to_owned(), 11., c.sub).line_height(px(18.)))
+                node = node.child(label(
+                    first(model, "Cala").to_owned(),
+                    ty::SMALL_NOTE,
+                    c.sub,
+                ))
             }
             area = area.child(node)
         }

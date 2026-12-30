@@ -128,7 +128,7 @@ impl Cala {
                 row()
                     .h(px(30.))
                     .mb(px(12.))
-                    .child(strong(tr("botMemory"), 17., c.text))
+                    .child(label(tr("botMemory"), ty::SECTION, c.text))
                     .child(spacer())
                     .child(
                         self.bot_choice(
@@ -174,8 +174,8 @@ impl Cala {
                     row()
                         .h(px(30.))
                         .gap(px(8.))
-                        .child(strong(item.s("key").to_string(), 13., c.text).flex_1())
-                        .child(label(owner, 12., c.sub)),
+                        .child(label(item.s("key").to_string(), ty::ACTION, c.text).flex_1())
+                        .child(label(owner, ty::CONTROL, c.sub)),
                 );
             if editing && let Some(field) = &b.edit {
                 section = section.child(
@@ -194,8 +194,7 @@ impl Cala {
                         .textarea(field, |area| {
                             area.appearance(false)
                                 .bordered(false)
-                                .text_size(px(14.))
-                                .line_height(px(21.7))
+                                .typography(ty::BOT_NOTE)
                                 .min_h(px(103.))
                         }),
                 )
@@ -219,8 +218,7 @@ impl Cala {
                 section = section.child(
                     div()
                         .my(px(16.))
-                        .text_size(px(14.))
-                        .line_height(px(24.))
+                        .typography(ty::BOT_DESCRIPTION)
                         .child(Label::new(item.s("value").to_string()).selectable(true)),
                 )
             }
@@ -264,7 +262,7 @@ impl Cala {
                     let key = item.s("flow").to_string();
                     links = links.child(
                         action("source", cx, move |a, w, cx| a.bot_locate(&key, w, cx))
-                            .child(label(tr("botOriginal"), 13., c.accent)),
+                            .child(label(tr("botOriginal"), ty::BODY, c.accent)),
                     )
                 }
                 links = links.child(spacer());
@@ -309,12 +307,12 @@ impl Cala {
         }
         col()
             .gap(px(16.))
-            .child(strong(tr("settings"), 17., c.text).line_height(px(26.)))
+            .child(label(tr("settings"), ty::BOT_PREFERENCES, c.text))
             .child(
                 row()
                     .gap(px(20.))
                     .h(px(37.))
-                    .child(label(tr("agentLabel"), 13., c.text).flex_none())
+                    .child(label(tr("agentLabel"), ty::BODY, c.text).flex_none())
                     .child(spacer())
                     .child(
                         trigger("bot-agent", cx, Self::edit_bot_agent)
@@ -328,7 +326,7 @@ impl Cala {
                             .border_color(c.seam)
                             .hover(move |s| s.bg(c.weak))
                             .child(agent_mark(agent, 20., c))
-                            .child(label(name, 13., c.text))
+                            .child(label(name, ty::BODY, c.text))
                             .child(icon("chevron-down", 15., c.text)),
                     ),
             )

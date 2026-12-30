@@ -66,7 +66,7 @@ impl Cala {
                 .p(px(14.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(ty::BODY.size())
                         .text_color(c.text)
                         .child(msg.clone()),
                 )
@@ -133,7 +133,7 @@ impl Cala {
                     .rounded(px(8.))
                     .hover(move |v| v.bg(c.selected))
                     .child(brand_logo(brand, 30., cx))
-                    .child(label(caption, 12., c.text).line_height(px(18.))),
+                    .child(label(caption, ty::CAPTION, c.text)),
                 );
             }
             return menu;
@@ -189,7 +189,7 @@ impl Cala {
                     move |a, w, cx| a.read_route(&id, w, cx),
                 ))
             } else {
-                menu.child(label(tr("loading"), 13., c.sub).p(px(12.)))
+                menu.child(label(tr("loading"), ty::BODY, c.sub).p(px(12.)))
             };
         }
         let ids = projects::route_ids(detail);
@@ -204,19 +204,19 @@ impl Cala {
                 cx.notify()
             })
             .p(px(6.))
-            .child(label(count, 12., c.accent)),
+            .child(label(count, ty::CONTROL, c.accent)),
         );
         if self.busy || routes.loading.contains(&id) && !routes::scanning(detail) {
             meta = meta.child(label(
                 tr(if self.busy { "saving" } else { "loading" }),
-                12.,
+                ty::CONTROL,
                 c.sub,
             ))
         } else if !ids.is_empty() {
             meta = meta.child(
                 action("clear", cx, |a, w, cx| a.toggle_bot_project(None, w, cx))
                     .p(px(6.))
-                    .child(label(tr("clear"), 12., c.sub)),
+                    .child(label(tr("clear"), ty::CONTROL, c.sub)),
             );
         }
         menu = menu.child(meta);
@@ -250,7 +250,7 @@ impl Cala {
                     } else {
                         "noMatchingProjects"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(12.)),
@@ -260,14 +260,14 @@ impl Cala {
         for (i, (p, checked, order, group, symbol)) in items.into_iter().enumerate() {
             if multi && previous.0 != p.s("space") {
                 list = list.child(
-                    strong(p.s("space").to_string(), 12., c.sub)
+                    label(p.s("space").to_string(), ty::CONTROL_ACTION, c.sub)
                         .p(px(6.))
                         .flex_none(),
                 )
             }
             if !group.is_empty() && previous != (p.s("space"), order) {
                 list = list.child(
-                    label(format!("{symbol} {group}"), 12., c.sub)
+                    label(format!("{symbol} {group}"), ty::CONTROL, c.sub)
                         .p(px(6.))
                         .flex_none(),
                 )
@@ -288,8 +288,8 @@ impl Cala {
             .when(checked, |s| s.bg(c.selected))
             .hover(move |s| s.bg(c.weak))
             .child(projects::checkmark(checked, false, c))
-            .child(label(first(p.s("icon"), "📁").to_string(), 13., c.sub))
-            .child(label(p.s("name").to_string(), 13., c.text).flex_1());
+            .child(label(first(p.s("icon"), "📁").to_string(), ty::BODY, c.sub))
+            .child(label(p.s("name").to_string(), ty::BODY, c.text).flex_1());
             if !groups.is_empty() {
                 let tip = groups
                     .iter()
@@ -300,7 +300,7 @@ impl Cala {
                 option = option
                     .child(label(
                         tr("boundGroupCount").replace("{count}", &groups.len().to_string()),
-                        11.,
+                        ty::META,
                         c.accent,
                     ))
                     .tool_label(tip);

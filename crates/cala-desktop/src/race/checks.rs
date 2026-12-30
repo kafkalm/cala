@@ -106,7 +106,7 @@ impl Cala {
             .flex_none()
             .gap(px(8.))
             .justify_between()
-            .child(label(tr("acceptance"), 12., c.sub))
+            .child(label(tr("acceptance"), ty::CONTROL, c.sub))
             .child(picker)
     }
 
@@ -251,7 +251,7 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("list-checks", 16., tone))
-                .child(strong(caption, 12., tone).flex_1())
+                .child(label(caption, ty::CONTROL_ACTION, tone).flex_1())
                 .child(icon(
                     if open {
                         "chevron-down"
@@ -272,8 +272,7 @@ impl Cala {
             .px(px(10.))
             .pb(px(8.))
             .gap(px(8.))
-            .text_size(px(12.))
-            .line_height(px(17.));
+            .typography(ty::LIST_DETAIL);
         let report = &view["report"];
         if !view.s("error").is_empty() {
             let summary = check.clone();
@@ -288,7 +287,7 @@ impl Cala {
                     move |a, w, cx| a.load_check(path.clone(), summary.clone(), w, cx),
                 ));
         } else if report.is_null() {
-            content = content.child(label(tr("loading"), 12., c.sub))
+            content = content.child(label(tr("loading"), ty::CONTROL, c.sub))
         } else {
             let first_result = &report["results"][0];
             if !first_result.s("reason").is_empty() {
@@ -317,7 +316,8 @@ impl Cala {
                                         .child(item.s("description").to_owned()),
                                 )
                                 .child(
-                                    label(check_text(status), 11., color(status, c)).flex_none(),
+                                    label(check_text(status), ty::META, color(status, c))
+                                        .flex_none(),
                                 ),
                         )
                         .when(!result.s("state").is_empty(), |v| {

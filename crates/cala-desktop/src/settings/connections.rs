@@ -2,7 +2,20 @@ use super::*;
 mod bots;
 mod menus;
 mod routes;
-pub(super) use bots::{Avatar, bot_identity};
+pub(super) use bots::{Avatar, bot_identity, brand_badge};
+
+fn connection_status(text: String, connected: bool, c: Colors) -> Div {
+    row()
+        .gap(px(6.))
+        .when(connected, |v| {
+            v.child(div().flex_none().size(px(7.)).rounded_full().bg(c.done))
+        })
+        .child(label(
+            text,
+            ty::CONTROL,
+            if c.dark { rgb(0xa8aab8).into() } else { c.sub },
+        ))
+}
 
 #[derive(Default)]
 pub(super) struct Connections {
@@ -381,7 +394,7 @@ impl Cala {
                 .hover(move |v| v.bg(c.selected))
                 .aria_label(brand_name(key))
                 .child(brand_logo("feishu", 18., cx))
-                .child(label(brand_name(key), 12., c.text)),
+                .child(label(brand_name(key), ty::CONTROL, c.text)),
             )
         }
         view
@@ -423,7 +436,7 @@ impl Cala {
                     } else {
                         "checking"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 ));
             } else {
@@ -510,19 +523,18 @@ impl Cala {
                 col()
                     .flex_1()
                     .gap(px(4.))
-                    .child(strong(first(item.s("name"), id).to_owned(), 14., c.text))
                     .child(label(
-                        tr(state),
-                        12.,
-                        if state == "connected" { c.done } else { c.sub },
-                    )),
+                        first(item.s("name"), id).to_owned(),
+                        ty::ITEM_ACTION,
+                        c.text,
+                    ))
+                    .child(connection_status(tr(state), state == "connected", c)),
             );
         if enabled && usable {
             let path = url.clone();
-            line = line.child(button(
+            line = line.child(compact_button(
                 "disconnect",
                 tr("disconnect"),
-                false,
                 c,
                 cx,
                 move |a, w, cx| {
@@ -533,10 +545,9 @@ impl Cala {
             ))
         }
         if (!enabled || item.s("phase") == "scan") && usable {
-            line = line.child(button(
+            line = line.child(compact_button(
                 "connect",
                 tr("connect"),
-                false,
                 c,
                 cx,
                 move |a, w, cx| {
@@ -548,7 +559,9 @@ impl Cala {
         }
         line
     }
-    pub(super) fn connections(&self, cx: &Cx) -> Div {
+    pub(super) fn connections(&self, width: f32, cx: &Cx) -> Div {
+        let inner_width = width - 42.;
+        let compact = inner_width <= 400.;
         let c = self.colors;
         let catalog = self.data("connection-catalog");
         let extensions = self.data("extensions");
@@ -572,6 +585,9 @@ impl Cala {
                 .gap(px(6.))
                 .child(
                     action("open", cx, move |a, _, _| {
+                        if a.data("connection-catalog")[service].items().is_empty() {
+                            return;
+                        }
                         let set = &mut a.preferences.connections.collapsed;
                         if !set.remove(service) {
                             set.insert(service.into());
@@ -580,7 +596,7 @@ impl Cala {
                     .gap(px(10.))
                     .h_full()
                     .child(brand_logo(service, 24., cx))
-                    .child(strong(name.clone(), 15., c.text))
+                    .child(label(name.clone(), ty::DETAIL_TITLE, c.text))
                     .when(rows.is_empty(), |v| v.tab_stop(false).cursor_default())
                     .when(!rows.is_empty(), |v| {
                         v.child(icon(
@@ -592,7 +608,9 @@ impl Cala {
                             14.,
                             c.sub,
                         ))
-                        .child(label(rows.len().to_string(), 12., c.sub))
+                        .when(!open, |v| {
+                            v.child(label(rows.len().to_string(), ty::CONTROL, c.sub))
+                        })
                     }),
                 )
                 .child(div().ml(px(-4.)).child(self.software_info(
@@ -620,13 +638,13 @@ impl Cala {
                     } else {
                         "checking"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 ))
             } else {
                 if !ready {
                     head = head.child(
-                        button("install", tr("install"), false, c, cx, move |a, w, cx| {
+                        compact_button("install", tr("install"), c, cx, move |a, w, cx| {
                             a.change_connector(service, true, w, cx)
                         })
                         .min_w(px(98.))
@@ -635,30 +653,28 @@ impl Cala {
                     )
                 } else if !catalog.is_null() {
                     head = head.child(
-                        trigger("add", cx, move |a, w, cx| {
-                            if feishu {
-                                a.show(Panel::Brand, w, cx)
-                            } else {
-                                a.configure_connection("slack", "", w, cx)
-                            }
-                        })
-                        .h(px(32.))
+                        compact_action(
+                            trigger("add", cx, move |a, w, cx| {
+                                if feishu {
+                                    a.show(Panel::Brand, w, cx)
+                                } else {
+                                    a.configure_connection("slack", "", w, cx)
+                                }
+                            }),
+                            c,
+                        )
                         .aria_label(format!("{} · {name}", tr("addRobot")))
-                        .px(px(10.))
-                        .min_w(px(110.))
-                        .shadow_sm()
+                        .when(compact, |v| v.w(px(32.)).px_0())
                         .mr(px(10.))
-                        .border_1()
-                        .border_color(c.seam)
-                        .rounded(px(8.))
-                        .gap(px(6.))
                         .when(feishu && self.panel == Some(Panel::Brand), |v| {
                             v.bg(c.selected)
                         })
-                        .hover(move |v| v.bg(c.selected))
                         .child(icon("plus", 15., c.text))
-                        .child(strong(tr("addRobot"), 12., c.text))
-                        .when(feishu, |v| v.child(icon("chevron-down", 14., c.text))),
+                        .when(!compact, |v| {
+                            v.min_w(px(110.))
+                                .child(label(tr("addRobot"), ty::CONTROL_VALUE, c.text))
+                                .when(feishu, |v| v.child(icon("chevron-down", 14., c.text)))
+                        }),
                     )
                 }
                 if ext.yes("installed") {
@@ -697,7 +713,7 @@ impl Cala {
                 }
             }
             let mut card = box_view(c)
-                .rounded(px(15.))
+                .rounded(px(12.))
                 .when(!c.dark, |v| v.shadow_sm())
                 .id(service)
                 .child(head)
@@ -706,7 +722,7 @@ impl Cala {
                 let usable = ready && !working;
                 if feishu {
                     if !rows.is_empty() || usable && !catalog.is_null() {
-                        card = card.child(self.bot_sections(rows, usable, cx));
+                        card = card.child(self.bot_sections(rows, usable, inner_width, cx));
                     }
                 } else {
                     card = card.children(rows.iter().map(|a| self.slack_row(a, usable, cx)))
@@ -715,7 +731,7 @@ impl Cala {
             panel = panel.child(card)
         }
         if !catalog.s("error").is_empty() {
-            panel = panel.child(label(catalog.s("error").to_string(), 13., c.red))
+            panel = panel.child(label(catalog.s("error").to_string(), ty::BODY, c.red))
         }
         panel
     }

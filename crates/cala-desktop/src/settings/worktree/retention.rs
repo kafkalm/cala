@@ -10,7 +10,6 @@ pub(super) struct Retention {
     rows: Vec<usize>,
     scroll: UniformListScrollHandle,
     expanded: bool,
-    choosing: bool,
     pending: Option<i64>,
     purge: Option<String>,
     busy: bool,
@@ -122,12 +121,31 @@ impl Cala {
             },
         )
     }
-    fn select_retention(&mut self, days: i64, confirmed: bool, w: &mut Window, cx: &mut Cx) {
+    pub(in crate::settings) fn retention_days(&self) -> i64 {
+        let t = &self.preferences.worktree.retention;
+        t.pending.unwrap_or_else(|| t.policy.n("trash_days"))
+    }
+
+    pub(in crate::settings) fn retention_options(&self) -> Vec<SharedString> {
+        let current = self.preferences.worktree.retention.policy.n("trash_days");
+        let mut days = vec![1, 7, 14, 30, 60, 90];
+        if let Err(index) = days.binary_search(&current) {
+            days.insert(index, current);
+        }
+        days.into_iter().map(|d| d.to_string().into()).collect()
+    }
+
+    pub(in crate::settings) fn select_retention(
+        &mut self,
+        days: i64,
+        confirmed: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
         let t = &mut self.preferences.worktree.retention;
         if t.busy {
             return;
         }
-        t.choosing = false;
         t.error.clear();
         t.purge = None;
         let current = t.policy.n("trash_days");
@@ -201,25 +219,33 @@ impl Cala {
                     .size(px(30.))
                     .tool_label(format!("{caption} · {name}")),
             )
+        } else if !asking {
+            controls.child(
+                compact_button(
+                    "empty-trash",
+                    caption,
+                    Colors {
+                        text: c.red,
+                        seam: c.red.opacity(0.38),
+                        ..c
+                    },
+                    cx,
+                    act,
+                )
+                .bg(c.card)
+                .shadow_none(),
+            )
         } else {
             controls.child(
                 button(
                     format!("purge-{id}"),
-                    if asking && all {
+                    if all {
                         format!("{caption} · {name}")
                     } else {
                         caption
                     },
-                    asking,
-                    if asking {
-                        c.destructive()
-                    } else {
-                        Colors {
-                            text: c.red,
-                            seam: c.red.opacity(0.3),
-                            ..c
-                        }
-                    },
+                    true,
+                    c.destructive(),
                     cx,
                     act,
                 )
@@ -259,12 +285,8 @@ impl Cala {
                     .flex_1()
                     .min_w_0()
                     .gap(px(4.))
-                    .child(
-                        strong(s.s("title").to_string(), 14., c.text)
-                            .line_height(px(21.))
-                            .truncate(),
-                    )
-                    .child(label(info, 12., c.sub).line_height(px(18.)).truncate()),
+                    .child(label(s.s("title").to_string(), ty::ROW_ACTION, c.text).truncate())
+                    .child(label(info, ty::CAPTION, c.sub).truncate()),
             )
             .when(t.purge.as_deref() != Some(id), |v| {
                 v.child(
@@ -284,15 +306,16 @@ impl Cala {
     pub(super) fn retention_view(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let t = &self.preferences.worktree.retention;
-        let mut section = col()
-            .flex_none()
-            .gap(px(16.))
-            .child(strong(tr("sessionTrash"), 17., c.text).line_height(px(22.)));
+        let mut section =
+            col()
+                .flex_none()
+                .gap(px(16.))
+                .child(label(tr("sessionTrash"), ty::SECTION, c.text));
         if !t.error.is_empty() {
             section = section.child(
                 row()
                     .gap(px(8.))
-                    .child(label(t.error.clone(), 13., c.red).whitespace_normal())
+                    .child(label(t.error.clone(), ty::BODY, c.red).whitespace_normal())
                     .when(t.policy.is_null(), |v| {
                         v.child(button(
                             "retry-retention",
@@ -306,56 +329,52 @@ impl Cala {
             )
         }
         if t.policy.is_null() {
-            return section.when(t.busy, |v| v.child(label(tr("loading"), 13., c.sub)));
+            return section.when(t.busy, |v| v.child(label(tr("loading"), ty::BODY, c.sub)));
         }
         let current = t.policy.n("trash_days");
-        let value = t.pending.unwrap_or(current);
+        let value = self.retention_days();
         let count = t.policy.n("trashed");
-        let days = |d: i64| duration_label(d as f32, 2, &self.prefs.locale);
+        let days = duration_label(value as f32, 2, &self.prefs.locale);
+        let open = matches!(&self.panel, Some(Panel::Preference(id)) if id == "sessionRetention");
         let mut body = box_view(c).px(px(16.)).child(
             line(c)
                 .border_t_0()
                 .gap(px(16.))
-                .child(label(tr("sessionRetention"), 16., c.text).flex_1())
-                .when(t.busy, |v| v.child(label(tr("loading"), 12., c.sub)))
+                .child(label(tr("sessionRetention"), ty::LARGE, c.text).flex_1())
+                .when(t.busy, |v| {
+                    v.child(label(tr("loading"), ty::CONTROL, c.sub))
+                })
                 .child(
-                    button("retention-days", days(value), false, c, cx, |a, _, cx| {
-                        let t = &mut a.preferences.worktree.retention;
-                        if !t.busy {
-                            t.choosing = !t.choosing;
-                            cx.notify()
+                    trigger("retention-days", cx, |a, w, cx| {
+                        if !a.preferences.worktree.retention.busy {
+                            a.open_choices("sessionRetention", w, cx)
                         }
                     })
+                    .aria_label(days.clone())
+                    .aria_expanded(open)
                     .h(px(42.))
-                    .min_w(px(72.))
-                    .rounded(px(10.))
-                    .child(icon("chevron-down", 14., c.sub)),
+                    .px(px(12.))
+                    .gap(px(10.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if open { c.accent } else { c.seam })
+                    .hover(move |s| s.border_color(c.muted))
+                    .when(t.busy, |s| s.tab_stop(false).cursor_default().opacity(0.45))
+                    .child(label(days, ty::CONTROL, c.text))
+                    .child(icon("chevron-down", 17., c.sub)),
                 ),
         );
-        if t.choosing {
-            let mut options = vec![1, 7, 14, 30, 60, 90];
-            if !options.contains(&current) {
-                options.push(current);
-                options.sort_unstable()
-            }
-            body = body.child(col().p(px(4.)).children(options.into_iter().map(|d| {
-                menu_item(
-                    format!("retention-{d}"),
-                    if d == value { "check" } else { "" },
-                    days(d),
-                    c,
-                    cx,
-                    move |a, w, cx| a.select_retention(d, false, w, cx),
-                )
-            })))
-        } else if let Some(d) = t.pending {
+        if let Some(d) = t.pending {
             let n = affected(&t.policy, d, Local::now().timestamp());
             body = body.child(
                 line(c)
                     .justify_end()
                     .gap(px(8.))
                     .when(n > 0, |v| {
-                        v.child(label(format!("{} · {n}", tr("purgeSession")), 13., c.red).flex_1())
+                        v.child(
+                            label(format!("{} · {n}", tr("purgeSession")), ty::BODY, c.red)
+                                .flex_1(),
+                        )
                     })
                     .child(button(
                         "cancel-retention",
@@ -387,7 +406,7 @@ impl Cala {
                             cx.notify()
                         })
                         .flex_none()
-                        .gap(px(6.))
+                        .gap(px(8.))
                         .aria_label(format!("{} · {count}", tr("trashedSessions")))
                         .aria_expanded(t.expanded)
                         .child(icon(
@@ -401,7 +420,7 @@ impl Cala {
                         ))
                         .child(label(
                             format!("{} · {count}", tr("trashedSessions")),
-                            12.,
+                            ty::CONTROL,
                             c.sub,
                         )),
                     )
@@ -420,12 +439,12 @@ impl Cala {
                                 Input::new(q)
                                     .appearance(false)
                                     .bordered(false)
-                                    .text_size(px(13.)),
+                                    .text_size(ty::BODY.size()),
                             ),
                     )
                 }
                 if t.rows.is_empty() {
-                    body = body.child(label(tr("noHistory"), 13., c.sub).p(px(16.)))
+                    body = body.child(label(tr("noHistory"), ty::BODY, c.sub).p(px(16.)))
                 } else {
                     body = body.child(
                         uniform_list(

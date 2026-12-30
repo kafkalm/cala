@@ -22,8 +22,7 @@ fn message(text: &str, user: bool, size: f32, c: Colors) -> Div {
         .child(
             div()
                 .max_w(relative(if user { 0.87 } else { 1. }))
-                .text_size(px(size))
-                .line_height(px(size * 1.5))
+                .typography(ty::content(size))
                 .when(user, |v| {
                     v.px(px(12.))
                         .py(px(8.))
@@ -42,14 +41,7 @@ fn contestant(choice: &Value, c: Colors) -> Div {
         .gap(px(6.))
         .items_start()
         .child(agent_mark(agent, 16., c))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(12.))
-                .line_height(px(16.))
-                .child(full),
-        )
+        .child(div().flex_1().min_w_0().typography(ty::INLINE).child(full))
 }
 
 impl Cala {
@@ -101,8 +93,8 @@ impl Cala {
                 .tool_label(tr("chatClose"))
                 .when(busy, |v| v.opacity(0.45).tab_stop(false)),
             )
-            .child(strong(title.to_owned(), 15., c.text).min_w_0())
-            .child(label(tr("criteriaDiscuss"), 13., c.sub).flex_none());
+            .child(label(title.to_owned(), ty::TITLE, c.text).min_w_0())
+            .child(label(tr("criteriaDiscuss"), ty::BODY, c.sub).flex_none());
         let mut transcript = col()
             .id("discussion-chat")
             .flex_1()
@@ -126,7 +118,7 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .child(icon("loader-circle", 16., c.sub))
-                    .child(label(tr("criteriaThinking"), 13., c.sub)),
+                    .child(label(tr("criteriaThinking"), ty::BODY, c.sub)),
             );
         }
         if !self.error.is_empty() {
@@ -162,7 +154,7 @@ impl Cala {
                         c.seam
                     })
                     .when(thinking, |v| {
-                        v.child(label(tr("chatMessage"), 13., c.muted))
+                        v.child(label(tr("chatMessage"), ty::BODY, c.muted))
                     })
                     .when(!thinking, |v| {
                         v.textarea(d.input, |area| {
@@ -172,8 +164,7 @@ impl Cala {
                                 .bordered(false)
                                 .p_0()
                                 .flex_1()
-                                .text_size(px(size))
-                                .line_height(px(size * 1.5))
+                                .typography(ty::content(size))
                         })
                     })
                     .capture_key_down(cx.listener(|a, e: &KeyDownEvent, w, cx| {
@@ -223,8 +214,8 @@ impl Cala {
                     .px(px(24.))
                     .gap(px(8.))
                     .child(agent_mark(agent, 19., c))
-                    .child(strong(agent_name(agent).to_owned(), 15., c.text))
-                    .child(label(tr("acceptance"), 12., c.sub)),
+                    .child(label(agent_name(agent).to_owned(), ty::TITLE, c.text))
+                    .child(label(tr("acceptance"), ty::CONTROL, c.sub)),
             )
             .child(
                 col()
@@ -245,11 +236,11 @@ impl Cala {
                 .border_b_1()
                 .border_color(c.seam)
                 .justify_between()
-                .child(strong(tr("criteriaTitle"), 15., c.text))
+                .child(label(tr("criteriaTitle"), ty::TITLE, c.text))
                 .when(!criteria.is_empty(), |v| {
                     v.child(label(
                         tr("criteriaCount").replace("{count}", &criteria.len().to_string()),
-                        12.,
+                        ty::CONTROL,
                         c.sub,
                     ))
                 }),
@@ -267,7 +258,7 @@ impl Cala {
                     .items_start()
                     .gap(px(8.))
                     .child(
-                        strong((i + 1).to_string(), 12., c.info)
+                        label((i + 1).to_string(), ty::CONTROL_ACTION, c.info)
                             .w(px(20.))
                             .text_center(),
                     )
@@ -276,8 +267,7 @@ impl Cala {
                             .flex_1()
                             .min_w_0()
                             .gap(px(4.))
-                            .text_size(px(size))
-                            .line_height(px(size * 1.5))
+                            .typography(ty::content(size))
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -301,7 +291,7 @@ impl Cala {
                     .border_t_1()
                     .border_color(c.seam)
                     .justify_between()
-                    .child(strong(tr("criteriaEntries"), 15., c.text))
+                    .child(label(tr("criteriaEntries"), ty::TITLE, c.text))
                     .child(
                         button("edit-entries", tr("edit"), false, c, cx, |a, w, cx| {
                             a.edit_race_discussion(w, cx);
@@ -322,7 +312,11 @@ impl Cala {
                     .flex_none()
                     .items_start()
                     .gap(px(8.))
-                    .child(strong(letter(i), 12., c.info).min_w(px(20.)).text_center())
+                    .child(
+                        label(letter(i), ty::CONTROL_ACTION, c.info)
+                            .min_w(px(20.))
+                            .text_center(),
+                    )
                     .child(
                         col()
                             .flex_1()
@@ -378,7 +372,7 @@ impl Cala {
                         .child(selectable_label(
                             "discussion-objective",
                             objective.to_owned(),
-                            13.,
+                            ty::BODY,
                             c.sub,
                         )),
                 )

@@ -202,7 +202,7 @@ impl Cala {
             .map(|msg| {
                 div()
                     .text_color(self.colors.red)
-                    .text_size(px(12.))
+                    .text_size(ty::CONTROL.size())
                     .child(msg.clone())
             })
     }

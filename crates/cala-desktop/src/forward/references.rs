@@ -81,13 +81,12 @@ impl Cala {
             .px(px(2.))
             .child(icon("forward", 13., c.accent))
             .child(
-                label(title.clone(), 12., c.accent)
-                    .font_weight(FontWeight::MEDIUM)
+                label(title.clone(), ty::CONTROL_VALUE, c.accent)
                     .max_w(relative(0.42))
                     .flex_none(),
             )
-            .child(label("·", 12., c.muted))
-            .child(label(snippet(reference.s("text")), 12., c.sub).flex_1());
+            .child(label("·", ty::CONTROL, c.muted))
+            .child(label(snippet(reference.s("text")), ty::CONTROL, c.sub).flex_1());
             let remove = remove.clone();
             let delete = tool_sized(("remove-quote", index), "x", 13., c, cx, move |a, w, cx| {
                 if disabled {
@@ -125,13 +124,12 @@ impl Cala {
                             .overflow_y_scroll()
                             .px(px(10.))
                             .py(px(8.))
-                            .text_size(px(12.))
+                            .typography(ty::DETAIL_TEXT)
                             .text_color(c.sub)
-                            .line_height(px(17.4))
                             .child(
                                 gpui_component::label::Label::new(reference.s("text").to_owned())
                                     .selectable(true)
-                                    .line_height(px(17.4)),
+                                    .line_height(ty::DETAIL_TEXT.leading()),
                             ),
                     )
                 });

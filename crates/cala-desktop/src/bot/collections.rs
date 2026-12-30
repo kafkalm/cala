@@ -232,7 +232,7 @@ impl Cala {
         };
         if !results.error.is_empty() {
             return col()
-                .child(label(results.error.clone(), 12., c.red))
+                .child(label(results.error.clone(), ty::CONTROL, c.red))
                 .child(button(
                     "retry-collection",
                     tr("retry"),
@@ -254,7 +254,7 @@ impl Cala {
                     a.bot_query(key, true, w, cx)
                 })
                 .py(px(10.))
-                .child(strong(tr("botMore"), 13., c.accent)),
+                .child(label(tr("botMore"), ty::ACTION, c.accent)),
             );
         }
         if blank {
@@ -263,10 +263,7 @@ impl Cala {
             } else {
                 "botEmpty"
             };
-            return label(tr(empty), 13., c.sub)
-                .line_height(px(19.5))
-                .py(px(34.))
-                .text_center();
+            return label(tr(empty), ty::FIELD, c.sub).py(px(34.)).text_center();
         }
         div()
     }
@@ -402,14 +399,14 @@ impl Cala {
                 | Filter::Days
         );
         let zone = which == Filter::Zone;
-        let font = if (zone || field) && self.schedule_open() {
-            13.
+        let style = if (zone || field) && self.schedule_open() {
+            ty::FIELD
         } else if zone {
-            11.
+            ty::NOTE
         } else if field {
-            14.
+            ty::ROW
         } else {
-            12.
+            ty::CAPTION
         };
         let pos = items.iter().position(|(id, _)| id == value).unwrap_or(0);
         let text = items
@@ -467,7 +464,7 @@ impl Cala {
         .when(field, |v| v.bg(c.selected))
         .rounded(px(10.))
         .hover(move |s| s.bg(c.seam))
-        .child(label(text, font, if field { c.text } else { c.sub }))
+        .child(label(text, style, if field { c.text } else { c.sub }))
         .child(icon(
             "chevron-down",
             if field || zone { 14. } else { 12. },
@@ -530,7 +527,7 @@ impl Cala {
                                 .rounded(px(7.))
                                 .hover(move |s| s.bg(c.selected))
                                 .when(i == menu.pos, |v| v.bg(tint(c)))
-                                .child(label(name.clone(), 13., c.text).flex_1())
+                                .child(label(name.clone(), ty::BODY, c.text).flex_1())
                                 .when(key == &menu.selected, |v| {
                                     v.child(icon("check", 16., c.accent))
                                 }),

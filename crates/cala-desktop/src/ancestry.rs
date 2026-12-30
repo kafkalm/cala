@@ -170,14 +170,14 @@ impl Cala {
             .min_w_0()
             .h(px(30.))
             .gap(px(2.))
-            .child(label(if open { "▼" } else { "▶" }, 9., c.sub))
-            .child(label(label_text, 12., c.sub).flex_1());
+            .child(label(if open { "▼" } else { "▶" }, ty::SYMBOL, c.sub))
+            .child(label(label_text, ty::CONTROL, c.sub).flex_1());
             let jump = action("open-parent", cx, move |a, w, cx| {
                 a.open_relative(&id, w, cx)
             })
             .h(px(30.))
             .gap(px(3.))
-            .child(label(tr("forkParent"), 12., c.sub))
+            .child(label(tr("forkParent"), ty::CONTROL, c.sub))
             .child(icon("arrow-up-right", 12., c.sub));
             wrap = wrap
                 .pt(px(inset + 8.))
@@ -195,7 +195,7 @@ impl Cala {
                         .py(px(6.))
                         .child(label(
                             text,
-                            12.,
+                            ty::CONTROL,
                             if p.error.is_empty() { c.sub } else { c.red },
                         )),
                 )

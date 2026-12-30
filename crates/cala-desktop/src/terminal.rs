@@ -773,6 +773,19 @@ impl Shell {
             // A drag in the path or message history must not interrupt the PTY.
             return;
         }
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let Some(parent) = owner.read(cx).parent.upgrade() else {
+            return;
+        };
+        // Let the copy menu consume Enter and Escape before they reach the PTY.
+        if w.default_prevented()
+            || parent.read(cx).popup.selection.is_some()
+            || parent.read(cx).held_actions.contains(&k.key)
+        {
+            return;
+        }
         if self.suggest_key(k, cx) {
             cx.stop_propagation();
             w.prevent_default();
@@ -781,16 +794,7 @@ impl Shell {
         let app = self.parser.screen.mode(TermMode::APP_CURSOR);
         let alt = self.parser.screen.alternate_screen();
         let key = shortcuts::chord(k);
-        let Some(owner) = self.owner.upgrade() else {
-            return;
-        };
         let owner = owner.read(cx);
-        let Some(parent) = owner.parent.upgrade() else {
-            return;
-        };
-        if parent.read(cx).held_actions.contains(&k.key) {
-            return;
-        }
         let prefs = &parent.read(cx).prefs;
         match k.key.as_str() {
             // The key-down handler below suppresses repeated pane actions.
@@ -1419,8 +1423,7 @@ fn cwd_label(path: &str, c: Colors, background: Hsla) -> Stateful<Div> {
         .flex_1()
         .h(px(19.))
         .justify_end()
-        .text_size(px(12.))
-        .line_height(px(16.))
+        .typography(ty::INLINE)
         .text_color(c.sub)
         .overflow_hidden()
         .cursor(CursorStyle::IBeam)
@@ -1504,7 +1507,7 @@ impl Render for Shell {
                 bar = bar.child(icon("monitor", 14., c.sub)).child(
                     label(
                         format!("{} · {}", info.s("device"), info.s("shell")),
-                        12.,
+                        ty::CONTROL,
                         c.sub,
                     )
                     .max_w(relative(0.4)),
@@ -1568,6 +1571,7 @@ impl Render for Shell {
             },
         )
         .size_full();
+        let menu_owner = parent.downgrade();
         let mut pane = col()
             .size_full()
             .bg(rgb(pal.0[0]))
@@ -1609,6 +1613,15 @@ impl Render for Shell {
                         }
                     }))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::down))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |s, e: &MouseDownEvent, _, cx| {
+                            if let Some(text) = s.parser.selection_text() {
+                                let _ =
+                                    menu_owner.update(cx, |a, cx| a.copy_text_menu(text, e, cx));
+                            }
+                        }),
+                    )
                     .on_mouse_move(cx.listener(|s, e: &MouseMoveEvent, _, cx| {
                         if e.pressed_button == Some(MouseButton::Left) {
                             if s.parser.has_anchor() {
@@ -1644,7 +1657,7 @@ impl Render for Shell {
                     .gap(px(8.))
                     .min_h(px(34.))
                     .justify_center()
-                    .child(label(self.status.clone(), 12., c.sub).whitespace_normal())
+                    .child(label(self.status.clone(), ty::CONTROL, c.sub).whitespace_normal())
                     .child(
                         tool("dismiss-link", "x", c, cx, |s, w, cx| {
                             s.clear_link(cx);
@@ -1668,7 +1681,7 @@ impl Render for Shell {
                 .justify_center()
                 .gap(px(8.))
                 .bg(c.surface)
-                .child(label(status, 12., c.sub))
+                .child(label(status, ty::CONTROL, c.sub))
                 .when(!starting, |v| {
                     v.child(button(
                         "reconnect",

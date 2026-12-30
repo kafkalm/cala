@@ -180,6 +180,7 @@ async function reflow(ctx){
     'text='+receiptCommand,'key=enter','wait=940','move=5,3','wait=690','term-long',
     'key=cmd-d','until=term_ready:true,panes:2','wait=800','term-wrapped',
     'drag=734,203,930,222','wait=460','term-selected','expect=term_selected:'+Buffer.byteLength(receipt),
+    'right=790,203','until=copy_menu:text','key=escape','until=copy_menu:',
     'click=1005,310','wait=240','key=cmd-w','until=panes:1,term_cols:56','wait=670','move=5,3','wait=500',
     'term-restored-width','expect=term_selected:'+Buffer.byteLength(receipt),'drag=734,203,1146,203','wait=230','expect=term_selected:'+Buffer.byteLength(receipt)]);
   console.log('PASS PTY reflow selection bytes',Buffer.byteLength(receipt));

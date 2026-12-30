@@ -267,7 +267,7 @@ impl Cala {
                                 .aria_label(tr("emojiSearch"))
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(13.)),
+                                .text_size(ty::BODY.size()),
                         ),
                     )
                     .when(!query.value().is_empty(), |v| {
@@ -313,7 +313,7 @@ impl Cala {
                 .h_full()
                 .flex_1()
                 .justify_center()
-                .text_size(px(14.))
+                .text_size(ty::ITEM.size())
                 .hover(move |s| s.bg(c.selected))
                 .when(browsing && p.group == i, |v| v.bg(c.card).shadow_sm())
                 .child(icon)
@@ -332,7 +332,7 @@ impl Cala {
                     } else {
                         "loading"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(14.))
@@ -454,12 +454,13 @@ impl Cala {
                 .aria_selected(item.icon == p.value)
                 .w_full()
                 .h(px(CELL - 2.))
-                .text_size(px(19.2))
-                .line_height(px(24.))
+                .typography(ty::EMOJI)
                 .when(item.icon == p.value, |s| s.bg(c.selected))
                 .when(p.hover == Some(slot), |s| s.bg(c.accent.opacity(0.14)))
                 .hover(move |s| s.bg(c.weak))
-                .when(missing, |s| s.child(label(hint.clone(), 10., c.sub)))
+                .when(missing, |s| {
+                    s.child(label(hint.clone(), ty::FINE_PRINT, c.sub))
+                })
                 .when(!missing, |s| s.child(item.icon.clone()))
                 .tooltip(move |w, cx| {
                     gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)

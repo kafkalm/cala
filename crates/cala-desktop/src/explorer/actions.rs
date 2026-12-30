@@ -29,7 +29,7 @@ impl Render for FileDrag {
             .shadow_md()
             .px(px(9.))
             .py(px(5.))
-            .child(label(title, 13., c.text))
+            .child(label(title, ty::BODY, c.text))
     }
 }
 fn base(path: &str) -> &str {

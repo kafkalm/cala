@@ -293,7 +293,7 @@ impl Cala {
                 .bg(if open { c.selected } else { c.card })
                 .hover(move |s| s.bg(c.weak))
                 .child(icon(icon_name, 16., ink))
-                .child(label(name, 13., ink))
+                .child(label(name, ty::BODY, ink).when(open, |v| v.font_weight(ty::ACTION_WEIGHT)))
                 .child(icon("chevron-down", 14., ink)),
             )
         }
@@ -309,7 +309,7 @@ impl Cala {
             .overflow_y_scroll();
         let choices = self.project_choices(cx);
         if choices.is_empty() {
-            rows = rows.child(label(tr("noMatchingProjects"), 13., c.sub).p(px(12.)))
+            rows = rows.child(label(tr("noMatchingProjects"), ty::BODY, c.sub).p(px(12.)))
         }
         for (i, (id, name, host)) in choices.into_iter().enumerate() {
             let selected = id == s.project;
@@ -335,8 +335,10 @@ impl Cala {
                     col()
                         .flex_1()
                         .gap(px(4.))
-                        .child(label(name, 13., c.text))
-                        .when(!host.is_empty(), |v| v.child(label(host, 11., c.sub))),
+                        .child(label(name, ty::BODY, c.text))
+                        .when(!host.is_empty(), |v| {
+                            v.child(label(host, ty::INLINE_META, c.sub))
+                        }),
                 )
                 .when(selected, |v| v.child(icon("check", 16., c.accent))),
             )
@@ -363,7 +365,7 @@ impl Cala {
                                 .flex_1()
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(13.)),
+                                .text_size(ty::BODY.size()),
                         )
                     }),
             )
@@ -383,12 +385,12 @@ impl Cala {
         let skip = month.weekday().num_days_from_monday() as usize;
         let days = ((month + Months::new(1)) - month).num_days() as usize;
         let can_shift = d.can_shift(second);
-        let mut top = row().h(px(32.)).child(
-            strong(
+        let mut top = row().h(ty::MONTH_TITLE.leading()).child(
+            label(
                 month
                     .format(if zh { "%Y年%-m月" } else { "%B %Y" })
                     .to_string(),
-                13.,
+                ty::MONTH_TITLE,
                 c.text,
             )
             .flex_1()
@@ -419,15 +421,15 @@ impl Cala {
                 v.tab_stop(false).opacity(0.32).cursor_default()
             }),
         );
-        let mut grid = col()
-            .w(px(width))
-            .gap(px(2.))
-            .child(top)
-            .child(row().h(px(30.)).children((0..7).map(|i| {
-                label(calendar::weekday(i, zh, true), 12., c.sub)
-                    .text_center()
-                    .flex_1()
-            })));
+        let mut grid = col().w(px(width)).gap(px(2.)).child(top).child(
+            row()
+                .h(ty::MONTH_WEEKDAY.leading())
+                .children((0..7).map(|i| {
+                    label(calendar::weekday(i, zh, true), ty::MONTH_WEEKDAY, c.sub)
+                        .text_center()
+                        .flex_1()
+                })),
+        );
         let now = today();
         for week in 0..(skip + days).div_ceil(7) {
             let mut line = row().h(px(31.));
@@ -469,7 +471,7 @@ impl Cala {
                     })
                     .child(label(
                         date.day().to_string(),
-                        12.,
+                        ty::CAPTION,
                         if edge { c.ink } else { c.text },
                     )),
                 )
@@ -522,7 +524,8 @@ impl Cala {
                     .when(active, |v| v.bg(c.selected))
                     .hover(move |s| s.bg(c.selected))
                     .child(
-                        label(tr(key), 13., tint).when(active, |v| v.font_weight(FontWeight(550.))),
+                        label(tr(key), ty::BODY, tint)
+                            .when(active, |v| v.font_weight(ty::ACTION_WEIGHT)),
                     )
                     .child(spacer())
                     .when(active, |v| v.child(icon("check", 14., c.info))),
@@ -549,14 +552,14 @@ impl Cala {
                         .border_t_1()
                         .border_color(c.seam)
                         .pt(px(12.))
-                        .child(label(value, 12., c.text).flex_1())
+                        .child(label(value, ty::CAPTION, c.text).flex_1())
                         .child(
                             action("cancel-range", cx, Self::dismiss)
                                 .rounded(px(8.))
                                 .h(px(38.))
                                 .px(px(16.))
                                 .hover(move |s| s.bg(c.selected))
-                                .child(label(tr("cancelEdit"), 12., c.sub)),
+                                .child(label(tr("cancelEdit"), ty::CAPTION, c.sub)),
                         )
                         .child(
                             button(

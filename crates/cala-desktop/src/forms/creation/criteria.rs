@@ -272,7 +272,7 @@ impl Cala {
                             v.opacity(0.5).cursor_default()
                         })
                         .child(icon("plus", 15., c.sub))
-                        .child(label(tr("draftCriteria"), 13., c.sub)),
+                        .child(label(tr("draftCriteria"), ty::BODY, c.sub)),
                 )
             });
         }
@@ -282,7 +282,7 @@ impl Cala {
         let panel = col().gap(px(10.)).flex_none().child(
             row()
                 .gap(px(8.))
-                .child(strong(tr("criteriaTitle"), 13., c.text))
+                .child(label(tr("criteriaTitle"), ty::ACTION, c.text))
                 .child(spacer())
                 .child(
                     action("criteria-agent", cx, move |a, w, cx| {
@@ -299,12 +299,12 @@ impl Cala {
                     .px(px(8.))
                     .rounded(px(7.))
                     .hover(move |s| s.bg(c.selected))
-                    .child(label(tr("acceptance"), 12., c.sub))
+                    .child(label(tr("acceptance"), ty::CONTROL, c.sub))
                     .child(agent_mark(d.agent.s("agent"), 16., c))
                     .child(
                         label(
                             first(d.agent.s("model"), agent_name(d.agent.s("agent"))).to_owned(),
-                            12.,
+                            ty::CONTROL,
                             c.text,
                         )
                         .max_w(px(190.)),

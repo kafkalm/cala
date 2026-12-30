@@ -65,6 +65,17 @@ impl Cala {
         let listener = cx.intercept_keystrokes(move |event, w, cx| {
             let _ = weak.update(cx, |a, cx| {
                 let key = &event.keystroke;
+                if a.popup.selection.is_some() && matches!(key.key.as_str(), "escape" | "enter") {
+                    if key.key == "enter" {
+                        a.copy_selected(cx)
+                    } else {
+                        a.popup.selection = None
+                    }
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 if a.alias_key(key, w, cx)
                     || a.preference_key(key, w, cx)
                     || a.cycle_tool(key, w, cx)

@@ -135,8 +135,7 @@ impl Render for Cala {
             .size_full()
             .overflow_hidden()
             .bg(c.bg)
-            .text_size(px(13.))
-            .line_height(px(16.))
+            .typography(ty::BODY)
             // desktop/src/materials.css applies tabular digits at :root.
             .font_features(tabular_numbers())
             .text_color(c.text)
@@ -168,17 +167,6 @@ impl Render for Cala {
                 }
                 if k.key == "escape" && a.popup.link.as_ref().is_some_and(|p| p.visible) {
                     a.popup.link = None;
-                    w.prevent_default();
-                    cx.stop_propagation();
-                    cx.notify();
-                    return;
-                }
-                if a.popup.selection.is_some() && matches!(k.key.as_str(), "escape" | "enter") {
-                    if k.key == "enter" {
-                        a.copy_selected(cx)
-                    } else {
-                        a.popup.selection = None
-                    }
                     w.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
@@ -260,9 +248,7 @@ impl Render for Cala {
                                 let text = a
                                     .selected_body(&text)
                                     .unwrap_or_else(|| text.trim().to_owned());
-                                a.popup.selection = Some((e.position, rich::Selection::Text(text)));
-                                cx.stop_propagation();
-                                cx.notify()
+                                a.copy_text_menu(text, e, cx)
                             });
                         })
                     },
@@ -340,7 +326,7 @@ impl Render for Cala {
                 stage = stage.child(self.chat_layer.clone())
             }
             if !full_bot && !self.global_tools {
-                if self.session_rail_width() > 0. {
+                if self.empty_topic_visible() {
                     stage = stage.child(self.session_rail(w, cx))
                 }
                 stage = stage.children(self.host_notice())

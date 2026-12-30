@@ -115,7 +115,7 @@ impl Cala {
             .pb(px(2.))
             .pl(px(10.))
             .gap(px(12.))
-            .child(label(tr("modelSpeed"), 12., c.sub));
+            .child(label(tr("modelSpeed"), ty::CONTROL, c.sub));
         if options.len() > 3 || options.iter().any(|o| o.name.chars().count() > 10) {
             return Some(
                 bar.child(
@@ -156,10 +156,10 @@ impl Cala {
                 .justify_center()
                 .rounded(px(7.))
                 .when(o.selected, |v| {
-                    v.bg(c.card).shadow_sm().font_weight(FontWeight(550.))
+                    v.bg(c.card).shadow_sm().font_weight(ty::ACTION_WEIGHT)
                 })
                 .children(mark)
-                .child(label(o.name, 12., tone)),
+                .child(label(o.name, ty::CONTROL, tone)),
             )
         }
         Some(bar.child(strip))

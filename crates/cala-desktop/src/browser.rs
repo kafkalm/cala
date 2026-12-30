@@ -342,8 +342,8 @@ impl Browser {
     }
     pub fn bar(&self, c: Colors, w: &Window, cx: &Cx) -> Div {
         let global = self.task.is_empty();
-        let size = if global { 13. } else { 11. };
-        let height = size * 1.5 + 18.;
+        let font = if global { ty::FIELD } else { ty::NOTE };
+        let height = f32::from(font.leading()) + 18.;
         let mut top = row()
             .h(px(height + 21.))
             .px(px(12.))
@@ -387,7 +387,7 @@ impl Browser {
                             Input::new(&self.address)
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(size))
+                                .text_size(font.size())
                                 .font_weight(FontWeight::NORMAL),
                         ),
                 );
@@ -446,8 +446,7 @@ impl Browser {
         if !error.is_empty() {
             node = node.child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(18.))
+                    .typography(ty::CAPTION)
                     .text_color(c.attention)
                     .px(px(12.))
                     .py(px(8.))

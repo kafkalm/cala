@@ -90,15 +90,14 @@ pub(super) fn project(project: &Value, c: Colors) -> Div {
                     .w(px(14.))
                     .flex_none()
                     .justify_center()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
+                    .typography(ty::CARD_PROJECT)
                     .child(
                         div()
                             .flex_none()
                             .child(first(project.s("icon"), "📁").to_owned()),
                     ),
             )
-            .child(label(project.s("name").to_owned(), 12., c.sub).font_weight(FontWeight::MEDIUM)),
+            .child(label(project.s("name").to_owned(), ty::CARD_PROJECT, c.sub)),
     )
 }
 
@@ -114,5 +113,5 @@ pub(super) fn progress(tasks: &[&Value], compact: bool, c: Colors) -> Stateful<D
         .aria_label(hint.clone())
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx))
         .when(!compact, |v| v.child(icon("list-checks", 14., c.sub)))
-        .child(label(progress, 12., c.sub))
+        .child(label(progress, ty::CONTROL, c.sub))
 }

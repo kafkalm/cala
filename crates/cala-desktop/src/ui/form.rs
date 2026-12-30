@@ -53,8 +53,10 @@ pub(crate) fn field(key: &str, optional: bool, c: Colors) -> Div {
             .w(px(104.))
             .flex_none()
             .gap(px(6.))
-            .child(label(tr(key), 13., c.text))
-            .when(optional, |v| v.child(label(tr("optional"), 11., c.sub))),
+            .child(label(tr(key), ty::FIELD_LABEL, c.text))
+            .when(optional, |v| {
+                v.child(label(tr("optional"), ty::NOTE, c.sub))
+            }),
     )
 }
 pub(crate) fn input(
@@ -81,7 +83,7 @@ pub(crate) fn input(
                 .p_0()
                 .appearance(false)
                 .bordered(false)
-                .text_size(px(13.))
+                .text_size(ty::BODY.size())
                 .flex_1(),
         )
 }
@@ -108,7 +110,7 @@ pub(crate) fn submit_button(
         .rounded(px(8.))
         .cursor_default()
         .bg(c.accent.opacity(0.45))
-        .child(strong(title, 13., c.ink))
+        .child(label(title, ty::PRIMARY_BUTTON, c.ink))
 }
 
 pub(crate) fn sheet(
@@ -138,12 +140,12 @@ pub(crate) fn sheet(
                 .border_color(c.seam)
                 .flex_none()
                 .child(mark)
-                .child(strong(title, 17., c.text).flex_1())
+                .child(label(title, ty::DIALOG_TITLE, c.text).flex_1())
                 .child(tool("close", "x", c, cx, Cala::back).tool_label(tr("close"))),
         )
         .child(fields.when(!error.is_empty(), |v| {
             v.child(
-                label(error.to_owned(), 13., c.red)
+                label(error.to_owned(), ty::BODY, c.red)
                     .id("form-error")
                     .role(gpui::Role::Alert)
                     .whitespace_normal()
@@ -166,7 +168,7 @@ pub(crate) fn sheet(
                         .px(px(12.))
                         .rounded(px(8.))
                         .hover(move |s| s.bg(c.selected))
-                        .child(label(tr(cancel), 13., c.sub)),
+                        .child(label(tr(cancel), ty::FIELD, c.sub)),
                 )
                 .when_some(submit, |v, button| {
                     v.child(button.h(px(34.)).min_w(px(76.)))

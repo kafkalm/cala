@@ -172,10 +172,10 @@ impl Cala {
                     .when(self.form.dropdown == Some(Pick::WindowSize), |v| {
                         v.bg(c.selected)
                     })
-                    .child(label(tr("contextWindow"), 12., c.sub).flex_1())
-                    .child(label(name, 12., c.text))
+                    .child(label(tr("contextWindow"), ty::CONTROL, c.sub).flex_1())
+                    .child(label(name, ty::CONTROL, c.text))
                     .when(!detail.is_empty(), |v| {
-                        v.child(label(format!("· {detail}"), 12., c.sub))
+                        v.child(label(format!("· {detail}"), ty::CONTROL, c.sub))
                     })
                     .child(icon("chevrons-up-down", 15., c.sub))
                     .relative()
@@ -266,9 +266,9 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |v| v.bg(c.selected))
                 .when(f.highlighted == Some(i), |v| v.bg(c.selected))
-                .child(label(row.name, 12., c.text).flex_1())
+                .child(label(row.name, ty::CONTROL, c.text).flex_1())
                 .when_some(auto.filter(|_| i == 0), |v, cap| {
-                    v.child(label(amount(cap.auto), 12., c.sub))
+                    v.child(label(amount(cap.auto), ty::CONTROL, c.sub))
                 })
                 .child(icon("check", 15., c.focus()).opacity(if row.selected { 1. } else { 0. })),
             );
@@ -290,7 +290,7 @@ impl Cala {
                 .pl(px(10.))
                 .h(px(36.))
                 .flex_none()
-                .child(label(tr("customRange"), 12., c.sub).flex_1())
+                .child(label(tr("customRange"), ty::CONTROL, c.sub).flex_1())
                 .child(
                     row()
                         .w(px(77.))
@@ -311,11 +311,11 @@ impl Cala {
                                 .bordered(false)
                                 .p_0()
                                 .text_center()
-                                .text_size(px(12.))
+                                .text_size(ty::CONTROL.size())
                                 .flex_1(),
                         ),
                 )
-                .child(label("k", 12., c.sub))
+                .child(label("k", ty::CONTROL, c.sub))
                 .child(
                     tool_sized(
                         "apply-window",

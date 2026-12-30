@@ -228,9 +228,8 @@ impl Cala {
                             })
                             .when(preview.image.is_none() && !preview.text.is_empty(), |v| {
                                 v.font_family(MONO)
-                                    .text_size(px(9.))
+                                    .typography(ty::ATTACHMENT_TYPE)
                                     .text_color(c.sub)
-                                    .line_height(px(12.6))
                                     .child(preview.text.clone())
                             })
                             .when(preview.image.is_none() && preview.text.is_empty(), |v| {
@@ -253,7 +252,7 @@ impl Cala {
                                     .child(attachment::name(&name, files, c.text)),
                             )
                             .when(missing, |v| {
-                                v.child(label(tr("selectAgainLabel"), 11., c.attention))
+                                v.child(label(tr("selectAgainLabel"), ty::META, c.attention))
                             }),
                     );
             }
@@ -299,15 +298,14 @@ impl Cala {
             .when(overflow, |s| {
                 s.pb(px(scrollbar_gutter(cx))).horizontal_scrollbar(scroll)
             });
-        let strip = if files.len() > attachment::MAX_FILES {
-            col()
-                .flex_none()
-                .gap(px(4.))
-                .child(strip)
-                .child(label(tr("upTo8Attachments8MiBEach"), 12., c.attention).mx(px(8.)))
-        } else {
-            strip
-        };
+        let strip =
+            if files.len() > attachment::MAX_FILES {
+                col().flex_none().gap(px(4.)).child(strip).child(
+                    label(tr("upTo8Attachments8MiBEach"), ty::CONTROL, c.attention).mx(px(8.)),
+                )
+            } else {
+                strip
+            };
         (Some(strip), tools, focused)
     }
 }

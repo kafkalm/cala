@@ -419,9 +419,9 @@ impl Cala {
         .border_b_1()
         .border_color(c.line)
         .child(job_icon(last, c))
-        .child(strong(caption, 13., c.text).min_w_0())
+        .child(label(caption, ty::ACTION, c.text).min_w_0())
         .when(count == 1, |v| {
-            v.child(label(step(last), 13., c.sub).min_w_0())
+            v.child(label(step(last), ty::BODY, c.sub).min_w_0())
         })
         .child(spacer())
         .child(icon("chevron-right", 15., c.sub));
@@ -515,7 +515,7 @@ impl Cala {
                         .rounded_full()
                         .shadow_md()
                         .child(icon("arrow-down", 15., c.accent))
-                        .child(strong(caption, 13., c.accent)),
+                        .child(label(caption, ty::ACTION, c.accent)),
                 ),
             )
         }
@@ -532,8 +532,7 @@ impl Cala {
             .justify_center()
             .pl(px(padding))
             .pr(px(padding + gutter))
-            .text_size(px(size))
-            .line_height(px(size * 1.64));
+            .typography(ty::bot_message(size));
         let mut body = col()
             .w_full()
             .max_w(px(704.))
@@ -557,6 +556,8 @@ impl Cala {
                     w,
                     cx,
                 ));
+                let content =
+                    rich::copyable_message(content, id.to_string(), text.clone().into(), cx);
                 return outer
                     .id(format!("reply-{id}"))
                     .child(
@@ -579,18 +580,15 @@ impl Cala {
                         .child(
                             action("page", cx, move |a, w, cx| a.bot_more(older, w, cx))
                                 .when(!older, |v| v.py(px(12.)))
-                                .child(
-                                    label(
-                                        tr(if bot.feed.paging {
-                                            "loading"
-                                        } else {
-                                            "botMore"
-                                        }),
-                                        12.,
-                                        c.sub,
-                                    )
-                                    .line_height(px(12. * 1.64)),
-                                ),
+                                .child(label(
+                                    tr(if bot.feed.paging {
+                                        "loading"
+                                    } else {
+                                        "botMore"
+                                    }),
+                                    ty::BOT_TIME,
+                                    c.sub,
+                                )),
                         ),
                 )
                 .into_any_element();
@@ -612,7 +610,7 @@ impl Cala {
                     .mb(px(20.))
                     .gap(px(12.))
                     .child(separator(c).flex_1())
-                    .child(label(stamp(e.n("at")), 12., c.sub).line_height(px(12. * 1.64)))
+                    .child(label(stamp(e.n("at")), ty::BOT_TIME, c.sub))
                     .child(separator(c).flex_1()),
             )
         }
@@ -639,9 +637,9 @@ impl Cala {
                             a.open_bot_pane(Pane::Jobs, w, cx)
                         })
                         .gap(px(6.))
-                        .child(strong(
+                        .child(label(
                             tr("botAllJobs").replace("{count}", &r.work.len().to_string()),
-                            13.,
+                            ty::ACTION,
                             c.accent,
                         ))
                         .child(icon("chevron-right", 14., c.accent)),
@@ -672,7 +670,11 @@ impl Cala {
                                     })
                                 }
                             })
-                            .child(strong(tr("edit"), 13., c.accent)),
+                            .child(label(
+                                tr("edit"),
+                                ty::ACTION,
+                                c.accent,
+                            )),
                         ),
                     )
                 }
@@ -739,7 +741,7 @@ impl Cala {
             .gap(px(8.))
             .min_h(px(33.))
             .line_height(px(
-                self.prefs.chat_size as f32 * if side { 1.62 } else { 1.72 }
+                self.prefs.chat_size as f32 * ty::bot_response_leading(side)
             ))
             .items_start();
         if let Some(job) = source {
@@ -751,7 +753,7 @@ impl Cala {
                 .gap(px(8.))
                 .py(px(2.))
                 .child(icon("reply", 14., c.sub))
-                .child(strong(self.assistant.job_title(job), 12., c.sub).line_height(px(18.6))),
+                .child(label(self.assistant.job_title(job), ty::BOT_JOB, c.sub)),
             )
         }
         row()
@@ -786,7 +788,7 @@ impl Cala {
                 .gap(px(8.))
                 .py(px(2.))
                 .child(icon("calendar-clock", 14., c.sub))
-                .child(strong(data.s("name").to_owned(), 12., c.sub).line_height(px(18.6))),
+                .child(label(data.s("name").to_owned(), ty::BOT_JOB, c.sub)),
             )
         }
         let linked = first(
@@ -803,11 +805,12 @@ impl Cala {
                     .gap(px(8.))
                     .py(px(2.))
                     .child(icon("reply", 14., c.sub))
-                    .child(strong(name, 12., c.sub).line_height(px(18.6))),
+                    .child(label(name, ty::BOT_JOB, c.sub)),
             )
         }
+        let text = e.s("text").to_owned().into();
         body = body.child(
-            row()
+            rich::copyable_message(row(), e.s("id").to_owned(), text, cx)
                 .bg(if c.dark {
                     c.selected
                 } else {
@@ -830,14 +833,13 @@ impl Cala {
                                 v.font_family(cjk_family()).relative().top(han_baseline(
                                     w,
                                     size,
-                                    size * 1.64,
+                                    ty::bot_message(size).leading().into(),
                                 ))
                             },
                         )
                         .text_color(c.text)
                         .font_weight(FontWeight::NORMAL)
-                        .text_size(px(size))
-                        .line_height(px(size * 1.64)),
+                        .typography(ty::bot_message(size)),
                 ),
         );
         if !data.s("dispatch").is_empty() {
@@ -847,7 +849,7 @@ impl Cala {
                 "next" => "botNextTurn",
                 _ => "botQueued",
             };
-            body = body.child(label(tr(key), 12., c.sub))
+            body = body.child(label(tr(key), ty::CONTROL, c.sub))
         }
         body
     }
@@ -859,7 +861,7 @@ impl Cala {
         })
         .gap(px(8.))
         .child(icon("rotate-ccw", 15., c.accent))
-        .child(strong(tr("retry"), 13., c.accent))
+        .child(label(tr("retry"), ty::ACTION, c.accent))
     }
     fn bot_chip(&self, j: &Value, cx: &Cx) -> Div {
         let bot = &self.assistant;
@@ -939,12 +941,24 @@ impl Cala {
                 .hover(move |s| s.bg(c.weak))
                 .child(job_icon(j, c))
                 .child(
-                    strong(headline, if bot.nav.side { 13. } else { 14. }, c.text)
-                        .mr(px(if bot.nav.side { 2. } else { 10. })),
+                    label(
+                        headline,
+                        if bot.nav.side {
+                            ty::ACTION
+                        } else {
+                            ty::ITEM_ACTION
+                        },
+                        c.text,
+                    )
+                    .mr(px(if bot.nav.side { 2. } else { 10. })),
                 )
                 .child(
-                    label(status, if bot.nav.side { 12. } else { 13. }, tone(j, c))
-                        .max_w(relative(0.5)),
+                    label(
+                        status,
+                        if bot.nav.side { ty::CONTROL } else { ty::BODY },
+                        tone(j, c),
+                    )
+                    .max_w(relative(0.5)),
                 )
                 .when(dest || running, |v| {
                     v.child(icon(
@@ -980,15 +994,17 @@ impl Cala {
                 .h(px(35.))
                 .gap(px(7.))
                 .child(icon("message-square", 14., c.sub))
-                .when_some(device, |v, d| v.child(label(d.name.clone(), 12., c.sub)))
-                .child(label(item.s("title").to_owned(), 13., c.text))
-                .child(strong(
+                .when_some(device, |v, d| {
+                    v.child(label(d.name.clone(), ty::CONTROL, c.sub))
+                })
+                .child(label(item.s("title").to_owned(), ty::BODY, c.text))
+                .child(label(
                     tr(if approval {
                         "botApprove"
                     } else {
                         "openSession"
                     }),
-                    12.,
+                    ty::CONTROL_ACTION,
                     c.accent,
                 ))
                 .child(icon("chevron-right", 14., c.accent)),
@@ -1021,8 +1037,7 @@ impl Cala {
             };
             let text = |part: &str, color: Hsla| {
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(21.32))
+                    .typography(ty::BOT_MESSAGE)
                     .text_color(color)
                     .whitespace_normal()
                     .flex_1()
@@ -1055,10 +1070,9 @@ impl Cala {
                         v.child(
                             label(
                                 format!("{} / {}", progress.n("completed"), progress.n("total")),
-                                13.,
+                                ty::BOT_MESSAGE,
                                 c.info,
                             )
-                            .line_height(px(21.32))
                             .flex_none(),
                         )
                     }),
@@ -1090,9 +1104,9 @@ impl Cala {
                             .rounded(px(8.))
                             .hover(move |s| s.bg(tint(c)))
                             .child(icon(if selected { "check" } else { "reply" }, 15., c.sub))
-                            .child(strong(
+                            .child(label(
                                 tr(if selected { "botQuoted" } else { "botAdd" }),
-                                13.,
+                                ty::ACTION,
                                 c.sub,
                             )),
                         )
@@ -1125,7 +1139,11 @@ impl Cala {
                                 15.,
                                 c.sub,
                             ))
-                            .child(strong(tr("stop"), 13., c.sub)),
+                            .child(label(
+                                tr("stop"),
+                                ty::ACTION,
+                                c.sub,
+                            )),
                         ),
                 ),
             )

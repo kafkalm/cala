@@ -211,19 +211,19 @@ impl Cala {
         let mut view = col().relative().flex_1().min_h_0();
         if p.items.is_empty() && p.error.is_empty() {
             return view.child(
-                label(
-                    tr(if p.busy {
-                        "loading"
-                    } else {
-                        "noMatchingResults"
-                    }),
-                    12.,
-                    c.muted,
-                )
-                .mt(px(if slot == 0 { 6. } else { 4. }))
-                .h(px(90.))
-                .line_height(px(90.))
-                .text_center(),
+                row()
+                    .mt(px(if slot == 0 { 6. } else { 4. }))
+                    .h(px(90.))
+                    .justify_center()
+                    .child(label(
+                        tr(if p.busy {
+                            "loading"
+                        } else {
+                            "noMatchingResults"
+                        }),
+                        ty::CAPTION,
+                        c.muted,
+                    )),
             );
         }
         let list = list(
@@ -270,7 +270,7 @@ impl Cala {
             view = view.child(
                 row()
                     .p(px(12.))
-                    .child(label(p.error.clone(), 12., c.red).flex_1())
+                    .child(label(p.error.clone(), ty::CONTROL, c.red).flex_1())
                     .child(
                         tool("retry-page", "refresh-cw", c, cx, move |a, w, cx| {
                             a.load_feedback(
@@ -315,14 +315,15 @@ impl Cala {
                 .rounded(px(7.))
                 .when(active, |v| v.bg(c.card).shadow_sm())
                 .when(!active, |v| v.hover(move |s| s.bg(c.selected)))
-                .child(
-                    label(status_name(key), 12., if active { c.text } else { c.sub })
-                        .font_weight(FontWeight(if active { 600. } else { 450. })),
-                )
+                .child(label(
+                    status_name(key),
+                    ty::tab(active),
+                    if active { c.text } else { c.sub },
+                ))
                 .when(n > 0, |v| {
                     v.child(label(
                         n.to_string(),
-                        12.,
+                        ty::CONTROL,
                         if active { c.text } else { c.sub },
                     ))
                 }),

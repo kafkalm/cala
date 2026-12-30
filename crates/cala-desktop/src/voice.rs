@@ -499,6 +499,7 @@ impl Cala {
                         }
                     },
                 )
+                .font_weight(FontWeight::NORMAL)
                 .w(px(76.))
                 .h(px(34.))
                 .rounded_full()
@@ -555,7 +556,7 @@ impl Cala {
             .error
             .as_ref()
             .filter(|(t, _)| *t == target)
-            .map(|(_, s)| label(s.clone(), 12., self.colors.red).px(px(8.)))
+            .map(|(_, s)| label(s.clone(), ty::CONTROL, self.colors.red).px(px(8.)))
     }
     pub(crate) fn voice_menu(&self, k: &str, cx: &Cx) -> Div {
         let c = self.colors;
@@ -618,7 +619,7 @@ impl Cala {
                 .gap(px(8.))
                 .flex_none()
                 .hover(move |v| v.bg(c.selected))
-                .child(label(display, 13., c.text).flex_1())
+                .child(label(display, ty::BODY, c.text).flex_1())
                 .when(selected, |v| v.child(icon("check", 14., c.text))),
             );
         }
@@ -648,11 +649,13 @@ impl Cala {
         let name_cell = |cell: Div| cell.flex_1().flex_grow(1.4).min_w_0();
         let header = grid()
             .h(px(34.))
-            .child(name_cell(label(tr("speechName"), 12., c.sub)))
+            .child(name_cell(label(tr("speechName"), ty::CAPTION, c.sub)))
             .when(!compact, |v| {
-                v.child(label(tr("speechFeature"), 12., c.sub).flex_1())
+                v.child(label(tr("speechFeature"), ty::CAPTION, c.sub).flex_1())
             })
-            .child(size_cell(label(tr("modelSize"), 12., c.sub).text_right()))
+            .child(size_cell(
+                label(tr("modelSize"), ty::CAPTION, c.sub).text_right(),
+            ))
             .child(div().w(action_width).flex_none());
         models = models.child(header);
         let items = std::iter::once(&APPLE)
@@ -669,8 +672,8 @@ impl Cala {
             } else {
                 format!("{:.1} MB", model.bytes as f64 / 1048576.)
             };
-            let name = strong(model.name, 13., c.text);
-            let feature = label(tr(model.feature), 12., c.sub);
+            let name = label(model.name, ty::FIELD_ACTION, c.text);
+            let feature = label(tr(model.feature), ty::CAPTION, c.sub);
             let mut line = grid()
                 .h(px(if compact { 59. } else { 45. }))
                 .border_t_1()
@@ -706,12 +709,12 @@ impl Cala {
                         ),
                     );
             } else {
-                line = line.child(size_cell(label(size, 12., c.sub).text_right()));
+                line = line.child(size_cell(label(size, ty::CAPTION, c.sub).text_right()));
                 let end = row().w(action_width).flex_none().justify_end().gap(px(5.));
                 line = line.child(if active {
                     end.child(icon("check", 14., c.done)).child(label(
                         tr("speechUsing"),
-                        12.,
+                        ty::CAPTION,
                         c.done,
                     ))
                 } else {
@@ -734,6 +737,7 @@ impl Cala {
                                 }
                             },
                         )
+                        .font_weight(FontWeight::MEDIUM)
                         .border_color(c.line)
                         .w(px(58.))
                         .h(px(28.))
@@ -747,7 +751,7 @@ impl Cala {
             models = models.child(line);
             if failed {
                 models = models.child(
-                    label(tr("installationFailedRetry"), 12., c.red)
+                    label(tr("installationFailedRetry"), ty::CONTROL, c.red)
                         .px(px(16.))
                         .pb(px(6.)),
                 )
@@ -775,7 +779,7 @@ impl Cala {
                     .border_t_1()
                     .border_color(c.line)
                     .flex_none()
-                    .child(label(tr(name), 13., c.text))
+                    .child(label(tr(name), ty::FIELD, c.text))
                     .child(spacer())
                     .child(
                         action(key, cx, move |a, w, cx| {
@@ -788,7 +792,7 @@ impl Cala {
                         .px(px(9.))
                         .h(px(28.))
                         .hover(move |s| s.bg(c.selected))
-                        .child(label(selected, 12., c.text))
+                        .child(label(selected, ty::CONTROL, c.text))
                         .child(icon("chevron-down", 13., c.sub)),
                     ),
             );
@@ -801,14 +805,10 @@ impl Cala {
             .map(|(_, name)| name.clone())
             .unwrap_or_else(|| tr("systemDefaultMicrophone"));
         body = body
-            .child(
-                strong(tr("speechModel"), 17., c.text)
-                    .line_height(px(22.))
-                    .mb(px(16.)),
-            )
+            .child(label(tr("speechModel"), ty::SECTION, c.text).mb(px(16.)))
             .child(models)
             .child(
-                strong(tr("microphone"), 13., c.text)
+                label(tr("microphone"), ty::FORM_LABEL, c.text)
                     .mt(px(24.))
                     .mb(px(11.)),
             )
@@ -822,13 +822,17 @@ impl Cala {
                 .border_color(c.line)
                 .px(px(16.))
                 .h(px(42.))
-                .child(label(mic, 12., c.text).flex_1())
+                .child(label(mic, ty::CONTROL, c.text).flex_1())
                 .child(icon("chevron-down", 15., c.sub)),
             );
         if self.voice.mic_error {
             body = body.child(
                 row()
-                    .child(label(tr("couldNotReadMicrophoneDevices"), 12., c.red))
+                    .child(label(
+                        tr("couldNotReadMicrophoneDevices"),
+                        ty::CONTROL,
+                        c.red,
+                    ))
                     .child(
                         tool("devices-retry", "refresh-cw", c, cx, Self::open_voice)
                             .tool_label(tr("retry")),
@@ -857,7 +861,7 @@ impl Cala {
             test = test.child(
                 div()
                     .flex_1()
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .py(px(8.))
                     .child(self.voice.result.clone()),
             )
@@ -891,7 +895,7 @@ impl Cala {
             )
         }
         body.child(
-            strong(tr("testMicrophone"), 17., c.text)
+            label(tr("testMicrophone"), ty::SECTION, c.text)
                 .mt(px(20.))
                 .mb(px(16.)),
         )
@@ -1004,7 +1008,7 @@ impl Cala {
             .as_ref()
             .is_some_and(|op| op.target == Target::Shortcut && op.phase == Phase::Processing)
         {
-            return Some(label(tr("transcribing"), 13., c.sub));
+            return Some(label(tr("transcribing"), ty::BODY, c.sub));
         }
         let (_, error) = self
             .voice
@@ -1015,7 +1019,7 @@ impl Cala {
             col()
                 .gap(px(6.))
                 .when(!error.is_empty(), |v| {
-                    v.child(label(error.clone(), 13., c.red))
+                    v.child(label(error.clone(), ty::BODY, c.red))
                 })
                 .child(
                     action("shortcut-setup", cx, |a, w, cx| {
@@ -1024,7 +1028,7 @@ impl Cala {
                     })
                     .gap(px(4.))
                     .child(icon("mic-off", 15., c.accent))
-                    .child(label(tr("botVoiceSetup"), 13., c.accent)),
+                    .child(label(tr("botVoiceSetup"), ty::BODY, c.accent)),
                 ),
         )
     }

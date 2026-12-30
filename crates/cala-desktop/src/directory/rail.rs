@@ -36,11 +36,25 @@ impl SessionRail {
             .filter(|d| d.filter != 0 || !d.field.read(cx).value().trim().is_empty())
     }
 
+    pub(crate) fn list(&self, cx: &App) -> Option<&ListState> {
+        self.filtered(cx)
+            .map(|d| &d.list)
+            .or_else(|| self.tree.as_ref().map(|s| &s.list))
+    }
+
     pub(crate) const MIN: f32 = 188.;
     pub(crate) const MAX: f32 = 300.;
 
     pub(crate) fn clamp_width(width: f32) -> f32 {
         width.round().clamp(Self::MIN, Self::MAX)
+    }
+
+    fn preferred_width(width: Option<f32>) -> f32 {
+        Self::clamp_width(width.unwrap_or(240.))
+    }
+
+    pub(crate) fn open(&self) -> bool {
+        !self.auto_closed && !self.closed
     }
 
     fn layout(&mut self, full: bool, tight: bool, width: Option<f32>) {
@@ -49,15 +63,15 @@ impl SessionRail {
             self.auto_closed = tight;
             self.tight = tight;
         }
-        self.width = if full && !self.auto_closed && !self.closed {
-            Self::clamp_width(width.unwrap_or(240.))
+        self.width = if full && self.open() {
+            Self::preferred_width(width)
         } else {
             0.
         };
     }
 
     fn toggle(&mut self) {
-        self.closed = self.width > 0.;
+        self.closed = self.open();
         self.auto_closed = false;
     }
 
@@ -169,7 +183,7 @@ impl Cala {
             .justify_center()
             .gap(px(14.))
             .child(
-                strong(title(topic).to_owned(), 16., c.text)
+                label(title(topic).to_owned(), ty::LARGE_TITLE, c.text)
                     .max_w(px(360.))
                     .text_center(),
             )
@@ -286,6 +300,18 @@ impl Cala {
         let tight = (tools || self.split.is_some() || inspecting) && width < 1140.;
         let previous = self.rail.width;
         self.rail.layout(active, tight, self.prefs.topic_rail_width);
+        // The list slides at its natural width. All adjacent panes use the
+        // same visible inset, including when a toggle reverses mid-flight.
+        if active && !empty {
+            let openness = gpui_base::transition(
+                "session-rail",
+                f32::from(self.rail.width > 0.),
+                gpui_base::Transition::new(Duration::from_millis(180)),
+                w,
+                cx,
+            );
+            self.rail.width = openness * SessionRail::preferred_width(self.prefs.topic_rail_width);
+        }
         if previous != self.rail.width {
             if let Some(ch) = self.main_chat() {
                 ch.list.remeasure()
@@ -302,7 +328,7 @@ impl Cala {
             return;
         }
         if empty {
-            self.rail.width = SessionRail::clamp_width(self.prefs.topic_rail_width.unwrap_or(240.));
+            self.rail.width = SessionRail::preferred_width(self.prefs.topic_rail_width);
         } else if active {
             let id = &self.main_chat().unwrap().id;
             let topic = self.board.task(id).s("topic_id");
@@ -435,7 +461,7 @@ impl Cala {
                             .p_0()
                             .appearance(false)
                             .focus_bordered(false)
-                            .text_size(px(12.))
+                            .text_size(ty::CONTROL.size())
                             .bordered(false)
                             .cleanable(true),
                     ),
@@ -540,7 +566,7 @@ impl Cala {
                         .gap(px(6.))
                         .when_some(entry, |v, i| {
                             v.child(
-                                strong(race::letter(i), 11., tone)
+                                label(race::letter(i), ty::META_ACTION, tone)
                                     .min_w(px(13.))
                                     .text_center(),
                             )
@@ -548,8 +574,7 @@ impl Cala {
                         .when(entry.is_none(), |v| v.child(icon(glyph, 13., tone)))
                         .when(result.is_none(), |v| v.pr(px(20.)))
                         .child(
-                            label(name, 12., c.text)
-                                .line_height(px(17.))
+                            label(name, ty::LIST_DETAIL, c.text)
                                 .flex_1()
                                 .min_w_0()
                                 .font_weight(if current || unread {
@@ -576,15 +601,18 @@ impl Cala {
                             v.child(agent_mark(agent, 12., Colors { text: c.sub, ..c }))
                         })
                         .child(
-                            label(info, 11., if alert.is_some() { tone } else { c.sub })
-                                .line_height(px(15.))
-                                .when(alert.is_some(), |v| v.font_weight(FontWeight::MEDIUM))
-                                .flex_1()
-                                .min_w_0(),
+                            label(
+                                info,
+                                ty::LIST_META,
+                                if alert.is_some() { tone } else { c.sub },
+                            )
+                            .when(alert.is_some(), |v| v.font_weight(FontWeight::MEDIUM))
+                            .flex_1()
+                            .min_w_0(),
                         )
                         .when_some(alert.as_ref().and_then(|a| a.wait), |v, ms| {
                             v.child(
-                                label(duration(ms), 11., tone)
+                                label(duration(ms), ty::META, tone)
                                     .flex_none()
                                     .opacity(0.85)
                                     .font_features(tabular_numbers()),
@@ -703,8 +731,8 @@ impl Cala {
                 .gap(px(5.))
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("trophy", 12., c.sub))
-                .child(label(tr(label_key), 11., c.sub).flex_1())
-                .child(label(decision, 11., c.sub))
+                .child(label(tr(label_key), ty::META, c.sub).flex_1())
+                .child(label(decision, ty::META, c.sub))
                 .child(icon(
                     if open {
                         "chevron-down"
@@ -739,8 +767,8 @@ impl Cala {
                         .gap(px(5.))
                         .h(px(24.))
                         .child(icon("trophy", 13., tone))
-                        .child(strong(tr(label_key), 12., c.text).flex_1())
-                        .child(label(format!("{done}/{total}"), 11., tone))
+                        .child(label(tr(label_key), ty::CONTROL_ACTION, c.text).flex_1())
+                        .child(label(format!("{done}/{total}"), ty::META, tone))
                         .child(
                             action(format!("rail-compare-{key}"), cx, move |a, w, cx| {
                                 a.open_race_compare(&key, w, cx)
@@ -751,7 +779,7 @@ impl Cala {
                             .hover(move |s| s.bg(c.selected))
                             .child(label(
                                 tr("compareRace"),
-                                11.,
+                                ty::META,
                                 c.info,
                             )),
                         ),
@@ -774,7 +802,7 @@ impl Cala {
                     .child(icon("list-checks", 12., c.sub))
                     .child(label(
                         format!("{} · {passed}/{total}", tr("acceptance")),
-                        11.,
+                        ty::META,
                         c.sub,
                     ))
                     .child(icon("chevron-right", 12., c.sub)),
@@ -826,9 +854,9 @@ impl Cala {
                 .h(px(26.))
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("users-round", 13., c.sub))
-                .child(label(tr("subSessions"), 11., c.sub))
+                .child(label(tr("subSessions"), ty::META, c.sub))
                 .when(r.count > 0, |v| {
-                    v.child(label(format!("{}/{}", r.done, r.count), 11., c.sub))
+                    v.child(label(format!("{}/{}", r.done, r.count), ty::META, c.sub))
                 })
                 .child(spacer())
                 .child(icon(
@@ -857,7 +885,7 @@ impl Cala {
                     .child(
                         label(
                             first(task["attention"].s("title"), title(task)).to_string(),
-                            11.,
+                            ty::META,
                             c.attention,
                         )
                         .flex_1(),
@@ -866,12 +894,16 @@ impl Cala {
                 );
             }
         }
+        if r.has_children {
+            return panels::context_actions(unit, Panel::Task(r.key.clone()), cx);
+        }
         unit
     }
 
     pub(crate) fn session_rail(&self, w: &mut Window, cx: &mut Cx) -> Div {
         let c = self.colors;
         let rail = &self.rail;
+        let width = SessionRail::preferred_width(self.prefs.topic_rail_width);
         let topic = self.board.topic(&rail.topic);
         let project = self.board.project(topic.s("project_id"));
         let (tasks, show_progress) = self.board.card_tasks(topic);
@@ -906,13 +938,12 @@ impl Cala {
                             v.child(icon("folder", 13., c.sub))
                         })
                         .when(!project.s("icon").is_empty(), |v| {
-                            v.child(label(project.s("icon").to_string(), 12., c.sub).flex_none())
+                            v.child(
+                                label(project.s("icon").to_string(), ty::CONTROL_VALUE, c.sub)
+                                    .flex_none(),
+                            )
                         })
-                        .child(
-                            label(self.project_label(project), 12., c.sub)
-                                .line_height(px(15.))
-                                .font_weight(FontWeight::MEDIUM),
-                        ),
+                        .child(label(self.project_label(project), ty::TAB_COUNT, c.sub)),
                 )
             }))
             .when(schedules > 0, |v| {
@@ -936,6 +967,7 @@ impl Cala {
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("ellipsis", 15., c.sub)),
             );
+        let bar = panels::context_actions(bar, Panel::Topic(rail.topic.clone()), cx);
         let mut header = col()
             .flex_none()
             .pt(px(10.))
@@ -948,11 +980,15 @@ impl Cala {
                 row()
                     .gap(px(5.))
                     .child(
-                        selectable_label("rail-title", title(topic).to_string(), 14., c.text)
-                            .flex_1()
-                            .min_w_0()
-                            .line_height(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD),
+                        selectable_label(
+                            "rail-title",
+                            title(topic).to_string(),
+                            ty::PANEL_ROW,
+                            c.text,
+                        )
+                        .flex_1()
+                        .min_w_0()
+                        .font_weight(FontWeight::SEMIBOLD),
                     )
                     .when(show_progress, |v| {
                         let done = tasks.iter().filter(|t| status(t) == "completed").count();
@@ -961,10 +997,11 @@ impl Cala {
                                 .gap(px(3.))
                                 .flex_none()
                                 .child(icon("list-checks", 12., c.sub))
-                                .child(label(format!("{done}/{}", tasks.len()), 11., c.sub)),
+                                .child(label(format!("{done}/{}", tasks.len()), ty::META, c.sub)),
                         )
                     }),
             );
+        header = panels::context_actions(header, Panel::Topic(rail.topic.clone()), cx);
         let git = &topic["git"];
         let sources = self.topic_source_line(topic, cx);
         if !matches!(git.s("state"), "" | "checking") || sources.is_some() {
@@ -980,9 +1017,7 @@ impl Cala {
 
                     _ => c.sub,
                 };
-                let detail = label(text, 12., tone)
-                    .line_height(px(16.))
-                    .font_weight(FontWeight::MEDIUM);
+                let detail = label(text, ty::META_VALUE, tone);
                 strip = if let Some(id) = target {
                     strip.child(
                         trigger("rail-git", cx, move |a, w, cx| {
@@ -1005,17 +1040,14 @@ impl Cala {
             header = header.child(strip.children(sources));
         }
         let filtered = rail.filtered(cx);
-        let list_state = filtered
-            .map(|d| &d.list)
-            .or_else(|| rail.tree.as_ref().map(|s| &s.list));
         let filtering = filtered.is_some();
         let mut content = col().relative().flex_1().min_h_0().p(px(8.));
         if filtered.is_some_and(|d| d.shown.is_empty()) {
-            content =
-                content
-                    .items_center()
-                    .pt(px(28.))
-                    .child(label(tr("noResults"), 12., c.muted));
+            content = content.items_center().pt(px(28.)).child(label(
+                tr("noResults"),
+                ty::CONTROL,
+                c.muted,
+            ));
         } else if self.empty_topic_visible() {
             let topic = rail.topic.clone();
             content = content.items_center().pt(px(28.)).child(
@@ -1033,16 +1065,16 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.weak))
                 .child(icon("plus", 14., c.text))
-                .child(label(tr("addTask"), 12., c.text)),
+                .child(label(tr("addTask"), ty::CONTROL, c.text)),
             );
-        } else if let Some(state) = list_state {
+        } else if let Some(state) = rail.list(cx) {
             content = content
                 .child(
                     list(
                         state.clone(),
                         cx.processor(move |a, i: usize, _, cx| {
                             a.rail_item(i, filtering, cx)
-                                .w(px(a.session_rail_width() - 16.))
+                                .w(px(width - 16.))
                                 .into_any_element()
                         }),
                     )
@@ -1069,7 +1101,7 @@ impl Cala {
                     !device.s("name").is_empty(),
                     |v| {
                         v.child(icon("monitor", 12., muted))
-                            .child(label(device.s("name").to_string(), 11., muted).flex_1())
+                            .child(label(device.s("name").to_string(), ty::META, muted).flex_1())
                     },
                 ))
                 .when_some(topic["timing"]["elapsed_ms"].as_i64(), |v, n| {
@@ -1077,7 +1109,7 @@ impl Cala {
                         row()
                             .gap(px(4.))
                             .child(icon("clock", 12., c.sub))
-                            .child(label(duration(n), 11., c.sub)),
+                            .child(label(duration(n), ty::META, c.sub)),
                     )
                 })
                 .when_some(topic["usage"]["total_tokens"].as_i64(), |v, n| {
@@ -1085,15 +1117,15 @@ impl Cala {
                         row()
                             .gap(px(4.))
                             .child(icon("coins", 12., c.sub))
-                            .child(label(extensions::compact(n), 11., c.sub)),
+                            .child(label(extensions::compact(n), ty::META, c.sub)),
                     )
                 });
         col()
             .absolute()
-            .left_0()
+            .left(px(rail.width - width))
             .top_0()
             .bottom_0()
-            .w(px(rail.width))
+            .w(px(width))
             .occlude()
             .bg(c.panel)
             .child(bar)

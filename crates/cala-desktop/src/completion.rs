@@ -694,8 +694,8 @@ impl Cala {
                 .flex_none()
                 .when(i == state.selected, |v| v.bg(c.selected))
                 .child(icon(item.glyph, 16., c.sub))
-                .child(strong(item.name.clone(), 13., c.text).max_w(relative(0.72)))
-                .child(label(item.detail.clone(), 12., c.muted).flex_1())
+                .child(label(item.name.clone(), ty::ACTION, c.text).max_w(relative(0.72)))
+                .child(label(item.detail.clone(), ty::CONTROL, c.muted).flex_1())
                 .when(i == state.selected, |v| {
                     v.child(icon("corner-down-left", 13., c.muted))
                 }),
@@ -713,7 +713,7 @@ impl Cala {
                         } else {
                             "retry"
                         }),
-                        13.,
+                        ty::BODY,
                         c.sub,
                     )),
             );
@@ -730,7 +730,7 @@ impl Cala {
         w: &Window,
     ) -> (impl FnOnce(Textarea) -> Textarea + use<>, f32) {
         let size = self.prefs.chat_size as f32;
-        let line = size * 1.5;
+        let line = f32::from(ty::content(size).leading());
         let rows = if comparing {
             4.
         } else {
@@ -749,9 +749,8 @@ impl Cala {
                 .xsmall()
                 .appearance(false)
                 .bordered(false)
-                .text_size(px(size))
+                .typography(ty::content(size))
                 .font_weight(FontWeight::NORMAL)
-                .line_height(px(line))
                 .max_h(px(rows * line + 10.))
                 .px(px(0.))
                 .py(px(inset))
@@ -790,7 +789,7 @@ impl Cala {
         let owner = cx.weak_entity();
         let comparing = self.comparing();
         let size = self.prefs.chat_size as f32;
-        let line = size * 1.5;
+        let line = f32::from(ty::content(size).leading());
         let (style, inset) = self.composer_style(ch.input.read(cx), comparing, w);
         let text = |input: Textarea| {
             style(input)
@@ -832,15 +831,17 @@ impl Cala {
                 .h(px(line))
                 .font_weight(FontWeight::NORMAL)
                 .when(!value.is_empty(), |v| {
-                    v.child(label(value.to_string(), size, c.text.opacity(0.)).flex_none())
+                    v.child(
+                        label(value.to_string(), ty::content(size), c.text.opacity(0.)).flex_none(),
+                    )
                 })
                 .child(
                     action("prediction", cx, Self::apply_ghost)
                         .min_w_0()
                         .gap(px(6.))
-                        .child(label(rest.to_string(), size, c.muted))
+                        .child(label(rest.to_string(), ty::content(size), c.muted))
                         .child(
-                            label("Tab", 11., c.sub)
+                            label("Tab", ty::META_VALUE, c.sub)
                                 .px(px(5.))
                                 .py(px(1.))
                                 .border_1()

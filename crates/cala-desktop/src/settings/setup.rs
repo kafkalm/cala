@@ -156,7 +156,7 @@ impl Cala {
                             .text_color(text),
                     )
                     .child(
-                        label(tr("setUpYourWorkspace"), 12.8, text.into())
+                        label(tr("setUpYourWorkspace"), ty::CAPTION, text.into())
                             .pl(px(4.))
                             .pt(px(1.)),
                     ),
@@ -193,7 +193,7 @@ impl Cala {
                 })
                 .when(i < step, |v| v.child(icon("check", 15., color)))
                 .when(i >= step, |v| {
-                    v.child(label((i + 1).to_string(), 12.8, color))
+                    v.child(label((i + 1).to_string(), ty::CAPTION, color))
                 });
             nav = nav.child(
                 action(("step", i), cx, move |a, w, cx| {
@@ -216,11 +216,10 @@ impl Cala {
                 .child(
                     col()
                         .gap(px(2.))
-                        .child(
-                            label(tr(key), 13., color)
-                                .when(active, |v| v.font_weight(FontWeight(550.))),
-                        )
-                        .when(i == 2, |v| v.child(label(tr("optional"), 10., color))),
+                        .child(label(tr(key), ty::FIELD, color))
+                        .when(i == 2, |v| {
+                            v.child(label(tr("optional"), ty::FINE_NOTE, color))
+                        }),
                 ),
             );
         }
@@ -238,7 +237,7 @@ impl Cala {
             .bg(c.card.opacity(0.29))
             .hover(move |v| v.bg(c.card.opacity(0.6)))
             .child(flag(&self.prefs.locale))
-            .child(label(lang, 12.8, c.text))
+            .child(label(lang, ty::CAPTION, c.text))
             .child(icon("chevron-up", 12., c.sub));
         left.child(nav).child(
             row()
@@ -268,13 +267,13 @@ impl Cala {
                 .pt(px(32.))
                 .pb(px(20.))
                 .child(
-                    strong(
+                    label(
                         tr(if step == 1 {
                             "accountsAPI"
                         } else {
                             "desktopPermissions"
                         }),
-                        24.,
+                        ty::SETUP_HEADING,
                         c.text,
                     )
                     .pt(px(10.)),
@@ -298,10 +297,14 @@ impl Cala {
                 .h_full()
                 .gap(px(8.))
                 .px(px(4.))
-                .child(strong(tr(key), 16., if on { c.text } else { c.sub }))
+                .child(label(
+                    tr(key),
+                    ty::SETUP_TAB,
+                    if on { c.text } else { c.sub },
+                ))
                 .when(i == 2, |v| {
                     v.child(
-                        strong(tr("optional"), 11., c.sub)
+                        label(tr("optional"), ty::BADGE, c.sub)
                             .bg(c.text.opacity(0.08))
                             .px(px(8.))
                             .py(px(2.))
@@ -351,7 +354,7 @@ impl Cala {
                     .gap(px(6.))
                     .h(px(36.))
                     .child(icon("arrow-left", 15., c.sub))
-                    .child(label(tr("previousStep"), 13., c.sub)),
+                    .child(label(tr("previousStep"), ty::CAPTION, c.sub)),
                 )
             })
             .child(spacer())
@@ -375,7 +378,7 @@ impl Cala {
                                 .border_color(c.seam)
                                 .bg(c.card.opacity(0.38))
                                 .hover(move |s| s.bg(c.selected))
-                                .child(label(caption, 11., c.text))
+                                .child(label(caption, ty::META, c.text))
                         })
                         .child(self.software_info("pending", String::new(), commands, cx)),
                 )
@@ -403,6 +406,8 @@ impl Cala {
                         }
                     },
                 )
+                .typography(ty::CAPTION)
+                .font_weight(FontWeight::NORMAL)
                 .min_w(px(if last { 132. } else { 96. }))
                 .h(px(40.))
                 .gap(px(16.))
@@ -461,11 +466,11 @@ impl Cala {
             },
             1 => self.account_list(true, f32::from(size.width) * 0.65 - 72., w, cx),
             _ if cfg!(target_os = "macos") => self.permissions_view(cx),
-            _ => col().child(label(tr("workspaceAvailable"), 16., c.text)),
+            _ => col().child(label(tr("workspaceAvailable"), ty::LARGE, c.text)),
         });
         if step == 0 && tab == 1 && self.preferences.software.git_notice {
             content = content.child(
-                label(tr("finishSystemSetup"), 13., c.sub)
+                label(tr("finishSystemSetup"), ty::BODY, c.sub)
                     .mt(px(12.))
                     .whitespace_normal(),
             )

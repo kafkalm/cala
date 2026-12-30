@@ -192,14 +192,14 @@ impl Shell {
                 })
                 .child(icon(item.icon, 14., blue))
                 .child(
-                    label(item.name.clone(), 13., fg)
+                    label(item.name.clone(), ty::BODY, fg)
                         .min_w_0()
                         .font_family(MONO)
                         .text_ellipsis(),
                 )
                 .when(!item.description.is_empty(), |v| {
                     v.child(spacer()).child(
-                        label(item.description.clone(), 12., fg.opacity(0.75))
+                        label(item.description.clone(), ty::CONTROL, fg.opacity(0.75))
                             .min_w_0()
                             .text_ellipsis(),
                     )

@@ -79,7 +79,7 @@ pub(super) fn prepend_history(
 // Allow for a header plus four lines of text and spacing per row.
 // The virtual list replaces each estimate when it lays out that message.
 pub(super) fn message_height(prefs: &Preferences) -> Pixels {
-    px(16. + 4. * 1.6 * prefs.chat_size as f32)
+    px(16.) + ty::chat(prefs.chat_size as f32).leading() * 4.
 }
 
 struct Slice {
@@ -325,7 +325,7 @@ impl Chat {
         }));
     }
 }
-// Match the live panel transition in desktop/src/ui/sessionMotion.ts.
+// Move and clip the entire panel, including the fullscreen topic rail.
 // The task belongs to the transition. Replacing the panel cancels a delayed
 // close, even if the user reopens the same task before the exit finishes.
 #[derive(Clone, Copy, PartialEq)]
@@ -333,6 +333,12 @@ pub(super) enum Transition {
     Open,
     Close,
     Resize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SessionFrame {
+    pub clip: f32,
+    pub right: f32,
 }
 
 impl Transition {
@@ -343,13 +349,31 @@ impl Transition {
             Self::Resize => 240,
         })
     }
+
+    fn sample(self, from: SessionFrame, target: f32, t: f32) -> SessionFrame {
+        match self {
+            Self::Open => SessionFrame {
+                clip: target,
+                right: -target * (1. - t),
+            },
+            // Slide the actual visible shell, even halfway through a resize.
+            Self::Close => SessionFrame {
+                clip: from.clip,
+                right: from.right - (from.clip + from.right) * t,
+            },
+            Self::Resize => SessionFrame {
+                clip: from.clip + (target - from.clip) * t,
+                right: from.right * (1. - t),
+            },
+        }
+    }
 }
 
 pub(super) struct SessionMotion {
     started: Instant,
     kind: Transition,
-    from: f32,
-    last: std::cell::Cell<f32>,
+    from: SessionFrame,
+    last: std::cell::Cell<SessionFrame>,
     _finish: gpui::Task<()>,
 }
 
@@ -358,13 +382,11 @@ impl SessionMotion {
         self.kind == Transition::Close
     }
 
-    pub(super) fn width(&self) -> Option<f32> {
-        (self.kind == Transition::Resize).then(|| self.last.get())
+    pub(super) fn width(&self) -> f32 {
+        self.last.get().clip
     }
 
-    // Keep the list, IME and native surfaces at their final layout size.
-    // Only the opaque clip changes width. No second copy of the transcript.
-    pub(super) fn frame(&self, target: f32, w: &mut Window) -> (f32, f32, f32) {
+    pub(super) fn frame(&self, target: f32, w: &mut Window) -> SessionFrame {
         use gpui_base::animation::cubic_bezier;
         w.request_animation_frame();
         let elapsed = self.started.elapsed().as_secs_f32();
@@ -374,19 +396,9 @@ impl SessionMotion {
         } else {
             cubic_bezier(0.2, 0.8, 0.2, 1.)(t)
         };
-        let end = match self.kind {
-            Transition::Open => 0.,
-            Transition::Close => 1.,
-            Transition::Resize => target,
-        };
-        let pos = self.from + (end - self.from) * eased;
-        self.last.set(pos);
-        if self.kind == Transition::Resize {
-            let fade = cubic_bezier(0., 0., 0.58, 1.)((elapsed / 0.14).min(1.));
-            (pos, 0., fade)
-        } else {
-            (target, -target * pos, 1.)
-        }
+        let frame = self.kind.sample(self.from, target, eased);
+        self.last.set(frame);
+        frame
     }
 }
 
@@ -404,38 +416,31 @@ impl Cala {
     }
 
     pub(super) fn resize_session(&mut self, w: &Window, cx: &mut Cx) {
-        let Some(ch) = self.main_chat() else { return };
-        let width = self
-            .session_motion
+        self.animate_session(Transition::Resize, w, cx);
+    }
+
+    pub(super) fn session_closing(&self) -> bool {
+        self.session_motion
             .as_ref()
-            .and_then(SessionMotion::width)
-            .unwrap_or_else(|| self.session_width(ch.full, w));
-        self.animate_session(Transition::Resize, width, cx);
+            .is_some_and(SessionMotion::closing)
     }
 
-    pub(super) fn slide_session(&mut self, closing: bool, cx: &mut Cx) {
-        if closing {
-            if self
-                .session_motion
-                .as_ref()
-                .is_some_and(SessionMotion::closing)
-            {
-                return;
-            }
-            // Reverse from the last frame the user saw, not the time the
-            // event spent queued between that frame and this click.
-            let from = self
-                .session_motion
-                .as_ref()
-                .filter(|s| s.kind == Transition::Open)
-                .map_or(0., |s| s.last.get());
-            self.animate_session(Transition::Close, from, cx);
-        } else {
-            self.animate_session(Transition::Open, 1., cx);
+    pub(super) fn animate_session(&mut self, kind: Transition, w: &Window, cx: &mut Cx) {
+        let Some(ch) = self.main_chat() else { return };
+        // The pending close owns the panel until detach_chat replaces it.
+        if self.session_closing() {
+            return;
         }
-    }
-
-    fn animate_session(&mut self, kind: Transition, from: f32, cx: &mut Cx) {
+        let from = self.session_motion.as_ref().map_or_else(
+            || {
+                let clip = self.session_width(ch.full, w) + self.session_rail_width();
+                SessionFrame {
+                    clip,
+                    right: if kind == Transition::Open { -clip } else { 0. },
+                }
+            },
+            |motion| motion.last.get(),
+        );
         if cx.reduce_motion() || self.comparing() {
             self.session_motion = None;
             if kind == Transition::Close {
@@ -507,7 +512,7 @@ impl Cala {
         self.start_chat(id, w, cx);
         self.enter_race(id, w, cx);
         if entering {
-            self.slide_session(false, cx);
+            self.animate_session(Transition::Open, w, cx);
         }
     }
     pub(super) fn scrolled(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
@@ -777,7 +782,7 @@ impl Cala {
             || !w.is_visible()
             || self.full_bot()
             || self.global_tools
-            || self.session_motion.as_ref().is_some_and(|m| m.closing())
+            || self.session_closing()
         {
             return;
         }
@@ -1065,7 +1070,7 @@ impl Cala {
                 v.children(self.voice_error(voice::Target::Chat))
             });
         if !chat.config.error.is_empty() {
-            input = input.child(label(chat.config.error.clone(), 12., c.red))
+            input = input.child(label(chat.config.error.clone(), ty::CONTROL, c.red))
         }
         let target = chat.id.clone();
         let file_owner = chat.id.clone();
@@ -1237,6 +1242,25 @@ impl Chat {
 #[cfg(test)]
 mod tests {
     use super::{ComposerWidth, ComposerWidth::*, Duration, live_delay, px};
+    #[test]
+    fn closing_slides_the_last_painted_clip_without_completing_a_resize() {
+        use super::{SessionFrame, Transition::*};
+        for (width, target) in [(460., 1170.), (1170., 460.)] {
+            let from = SessionFrame {
+                clip: width,
+                right: 0.,
+            };
+            let halfway = Resize.sample(from, target, 0.5);
+            assert_eq!(Close.sample(halfway, target, 0.), halfway);
+            let exiting = Close.sample(halfway, target, 0.5);
+            assert_eq!(exiting.clip, halfway.clip);
+            assert_eq!(exiting.right, -halfway.clip / 2.);
+            let opened = Open.sample(from, width, 0.5);
+            assert_eq!(Close.sample(opened, width, 0.), opened);
+            assert_eq!(Resize.sample(opened, target, 0.), opened);
+        }
+    }
+
     #[test]
     fn only_the_visible_completion_clears_an_unread_event() {
         use super::visible_completion;

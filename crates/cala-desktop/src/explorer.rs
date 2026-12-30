@@ -515,7 +515,7 @@ impl Cala {
                         .min_w_0()
                         .h(px(23.))
                         .py_0()
-                        .text_size(px(13.)),
+                        .text_size(ty::BODY.size()),
                 )
                 // reveal_row already positioned this virtual row. The input's
                 // extra 8px margin can otherwise ask List to prepaint the first
@@ -560,7 +560,7 @@ impl Cala {
             Some('M') => c.attention,
             _ => c.text,
         };
-        let mut text = col().flex_1().child(label(title.clone(), 13., tone));
+        let mut text = col().flex_1().child(label(title.clone(), ty::FIELD, tone));
         if !hit.is_null() {
             let (start, matched) = (hit.s("before"), hit.s("matched"));
             let snippet = StyledText::new(format!("{start}{matched}{}", hit.s("after")))
@@ -574,13 +574,12 @@ impl Cala {
             text = text.child(
                 div()
                     .truncate()
-                    .text_size(px(11.))
-                    .line_height(px(14.))
+                    .typography(ty::META)
                     .text_color(c.sub)
                     .child(snippet),
             )
         } else if tree.searching {
-            text = text.child(label(path.to_owned(), 11., c.sub))
+            text = text.child(label(path.to_owned(), ty::META, c.sub))
         }
         let tip = abs;
         let drag = FileDrag {
@@ -718,7 +717,7 @@ impl Cala {
                         gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
                     })
                     .child(icon("folder-open", 15., c.text))
-                    .child(strong(heading, 13., c.text).flex_1())
+                    .child(label(heading, ty::FIELD_BOLD, c.text).flex_1())
                     .context_menu(self.tree_menu(String::new(), false, cx)),
             )
             .child(
@@ -831,7 +830,7 @@ impl Cala {
                     .px(px(8.))
                     .gap(px(4.))
                     .child(icon("folder", 14., c.sub))
-                    .child(label(tree.scope.clone(), 12., c.sub).flex_1())
+                    .child(label(tree.scope.clone(), ty::CONTROL, c.sub).flex_1())
                     .child(
                         tool("clear-scope", "x", c, cx, |a, w, cx| {
                             a.explorer_mut().unwrap().scope.clear();
@@ -847,19 +846,19 @@ impl Cala {
                 row()
                     .px(px(8.))
                     .gap(px(6.))
-                    .child(label(tree.notice.clone(), 12., c.sub).flex_1())
+                    .child(label(tree.notice.clone(), ty::CONTROL, c.sub).flex_1())
                     .child(
                         action("undo-trash", cx, |a, w, cx| {
                             a.tree_action("undoMove", "", w, cx)
                         })
-                        .child(label(tr("undoMove"), 12., c.info))
+                        .child(label(tr("undoMove"), ty::CONTROL, c.info))
                         .h(px(28.)),
                     ),
             )
         }
         if !tree.action_error.is_empty() {
             tree_view = tree_view.child(
-                label(tree.action_error.clone(), 12., c.red)
+                label(tree.action_error.clone(), ty::CONTROL, c.red)
                     .p(px(8.))
                     .id("edit-error")
                     .role(gpui::Role::Alert),
@@ -867,7 +866,7 @@ impl Cala {
         }
         if !tree.error.is_empty() {
             tree_view = tree_view.child(
-                label(tree.error.clone(), 12., c.red)
+                label(tree.error.clone(), ty::CONTROL, c.red)
                     .p(px(8.))
                     .id("files-error")
                     .role(gpui::Role::Alert),
@@ -907,10 +906,9 @@ impl Cala {
                     if i < a.explorer().map_or(0, |t| t.rows.len()) {
                         a.entry_row(i, &group, cx)
                     } else {
-                        label(tr("showingTheFirst200Results"), 12., a.colors.sub)
+                        label(tr("showingTheFirst200Results"), ty::CAPTION, a.colors.sub)
                             .id("file-search-limit")
                             .role(gpui::Role::Status)
-                            .line_height(px(18.))
                             .p(px(8.))
                             .into_any_element()
                     }
@@ -952,7 +950,7 @@ impl Cala {
                     } else {
                         "emptyFolder"
                     }),
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 )
                 .p(px(12.))
@@ -1006,7 +1004,7 @@ impl Cala {
                     .px(px(4.))
                     .gap(px(4.))
                     .rounded(px(6.))
-                    .text_size(px(12.))
+                    .typography(ty::CAPTION)
                     .text_color(if selected { c.text } else { c.sub })
                     .when(selected, |v| {
                         v.bg(if c.dark {
@@ -1021,16 +1019,22 @@ impl Cala {
                         div()
                             .truncate()
                             .min_w_0()
-                            .font_weight(FontWeight(550.))
+                            .font_weight(ty::ACTION_WEIGHT)
                             .child(tr(if short { "all" } else { name })),
                     )
-                    .child(label(n.to_string(), 12., c.sub).flex_none()),
+                    .child(label(n.to_string(), ty::CAPTION, c.sub).flex_none()),
                 );
             }
             diff = diff.child(select).child(separator(c).bg(c.seam));
         } else {
-            diff =
-                diff.child(strong(format!("{} {count}", tr("changedFiles")), 12., c.sub).p(px(9.)))
+            diff = diff.child(
+                label(
+                    format!("{} {count}", tr("changedFiles")),
+                    ty::CONTROL_ACTION,
+                    c.sub,
+                )
+                .p(px(9.)),
+            )
         }
         diff = diff.child(self.file_changes(false, cx));
         let show_device = !tree.root.s("device").is_empty() && !self.topic_rail_shows_device();
@@ -1044,12 +1048,12 @@ impl Cala {
             .border_color(c.seam)
             .when(show_device, |v| {
                 v.child(icon("server", 13., c.sub)).child(
-                    label(tree.root.s("device").to_string(), 11., c.sub).max_w(relative(0.45)),
+                    label(tree.root.s("device").to_string(), ty::NOTE, c.sub).max_w(relative(0.45)),
                 )
             })
             .when(has_branch, |v| {
                 v.child(icon("git-branch", 13., c.sub))
-                    .child(label(tree.root.s("branch").to_owned(), 11., c.sub).flex_1())
+                    .child(label(tree.root.s("branch").to_owned(), ty::NOTE, c.sub).flex_1())
             });
         col()
             .flex_none()

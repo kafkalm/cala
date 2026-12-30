@@ -344,11 +344,11 @@ impl Cala {
                                 14.,
                                 if access.yes(id) { c.done } else { c.sub },
                             ))
-                            .child(label(tr(key), 12., c.sub)),
+                            .child(label(tr(key), ty::CONTROL, c.sub)),
                     );
                 }
             } else {
-                marks = marks.child(label(tr("voiceInput"), 12., c.sub))
+                marks = marks.child(label(tr("voiceInput"), ty::CONTROL, c.sub))
             }
             let mut line = row()
                 .id(("permission", driver as usize))
@@ -369,7 +369,7 @@ impl Cala {
                         .flex_1()
                         .min_w_0()
                         .gap(px(5.))
-                        .child(strong(tr(name), 13., c.text))
+                        .child(label(tr(name), ty::FIELD_ACTION, c.text))
                         .child(marks)
                         .when_some(sw.failures.get(action).filter(|_| !granted), |v, msg| {
                             v.child(
@@ -377,7 +377,7 @@ impl Cala {
                                     .id("permission-error")
                                     .role(gpui::Role::Alert)
                                     .text_color(c.red)
-                                    .text_size(px(12.))
+                                    .text_size(ty::CONTROL.size())
                                     .child(msg.clone()),
                             )
                         }),
@@ -407,10 +407,10 @@ impl Cala {
                             if busy { 15. } else { 16. },
                             if busy { c.sub } else { c.done },
                         ))
-                        .child(label(text, 12., if busy { c.sub } else { c.text })),
+                        .child(label(text, ty::CAPTION, if busy { c.sub } else { c.text })),
                 )
             } else if !driver && mic == "restricted" {
-                line = line.child(label(tr("permissionRestricted"), 12., c.sub))
+                line = line.child(label(tr("permissionRestricted"), ty::CONTROL, c.sub))
             } else {
                 let caption = tr(if driver {
                     "configurePermissions"
@@ -432,7 +432,7 @@ impl Cala {
                             v.tab_stop(false).cursor_default().opacity(0.48)
                         })
                         .when(!pending, |v| v.hover(move |s| s.bg(c.selected)))
-                        .child(label(caption, 12., c.text)),
+                        .child(label(caption, ty::CAPTION, c.text)),
                 );
             }
             content = content.child(line);

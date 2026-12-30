@@ -62,14 +62,22 @@ pub(crate) fn field(
     input
 }
 fn line(key: &str, narrow: bool, c: Colors) -> Div {
-    let name = strong(tr(key), 13., c.text);
+    let name = label(
+        tr(key),
+        if narrow {
+            ty::BODY_VALUE
+        } else {
+            ty::LAUNCH_LABEL
+        },
+        c.text,
+    );
     if narrow {
-        col().gap(px(8.)).child(name.line_height(px(16.)))
+        col().gap(px(8.)).child(name)
     } else {
         row()
             .items_start()
             .gap(px(8.))
-            .child(name.w(px(140.)).flex_none().line_height(px(38.)))
+            .child(name.w(px(140.)).flex_none())
     }
     .flex_none()
     .border_t_1()
@@ -243,7 +251,11 @@ impl Cala {
                 .font_family(MONO)
                 .rounded(px(9.));
             if narrow {
-                input.w_full().flex_none().min_h(px(44.)).text_size(px(16.))
+                input
+                    .w_full()
+                    .flex_none()
+                    .min_h(px(44.))
+                    .text_size(ty::LARGE.size())
             } else {
                 input.flex_1().min_h(px(36.))
             }
@@ -366,7 +378,7 @@ impl Cala {
                 .h(px(36.))
                 .hover(move |v| v.bg(c.selected))
                 .child(icon("plus", 15., c.accent))
-                .child(strong(tr("addVariable"), 13., c.accent)),
+                .child(label(tr("addVariable"), ty::FIELD_LABEL, c.accent)),
             );
             body = body.child(line("environmentVariables", narrow, c).child(rows));
         }
@@ -395,6 +407,7 @@ impl Cala {
                                     a.error.clear();
                                 },
                             )
+                            .typography(ty::CONTROL_ACTION)
                             .bg(transparent_black())
                             .px(px(10.))
                             .border_color(transparent_black()),
@@ -414,6 +427,7 @@ impl Cala {
                                     }
                                 },
                             )
+                            .typography(ty::CONTROL_ACTION)
                             .min_w(px(78.))
                             .px(px(10.))
                             .when(disabled, |v| v.tab_stop(false).opacity(0.45)),
@@ -431,8 +445,7 @@ impl Cala {
                     .pt(px(12.))
                     .pb(px(28.))
                     .text_color(c.red)
-                    .text_size(px(13.))
-                    .line_height(px(19.5))
+                    .typography(ty::FIELD)
                     .child(edit.error.clone()),
             )
         })

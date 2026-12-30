@@ -725,7 +725,7 @@ impl Cala {
             .when(!self.busy, |v| v.hover(move |v| v.bg(c.selected)))
             .child(f.target_view(Pick::Branch))
             .child(icon("git-branch", 15., c.sub))
-            .child(strong(branch, 13., c.text))
+            .child(label(branch, ty::BRANCH_NAME, c.text))
             .child(icon("chevron-down", 14., c.sub))
     }
     pub(super) fn destination_choice(
@@ -810,9 +810,9 @@ impl Cala {
                     .h(px(16.))
                     .gap(px(8.))
                     .child(icon("folder-open", 15., c.sub))
-                    .child(label(name, 13., c.sub).max_w(px(192.)))
-                    .child(label("/", 13., c.muted))
-                    .child(label(title(topic).to_owned(), 13., c.text).flex_1()),
+                    .child(label(name, ty::BODY, c.sub).max_w(px(192.)))
+                    .child(label("/", ty::BODY, c.muted))
+                    .child(label(title(topic).to_owned(), ty::BODY, c.text).flex_1()),
             );
             if !f.fork.is_empty() || self.fork_candidates().next().is_some() {
                 let parent = self.board.task(&f.fork);
@@ -820,7 +820,7 @@ impl Cala {
                     row()
                         .flex_none()
                         .gap(px(12.))
-                        .child(strong(tr("forkFrom"), 12.8, c.text))
+                        .child(label(tr("forkFrom"), ty::FORK_LABEL, c.text))
                         .child(
                             option_line(
                                 "fork",
@@ -889,14 +889,13 @@ impl Cala {
                     .disabled(self.busy)
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(13.))
+                    .typography(ty::FIELD)
                     .when(cfg!(target_os = "macos"), |area| area.font(prose_font()))
                     // Linux's line metrics include extra space above CJK text.
                     // Keep the controls below the editor at the same position.
                     .when(cfg!(target_os = "linux"), |v| {
                         v.relative().bottom(px(if overflow { 2. } else { 1. }))
                     })
-                    .line_height(px(DRAFT_LINE))
                     .items_start()
                     .min_h(px(3. * DRAFT_LINE + 4.))
                     .when(overflow, |v| {
@@ -997,7 +996,7 @@ impl Cala {
                     click_area("race-label", cx, change)
                         .gap(px(6.))
                         .when(self.busy, |v| v.cursor_default())
-                        .child(strong(tr("race"), 13., c.sub))
+                        .child(label(tr("race"), ty::FIELD_ACTION, c.sub))
                         .child(
                             mode_control(tool("race-hint", "info", c, cx, |a, w, cx| {
                                 a.pick(Pick::RaceInfo, w, cx)
@@ -1068,18 +1067,19 @@ impl Cala {
                         .px(px(12.))
                         .py(px(10.));
                     if f.race {
-                        group = group.child(
-                            strong(race::letter(i), 13., c.text)
-                                .line_height(px(19.5))
-                                .pl(px(2.)),
-                        )
+                        group =
+                            group.child(label(race::letter(i), ty::FIELD_ACTION, c.text).pl(px(2.)))
                     }
                     for (k, role) in [(1, "commanderRole"), (0, "workerRole")] {
                         group = group.child(
                             row()
                                 .flex_none()
                                 .h(px(35.))
-                                .child(label(tr(role), 12., c.sub).pl(px(2.)).w(px(88.)))
+                                .child(
+                                    label(tr(role), ty::CAPTION_VALUE, c.sub)
+                                        .pl(px(2.))
+                                        .w(px(88.)),
+                                )
                                 .child(
                                     self.choice_button(2 * i + k, c, cx)
                                         .when(k == 1, |v| v.track_focus(handle))
@@ -1097,7 +1097,11 @@ impl Cala {
                                 .h(px(40.))
                                 .gap(px(4.))
                                 .pr(px(if n > 2 { 32. } else { 4. }))
-                                .child(label(race::letter(i), 13., c.sub).w(px(32.)).text_center())
+                                .child(
+                                    label(race::letter(i), ty::BODY, c.sub)
+                                        .w(px(32.))
+                                        .text_center(),
+                                )
                                 .child(
                                     self.choice_button(2 * i, c, cx)
                                         .track_focus(handle)
@@ -1145,10 +1149,9 @@ impl Cala {
                                 area.disabled(self.busy)
                                     .appearance(false)
                                     .bordered(false)
-                                    .text_size(px(12.))
+                                    .typography(ty::DETAIL_TEXT)
                                     // Small already adds 8 px horizontally and 2 px vertically.
                                     .with_size(gpui_component::Size::Small)
-                                    .line_height(px(17.4))
                                     .py(px(2.))
                             }),
                     );
@@ -1192,7 +1195,7 @@ impl Cala {
                         .rounded(px(7.))
                         .hover(move |s| s.bg(c.selected))
                         .child(icon("plus", 16., c.sub))
-                        .child(label(add, 13., c.sub)),
+                        .child(label(add, ty::BODY, c.sub)),
                     ),
                 );
             }

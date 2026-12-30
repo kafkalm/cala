@@ -674,9 +674,9 @@ impl Cala {
                 .border_b_1()
                 .border_color(c.line)
                 .gap(px(8.))
-                .child(label(tr("botSchedules"), 15., c.text).font_weight(FontWeight::MEDIUM))
+                .child(label(tr("botSchedules"), ty::PROMPT_VALUE, c.text))
                 .when(!plans.is_empty(), |v| {
-                    v.child(label(plans.len().to_string(), 12., c.sub))
+                    v.child(label(plans.len().to_string(), ty::CONTROL, c.sub))
                 })
                 .child(spacer())
                 .child(
@@ -745,28 +745,32 @@ impl Cala {
                         })
                         .child(icon("message-square", 13., c.sub))
                         .child(
-                            strong(
+                            label(
                                 if id.is_empty() {
                                     tr("topics")
                                 } else {
                                     rows[0].s("taskName").to_owned()
                                 },
-                                13.,
+                                ty::ACTION,
                                 c.text,
                             )
                             .flex_1(),
                         )
-                        .child(label(rows.len().to_string(), 12., c.sub)),
+                        .child(label(
+                            rows.len().to_string(),
+                            ty::CONTROL,
+                            c.sub,
+                        )),
                     );
                 } else {
                     body = body.child(
-                        strong(
+                        label(
                             tr(if id.is_empty() {
                                 "planExternal"
                             } else {
                                 "planHere"
                             }),
-                            12.,
+                            ty::CONTROL_ACTION,
                             c.sub,
                         )
                         .py(px(8.)),
@@ -789,8 +793,8 @@ impl Cala {
                     row()
                         .gap(px(8.))
                         .h(px(36.))
-                        .child(strong(tr(key), 15., c.text))
-                        .child(label(count.to_string(), 12., c.sub)),
+                        .child(label(tr(key), ty::TITLE, c.text))
+                        .child(label(count.to_string(), ty::CONTROL, c.sub)),
                 );
                 for plan in rows {
                     body = body.child(self.schedule_row(plan, cx))
@@ -834,8 +838,8 @@ impl Cala {
                 .tab_stop(!searching)
                 .aria_label(format!("{} · {archived}", tr("archived")))
                 .child(icon("archive", 15., c.sub))
-                .child(strong(tr("archived"), 15., c.text))
-                .child(label(archived.to_string(), 12., c.sub))
+                .child(label(tr("archived"), ty::TITLE, c.text))
+                .child(label(archived.to_string(), ty::CONTROL, c.sub))
                 .child(spacer())
                 .child(icon(
                     if open {
@@ -945,13 +949,17 @@ impl Cala {
                         .flex_1()
                         .min_w_0()
                         .gap(px(4.))
-                        .child(strong(plan.s("name").to_owned(), 13., c.text).line_height(px(20.)))
+                        .child(label(
+                            plan.s("name").to_owned(),
+                            ty::TEXT_ROW_ACTION,
+                            c.text,
+                        ))
                         .child(
                             row()
                                 .gap(px(8.))
                                 .child(label(
                                     when,
-                                    12.,
+                                    ty::CONTROL,
                                     if plan.yes("busy") {
                                         c.accent
                                     } else if plan.yes("blocked") && plan.yes("enabled") {
@@ -961,7 +969,7 @@ impl Cala {
                                     },
                                 ))
                                 .when(!origin.is_empty(), |v| {
-                                    v.child(label(origin, 12., c.sub).flex_1())
+                                    v.child(label(origin, ty::CONTROL, c.sub).flex_1())
                                 }),
                         ),
                 ),
@@ -1060,14 +1068,14 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .h(px(30.))
-                    .child(strong(current.s("name").to_owned(), 17., c.text).flex_1())
+                    .child(label(current.s("name").to_owned(), ty::SECTION, c.text).flex_1())
                     .when(!archived, |v| v.child(self.bot_toggle_plan(current, cx)))
                     .when(archived, |v| v.child(icon("archive", 16., c.sub))),
             )
             .child(
                 label(
                     next,
-                    13.,
+                    ty::TEXT_ROW,
                     if current.yes("busy") {
                         c.accent
                     } else if archived || !current.yes("enabled") {
@@ -1079,7 +1087,6 @@ impl Cala {
                     },
                 )
                 .mt(px(9.))
-                .line_height(px(20.))
                 .mb(px(20.)),
             )
             .child(separator(c))
@@ -1089,8 +1096,8 @@ impl Cala {
                     .gap(px(10.))
                     .h(px(39.))
                     .child(icon("calendar-clock", 16., c.sub))
-                    .child(label(frequency(current, &self.prefs.locale), 13., c.text).flex_1())
-                    .child(label(current.s("zone").to_owned(), 12., c.sub)),
+                    .child(label(frequency(current, &self.prefs.locale), ty::BODY, c.text).flex_1())
+                    .child(label(current.s("zone").to_owned(), ty::CONTROL, c.sub)),
             )
             .when(!destination.task.is_empty(), |v| {
                 v.child(
@@ -1101,7 +1108,7 @@ impl Cala {
                     .gap(px(8.))
                     .h(px(39.))
                     .child(icon("message-square", 15., c.sub))
-                    .child(label(current.s("taskName").to_owned(), 13., c.text).flex_1())
+                    .child(label(current.s("taskName").to_owned(), ty::BODY, c.text).flex_1())
                     .child(icon("chevron-right", 14., c.sub)),
                 )
             })
@@ -1111,16 +1118,15 @@ impl Cala {
                         .gap(px(8.))
                         .h(px(39.))
                         .child(deliveries::project(current.s("projectName"), c))
-                        .child(label(tr("scheduleIndependent"), 12., c.sub)),
+                        .child(label(tr("scheduleIndependent"), ty::CONTROL, c.sub)),
                 )
             })
-            .child(strong(tr("botPrompt"), 13., c.sub).mt(px(12.)))
+            .child(label(tr("botPrompt"), ty::ACTION, c.sub).mt(px(12.)))
             .child(
                 div()
                     .mt(px(16.))
                     .mb(px(18.))
-                    .text_size(px(14.))
-                    .line_height(px(24.))
+                    .typography(ty::BOT_DESCRIPTION)
                     .child(Label::new(current.s("prompt").to_owned()).selectable(true)),
             )
             .when(!archived, |v| {
@@ -1158,17 +1164,15 @@ impl Cala {
             })
             .child(separator(c).mt(px(20.)).mb(px(16.)))
             .child(
-                strong(
+                label(
                     if self.results("runs").is_empty() {
                         tr("botRuns")
                     } else {
                         format!("{} · {}", tr("botRuns"), self.results("runs").len())
                     },
-                    15.,
+                    ty::BOT_SUBTITLE,
                     c.text,
                 )
-                .font_weight(FontWeight::SEMIBOLD)
-                .line_height(px(23.))
                 .mb(px(10.)),
             );
         let runs = self.results("runs");
@@ -1207,9 +1211,9 @@ impl Cala {
                 .child(
                     col()
                         .flex_1()
-                        .child(label(at, 12., c.sub).line_height(px(18.)))
+                        .child(label(at, ty::CAPTION, c.sub))
                         .when(has_file, |v| v.child(icon("file-text", 14., c.sub)))
-                        .child(strong(state, 13., c.text).line_height(px(19.5))),
+                        .child(label(state, ty::FIELD_ACTION, c.text)),
                 )
                 .child(icon("chevron-right", 15., c.sub)),
             )
@@ -1267,20 +1271,16 @@ impl Cala {
         let nav = &self.assistant.nav;
         let sheet = scoped || !nav.side;
         let (height, radius, font) = if scoped {
-            (36., 9., 13.)
+            (36., 9., ty::FIELD)
         } else {
-            (37., 10., 14.)
+            (37., 10., ty::ROW)
         };
         let surface = if scoped || !sheet || c.dark {
             c.text.opacity(if c.dark && !scoped { 0.05 } else { 0.04 })
         } else {
             c.card
         };
-        let cap = |id| {
-            label(tr(id), 12., c.sub)
-                .line_height(px(18.))
-                .font_weight(FontWeight::MEDIUM)
-        };
+        let cap = |id| label(tr(id), ty::CAPTION_VALUE, c.sub);
         let field = |input: &Entity<InputState>| {
             row()
                 .h(px(height))
@@ -1296,8 +1296,8 @@ impl Cala {
                         Input::new(input)
                             .appearance(false)
                             .bordered(false)
-                            .text_size(px(font))
-                            .line_height(px(font * 1.5))
+                            .text_size(font.size())
+                            .line_height(font.leading())
                             .text_color(c.text),
                     ),
                 )
@@ -1343,10 +1343,11 @@ impl Cala {
                     .justify_center()
                     .when(selected, |v| v.bg(c.card).shadow_sm())
                     .when(!selected && locked, |v| v.opacity(0.48).tab_stop(false))
-                    .child(
-                        label(tr(key), 12., if selected { c.text } else { c.sub })
-                            .font_weight(FontWeight::MEDIUM),
-                    ),
+                    .child(label(
+                        tr(key),
+                        ty::CAPTION_VALUE,
+                        if selected { c.text } else { c.sub },
+                    )),
                 );
             }
             let mut target = col().gap(px(6.)).child(cap("scheduleMode")).child(modes);
@@ -1365,7 +1366,7 @@ impl Cala {
                         .border_1()
                         .border_color(c.line)
                         .child(icon("message-square", 14., c.sub))
-                        .child(label(name.to_owned(), 13., c.text)),
+                        .child(label(name.to_owned(), ty::BODY, c.text)),
                 )
             } else {
                 let (items, value) = if edit.follow {
@@ -1436,7 +1437,7 @@ impl Cala {
                     )
                     .child(clock)
                     .when(repeat == "every", |v| {
-                        v.child(label(tr("botMinutes"), 13., c.sub).flex_none())
+                        v.child(label(tr("botMinutes"), ty::BODY, c.sub).flex_none())
                     }),
             );
         if repeat == "custom" {
@@ -1464,7 +1465,7 @@ impl Cala {
                     .child(
                         label(
                             weekday(day, &self.prefs.locale),
-                            12.,
+                            ty::CONTROL,
                             if selected { c.ink } else { c.sub },
                         )
                         .when(selected, |v| v.font_weight(FontWeight::SEMIBOLD)),
@@ -1485,10 +1486,11 @@ impl Cala {
                 .bg(surface)
                 .gap(px(6.))
                 .child(icon("calendar-clock", 13., c.muted))
-                .child(
-                    label(format!("{} · {}", tr("botNext"), when), 11., c.sub)
-                        .line_height(px(16.5)),
-                ),
+                .child(label(
+                    format!("{} · {}", tr("botNext"), when),
+                    ty::NOTE,
+                    c.sub,
+                )),
         );
         let prompt = col()
             .h(px(if scoped { 100. } else { 130.5 }))
@@ -1507,8 +1509,8 @@ impl Cala {
             .textarea(&edit.prompt, |area| {
                 area.appearance(false)
                     .bordered(false)
-                    .text_size(px(font))
-                    .line_height(px(font * 1.55))
+                    .text_size(font.size())
+                    .line_height(font.size() * 1.55)
                     .text_color(c.text)
                     .h(relative(1.))
             });
@@ -1517,7 +1519,7 @@ impl Cala {
             .gap(px(8.))
             .when(sheet, |v| v.px(px(16.)).pt(px(16.)).pb(px(20.)))
             .when(!sheet, |v| {
-                v.child(strong(tr(key), 17., c.text).line_height(px(24.)))
+                v.child(label(tr(key), ty::BOT_SCHEDULE, c.text))
             })
             .child(
                 col()
@@ -1546,8 +1548,7 @@ impl Cala {
                 };
                 v.child(
                     div()
-                        .text_size(px(12.))
-                        .line_height(px(17.4))
+                        .typography(ty::DETAIL_TEXT)
                         .text_color(c.red)
                         .px(px(10.))
                         .py(px(8.))
@@ -1610,12 +1611,7 @@ impl Cala {
             .border_b_1()
             .border_color(c.line)
             .justify_center()
-            .child(
-                label(tr(key), 13., c.text)
-                    .line_height(px(18.2))
-                    .font_weight(FontWeight::MEDIUM)
-                    .max_w(relative(0.48)),
-            )
+            .child(label(tr(key), ty::BOT_NAV_VALUE, c.text).max_w(relative(0.48)))
             .child(
                 action("schedule-parent", cx, Self::schedule_back)
                     .absolute()

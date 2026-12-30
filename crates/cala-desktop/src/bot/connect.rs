@@ -258,7 +258,7 @@ impl Cala {
                     col()
                         .w_full()
                         .gap(px(4.))
-                        .child(strong(tr(key), 13., c.text))
+                        .child(label(tr(key), ty::ACTION, c.text))
                         .child(Input::new(s).h(px(36.))),
                 )
             }
@@ -268,7 +268,7 @@ impl Cala {
             body = body
                 .child(label(
                     first(link.status.s("message"), &tr("connectionFailed")).to_owned(),
-                    13.,
+                    ty::BODY,
                     c.red,
                 ))
                 .child(button(
@@ -319,7 +319,7 @@ impl Cala {
                         } else {
                             format!("{text} · {name}")
                         },
-                        13.,
+                        ty::BODY,
                         c.sub,
                     )),
             )
@@ -335,7 +335,7 @@ impl Cala {
             .justify_center()
             .border_t_1()
             .border_color(c.seam)
-            .child(label(tr("cancelEdit"), 13., c.sub)),
+            .child(label(tr("cancelEdit"), ty::BODY, c.sub)),
         )
     }
 }

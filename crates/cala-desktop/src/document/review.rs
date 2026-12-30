@@ -462,7 +462,9 @@ impl Cala {
                 .when(!enabled, |v| {
                     v.tab_stop(false).opacity(0.45).cursor_default()
                 })
-                .when(!shortcut.is_empty(), |v| v.child(label(key, 12., c.sub))),
+                .when(!shortcut.is_empty(), |v| {
+                    v.child(label(key, ty::CONTROL, c.sub))
+                }),
             );
             height += 32.;
             if id == "addNote" {
@@ -537,7 +539,7 @@ impl Cala {
                     .h(px(32.))
                     .flex_none()
                     .mb(px(10.))
-                    .child(strong(tr(title), 13., c.text))
+                    .child(label(tr(title), ty::ACTION, c.text))
                     .child(spacer())
                     .child(
                         tool("close-review", "x", c, cx, Self::close_review)
@@ -554,8 +556,7 @@ impl Cala {
                 .flex_none()
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(20.))
+                        .typography(ty::TEXT_ROW)
                         .text_color(c.sub)
                         .child(p.text.clone()),
                 )
@@ -567,7 +568,7 @@ impl Cala {
                         .aria_label(tr(id))
                         .h(px(32.))
                         .rounded(px(8.))
-                        .child(label(tr(id), 13., c.card))
+                        .child(label(tr(id), ty::BODY, c.card))
                         .px(px(9.))
                         .border_color(c.text)
                         .bg(c.text)
@@ -611,8 +612,7 @@ impl Cala {
                             area.aria_label(tr("requestedChangeLabel"))
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(13.))
-                                .line_height(px(20.))
+                                .typography(ty::TEXT_ROW)
                                 .px(px(0.))
                                 .py(px(0.))
                         }),
@@ -636,7 +636,7 @@ impl Cala {
                     .hover(move |v| v.bg(c.selected))
                     .child(label(
                         tr(if removed { "undoRemoval" } else { "remove" }),
-                        13.,
+                        ty::BODY,
                         c.text,
                     ));
                     if removed {
@@ -645,7 +645,7 @@ impl Cala {
                                 .w_full()
                                 .flex_none()
                                 .child(
-                                    label(note.passage.text.clone(), 13., c.sub)
+                                    label(note.passage.text.clone(), ty::BODY, c.sub)
                                         .max_w(relative(0.70))
                                         .text_ellipsis(),
                                 )
@@ -660,9 +660,8 @@ impl Cala {
                                 .child(quote(&note.passage))
                                 .child(
                                     div()
-                                        .text_size(px(13.))
+                                        .typography(ty::TEXT_ROW)
                                         .text_color(c.text)
-                                        .line_height(px(20.))
                                         .my(px(6.))
                                         .child(note.feedback.clone()),
                                 )
@@ -677,7 +676,7 @@ impl Cala {
                                             .px(px(10.))
                                             .rounded(px(8.))
                                             .hover(move |v| v.bg(c.selected))
-                                            .child(label(tr("edit"), 13., c.text)),
+                                            .child(label(tr("edit"), ty::BODY, c.text)),
                                         )
                                         .child(toggle),
                                 ),

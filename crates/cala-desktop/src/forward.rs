@@ -278,7 +278,7 @@ impl Cala {
                 .rounded_full()
                 .bg(c.done.opacity(0.11))
                 .child(icon("check", 13., c.done))
-                .child(label(r.text.clone(), 11., c.done).max_w(px(228.)))
+                .child(label(r.text.clone(), ty::META, c.done).max_w(px(228.)))
                 .child(
                     action("go-forward-target", cx, move |a, w, cx| {
                         a.follow_reference(&target, 0, w, cx)
@@ -290,7 +290,7 @@ impl Cala {
                     .flex_none()
                     .rounded(px(6.))
                     .hover(move |s| s.bg(c.selected))
-                    .child(strong(tr("goToTarget"), 11., c.accent))
+                    .child(label(tr("goToTarget"), ty::META_ACTION, c.accent))
                     .child(icon("arrow-up-right", 12., c.accent)),
                 ),
         )

@@ -49,16 +49,16 @@ impl Sample {
         }
     }
     fn columns(self, c: Colors, small: bool) -> Div {
-        let font = if small { 12. } else { 13. };
+        let style = if small { ty::CAPTION } else { ty::FIELD };
         let text = if small { c.sub } else { c.text };
         row()
             .flex_none()
             .child(
-                label(format!("{:.1}%", self.cpu), font, text)
+                label(format!("{:.1}%", self.cpu), style, text)
                     .w(px(66.))
                     .text_right(),
             )
-            .child(label(memory(self.kib), font, text).w(px(88.)).text_right())
+            .child(label(memory(self.kib), style, text).w(px(88.)).text_right())
     }
 }
 struct ClientProcess {
@@ -556,7 +556,7 @@ impl Cala {
                 color,
             ))
         })
-        .child(label(title, 12., color))
+        .child(label(title, ty::CAPTION, color))
     }
     fn resource_head(&self, g: &Group, open: bool, cx: &Cx) -> Div {
         let c = self.colors;
@@ -622,14 +622,10 @@ impl Cala {
                     v.aria_label(g.label.clone()).hover(move |s| s.bg(c.weak))
                 })
                 .when(none, |v| v.tab_stop(false).cursor_default())
-                .child(
-                    label(g.label.clone(), 13., color)
-                        .font_weight(FontWeight::MEDIUM)
-                        .min_w_0(),
-                ),
+                .child(label(g.label.clone(), ty::FIELD_LABEL, color).min_w_0()),
             )
             .child(
-                label(format!("({})", g.indices.len()), 11., c.sub)
+                label(format!("({})", g.indices.len()), ty::NOTE, c.sub)
                     .flex_none()
                     .ml(px(4.)),
             )
@@ -664,11 +660,19 @@ impl Cala {
             .flex_none()
             .hover(move |s| s.bg(c.selected))
             .when(selected, |v| v.bg(c.selected))
-            .child(label(p.s("name").to_owned(), 12., c.sub).min_w_0())
+            .child(label(p.s("name").to_owned(), ty::CONTROL, c.sub).min_w_0())
             .when(!ports.is_empty(), |v| {
-                v.child(label(ports, 12., c.text).max_w(relative(0.43)).ml(px(8.)))
+                v.child(
+                    label(ports, ty::CONTROL, c.text)
+                        .max_w(relative(0.43))
+                        .ml(px(8.)),
+                )
             })
-            .child(label(pid.to_string(), 11., c.sub).flex_none().ml(px(8.)))
+            .child(
+                label(pid.to_string(), ty::META, c.sub)
+                    .flex_none()
+                    .ml(px(8.)),
+            )
             .child(spacer())
             .child(Sample::of(p).columns(c, true))
             .when(!p.s("stop").is_empty(), |v| {
@@ -804,7 +808,7 @@ impl Cala {
                             .child(icon(if ram { "memory-stick" } else { "cpu" }, 15., c.sub))
                             .child(label(
                                 tr(if ram { "processMemory" } else { "processCpu" }),
-                                12.,
+                                ty::CAPTION,
                                 c.sub,
                             )),
                     )
@@ -814,23 +818,20 @@ impl Cala {
                             .mt(px(3.))
                             .mb(px(8.))
                             .gap(px(3.))
-                            .child(
-                                label(
-                                    if ram {
-                                        memory(total.kib)
-                                    } else {
-                                        format!("{:.1}%", total.cpu)
-                                    },
-                                    20.,
-                                    c.text,
-                                )
-                                .font_weight(FontWeight(550.)),
-                            )
+                            .child(label(
+                                if ram {
+                                    memory(total.kib)
+                                } else {
+                                    format!("{:.1}%", total.cpu)
+                                },
+                                ty::METRIC_TOTAL,
+                                c.text,
+                            ))
                             .when(ram, |v| {
                                 v.child(
                                     label(
                                         format!("/ {}", memory(m.data.n("total_kib"))),
-                                        12.,
+                                        ty::CAPTION,
                                         c.sub,
                                     )
                                     .mt(px(5.)),
@@ -884,7 +885,7 @@ impl Cala {
                         } else {
                             "chatSession"
                         }),
-                        12.,
+                        ty::CAPTION,
                         c.sub,
                     )
                     .flex_1(),
@@ -911,8 +912,8 @@ impl Cala {
                 "stopProcess"
             });
             return bottom
-                .child(label(selection.row.s("name").to_string(), 12., c.text).min_w_0())
-                .child(label(selection.row.n("pid").to_string(), 11., c.sub))
+                .child(label(selection.row.s("name").to_string(), ty::CONTROL, c.text).min_w_0())
+                .child(label(selection.row.n("pid").to_string(), ty::META, c.sub))
                 .child(spacer())
                 .child(
                     action("cancel", cx, |a, _, _| {
@@ -925,7 +926,7 @@ impl Cala {
                     .px(px(9.))
                     .rounded(px(7.))
                     .hover(move |s| s.bg(c.selected))
-                    .child(label(tr("cancelEdit"), 12., c.sub)),
+                    .child(label(tr("cancelEdit"), ty::CONTROL, c.sub)),
                 )
                 .child(
                     action("stop", cx, Self::stop_resource)
@@ -936,7 +937,7 @@ impl Cala {
                         .rounded(px(7.))
                         .bg(c.red.opacity(0.09))
                         .when(m.stopping, |v| v.child(icon("loader", 13., c.red)))
-                        .child(label(stop, 12., c.red)),
+                        .child(label(stop, ty::CONTROL, c.red)),
                 );
         }
         let mode = tr(if m.grouped {
@@ -956,20 +957,22 @@ impl Cala {
                 "{processes}",
                 &m.data["processes"].items().len().to_string(),
             );
-        bottom.child(label(summary, 12., c.sub).flex_1()).child(
-            trigger("mode", cx, |a, w, cx| {
-                a.monitor.open_menu(a.popup.trigger, None, w, cx)
-            })
-            .aria_label(mode.clone())
-            .aria_expanded(m.menu.as_ref().is_some_and(|m| m.process.is_none()))
-            .h(px(26.))
-            .px(px(9.))
-            .gap(px(5.))
-            .rounded(px(7.))
-            .hover(move |s| s.bg(c.selected))
-            .child(label(mode, 12., c.sub))
-            .child(icon("chevron-down", 13., c.sub)),
-        )
+        bottom
+            .child(label(summary, ty::CAPTION, c.sub).flex_1())
+            .child(
+                trigger("mode", cx, |a, w, cx| {
+                    a.monitor.open_menu(a.popup.trigger, None, w, cx)
+                })
+                .aria_label(mode.clone())
+                .aria_expanded(m.menu.as_ref().is_some_and(|m| m.process.is_none()))
+                .h(px(26.))
+                .px(px(9.))
+                .gap(px(5.))
+                .rounded(px(7.))
+                .hover(move |s| s.bg(c.selected))
+                .child(label(mode, ty::CAPTION, c.sub))
+                .child(icon("chevron-down", 13., c.sub)),
+            )
     }
     pub(super) fn resources(&self, w: &Window, cx: &Cx) -> Stateful<Div> {
         let c = self.colors;
@@ -994,7 +997,7 @@ impl Cala {
                     .pr(px(12.))
                     .gap(px(8.))
                     .child(icon("activity", 16., c.text))
-                    .child(strong(tr("resourceMonitor"), 14., c.text).flex_1())
+                    .child(label(tr("resourceMonitor"), ty::GROUP_TITLE, c.text).flex_1())
                     .child(
                         tool("refresh", "refresh-cw", c, cx, Self::sample_usage)
                             .tool_label(tr("refresh"))
@@ -1008,7 +1011,7 @@ impl Cala {
                     ),
             );
         if !m.error.is_empty() {
-            view = view.child(label(m.error.clone(), 12., c.red).p(px(16.)))
+            view = view.child(label(m.error.clone(), ty::CONTROL, c.red).p(px(16.)))
         }
         if !m.data.is_null() {
             let mut lines = col()
@@ -1047,11 +1050,11 @@ impl Cala {
                         .vertical_scrollbar(&m.scroll),
                 )
                 .when(!m.stop_error.is_empty(), |v| {
-                    v.child(label(m.stop_error.clone(), 12., c.red).p(px(10.)))
+                    v.child(label(m.stop_error.clone(), ty::CONTROL, c.red).p(px(10.)))
                 })
                 .child(self.resource_footer(cx))
         } else if m.error.is_empty() {
-            view = view.child(label(tr("loading"), 12., c.sub).p(px(16.)))
+            view = view.child(label(tr("loading"), ty::CONTROL, c.sub).p(px(16.)))
         }
         let mut wrap = div()
             .id("resource-overlay")
@@ -1107,7 +1110,7 @@ impl Cala {
                     .rounded(px(6.))
                     .hover(move |s| s.bg(c.selected))
                     .when(stop, |v| v.child(icon("square", 12., c.text)))
-                    .child(label(text, 12., c.text))
+                    .child(label(text, ty::CONTROL, c.text))
                     .when(checked, |v| v.child(icon("check", 14., c.text))),
                 )
             }

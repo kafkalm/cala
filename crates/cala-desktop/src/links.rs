@@ -172,8 +172,7 @@ impl Cala {
                             .py(px(6.))
                             .px(px(10.))
                             .font_family(MONO)
-                            .text_size(px(12.))
-                            .line_height(px(18.))
+                            .typography(ty::CAPTION)
                             .child(href),
                     )
                     .into_any_element(),
@@ -222,9 +221,8 @@ impl Cala {
                     .flex_1()
                     .overflow_hidden()
                     .font_family(MONO)
-                    .text_size(px(12.))
+                    .typography(ty::INLINE)
                     .text_color(c.sub)
-                    .line_height(px(16.))
                     .line_clamp(2)
                     .text_ellipsis()
                     .child(href.clone()),

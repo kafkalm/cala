@@ -265,7 +265,7 @@ impl Pictures {
                     state => frame
                         .h(px(40.))
                         .justify_center()
-                        .child(label(tr("rendering"), 12., c.sub))
+                        .child(label(tr("rendering"), ty::CONTROL, c.sub))
                         .when(state.is_none(), |v| {
                             v.relative()
                                 .child(div().absolute().inset_0().child(self.load_on_paint(key)))

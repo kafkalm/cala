@@ -311,12 +311,14 @@ impl Cala {
                 spread_radius: px(0.),
             }])
             .child(
-                strong(Self::uninstall_label(service), 15., c.text)
-                    .line_height(px(22.))
-                    .whitespace_normal(),
+                label(Self::uninstall_label(service), ty::DETAIL_TITLE, c.text).whitespace_normal(),
             )
             .when_some(self.preferences.software.failures.get(service), |v, e| {
-                v.child(label(e.clone(), 12., c.red).mt(px(8.)).whitespace_normal())
+                v.child(
+                    label(e.clone(), ty::CONTROL, c.red)
+                        .mt(px(8.))
+                        .whitespace_normal(),
+                )
             })
             .child(
                 row()
@@ -331,7 +333,7 @@ impl Cala {
                             .px(px(16.))
                             .rounded(px(8.))
                             .hover(move |v| v.bg(c.selected))
-                            .child(label(tr("cancelEdit"), 12., c.sub))
+                            .child(label(tr("cancelEdit"), ty::CONTROL, c.sub))
                             .when(busy, |v| v.tab_stop(false).cursor_default().opacity(0.45)),
                     )
                     .child(
@@ -353,7 +355,7 @@ impl Cala {
                                 c.red,
                             ))
                         })
-                        .child(label(tr("uninstall"), 12., c.red)),
+                        .child(label(tr("uninstall"), ty::CONTROL, c.red)),
                     ),
             )
     }
@@ -445,7 +447,7 @@ impl Cala {
                 .px(px(8.))
                 .py(px(5.))
                 .text_color(self.colors.red)
-                .text_size(px(12.))
+                .text_size(ty::CONTROL.size())
                 .child(error.to_string())
         })
     }
@@ -480,7 +482,7 @@ impl Cala {
                 .child(
                     row()
                         .gap(px(2.))
-                        .child(label(tr(key), 14., c.text).font_weight(FontWeight(550.)))
+                        .child(label(tr(key), ty::ROW_ACTION, c.text))
                         .child(self.software_info(
                             service,
                             tr(if service == "slack" {
@@ -504,7 +506,7 @@ impl Cala {
                 } else {
                     "installed"
                 };
-                line = line.child(label(tr(state), 12., c.sub).mr(px(23.)))
+                line = line.child(label(tr(state), ty::CONTROL, c.sub).mr(px(23.)))
             } else {
                 let install = !ext.yes("ready") || setup;
                 line = line.child(
@@ -527,7 +529,7 @@ impl Cala {
                     ))
                     .child(label(
                         tr(if install { "install" } else { "uninstall" }),
-                        11.,
+                        ty::NOTE,
                         c.text,
                     )),
                 );
@@ -606,6 +608,13 @@ impl Cala {
             text.push_str(&format!(" → {latest}"))
         }
         let devices = self.page == Page::Settings(3);
+        let version_style = if setup {
+            ty::SETUP_VERSION
+        } else if devices {
+            ty::CAPTION
+        } else {
+            ty::VERSION
+        };
         let mut actions = row().when(setup, |v| v.w(px(132.))).gap(px(4.)).flex_none();
         let mut slot = row()
             .justify_center()
@@ -633,7 +642,7 @@ impl Cala {
             return row();
         }
         if id == "git" && installed && version["supported"] == false {
-            return row().child(label(state.s("version").to_owned(), 12., c.sub));
+            return row().child(label(state.s("version").to_owned(), version_style, c.sub));
         }
         if running || installed && data.is_null() {
             slot = slot.child(label(
@@ -644,7 +653,13 @@ impl Cala {
                 } else {
                     "updating"
                 }),
-                11.,
+                if setup {
+                    ty::SETUP_STATUS
+                } else if devices {
+                    ty::INSTALL_STATUS
+                } else {
+                    ty::NOTE
+                },
                 c.sub,
             ));
         } else if installed && version_failed(data)
@@ -674,9 +689,9 @@ impl Cala {
             slot = slot
                 .gap(px(5.))
                 .child(icon("check", 13., c.done))
-                .child(label(tr("upToDate"), 11., c.sub))
+                .child(label(tr("upToDate"), ty::NOTE, c.sub))
         } else if installed && command.is_empty() {
-            slot = slot.child(label(tr("systemManaged"), 11., c.sub))
+            slot = slot.child(label(tr("systemManaged"), ty::META, c.sub))
         } else {
             let name = id.to_string();
             let git_link = id == "git"
@@ -727,7 +742,19 @@ impl Cala {
                 .border_1()
                 .border_color(c.seam)
                 .hover(move |s| s.bg(c.selected))
-                .child(label(caption, if setup { 11. } else { 12.8 }, c.text))
+                .child(if setup {
+                    label(caption, ty::NOTE, c.text)
+                } else {
+                    label(
+                        caption,
+                        if devices {
+                            ty::BUTTON
+                        } else {
+                            ty::CONTROL_ACTION
+                        },
+                        c.text,
+                    )
+                })
                 .when(id == "git" && !installed, |v| {
                     v.child(icon("external-link", 13., c.text))
                 }),
@@ -754,13 +781,17 @@ impl Cala {
                 actions = actions.child(slot).child(info);
                 return row()
                     .gap(px(12.))
-                    .child(label(text, 12., if devices { c.sub } else { c.text }))
+                    .child(label(
+                        text,
+                        version_style,
+                        if devices { c.sub } else { c.text },
+                    ))
                     .child(actions);
             }
         }
         row()
             .gap(px(12.))
-            .child(label(text, 12., c.text))
+            .child(label(text, version_style, c.text))
             .child(actions.child(slot))
     }
     fn git_install_info(&self, setup: bool) -> String {
@@ -873,21 +904,29 @@ impl Cala {
                     cx.open_url(&guide)
                 })
                 .gap(px(4.))
-                .child(label(desc, 10., c.sub))
+                .child(label(desc, ty::FINE_NOTE, c.sub))
                 .child(icon("external-link", 12., c.sub)),
             )
         } else {
-            desc_line = desc_line.child(label(desc, if setup { 10. } else { 12. }, c.sub))
+            desc_line = desc_line.child(label(
+                desc,
+                if setup { ty::FINE_NOTE } else { ty::CAPTION },
+                c.sub,
+            ))
         }
         row_view = row_view.child(
             col()
                 .flex_1()
                 .gap(px(4.))
-                .child(
-                    label(name, if devices { 14. } else { 13. }, c.text)
-                        .font_weight(FontWeight(550.))
-                        .line_height(px(20.)),
-                )
+                .child(label(
+                    name,
+                    if devices {
+                        ty::ROW_ACTION
+                    } else {
+                        ty::FIELD_ACTION
+                    },
+                    c.text,
+                ))
                 .child(desc_line),
         );
 
@@ -904,7 +943,7 @@ impl Cala {
                             .px(px(10.))
                             .h(px(32.))
                             .child(icon("refresh-cw", 14., c.text))
-                            .child(strong(tr("checkAgain"), 12., c.text)),
+                            .child(label(tr("checkAgain"), ty::BUTTON, c.text)),
                     )
                 }),
         );
@@ -932,7 +971,7 @@ impl Cala {
                 .child(
                     label(
                         installed.s("error").to_string(),
-                        13.,
+                        ty::BODY,
                         self.setup_or_workspace_colors().red,
                     )
                     .whitespace_normal(),
@@ -947,7 +986,8 @@ impl Cala {
                 ));
         }
         if installed.is_null() {
-            return col().child(label(tr("checkingLocalTools"), 13., self.colors.sub).py(px(16.)));
+            return col()
+                .child(label(tr("checkingLocalTools"), ty::BODY, self.colors.sub).py(px(16.)));
         }
         col().flex_none().children(
             installed["agents"]

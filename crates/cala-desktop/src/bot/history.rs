@@ -71,15 +71,17 @@ fn metadata(e: &Value, detail: bool, c: Colors) -> Div {
     row()
         .gap(px(8.))
         .h(px(18.))
-        .when(!detail, |v| v.child(label(actor.clone(), 12., c.sub)))
+        .when(!detail, |v| {
+            v.child(label(actor.clone(), ty::CONTROL, c.sub))
+        })
         .when(!e.s("projectName").is_empty(), |v| {
             v.child(deliveries::project(e.s("projectName"), c))
         })
         .when(detail && !e.s("topicTitle").is_empty(), |v| {
-            v.child(label(e.s("topicTitle").to_owned(), 12., c.sub))
+            v.child(label(e.s("topicTitle").to_owned(), ty::CONTROL, c.sub))
         })
-        .when(detail, |v| v.child(label(actor, 12., c.sub)))
-        .child(label(stamp(e.n("at")), 12., c.sub))
+        .when(detail, |v| v.child(label(actor, ty::CONTROL, c.sub)))
+        .child(label(stamp(e.n("at")), ty::CONTROL, c.sub))
 }
 impl Cala {
     pub(super) fn load_bot_record(&mut self, e: &Value, w: &mut Window, cx: &mut Cx) {
@@ -114,8 +116,7 @@ impl Cala {
         if questions.is_empty() {
             details = details.child(
                 div()
-                    .text_size(px(15.))
-                    .line_height(px(23.))
+                    .typography(ty::BOT_PROMPT)
                     .mb(px(10.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(Label::new(e.s("text").to_owned()).selectable(true)),
@@ -125,7 +126,7 @@ impl Cala {
                     row()
                         .gap(px(8.))
                         .child(icon("circle-check", 16., c.done))
-                        .child(label(surface::decision_text(e), 13., c.text)),
+                        .child(label(surface::decision_text(e), ty::BODY, c.text)),
                 )
             }
         }
@@ -136,8 +137,7 @@ impl Cala {
                 .find(|v| v["question_id"] == q["id"]);
             details = details.child(
                 div()
-                    .text_size(px(15.))
-                    .line_height(px(23.))
+                    .typography(ty::BOT_PROMPT)
                     .mb(px(10.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(
@@ -162,11 +162,15 @@ impl Cala {
                                 .gap(px(4.))
                                 .child(label(
                                     option.s("label").to_string(),
-                                    13.,
+                                    ty::BODY,
                                     if picked { c.done } else { c.text },
                                 ))
                                 .when(!option.s("description").is_empty(), |v| {
-                                    v.child(label(option.s("description").to_string(), 12., c.sub))
+                                    v.child(label(
+                                        option.s("description").to_string(),
+                                        ty::CONTROL,
+                                        c.sub,
+                                    ))
                                 }),
                         ),
                 )
@@ -243,7 +247,7 @@ impl Cala {
         if !e.s("flow").is_empty() && !operations.is_empty() {
             body = body
                 .child(separator(c))
-                .child(strong(tr("botOperations"), 15., c.text));
+                .child(label(tr("botOperations"), ty::TITLE, c.text));
             for (i, op) in operations.iter().enumerate() {
                 let status = if op.n("status") > 0 {
                     op.n("status").to_string()
@@ -254,15 +258,15 @@ impl Cala {
                     col()
                         .gap(px(4.))
                         .py(px(5.))
-                        .child(strong(
+                        .child(label(
                             first(op.s("reason"), op.s("method")).to_owned(),
-                            13.,
+                            ty::ACTION,
                             c.text,
                         ))
                         .child(
                             Label::new(format!("{} {} · {status}", op.s("method"), op.s("path")))
                                 .id(("operation", i))
-                                .text_size(px(12.))
+                                .text_size(ty::CONTROL.size())
                                 .text_color(c.sub)
                                 .selectable(true),
                         ),
@@ -289,11 +293,7 @@ impl Cala {
             .pt(px(16.))
             .border_t_1()
             .border_color(c.line)
-            .child(
-                strong(tr(title), 15., c.text)
-                    .line_height(px(23.))
-                    .mb(px(10.)),
-            );
+            .child(label(tr(title), ty::BOT_SUBTITLE, c.text).mb(px(10.)));
         for entry in rows.iter().take(3) {
             let mut text = surface::decision_title(entry);
             if !entry["answer"].is_null() {
@@ -323,8 +323,8 @@ impl Cala {
                 .role(gpui::Role::Button)
                 .aria_label(text.clone())
                 .child(icon(glyph, 16., c.sub))
-                .child(label(text, 13., c.text).flex_1())
-                .child(label(stamp(entry.n("at")), 12., c.sub).max_w(relative(0.48))),
+                .child(label(text, ty::BODY, c.text).flex_1())
+                .child(label(stamp(entry.n("at")), ty::CONTROL, c.sub).max_w(relative(0.48))),
             );
         }
         Some(section)
@@ -352,15 +352,14 @@ impl Cala {
                     div()
                         .max_h(px(40.))
                         .overflow_hidden()
-                        .line_height(px(20.))
+                        .line_height(ty::TEXT_ROW.leading())
                         .text_color(color)
                         .child(excerpt(e.s("text"), &query)),
                 )
             } else {
-                lines = lines
-                    .child(strong(surface::decision_title(e), 13., color).line_height(px(19.5)));
+                lines = lines.child(label(surface::decision_title(e), ty::FIELD_ACTION, color));
                 if !e["answer"].is_null() {
-                    lines = lines.child(label(surface::decision_text(e), 12., c.sub))
+                    lines = lines.child(label(surface::decision_text(e), ty::CONTROL, c.sub))
                 }
             }
             body = body.child(

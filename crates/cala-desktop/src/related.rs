@@ -69,7 +69,7 @@ impl Cala {
         {
             self.open_relative(&id, w, cx)
         } else {
-            self.slide_session(true, cx);
+            self.animate_session(session::Transition::Close, w, cx);
             self.session_origin
                 .as_ref()
                 .map_or(&self.focus, |(_, handle)| handle)
@@ -108,10 +108,9 @@ impl Cala {
                 .h(px(20.))
                 .gap(px(8.))
                 .child(icon("users-round", 15., c.text))
-                .child(label(tr("teamTasks"), 12., c.text))
+                .child(label(tr("teamTasks"), ty::CONTROL, c.text))
                 .child(
-                    label(workers.to_string(), 11., c.sub)
-                        .line_height(px(20.))
+                    label(workers.to_string(), ty::ROW_COUNT, c.sub)
                         .h(px(20.))
                         .px(px(8.))
                         .bg(c.weak)
@@ -145,10 +144,9 @@ impl Cala {
                     .when(!current, |b| b.rounded(px(6.)).hover(move |v| v.bg(c.weak)))
                     .when(commander, |v| {
                         v.child(
-                            label(tr("commanderRole"), 10., c.sub)
+                            label(tr("commanderRole"), ty::MINI_BADGE, c.sub)
                                 .rounded(px(5.))
                                 .px(px(4.))
-                                .line_height(px(18.))
                                 .bg(c.selected),
                         )
                     })
@@ -156,14 +154,13 @@ impl Cala {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(12.))
-                            .line_height(px(18.))
+                            .typography(ty::CAPTION)
                             .text_color(c.text)
                             .when(current, |v| v.font_weight(FontWeight::BOLD))
                             .child(title(t).to_owned()),
                     )
                     .child(
-                        label(task_state(t), 10., c.text)
+                        label(task_state(t), ty::FINE_PRINT, c.text)
                             .flex_none()
                             .when(current, |v| v.font_weight(FontWeight::BOLD)),
                     ),
@@ -209,8 +206,8 @@ impl Cala {
                 .gap(px(8.))
                 .rounded(px(8.))
                 .hover(move |v| v.bg(c.selected))
-                .child(strong(tr("collaborate"), 13., c.text))
-                .child(label(format!("{complete}/{total}"), 13., c.sub).flex_1())
+                .child(label(tr("collaborate"), ty::ACTION, c.text))
+                .child(label(format!("{complete}/{total}"), ty::BODY, c.sub).flex_1())
                 .child(icon(
                     if open {
                         "chevron-down"
@@ -230,7 +227,7 @@ impl Cala {
             .max_h(px(220.))
             .overflow_y_scroll();
         if tasks.is_empty() {
-            rows = rows.child(label(format!("{}…", tr("collaborate")), 13., c.sub).p(px(8.)))
+            rows = rows.child(label(format!("{}…", tr("collaborate")), ty::BODY, c.sub).p(px(8.)))
         }
         for t in tasks {
             let agent = t["session"].s("agent");
@@ -250,9 +247,9 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.selected))
                 .child(agent_mark(agent, 16., c))
-                .child(strong(agent_name(agent).to_owned(), 13., c.text).flex_none())
-                .child(label(title(t).to_owned(), 13., c.sub).flex_1())
-                .child(label(task_state(t), 11., tone))
+                .child(label(agent_name(agent).to_owned(), ty::ACTION, c.text).flex_none())
+                .child(label(title(t).to_owned(), ty::BODY, c.sub).flex_1())
+                .child(label(task_state(t), ty::META, tone))
                 .child(icon("chevron-right", 14., c.sub)),
             );
         }

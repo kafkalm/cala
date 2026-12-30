@@ -140,7 +140,7 @@ impl Cala {
                     })
                     .role(gpui::Role::Button)
                     .aria_label(tr("selectAgainLabel"))
-                    .child(label(tr("selectAgain"), 11., c.attention).flex_none()),
+                    .child(label(tr("selectAgain"), ty::META, c.attention).flex_none()),
                 )
             }
             tray = tray.child(

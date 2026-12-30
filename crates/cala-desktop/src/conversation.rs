@@ -9,7 +9,7 @@ use session::Chat;
 use transcript::{Message, Role};
 
 #[derive(IntoElement)]
-struct Heading(String, Colors);
+struct Heading(String, Colors, bool);
 
 struct TitleTip {
     bounds: Bounds<Pixels>,
@@ -45,7 +45,12 @@ impl TitleTip {
 
 impl RenderOnce for Heading {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(name, c) = self;
+        let Self(name, c, full) = self;
+        let style = if full {
+            ty::EXPANDED_TITLE
+        } else {
+            ty::SESSION_TITLE
+        };
         let state = w.use_keyed_state(
             format!("session-heading-{name}"),
             cx,
@@ -78,10 +83,8 @@ impl RenderOnce for Heading {
             .relative()
             .overflow_hidden()
             .whitespace_nowrap()
-            .text_size(px(18.))
-            .line_height(px(24.))
+            .typography(style)
             .text_color(if c.dark { rgb(0xeeeef0).into() } else { c.text })
-            .font_weight(FontWeight::SEMIBOLD)
             .when(clipped, |s| {
                 s.track_focus(&focus)
                     .on_hover(w.listener_for(&state, TitleTip::hover))
@@ -95,9 +98,11 @@ impl RenderOnce for Heading {
             .child(
                 div()
                     .when(han_label(&name), |s| {
-                        s.font_family(cjk_family())
-                            .relative()
-                            .top(han_baseline(w, 18., 24.))
+                        s.font_family(cjk_family()).relative().top(han_baseline(
+                            w,
+                            style.size().into(),
+                            style.leading().into(),
+                        ))
                     })
                     .child(text),
             )
@@ -159,8 +164,7 @@ impl RenderOnce for Heading {
             .rounded(px(9.))
             .shadow_lg()
             .bg(c.card)
-            .text_size(px(13.))
-            .line_height(px(20.15))
+            .typography(ty::DESCRIPTION)
             .text_color(c.text)
             .whitespace_normal()
             .child(
@@ -185,7 +189,7 @@ impl RenderOnce for Heading {
     }
 }
 
-pub(super) const AUTHOR_HEIGHT: f32 = 11. * 1.6;
+pub(super) use ty::AUTHOR_HEIGHT;
 pub(super) fn agent_line(agent: &str, turn: usize, c: Colors, w: &Window) -> Div {
     // CSS advances by 17.6 px. Rounding each author's height independently
     // moves the conversation by a full line after enough turns.
@@ -194,12 +198,12 @@ pub(super) fn agent_line(agent: &str, turn: usize, c: Colors, w: &Window) -> Div
         .mb(px(8.))
         .gap(px(8.))
         .child(agent_mark(agent, 16., Colors { text: c.sub, ..c }))
-        .child(label(agent_name(agent).to_owned(), 11., c.sub))
+        .child(label(agent_name(agent).to_owned(), ty::CHAT_AUTHOR, c.sub))
 }
 pub(super) fn message_actions(m: &Message, c: Colors, w: &mut Window, cx: &mut App) -> Div {
     action_strip(m, c, false, w, cx)
         .0
-        .child(label(m.time.clone(), 11., c.sub))
+        .child(label(m.time.clone(), ty::META, c.sub))
 }
 fn action_strip(
     m: &Message,
@@ -294,7 +298,7 @@ impl Cala {
         }
         strip
             .children(receipt)
-            .child(label(m.time.clone(), 11., c.sub))
+            .child(label(m.time.clone(), ty::TIMESTAMP, c.sub))
     }
 }
 fn question_hover(v: Stateful<Div>) -> Stateful<Div> {
@@ -336,12 +340,13 @@ pub(super) fn question_label(
     let han = han_label(&text);
     Label::new(text)
         .selectable(true)
-        .text_size(px(size))
-        .line_height(px(size * 1.6))
+        .typography(ty::chat(size))
         .when(han, |v| {
-            v.font_family(cjk_family())
-                .relative()
-                .top(han_baseline(w, size, size * 1.6))
+            v.font_family(cjk_family()).relative().top(han_baseline(
+                w,
+                size,
+                ty::chat(size).leading().into(),
+            ))
         })
         .text_color(c.text)
 }
@@ -878,7 +883,7 @@ impl Cala {
             .bg(tone.opacity(0.10))
             .when(dot, |v| v.child(div().size(px(5.)).rounded_full().bg(tone)))
             .when(!dot, |v| v.child(icon(glyph, 13., tone)))
-            .child(label(status_text, 12., tone).font_weight(FontWeight::MEDIUM));
+            .child(label(status_text, ty::STATUS, tone));
         let mut meta = row().min_w_0().gap(px(6.)).child(pill);
         let git = &topic["git"];
         if !matches!(git.s("state"), "" | "checking") && task.s("race_state").is_empty() {
@@ -905,10 +910,10 @@ impl Cala {
                 .when(ch.full, |v| v.max_w(px(114.)))
                 .when(!ch.full, |v| v.max_w(px(188.)))
                 .child(icon(glyph, 14., tone))
-                .child(label(text, 12., tone).font_weight(FontWeight::MEDIUM))
+                .child(label(text, ty::STATUS, tone))
                 .when(!oid.is_empty(), |v| {
                     v.child(
-                        selectable_label("git-oid", oid, 11., c.sub)
+                        selectable_label("git-oid", oid, ty::META, c.sub)
                             .font_family(MONO)
                             .flex_none(),
                     )
@@ -1037,19 +1042,21 @@ impl Cala {
             .min_w_0()
             .gap(px(8.))
             .children(entry.map(|index| {
-                strong(race::letter(index), 12., c.info)
+                label(race::letter(index), ty::MENU_ACTION, c.info)
                     .flex_none()
                     .min_w(px(20.))
-                    .line_height(px(20.))
                     .text_center()
                     .px(px(4.))
                     .bg(c.selected)
                     .rounded(px(6.))
             }))
-            .child(Heading(name, c));
+            .child(Heading(name, c, full));
+        let heading = heading.when(!t.is_null() && t.s("race_state") != "inactive", |v| {
+            panels::context_actions(v, Panel::Task(ch.id.clone()), cx)
+        });
         let head = col().flex_none();
         if full {
-            let open = self.session_rail_width() > 0.;
+            let open = self.rail.open();
             let mut toggle = tool(
                 "rail-toggle",
                 if open {
@@ -1059,10 +1066,7 @@ impl Cala {
                 },
                 c,
                 cx,
-                |a, w, cx| {
-                    a.resize_session(w, cx);
-                    a.toggle_session_rail(cx);
-                },
+                |a, _, cx| a.toggle_session_rail(cx),
             )
             .size(px(32.))
             .relative()
@@ -1105,8 +1109,11 @@ impl Cala {
                     .gap(px(8.))
                     .child(toggle)
                     .when(!open && !context.is_empty(), |v| {
-                        v.child(label(context, 12., c.muted).max_w(px((width * 0.24).min(220.))))
-                            .child(label("/", 12., c.muted))
+                        v.child(
+                            label(context, ty::CAPTION, c.muted)
+                                .max_w(px((width * 0.24).min(220.))),
+                        )
+                        .child(label("/", ty::CONTROL, c.muted))
                     })
                     .child(heading.flex_1())
                     .child(actions)
@@ -1124,7 +1131,7 @@ impl Cala {
                 .gap(px(8.))
                 .flex_1()
                 .child(close)
-                .child(label(context, 12., c.sub).flex_1());
+                .child(label(context, ty::CAPTION, c.sub).flex_1());
             let sources = self.topic_source_line(topic, cx);
             let team = self.delegations(ch, cx);
             head.border_b_1()
@@ -1149,14 +1156,14 @@ impl Cala {
         let c = self.colors;
         let owner = cx.weak_entity();
         let size = self.prefs.chat_size as f32;
-        let code_size = (size * 0.92).max(12.);
+
         let mut table = StyleRefinement::default()
             .rounded(px(12.))
             .border_color(c.seam)
             .bg(c.surface);
         table.overflow.x = Some(Overflow::Scroll);
         let theme = TextViewStyle::default()
-            .code_block(code_style(code_size, code_size * 1.55, c))
+            .code_block(code_style(ty::chat_code(size), c))
             .paragraph_gap(rems(
                 if cfg!(target_os = "linux") {
                     (size * 0.9).ceil()
@@ -1169,14 +1176,14 @@ impl Cala {
                 StyleRefinement::default()
                     .text_color(c.text)
                     .bg(c.text.opacity(0.045))
-                    .font_weight(FontWeight(550.)),
+                    .font_weight(ty::ACTION_WEIGHT),
             )
             .table_cell(
                 StyleRefinement::default()
                     .px(px(10.))
                     .py(px(8.))
                     .text_size(px((size - 1.).max(13.)))
-                    .line_height(px(21.)),
+                    .line_height(ty::PARAGRAPH.leading()),
             )
             .heading_font_size(move |level, _| {
                 px(size
@@ -1231,13 +1238,12 @@ impl Cala {
         col()
             .flex_none()
             .w_full()
-            .text_size(px(size))
+            .typography(ty::chat(size))
             .font_weight(FontWeight::NORMAL)
             .when(
                 cfg!(target_os = "macos") && m.role == Role::Agent && contains_han(&m.text),
                 |v| v.font(prose_font()),
             )
-            .line_height(px(size * 1.6))
     }
     pub(super) fn question_bubble(
         &self,
@@ -1276,7 +1282,7 @@ impl Cala {
         } else {
             bubble = bubble.child(question_label(text.clone(), size, c, w))
         }
-        bubble
+        rich::copyable_message(bubble, m.event as u64, m.copy_text(w, cx), cx)
     }
     pub(crate) fn chat_message(
         &self,
@@ -1353,7 +1359,7 @@ impl Cala {
                         .child(icon("calendar-clock", 13., c.sub))
                         .child(label(
                             m.schedule_name.clone(),
-                            12.,
+                            ty::CONTROL,
                             if can_open { c.accent } else { c.sub },
                         )),
                     ),
@@ -1393,7 +1399,7 @@ impl Cala {
                         .child(icon("file-text", 14., c.sub))
                         .child(label(
                             path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned(),
-                            12.,
+                            ty::CONTROL,
                             c.sub,
                         )),
                 );
@@ -1483,15 +1489,14 @@ impl Cala {
                     16.,
                     c.sub,
                 ))
-                .child(label(m.heading.clone(), 11., c.text).flex_1())
+                .child(label(m.heading.clone(), ty::META, c.text).flex_1())
                 .child(icon("maximize-2", 14., c.sub)),
             );
         }
         if m.role != Role::Agent {
             return body.child(
-                label(first(&m.text, &m.heading).to_owned(), 12., c.sub)
+                label(first(&m.text, &m.heading).to_owned(), ty::CAPTION, c.sub)
                     .text_center()
-                    .line_height(px(18.))
                     .whitespace_normal(),
             );
         }
@@ -1512,12 +1517,12 @@ impl Cala {
                     tr("workedFor").replace("{duration}", &elapsed)
                 },
             );
-            author = author.child(label("·", 11., c.muted)).child(
+            author = author.child(label("·", ty::CHAT_TIME, c.muted)).child(
                 action("details", cx, move |a, w, cx| {
                     a.toggle_activity(field, event, i, w, cx)
                 })
                 .gap(px(4.))
-                .child(label(summary, 11., c.sub))
+                .child(label(summary, ty::CHAT_TIME, c.sub))
                 .child(icon(
                     if expanded {
                         "chevron-down"
@@ -1559,10 +1564,11 @@ impl Cala {
                         cx.notify();
                     })
                     .aria_label(tr("retry"))
-                    .child(
-                        label(format!("{error} · {}", tr("retry")), 16., self.colors.text)
-                            .line_height(px(24.)),
-                    ),
+                    .child(label(
+                        format!("{error} · {}", tr("retry")),
+                        ty::BRAND,
+                        self.colors.text,
+                    )),
                 )
             } else {
                 // Retrying at the bottom must not shorten the scroll range.
@@ -1640,7 +1646,7 @@ impl Cala {
             .bg(c.text)
             .rounded(px(8.))
             .hover(move |v| v.bg(c.sub))
-            .child(label(verb, 12., c.card));
+            .child(label(verb, ty::CONTROL, c.card));
             return Some(wrap.child(run.when(self.busy, |v| v.tab_stop(false).opacity(0.5))));
         }
         let dismissed = review.yes("dismissed");
@@ -1658,13 +1664,13 @@ impl Cala {
             .rounded(px(7.))
             .hover(move |s| s.bg(c.selected))
             .when(self.busy, |v| v.child(icon("loader-circle", 14., c.sub)))
-            .child(strong(
+            .child(label(
                 tr(if dismissed {
                     "undoMove"
                 } else {
                     "noReplyNeeded"
                 }),
-                13.,
+                ty::ACTION,
                 c.sub,
             ));
         wrap = wrap.child(
@@ -1677,13 +1683,7 @@ impl Cala {
                 .rounded(px(10.))
                 .bg(tone.opacity(0.08))
                 .child(icon("message-square", 15., tone))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(14.))
-                        .line_height(px(21.))
-                        .child(text),
-                )
+                .child(div().flex_1().typography(ty::ROW).child(text))
                 .child(change),
         );
         Some(wrap)
@@ -1695,10 +1695,15 @@ impl Cala {
             return self.race_view(w, cx);
         }
         let width = self.session_width(ch.full, w);
-        let (clip, right, opacity) = self
-            .session_motion
-            .as_ref()
-            .map_or((width, 0., 1.), |motion| motion.frame(width, w));
+        let rail = self.session_rail_width();
+        let panel_width = width + rail;
+        let session::SessionFrame { clip, right } = self.session_motion.as_ref().map_or(
+            session::SessionFrame {
+                clip: panel_width,
+                right: 0.,
+            },
+            |motion| motion.frame(panel_width, w),
+        );
         let shell = col()
             .id("session")
             .absolute()
@@ -1710,10 +1715,7 @@ impl Cala {
             .occlude()
             .overflow_hidden()
             .w(px(clip))
-            .when(
-                ch.full && clip == width && self.session_rail_width() == 0.,
-                |v| v.w_full(),
-            )
+            .when(ch.full && clip == panel_width, |v| v.w_full())
             .when(!ch.full, |v| {
                 v.shadow_lg()
                     .rounded_tl(px(16.))
@@ -1726,9 +1728,11 @@ impl Cala {
             .bottom_0()
             .right_0()
             .w_full()
-            .opacity(opacity)
-            .when(clip != width, |v| {
-                v.w(px(width - if ch.full { 0. } else { 1. }))
+            .when(clip != panel_width, |v| {
+                v.w(px(panel_width - if ch.full { 0. } else { 1. }))
+            })
+            .when(rail > 0., |v| {
+                v.pl(px(rail)).child(self.session_rail(w, cx))
             })
             .child(self.session_header(ch, width, cx))
             .children(self.race_nav(cx));
@@ -1742,7 +1746,7 @@ impl Cala {
                 .h(px(46.))
                 .flex_none()
                 .child(icon("message-square", 16., c.sub))
-                .child(strong(tr("mainChat"), 13., c.text));
+                .child(label(tr("mainChat"), ty::ACTION, c.text));
             let main = col()
                 .id("main-chat")
                 .h_full()
@@ -1762,10 +1766,11 @@ impl Cala {
                 body = body.child(self.tools_view(w, cx))
             }
         }
-        shell.child(content.child(body)).when(
-            self.session_motion.as_ref().is_some_and(|s| s.closing()),
-            |panel| panel.child(div().absolute().inset_0().occlude()),
-        )
+        shell
+            .child(content.child(body))
+            .when(self.session_closing(), |panel| {
+                panel.child(div().absolute().inset_0().occlude())
+            })
     }
     // Both kinds of detail use the parent session's divider and heading.
     fn side_pane(
@@ -1791,7 +1796,14 @@ impl Cala {
             .gap(px(8.))
             .h(px(46.))
             .flex_none()
-            .child(strong(title(self.board.task(&other.id)).to_owned(), 13., c.text).flex_1())
+            .child(
+                label(
+                    title(self.board.task(&other.id)).to_owned(),
+                    ty::ACTION,
+                    c.text,
+                )
+                .flex_1(),
+            )
             .child(
                 tool("close-child", "x", c, cx, Self::close_child)
                     .tool_label(tr("chatClose"))
@@ -2052,7 +2064,7 @@ impl Cala {
                         .child(icon(glyph, 17., c.text))
                         .when(count > 0, |v| {
                             v.child(
-                                strong(count.to_string(), 12., c.text)
+                                label(count.to_string(), ty::CONTROL_ACTION, c.text)
                                     .font_features(tabular_numbers()),
                             )
                         }),
@@ -2248,7 +2260,7 @@ impl Cala {
         .bg(c.panel)
         .hover(move |v| v.bg(c.card))
         .child(icon("forward", 13., c.accent))
-        .child(label(tr("forwardSelection"), 12., c.text).font_weight(FontWeight::MEDIUM));
+        .child(label(tr("forwardSelection"), ty::CONTROL_VALUE, c.text));
         let layer = gpui_base::Positioner::side(Bounds::new(anchor, Size::default()))
             .placement(gpui_base::Placement::Top)
             .align(gpui_base::Align::Center)
@@ -2324,8 +2336,7 @@ impl Render for TurnPreview {
             .border_color(c.seam)
             .shadow_lg()
             .bg(c.card)
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .typography(ty::PANEL_ROW)
             .child(
                 div()
                     .line_clamp(2)
@@ -2351,13 +2362,12 @@ pub(super) enum CopyKind {
     Code,
 }
 
-pub(super) fn code_style(code_size: f32, height: f32, c: Colors) -> StyleRefinement {
+pub(super) fn code_style(style: ty::Style, c: Colors) -> StyleRefinement {
     let mut code = StyleRefinement::default()
         .px(px(12.))
         .pt(px(49.))
         .pb(px(12.))
-        .text_size(px(code_size))
-        .line_height(px(height))
+        .typography(style)
         .rounded(px(9.))
         .bg(c.panel)
         .border_color(c.seam)
@@ -2387,7 +2397,7 @@ pub(super) fn code_bar(
             .px(px(12.))
             .border_b_1()
             .border_color(c.seam)
-            .child(label(title, 11., c.sub))
+            .child(label(title, ty::META, c.sub))
             .child(spacer())
             .child(copy_button(key, CopyKind::Code, text, c, w, cx))
     }
@@ -2443,7 +2453,10 @@ fn copy_control(
             })
         });
     if matches!(kind, CopyKind::Code) {
-        return part.px(px(8.)).py(px(3.)).child(label(hint, 11., color));
+        return part
+            .px(px(8.))
+            .py(px(3.))
+            .child(label(hint, ty::META, color));
     }
     let user = matches!(kind, CopyKind::Question);
     part.size(px(28.))

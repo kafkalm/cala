@@ -450,7 +450,7 @@ impl Cala {
                 } else {
                     self.project_label(self.board.project(current))
                 },
-                13.,
+                ty::FIELD_HINT,
                 c.sub,
             ))
     }
@@ -484,7 +484,7 @@ impl Cala {
                         row()
                             .gap(px(8.))
                             .child(icon("archive", 19., c.sub))
-                            .child(strong(tr("archived"), 22., c.text)),
+                            .child(label(tr("archived"), ty::PAGE, c.text)),
                     )
                     .child(spacer())
                     .child(self.project_caption()),
@@ -522,7 +522,7 @@ impl Cala {
                             .bordered(false)
                             .focus_bordered(false)
                             .px_0()
-                            .text_size(px(13.))
+                            .text_size(ty::BODY.size())
                             .cleanable(true),
                     ),
                 ),
@@ -549,9 +549,8 @@ impl Cala {
                     .gap(px(4.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .typography(ty::TEXT_ROW)
                             .font_weight(FontWeight::MEDIUM)
-                            .line_height(px(20.))
                             .text_color(c.text)
                             .child(
                                 Label::new(title)
@@ -567,13 +566,20 @@ impl Cala {
                                 .child(icon("folder", 12., c.sub))
                                 .child(label(
                                     self.project_label(self.board.project(t.s("project_id"))),
-                                    11.,
+                                    ty::META,
                                     c.sub,
                                 )),
                         )
                     }),
             )
-            .child(label(stamp(t.n("archived_at"), &self.prefs.locale), 11., c.sub).flex_none())
+            .child(
+                label(
+                    stamp(t.n("archived_at"), &self.prefs.locale),
+                    ty::META,
+                    c.sub,
+                )
+                .flex_none(),
+            )
             .child(
                 action(("restore-archive", index), cx, move |a, w, cx| {
                     a.restore_topic(index, w, cx)
@@ -602,7 +608,7 @@ impl Cala {
                     16.,
                     c.text,
                 ))
-                .child(label(tr("restore"), 12., c.text)),
+                .child(label(tr("restore"), ty::CONTROL, c.text)),
             )
     }
     pub(super) fn archive_view(&self, cx: &Cx) -> Div {
@@ -641,7 +647,7 @@ impl Cala {
                             row()
                                 .gap(px(12.))
                                 .py(px(16.))
-                                .child(label(v.error.clone(), 13., c.red))
+                                .child(label(v.error.clone(), ty::BODY, c.red))
                                 .when(v.page.is_some(), |r| {
                                     r.child(button(
                                         "archive-retry",
@@ -661,8 +667,11 @@ impl Cala {
                         } else {
                             "noMatchingTopics"
                         };
-                        footer =
-                            footer.child(label(tr(key), 13., c.sub).line_height(px(92.)).h(px(92.)))
+                        footer = footer.child(row().h(px(92.)).justify_center().child(label(
+                            tr(key),
+                            ty::FIELD,
+                            c.sub,
+                        )))
                     }
                     footer
                 };
@@ -709,7 +718,7 @@ impl Cala {
                         .when(self.popup.option == Some(i), |v| v.bg(c.selected))
                         .hover(move |s| s.bg(c.selected))
                         .child(icon(glyph, 16., c.text))
-                        .child(label(tr(key), 12., c.text))
+                        .child(label(tr(key), ty::CONTROL, c.text))
                 }),
             )
     }

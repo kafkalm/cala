@@ -35,7 +35,7 @@ pub(in crate::settings) fn checkmark(on: bool, mixed: bool, c: Colors) -> Div {
         })
 }
 pub(in crate::settings) fn group_avatar(group: &Value, c: Colors) -> connections::Avatar {
-    connections::Avatar(group.s("avatar").into(), "users", c)
+    connections::Avatar(group.s("avatar").into(), "users", c, 26.)
 }
 fn toggle(selected: &mut Vec<String>, choices: Vec<String>) {
     let missing: Vec<_> = choices
@@ -311,16 +311,16 @@ impl Cala {
         .when(g.active == Some(i), |v| v.bg(c.selected))
         .hover(move |s| s.bg(c.weak))
         .child(group_avatar(item, c))
-        .child(label(name.clone(), 13., c.text).flex_1())
+        .child(label(name.clone(), ty::BODY, c.text).flex_1())
         .when(g.duplicates.contains(item.s("name")), |v| {
             v.child(label(
                 format!("…{}", &id[id.len().saturating_sub(6)..]),
-                11.,
+                ty::META,
                 c.sub,
             ))
         })
         .when(g.pinned.contains(id), |v| {
-            v.child(label(tr("project"), 11., c.accent))
+            v.child(label(tr("project"), ty::META, c.accent))
         })
         .child(checkmark(checked, false, c))
         .tool_label(name)
@@ -390,7 +390,7 @@ impl Cala {
                     .px(px(10.))
                     .bg(c.weak)
                     .when(disabled, |v| v.opacity(0.5))
-                    .child(strong(tr("allProjectGroups"), 12., c.text))
+                    .child(label(tr("allProjectGroups"), ty::CONTROL_ACTION, c.text))
                     .child(spacer())
                     .child(label(
                         if n > 0 && n < total {
@@ -398,7 +398,7 @@ impl Cala {
                         } else {
                             total.to_string()
                         },
-                        11.,
+                        ty::META,
                         c.sub,
                     ))
                     .child(checkmark(n == total, n > 0 && n < total, c)),
@@ -440,7 +440,7 @@ impl Cala {
         if !g.save_error.is_empty() {
             picker = picker.child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(ty::CONTROL.size())
                     .text_color(c.red)
                     .child(g.save_error.clone()),
             );
@@ -453,7 +453,7 @@ impl Cala {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(12.))
+                            .text_size(ty::CONTROL.size())
                             .text_color(c.red)
                             .child(tr("groupLoadError"))
                             .id("group-error")
@@ -476,7 +476,7 @@ impl Cala {
                     } else {
                         "noMatchingResults"
                     }),
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 )
                 .p(px(8.)),

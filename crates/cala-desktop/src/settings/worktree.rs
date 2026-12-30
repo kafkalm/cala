@@ -118,7 +118,7 @@ fn cleanup(minutes: i64, locale: &str) -> String {
     };
     tr("cleanupAfter").replace("{time}", &duration_label(n, i, locale))
 }
-fn duration_label(n: f32, i: usize, locale: &str) -> String {
+pub(super) fn duration_label(n: f32, i: usize, locale: &str) -> String {
     let units = match locale {
         "zh-CN" => ["分钟", "小时", "天"],
         "zh-TW" => ["分鐘", "小時", "天"],
@@ -518,10 +518,11 @@ impl Cala {
     pub(super) fn worktree_settings(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let t = &self.preferences.worktree;
-        let section = col()
-            .flex_none()
-            .gap(px(16.))
-            .child(strong(tr("worktreeLabel"), 17., c.text).line_height(px(22.)));
+        let section =
+            col()
+                .flex_none()
+                .gap(px(16.))
+                .child(label(tr("worktreeLabel"), ty::SECTION, c.text));
         if !t.data.s("error").is_empty() {
             let message = t.data.s("error");
             let unsupported = message.contains("Unsupported peer route");
@@ -538,7 +539,7 @@ impl Cala {
                                 } else {
                                     message.to_owned()
                                 },
-                                13.,
+                                ty::BODY,
                                 if unsupported { c.sub } else { c.red },
                             ))
                             .when(!unsupported, |v| {
@@ -557,7 +558,7 @@ impl Cala {
                 .child(self.scanner_view(cx));
         }
         let Some(root) = &t.root else {
-            return section.child(label(tr("loading"), 13., c.sub));
+            return section.child(label(tr("loading"), ty::BODY, c.sub));
         };
         let on = t.data.yes("fetch_before_create");
         let dirty = root.read(cx).value().as_str() != t.data.s("root");
@@ -577,7 +578,7 @@ impl Cala {
                         .appearance(false)
                         .bordered(false)
                         .readonly(self.busy)
-                        .text_size(px(14.)),
+                        .text_size(ty::ITEM.size()),
                 ),
             )
             .when(self.preferences_host().is_empty(), |v| {
@@ -606,7 +607,7 @@ impl Cala {
                     .h(px(32.))
                     .rounded(px(7.))
                     .hover(move |s| s.bg(c.weak))
-                    .child(label(tr("changeFolder"), 12., c.text)),
+                    .child(label(tr("changeFolder"), ty::CONTROL, c.text)),
                 )
             });
         let mut config = box_view(c)
@@ -615,7 +616,7 @@ impl Cala {
                 line(c)
                     .border_t_0()
                     .h(px(70.))
-                    .child(label(tr("worktreeRoot"), 13., c.text).flex_1())
+                    .child(label(tr("worktreeRoot"), ty::BODY, c.text).flex_1())
                     .child(directory)
                     .when(dirty, |v| {
                         v.child(button("save-dir", tr("save"), true, c, cx, Self::save_root))
@@ -624,7 +625,7 @@ impl Cala {
             )
             .child(
                 line(c)
-                    .child(label(tr("fetchBeforeCreatingWorktrees"), 13., c.text).flex_1())
+                    .child(label(tr("fetchBeforeCreatingWorktrees"), ty::BODY, c.text).flex_1())
                     .child(
                         action("tree-fetch", cx, move |a, w, cx| {
                             a.save_tree(json!({"fetch_before_create":!on}), w, cx)
@@ -641,8 +642,8 @@ impl Cala {
                             col()
                                 .flex_1()
                                 .gap(px(4.))
-                                .child(label(tr("worktreeCleanup"), 13., c.text))
-                                .child(label(tr("cleanupSnapshot"), 12., c.sub)),
+                                .child(label(tr("worktreeCleanup"), ty::BODY, c.text))
+                                .child(label(tr("cleanupSnapshot"), ty::CONTROL, c.sub)),
                         )
                         .child(
                             action("tree-cleanup", cx, |a, w, cx| {
@@ -657,7 +658,8 @@ impl Cala {
                             .h(px(36.))
                             .hover(move |s| s.bg(c.weak))
                             .child(
-                                label(cleanup(minutes, &self.prefs.locale), 13., c.text).flex_1(),
+                                label(cleanup(minutes, &self.prefs.locale), ty::BODY, c.text)
+                                    .flex_1(),
                             )
                             .child(icon("chevron-down", 15., c.sub)),
                         ),
@@ -696,7 +698,7 @@ impl Cala {
                     .gap(px(10.))
                     .flex_1()
                     .h_full()
-                    .child(label(tr("worktreeDisk"), 13., c.text))
+                    .child(label(tr("worktreeDisk"), ty::BODY, c.text))
                     .child(icon(
                         if t.expanded {
                             "chevron-down"
@@ -707,9 +709,9 @@ impl Cala {
                         c.sub,
                     ))
                     .child(spacer())
-                    .child(label(text, 12., c.sub))
+                    .child(label(text, ty::CONTROL, c.sub))
                     .when(!t.usage.is_null(), |v| {
-                        v.child(strong(disk(t.usage.n("bytes")), 14., c.text).ml(px(4.)))
+                        v.child(label(disk(t.usage.n("bytes")), ty::ITEM_ACTION, c.text).ml(px(4.)))
                     }),
                 )
                 .child(
@@ -733,19 +735,19 @@ impl Cala {
                 ),
         );
         if !t.error.is_empty() {
-            result = result.child(label(t.error.clone(), 13., c.red).p(px(8.)))
+            result = result.child(label(t.error.clone(), ty::BODY, c.red).p(px(8.)))
         }
         if !t.expanded || t.usage.is_null() {
             return result;
         }
         if t.usage["topics"].items().is_empty() {
-            return result.child(label(tr("noWorktrees"), 13., c.sub).p(px(12.)));
+            return result.child(label(tr("noWorktrees"), ty::BODY, c.sub).p(px(12.)));
         }
         result = result.child(
             line(c)
                 .h(px(59.))
                 .border_color(c.seam)
-                .child(strong(tr("worktreeBreakdown"), 13., c.text).flex_1())
+                .child(label(tr("worktreeBreakdown"), ty::ACTION, c.text).flex_1())
                 .when_some(t.query.as_ref(), |v, q| {
                     v.child(
                         row()
@@ -764,14 +766,14 @@ impl Cala {
                                         .px(px(8.))
                                         .appearance(false)
                                         .bordered(false)
-                                        .text_size(px(13.)),
+                                        .text_size(ty::BODY.size()),
                                 ),
                             ),
                     )
                 }),
         );
         if t.rows.is_empty() {
-            return result.child(label(tr("noResults"), 13., c.sub).p(px(15.)));
+            return result.child(label(tr("noResults"), ty::BODY, c.sub).p(px(15.)));
         }
         result.pb(px(10.)).child(
             uniform_list(
@@ -801,14 +803,16 @@ impl Cala {
         let bytes = v.n("bytes");
         let trailing = row().w(px(90.)).justify_end().flex_none();
         let trailing = match v.s("status") {
-            _ if t.archiving.contains(&id) => trailing.child(label(tr("loading"), 12., c.sub)),
+            _ if t.archiving.contains(&id) => {
+                trailing.child(label(tr("loading"), ty::CONTROL, c.sub))
+            }
             "working" | "needs_you" => trailing.child(label(
                 tr(if v.s("status") == "working" {
                     "sessionsWorking"
                 } else {
                     "sessionsAttention"
                 }),
-                12.,
+                ty::CONTROL,
                 c.sub,
             )),
             _ => trailing.child(
@@ -830,9 +834,9 @@ impl Cala {
                         .border_color(c.seam)
                         .child(icon("archive", 14., c.text))
                 })
-                .child(strong(
+                .child(label(
                     tr(if undo { "undoArchive" } else { "archive" }),
-                    12.,
+                    ty::CONTROL_ACTION,
                     if undo { c.info } else { c.text },
                 )),
             ),
@@ -845,9 +849,9 @@ impl Cala {
                 col()
                     .w(relative(0.32))
                     .gap(px(4.))
-                    .child(label(v.s("title").to_owned(), 13., c.text))
-                    .child(label(project, 12., c.sub))
-                    .when_some(failure, |v, e| v.child(label(e.clone(), 11., c.red))),
+                    .child(label(v.s("title").to_owned(), ty::BODY, c.text))
+                    .child(label(project, ty::CONTROL, c.sub))
+                    .when_some(failure, |v, e| v.child(label(e.clone(), ty::META, c.red))),
             )
             .child(
                 div()
@@ -863,7 +867,7 @@ impl Cala {
                             .bg(c.accent),
                     ),
             )
-            .child(label(disk(bytes), 13., c.text).w(px(84.)).text_right())
+            .child(label(disk(bytes), ty::BODY, c.text).w(px(84.)).text_right())
             .child(trailing)
     }
     fn scanner_view(&self, cx: &Cx) -> Div {
@@ -882,7 +886,7 @@ impl Cala {
             .px(px(4.))
             .flex_none()
             .child(icon("sliders-horizontal", 17., c.sub))
-            .child(strong(tr("advanced"), 14., c.text))
+            .child(label(tr("advanced"), ty::ITEM_ACTION, c.text))
             .child(spacer())
             .child(icon(
                 if t.advanced {
@@ -902,8 +906,7 @@ impl Cala {
             .child(separator(c).bg(c.seam))
             .children(self.keep_awake_row(cx))
             .child(
-                strong(tr("radarScannerConcurrency"), 12., c.sub)
-                    .line_height(px(18.))
+                label(tr("radarScannerConcurrency"), ty::BUTTON, c.sub)
                     .pt(px(16.))
                     .pb(px(4.))
                     .px(px(4.)),
@@ -921,10 +924,10 @@ impl Cala {
             };
             let mut control = line(c)
                 .when(idx == 0, |v| v.border_t_0())
-                .child(label(title.clone(), 13., c.text).flex_1());
+                .child(label(title.clone(), ty::BODY, c.text).flex_1());
             if !s.error.is_empty() {
                 control = control
-                    .child(label(s.error.clone(), 12., c.red))
+                    .child(label(s.error.clone(), ty::CONTROL, c.red))
                     .child(button(
                         ("scanner-retry", idx),
                         tr("retry"),
@@ -947,7 +950,7 @@ impl Cala {
                     .rounded(px(8.))
                     .bg(c.bg)
                     .px(px(8.))
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .when(value.is_none(), |e| e.border_color(c.red)),
             );
             if idx == 0 && t.reveal {
@@ -980,7 +983,7 @@ impl Cala {
             body = body.child(control)
         }
         body.when(!t.failures.is_empty(), |v| {
-            v.child(label(t.failures.clone(), 13., c.red))
+            v.child(label(t.failures.clone(), ty::BODY, c.red))
         })
     }
 }

@@ -4,10 +4,9 @@ use radar::{column_heading, pane_background, source_icon};
 
 fn count_badge(n: i64, high: bool, c: Colors) -> Div {
     let color = if high { c.work } else { c.sub };
-    strong(n.to_string(), 12., color)
+    label(n.to_string(), ty::FEEDBACK_COUNT, color)
         .min_w(px(24.))
         .px(px(7.))
-        .line_height(px(22.))
         .text_center()
         .rounded_full()
         .bg(if high { color.opacity(0.13) } else { c.weak })
@@ -29,7 +28,7 @@ impl Cala {
                     .filter_map(Value::as_str)
                     .map(|kind| source_icon(kind, 14., c, cx)),
             )
-            .child(label(counts(v, "source_count"), 11., c.sub));
+            .child(label(counts(v, "source_count"), ty::META, c.sub));
         action(id.clone(), cx, move |a, w, cx| a.select_finding(&id, w, cx))
             .aria_label(title(v).to_string())
             .h(px(ISSUE_HEIGHT))
@@ -75,7 +74,7 @@ impl Cala {
                             .flex_1()
                             .min_w_0()
                             .gap(px(5.))
-                            .child(strong(title(v).to_owned(), 13., c.text).line_height(px(18.)))
+                            .child(label(title(v).to_owned(), ty::INLINE_ACTION, c.text))
                             .child(sources),
                     )
                     .child(row().w(count_width()).justify_end().child(count_badge(
@@ -84,7 +83,7 @@ impl Cala {
                         c,
                     )))
                     .child(
-                        label(ago(v.n("latest_at")), 11., c.sub)
+                        label(ago(v.n("latest_at")), ty::META, c.sub)
                             .w(px(56.))
                             .text_right(),
                     ),
@@ -97,8 +96,8 @@ impl Cala {
             .gap(px(8.))
             .h(px(20.))
             .child(source_icon(v.s("source_kind"), 15., c, cx))
-            .child(strong(v.s("target").to_owned(), 12., c.text).min_w_0())
-            .child(label(ago(v.n("received_at")), 11., c.sub).flex_none())
+            .child(label(v.s("target").to_owned(), ty::CONTROL_ACTION, c.text).min_w_0())
+            .child(label(ago(v.n("received_at")), ty::META, c.sub).flex_none())
             .when(
                 link.starts_with("https://") || link.starts_with("http://"),
                 |v| {
@@ -127,8 +126,7 @@ impl Cala {
                 .child(heading)
                 .child(
                     gpui_component::label::Label::new(v.s("text").to_owned())
-                        .text_size(px(13.))
-                        .line_height(px(21.))
+                        .typography(ty::PARAGRAPH)
                         .text_color(c.text)
                         .selectable(true),
                 ),
@@ -169,7 +167,7 @@ impl Cala {
                 .justify_center()
                 .gap(px(12.))
                 .child(icon("radio", 26., c.muted.opacity(0.36)))
-                .child(label(tr("selectAnIssue"), 12., c.muted).line_height(px(18.)))
+                .child(label(tr("selectAnIssue"), ty::CAPTION, c.muted))
                 .into_any_element()
         } else {
             Entrance::Finding(r.selected.s("id"))
@@ -216,14 +214,13 @@ impl Cala {
         let top = row()
             .gap(px(9.))
             .child(
-                strong(status_name(state), 11., color)
+                label(status_name(state), ty::FEEDBACK_STATUS, color)
                     .flex_none()
                     .px(px(8.))
                     .rounded(px(6.))
-                    .line_height(px(22.))
                     .bg(color.opacity(0.12)),
             )
-            .child(label(stats, 12., c.sub).flex_1().min_w_0())
+            .child(label(stats, ty::CONTROL, c.sub).flex_1().min_w_0())
             .child(
                 tool("close-issue", "x", c, cx, Self::close_issue)
                     .tool_label(tr("closeDetail"))
@@ -241,15 +238,15 @@ impl Cala {
             .child(top)
             .child(
                 gpui_component::label::Label::new(title(issue).to_string())
-                    .text_size(px(17.))
-                    .line_height(px(23.))
+                    .typography(ty::FEEDBACK_TITLE)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c.text)
                     .selectable(true),
             )
             .when(!issue.s("start_error").is_empty(), |v| {
                 v.child(
-                    label(issue.s("start_error").to_owned(), 12., c.attention).whitespace_normal(),
+                    label(issue.s("start_error").to_owned(), ty::CONTROL, c.attention)
+                        .whitespace_normal(),
                 )
             });
         if linked {
@@ -270,7 +267,7 @@ impl Cala {
                 .child(
                     label(
                         first(issue.s("topic_title"), title(issue)).to_owned(),
-                        12.,
+                        ty::CONTROL,
                         c.text,
                     )
                     .flex_1()
@@ -283,7 +280,7 @@ impl Cala {
             row()
                 .h(px(46.))
                 .gap(px(7.))
-                .child(strong(tr("feedback"), 12., c.sub))
+                .child(label(tr("feedback"), ty::CONTROL_ACTION, c.sub))
                 .child(count_badge(issue.n("evidence_count"), false, c))
                 .child(spacer())
                 .child(
@@ -327,7 +324,7 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |v| v.bg(c.selected))
                 .child(icon("archive", 14., c.sub))
-                .child(label(tr(verb), 12., c.sub)),
+                .child(label(tr(verb), ty::CONTROL, c.sub)),
             )
         }
         if linked || state == "pending" {

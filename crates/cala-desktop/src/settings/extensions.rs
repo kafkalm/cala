@@ -32,7 +32,7 @@ impl Render for Drag {
             .bg(self.c.card)
             .gap(px(7.))
             .child(icon("grip-vertical", 16., self.c.sub))
-            .child(label(self.name.clone(), 13., self.c.text))
+            .child(label(self.name.clone(), ty::BODY, self.c.text))
     }
 }
 fn name(r: &Value) -> String {
@@ -360,7 +360,11 @@ impl Cala {
                     .gap(px(8.))
                     .h(px(17.))
                     .child(icon("folder", 14., c.sub))
-                    .child(label(self.project_label(self.sample_project()), 11., c.sub)),
+                    .child(label(
+                        self.project_label(self.sample_project()),
+                        ty::NOTE,
+                        c.sub,
+                    )),
             )
         }
         card = card.child(
@@ -368,14 +372,11 @@ impl Cala {
                 .gap(px(8.))
                 .h(px(20.))
                 .child(icon("chevron-down", 14., c.text))
-                .child(
-                    strong(
-                        first(title(self.context_topic()), &tr("newTopic")).to_owned(),
-                        15.,
-                        c.text,
-                    )
-                    .font_weight(FontWeight::SEMIBOLD),
-                ),
+                .child(label(
+                    first(title(self.context_topic()), &tr("newTopic")).to_owned(),
+                    ty::TITLE,
+                    c.text,
+                )),
         );
         if !tags.items.is_empty() {
             card = card.child(tags.row("", false, 380., c, cx).h(px(24.)))
@@ -392,7 +393,7 @@ impl Cala {
         } else {
             card = card.pb(px(12.))
         }
-        let heading = label(tr("extensionPreview"), 12., c.sub);
+        let heading = label(tr("extensionPreview"), ty::CAPTION, c.sub);
         if single {
             return col()
                 .flex_none()
@@ -422,9 +423,9 @@ impl Cala {
             .flex_none()
             .h(px(34.))
             .gap(px(12.))
-            .child(strong(
+            .child(label(
                 tr("cardExtensions"),
-                if global { 22. } else { 15. },
+                if global { ty::PAGE } else { ty::TITLE },
                 c.text,
             ))
             .child(spacer());
@@ -440,7 +441,7 @@ impl Cala {
                     .bg(c.card)
                     .hover(move |s| s.bg(c.weak))
                     .child(icon("plus", 15., c.text))
-                    .child(label(tr("extensionInstall"), 12., c.text)),
+                    .child(label(tr("extensionInstall"), ty::CAPTION, c.text)),
             )
         }
         if !global {
@@ -451,7 +452,7 @@ impl Cala {
                 .h_full()
                 .gap(px(5.))
                 .pr(px(4.))
-                .child(label(tr("globalSettings"), 12., c.accent))
+                .child(label(tr("globalSettings"), ty::CAPTION, c.accent))
                 .child(icon("arrow-up-right", 14., c.accent)),
             )
         }
@@ -459,7 +460,7 @@ impl Cala {
         if !data.s("error").is_empty() {
             return body.child(
                 row()
-                    .child(label(data.s("error").to_string(), 13., c.red))
+                    .child(label(data.s("error").to_string(), ty::BODY, c.red))
                     .child(
                         tool(
                             "retry-extensions",
@@ -473,7 +474,7 @@ impl Cala {
             );
         }
         if data.is_null() {
-            return body.child(label(tr("loading"), 13., c.sub));
+            return body.child(label(tr("loading"), ty::BODY, c.sub));
         }
         if !global {
             let mut mode = row()
@@ -538,12 +539,7 @@ impl Cala {
             if group > 0 {
                 menu = menu.child(separator(c).bg(c.seam).my(px(4.)))
             }
-            menu = menu.child(
-                label(tr(heading), 11., c.sub)
-                    .line_height(px(16.5))
-                    .py(px(5.))
-                    .px(px(10.)),
-            );
+            menu = menu.child(label(tr(heading), ty::NOTE, c.sub).py(px(5.)).px(px(10.)));
             for (index, key) in [all, one, two].into_iter().enumerate() {
                 let selected = self.preferences.extensions.filters[group] == index;
                 menu = menu.child(
@@ -557,7 +553,7 @@ impl Cala {
                     .rounded(px(7.))
                     .when(selected, |v| v.bg(c.selected))
                     .hover(move |s| s.bg(c.selected))
-                    .child(label(tr(key), 13., c.text).flex_1())
+                    .child(label(tr(key), ty::BODY, c.text).flex_1())
                     .when(selected, |v| v.child(icon("check", 15., c.accent))),
                 )
             }
@@ -570,7 +566,7 @@ impl Cala {
         let order = edit.order;
         let mut tools = row().h(px(36.)).gap(px(8.)).flex_none();
         if order {
-            tools = tools.child(strong(tr("extensionReorder"), 13., c.text).flex_1())
+            tools = tools.child(label(tr("extensionReorder"), ty::ACTION, c.text).flex_1())
         } else if let Some(entry) = &edit.query {
             let active = edit.filters.iter().filter(|i| **i != 0).count();
             tools = tools
@@ -593,10 +589,10 @@ impl Cala {
                     .bg(if active > 0 { c.selected } else { c.card })
                     .hover(move |s| s.bg(c.selected))
                     .child(icon("sliders-horizontal", 15., c.text))
-                    .child(label(tr("extensionFilter"), 13., c.text))
+                    .child(label(tr("extensionFilter"), ty::FIELD, c.text))
                     .when(active > 0, |s| {
                         s.child(
-                            label(active.to_string(), 11., c.ink)
+                            label(active.to_string(), ty::META, c.ink)
                                 .px(px(4.))
                                 .rounded_full()
                                 .bg(c.accent),
@@ -628,7 +624,7 @@ impl Cala {
                 } else {
                     "extensionReorder"
                 }),
-                13.,
+                ty::FIELD,
                 color,
             )),
         )
@@ -663,7 +659,7 @@ impl Cala {
                         .on_drop(cx.listener(move |a, drag: &Drag, w, cx| {
                             a.reorder_extension(&drag.key, zone, 0, w, cx)
                         }))
-                        .child(strong(tr(heading), 12., c.sub)),
+                        .child(label(tr(heading), ty::CONTROL_ACTION, c.sub)),
                 );
                 for (i, r) in rows
                     .iter()
@@ -701,8 +697,8 @@ impl Cala {
                 .mb(px(8.))
                 .px(px(4.))
                 .h(px(18.))
-                .child(strong(tr(key), 12., c.sub))
-                .child(label(group.len().to_string(), 12., c.muted));
+                .child(label(tr(key), ty::CAPTION_VALUE, c.sub))
+                .child(label(group.len().to_string(), ty::CAPTION, c.muted));
             let mut list = box_view(c);
             for (i, r) in group.iter().enumerate() {
                 list = list.child(self.extension_line(r, samples, None, i > 0, cx))
@@ -716,7 +712,7 @@ impl Cala {
                     .justify_center()
                     .h(px(90.))
                     .gap(px(10.))
-                    .child(label(tr("noResults"), 13., c.sub))
+                    .child(label(tr("noResults"), ty::BODY, c.sub))
                     .child(button(
                         "reset",
                         tr("extensionReset"),
@@ -828,9 +824,9 @@ impl Cala {
                 .flex_1()
                 .min_w_0()
                 .gap(px(8.))
-                .child(label(text.clone(), 13., c.text))
+                .child(label(text.clone(), ty::FIELD, c.text))
                 .when(position.is_some() && !r.s("name").is_empty(), |s| {
-                    s.child(label(tr("extensionCommunity"), 11., c.sub))
+                    s.child(label(tr("extensionCommunity"), ty::META, c.sub))
                 }),
         );
         let mut sample =
@@ -839,7 +835,7 @@ impl Cala {
                 .min_w_0()
                 .ml(px(if position.is_some() { -72. } else { -14. }));
         if let Some(item) = samples.get(key) {
-            sample = sample.child(item.content(false, c))
+            sample = sample.child(item.content(false, ty::CAPTION, c))
         }
         if let Some((zone, index)) = position {
             let below = zone == "below_title";
@@ -1077,7 +1073,7 @@ impl Cala {
             .child(
                 row()
                     .h(px(28.))
-                    .child(strong(tr("extensionInstall"), 22., c.text))
+                    .child(label(tr("extensionInstall"), ty::PAGE, c.text))
                     .child(spacer())
                     .child(tool("close-install", "x", c, cx, Self::back).tool_label(tr("close"))),
             );
@@ -1101,7 +1097,7 @@ impl Cala {
                     .when(selected, |v| {
                         v.bg(c.card).shadow_sm().font_weight(FontWeight::MEDIUM)
                     })
-                    .child(label(kind_label(i), 12., c.text)),
+                    .child(label(kind_label(i), ty::CAPTION, c.text)),
             );
         }
         dialog = dialog.child(tabs);
@@ -1142,7 +1138,7 @@ impl Cala {
                                 .bordered(false)
                                 .appearance(false)
                                 .focus_bordered(false)
-                                .text_size(px(13.))
+                                .text_size(ty::BODY.size())
                                 .readonly(self.busy),
                         ),
                 )
@@ -1184,7 +1180,7 @@ impl Cala {
                     17.,
                     c.sub,
                 ))
-                .child(label(path, 13., c.text)),
+                .child(label(path, ty::BODY, c.text)),
             )
         }
         let info = &edit.candidate;
@@ -1219,14 +1215,14 @@ impl Cala {
                             col()
                                 .flex_1()
                                 .gap(px(4.))
-                                .child(strong(info.s("name").to_string(), 15., c.text))
+                                .child(label(info.s("name").to_string(), ty::TITLE, c.text))
                                 .child(label(
                                     first(info.s("author"), info.s("id")).to_string(),
-                                    13.,
+                                    ty::BODY,
                                     c.sub,
                                 )),
                         )
-                        .child(label(info.s("version").to_string(), 12., c.sub)),
+                        .child(label(info.s("version").to_string(), ty::CONTROL, c.sub)),
                 )
                 .child(self.extension_preview(rows, &self.samples(rows), true, cx))
                 .child(
@@ -1234,23 +1230,23 @@ impl Cala {
                         .gap(px(10.))
                         .child(
                             row()
-                                .child(label(tr("extensionFields"), 13., c.sub).w(px(72.)))
+                                .child(label(tr("extensionFields"), ty::BODY, c.sub).w(px(72.)))
                                 .child(
-                                    label(first(&labels, "—").to_owned(), 13., c.text)
+                                    label(first(&labels, "—").to_owned(), ty::BODY, c.text)
                                         .flex_1()
                                         .whitespace_normal(),
                                 ),
                         )
                         .child(
                             row()
-                                .child(label(tr("extensionRuns"), 13., c.sub).w(px(72.)))
+                                .child(label(tr("extensionRuns"), ty::BODY, c.sub).w(px(72.)))
                                 .child(icon("monitor", 15., c.sub))
-                                .child(label(tr("thisMac"), 13., c.text).ml(px(6.))),
+                                .child(label(tr("thisMac"), ty::BODY, c.text).ml(px(6.))),
                         ),
                 )
         }
         if !edit.error.is_empty() {
-            dialog = dialog.child(label(edit.error.clone(), 13., c.red).whitespace_normal())
+            dialog = dialog.child(label(edit.error.clone(), ty::BODY, c.red).whitespace_normal())
         }
         let confirm = if self.busy {
             "installing"
@@ -1271,6 +1267,8 @@ impl Cala {
                 .child(spacer())
                 .child(
                     button("cancel", tr("cancelEdit"), false, c, cx, Self::back)
+                        .typography(ty::FIELD)
+                        .font_weight(FontWeight::NORMAL)
                         .w(px(72.))
                         .h(px(34.)),
                 )
@@ -1283,6 +1281,7 @@ impl Cala {
                         cx,
                         Self::install_extension,
                     )
+                    .font_weight(FontWeight::NORMAL)
                     .min_w(px(72.))
                     .border_color(transparent_black())
                     .h(px(34.))

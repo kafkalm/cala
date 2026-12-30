@@ -354,7 +354,7 @@ impl Cala {
                         Input::new(field)
                             .appearance(false)
                             .bordered(false)
-                            .text_size(px(13.))
+                            .text_size(ty::BODY.size())
                             .px(px(0.))
                             .flex_1(),
                     )
@@ -372,12 +372,12 @@ impl Cala {
             );
             let err = self.data("branches").s("error");
             if !err.is_empty() {
-                menu = menu.child(label(err.to_string(), 12., c.red))
+                menu = menu.child(label(err.to_string(), ty::CONTROL, c.red))
             }
         }
         let rows = self.option_rows(which, cx);
         if rows.is_empty() {
-            list = list.child(label(tr("noResults"), 13., c.sub).p(px(8.)))
+            list = list.child(label(tr("noResults"), ty::BODY, c.sub).p(px(8.)))
         }
         for (i, entry) in rows.into_iter().enumerate() {
             let pick = key.clone();
@@ -389,7 +389,7 @@ impl Cala {
             let mut item = col().flex_none();
             if !entry.section.is_empty() {
                 item = item.child(
-                    label(tr(entry.section), 11., c.sub)
+                    label(tr(entry.section), ty::META, c.sub)
                         .px(px(10.))
                         .py(px(8.))
                         .when(i > 0, |v| v.mt(px(4.)).border_t_1().border_color(c.seam)),
@@ -411,7 +411,18 @@ impl Cala {
                 .when(!entry.symbol.is_empty(), |v| {
                     v.child(icon(entry.symbol, if branch { 16. } else { 19. }, c.text))
                 })
-                .child(label(entry.name, 13., c.text).flex_1())
+                .child(
+                    label(
+                        entry.name,
+                        if branch {
+                            ty::TEXT_ROW
+                        } else {
+                            ty::MENU_OPTION
+                        },
+                        c.text,
+                    )
+                    .flex_1(),
+                )
                 .when(entry.selected, |v| v.child(icon("check", 16., c.accent))),
             );
             list = list.child(item)
@@ -426,8 +437,7 @@ impl Cala {
             Pick::RaceInfo => popup("race-info", 280., c)
                 .p(px(14.))
                 .text_color(c.text)
-                .text_size(px(13.))
-                .line_height(px(20.))
+                .typography(ty::TEXT_ROW)
                 .child(tr(if f.collab {
                     "teamRaceHint"
                 } else {
@@ -1227,11 +1237,12 @@ impl Cala {
             sub = sub.child(
                 label(
                     tr("reasoningEffort"),
-                    if compact { 11. } else { 12. },
+                    if compact { ty::META } else { ty::CONTROL },
                     c.sub,
                 )
                 .h(px(31.))
-                .line_height(px(28.))
+                .flex()
+                .items_center()
                 .px(px(8.)),
             )
         }
@@ -1253,7 +1264,14 @@ impl Cala {
                 })
                 .when(compact && !account, |v| v.px(px(8.)))
                 .when(account, |v| v.h(px(38.)).rounded(px(6.)).gap(px(10.)))
-                .child(label(row.name, if compact { 12. } else { 13. }, c.text).flex_1())
+                .child(
+                    label(
+                        row.name,
+                        if compact { ty::CONTROL } else { ty::BODY },
+                        c.text,
+                    )
+                    .flex_1(),
+                )
                 .when(row.selected, |v| {
                     v.child(icon("check", 15., if account { c.text } else { c.accent }))
                 }),
@@ -1319,7 +1337,7 @@ impl Cala {
                 .when(selected, |v| v.bg(c.selected).border_color(c.seam))
                 .child(label(
                     text,
-                    13.,
+                    ty::BODY,
                     if opt == "full_access" {
                         c.red
                     } else if selected {
@@ -1409,7 +1427,7 @@ impl Cala {
                         .gap(px(8.))
                         .p(px(10.))
                         .child(icon("loader-circle", 15., c.sub))
-                        .child(label(tr("loading"), 12., c.sub)),
+                        .child(label(tr("loading"), ty::CONTROL, c.sub)),
                 );
             }
             let mut installed = agents["agents"]
@@ -1418,7 +1436,8 @@ impl Cala {
                 .filter(|a| a.yes("installed"))
                 .peekable();
             if installed.peek().is_none() {
-                return body.child(label(tr("noInstalledAgentsDetected"), 12., c.sub).p(px(10.)));
+                return body
+                    .child(label(tr("noInstalledAgentsDetected"), ty::CONTROL, c.sub).p(px(10.)));
             }
             if !f.reviewing(slot) {
                 body = body.child(tabs);
@@ -1436,7 +1455,7 @@ impl Cala {
                 .h(px(24.))
                 .flex_none()
                 .justify_center()
-                .child(label(tr("reloadProviders"), 16., c.text).line_height(px(24.))),
+                .child(label(tr("reloadProviders"), ty::BRAND, c.text)),
             )
         }
         let accounts = self.account_options(slot);
@@ -1461,6 +1480,7 @@ impl Cala {
                         a.form.highlighted = None;
                     },
                 )
+                .text_size(ty::CONTROL.size())
                 .aria_label(format!("{} · {}", tr("modelAccount"), account.name))
                 .relative()
                 .h(px(39.))
@@ -1489,7 +1509,7 @@ impl Cala {
                             .aria_label(tr("searchModels"))
                             .cleanable(!session)
                             .p_0()
-                            .text_size(px(13.))
+                            .text_size(ty::BODY.size())
                             .appearance(false)
                             .bordered(false)
                             .flex_1(),
@@ -1508,7 +1528,7 @@ impl Cala {
         let catalog = self.data("models");
         let loading = catalog.is_null() || catalog.s("status") == "loading";
         if rows.is_empty() && !loading && catalog.s("error").is_empty() {
-            models = models.child(label(tr("noMatchingModels"), 12., c.sub).p(px(11.)))
+            models = models.child(label(tr("noMatchingModels"), ty::CONTROL, c.sub).p(px(11.)))
         }
         for (i, m) in rows.into_iter().enumerate() {
             let selected = m.id == self.selected_model(slot)
@@ -1559,16 +1579,16 @@ impl Cala {
                         })
                     },
                 )
-                .child(label(m.name, 13., c.text).flex_1())
+                .child(label(m.name, ty::BODY, c.text).flex_1())
                 .when(!m.detail.is_empty(), |v| {
-                    v.child(label(m.detail, 11., c.sub).max_w(relative(0.48)))
+                    v.child(label(m.detail, ty::INLINE_META, c.sub).max_w(relative(0.48)))
                 })
                 .when(expanded, |v| {
                     v.child(f.target_view(target))
                         .when(selected, |v| {
                             v.child(label(
                                 effort(first(choice.s("reasoning_effort"), "default")),
-                                11.,
+                                ty::INLINE_META,
                                 c.sub,
                             ))
                         })
@@ -1585,10 +1605,10 @@ impl Cala {
                     .gap(px(8.))
                     .p(px(10.))
                     .child(icon("loader-circle", 15., c.sub))
-                    .child(label(tr("loadingModels"), 12., c.sub)),
+                    .child(label(tr("loadingModels"), ty::CONTROL, c.sub)),
             )
         } else if catalog.s("status") == "unsupported" {
-            models = models.child(label(tr("modelListUnavailable"), 12., c.sub).p(px(10.)))
+            models = models.child(label(tr("modelListUnavailable"), ty::CONTROL, c.sub).p(px(10.)))
         }
         if !catalog.s("error").is_empty() {
             models = models.child(
@@ -1599,7 +1619,7 @@ impl Cala {
                     .flex_none()
                     .id("model-error")
                     .role(gpui::Role::Alert)
-                    .child(label(tr("couldNotLoadModels"), 12., c.attention).flex_1())
+                    .child(label(tr("couldNotLoadModels"), ty::CONTROL, c.attention).flex_1())
                     .child(
                         tool("model-retry", "refresh-cw", c, cx, move |a, w, cx| {
                             if a.form.kind == Kind::DefaultModel {
@@ -1639,7 +1659,7 @@ impl Cala {
             .justify_center()
             .hover(move |v| v.bg(c.selected))
             .child(icon("refresh-cw", 15., c.sub))
-            .child(label(tr("reloadAccessOptions"), 12., c.sub));
+            .child(label(tr("reloadAccessOptions"), ty::CONTROL, c.sub));
             return if session {
                 self.config_footer(body.child(retry), cx)
             } else {

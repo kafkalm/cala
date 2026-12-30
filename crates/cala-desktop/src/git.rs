@@ -212,29 +212,12 @@ impl Render for ReviewDrag {
                 15.,
                 c.sub,
             ))
-            .child(strong(self.title.clone(), 14., c.text))
+            .child(label(self.title.clone(), ty::ITEM_ACTION, c.text))
     }
 }
 impl Cala {
     pub(super) fn task_context(&self, element: Stateful<Div>, t: &Value, cx: &Cx) -> Stateful<Div> {
-        let id = t.s("id").to_owned();
-        let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
-        let capture = bounds.clone();
-        let element = element
-            .relative()
-            .child(
-                canvas(move |b, _, _| capture.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .inset_0(),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |a, _, w, cx| {
-                    cx.stop_propagation();
-                    a.popup.trigger = bounds.get();
-                    a.show(Panel::Task(id.clone()), w, cx)
-                }),
-            );
+        let element = panels::context_actions(element, Panel::Task(t.s("id").into()), cx);
         if let Some(change) = reminder(t)
             && self.board.topic(t.s("topic_id"))["device"].s("state") != "offline"
         {
@@ -332,20 +315,19 @@ impl Cala {
                             } else {
                                 "gitThisSession"
                             }),
-                            11.,
+                            ty::BADGE,
                             c.text,
                         )
-                        .font_weight(FontWeight::MEDIUM)
                         .flex_none(),
                     )
                     .when(whole, |v| v.child(icon("arrow-right", 12., c.sub)))
-                    .child(label(s.title, 11., c.sub)),
+                    .child(label(s.title, ty::META, c.sub)),
             )
             .when(s.running > 0, |v| {
                 v.child(
                     label(
                         tr("gitRunning").replace("{count}", &s.running.to_string()),
-                        11.,
+                        ty::META,
                         c.sub,
                     )
                     .px(px(8.))
@@ -380,12 +362,12 @@ impl Cala {
                     v.tab_stop(false).opacity(0.5).cursor_default()
                 })
                 .child(icon(item.icon, 15., tint))
-                .child(label(item.label, 12., tint)),
+                .child(label(item.label, ty::CONTROL, tint)),
             )
         }
         if !self.error.is_empty() {
             v = v.child(
-                label(self.error.clone(), 11., c.red)
+                label(self.error.clone(), ty::META, c.red)
                     .whitespace_normal()
                     .p(px(8.)),
             )

@@ -486,10 +486,10 @@ impl Cala {
                 .flex_1()
                 .min_w_0()
                 .gap(px(4.))
-                .child(strong(item.s("title").to_owned(), 13., c.text).line_height(px(19.5)))
-                .child(label(info, 12., c.sub).line_height(px(18.))),
+                .child(label(item.s("title").to_owned(), ty::FIELD_ACTION, c.text))
+                .child(label(info, ty::CAPTION, c.sub)),
         )
-        .child(label(tr(status), 12., c.sub).flex_none())
+        .child(label(tr(status), ty::CONTROL, c.sub).flex_none())
         .child(icon("chevron-right", 15., c.sub))
     }
     fn history_message(&self, i: usize, width: Pixels, cx: &Cx) -> Div {
@@ -507,7 +507,7 @@ impl Cala {
                         .px(px(8.))
                         .rounded(px(8.))
                         .hover(move |v| v.bg(c.selected))
-                        .child(label(tr("earlierTurns"), 12., c.accent))
+                        .child(label(tr("earlierTurns"), ty::CONTROL, c.accent))
                         .when(h.reading.is_some(), |v| v.opacity(0.5)),
                 )
             }
@@ -526,8 +526,7 @@ impl Cala {
             })
             .child(
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(21.45))
+                    .typography(ty::HISTORY_TEXT)
                     .text_color(c.text)
                     .whitespace_normal()
                     .when(user, |v| {
@@ -556,7 +555,7 @@ impl Cala {
                         .h(px(32.))
                         .rounded(px(8.))
                         .hover(move |s| s.bg(c.selected))
-                        .child(label(tr("openCopy"), 12., c.accent))
+                        .child(label(tr("openCopy"), ty::CONTROL, c.accent))
                         .child(icon("chevron-right", 14., c.accent)),
                     )
                 },
@@ -571,8 +570,7 @@ impl Cala {
             .id("history-excerpt")
             .overflow_y_scroll()
             .max_h(height * 0.54)
-            .text_size(px(13.))
-            .line_height(px(19.5))
+            .typography(ty::FIELD)
             .text_color(c.text)
             .child(
                 div()
@@ -621,7 +619,7 @@ impl Cala {
                         14.,
                         c.sub,
                     ))
-                    .child(label(tr("excludedChanges"), 13., c.text)),
+                    .child(label(tr("excludedChanges"), ty::BODY, c.text)),
                 )
                 .when(h.changes, |v| {
                     v.child(
@@ -661,8 +659,7 @@ impl Cala {
                             .disabled(self.busy)
                             .appearance(false)
                             .bordered(false)
-                            .text_size(px(13.))
-                            .line_height(px(19.5))
+                            .typography(ty::FIELD)
                             .text_color(c.text)
                             .when(cfg!(target_os = "macos"), |t| t.font(prose_font()))
                     }),
@@ -687,8 +684,7 @@ impl Cala {
         };
         let issue = if listing { &h.warning } else { &h.error };
         let status = |key| {
-            label(tr(key), 12., c.sub)
-                .line_height(px(18.))
+            label(tr(key), ty::CAPTION, c.sub)
                 .text_center()
                 .py(px(16.))
                 .w_full()
@@ -717,12 +713,7 @@ impl Cala {
                         .rounded(px(8.))
                         .tool_label(tr("back")),
                     )
-                    .child(
-                        strong(name, 22., c.text)
-                            .line_height(px(26.))
-                            .flex_1()
-                            .min_w_0(),
-                    )
+                    .child(label(name, ty::PAGE, c.text).flex_1().min_w_0())
                     .child(
                         tool_sized("history-close", "x", 18., c, cx, Self::back)
                             .size(px(30.))
@@ -776,8 +767,7 @@ impl Cala {
                                 .appearance(false)
                                 .bordered(false)
                                 .p_0()
-                                .text_size(px(15.))
-                                .line_height(px(22.5))
+                                .typography(ty::MESSAGE)
                                 .text_color(c.sub),
                         ),
                     ),
@@ -825,7 +815,7 @@ impl Cala {
                 row()
                     .flex_none()
                     .gap(px(8.))
-                    .child(label(issue.clone(), 13., c.attention).whitespace_normal())
+                    .child(label(issue.clone(), ty::BODY, c.attention).whitespace_normal())
                     .when(h.copy.is_none(), |v| {
                         v.child(
                             action("history-retry", cx, move |a, w, cx| {
@@ -840,7 +830,11 @@ impl Cala {
                             .h(px(32.))
                             .rounded(px(8.))
                             .hover(move |s| s.bg(c.selected))
-                            .child(label(tr("retry"), 12., c.accent)),
+                            .child(label(
+                                tr("retry"),
+                                ty::CONTROL,
+                                c.accent,
+                            )),
                         )
                     }),
             )

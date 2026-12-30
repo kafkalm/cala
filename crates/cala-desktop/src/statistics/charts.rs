@@ -47,7 +47,7 @@ fn ring(slices: Vec<(f32, Hsla)>, c: Colors) -> impl IntoElement {
 fn empty(zero: bool, c: Colors) -> Div {
     row().h(px(146.)).justify_center().child(label(
         if zero { tr("noActivity") } else { "—".into() },
-        13.,
+        ty::BODY,
         c.sub,
     ))
 }
@@ -84,7 +84,7 @@ impl Cala {
         if let Some((from, to, x)) = s.hover.and_then(|i| bars.get(i)) {
             head = head.child(label(
                 format!("{} · {}", calendar::short_range(*from, *to, zh), count(*x)),
-                11.,
+                ty::META,
                 c.sub,
             ))
         }
@@ -99,7 +99,7 @@ impl Cala {
         let scale = col().h(px(130.)).justify_between().items_end().children(
             [peak, (peak + 1) / 2, 0]
                 .into_iter()
-                .map(|n| label(compact(Some(n), locale), 11., c.sub)),
+                .map(|n| label(compact(Some(n), locale), ty::META, c.sub)),
         );
         let mut plot = row()
             .flex_1()
@@ -169,7 +169,7 @@ impl Cala {
                         i + 1 == bars.len() || i % step == 0 && bars.len() - i > step,
                         |v| {
                             v.child(
-                                label(x, 11., c.sub)
+                                label(x, ty::META, c.sub)
                                     .absolute()
                                     .top(px(119.))
                                     .w(px(44.))
@@ -217,10 +217,10 @@ impl Cala {
                 .child(
                     label(
                         tr(if model { "modelLabel" } else { "agentLabel" }),
-                        12.,
+                        ty::INLINE,
                         if active { c.info } else { c.text },
                     )
-                    .when(active, |v| v.font_weight(FontWeight(550.))),
+                    .when(active, |v| v.font_weight(ty::ACTION_WEIGHT)),
                 ),
             )
         }
@@ -264,14 +264,18 @@ impl Cala {
                     .gap(px(8.))
                     .when(i > 0, |v| v.border_t_1().border_color(c.seam))
                     .child(div().size(px(9.)).flex_none().rounded(px(3.)).bg(color))
-                    .child(label(name, 13., c.text).flex_1())
+                    .child(label(name, ty::FIELD, c.text).flex_1())
                     .when(width > 540., |v| {
-                        v.child(label(compact(*n, locale), 11., c.sub))
+                        v.child(label(compact(*n, locale), ty::NOTE, c.sub))
                     })
                     .child(
-                        strong(share.map_or_else(|| "—".into(), percent), 13., c.text)
-                            .text_right()
-                            .min_w(px(52.)),
+                        label(
+                            share.map_or_else(|| "—".into(), percent),
+                            ty::FIELD_ACTION,
+                            c.text,
+                        )
+                        .text_right()
+                        .min_w(px(52.)),
                     )
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
@@ -293,12 +297,11 @@ impl Cala {
             .justify_center()
             .gap(px(4.))
             .child(ring(slices, c))
-            .child(strong(
-                compact(total, locale),
-                (0.0165 * width).clamp(14., 20.),
-                c.text,
-            ))
-            .child(label(tr("tokenUnit"), 11., c.sub));
+            .child({
+                let size = (0.0165 * width).clamp(14., 20.);
+                label(compact(total, locale), ty::ring_total(size), c.text)
+            })
+            .child(label(tr("tokenUnit"), ty::NOTE, c.sub));
         view.child(
             row()
                 .h(px(146.))

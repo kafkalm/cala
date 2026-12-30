@@ -15,13 +15,16 @@ fn chip(
         .rounded(px(7.))
         .when(on, |el| el.bg(c.accent.opacity(0.11)))
         .hover(move |s| s.bg(c.selected))
-        .child(strong(text, 12., if on { c.accent } else { c.sub }))
+        .child(label(
+            text,
+            ty::CONTROL_ACTION,
+            if on { c.accent } else { c.sub },
+        ))
 }
 fn prose(text: &str, ink: Hsla) -> Div {
     div()
         .w_full()
-        .text_size(px(14.))
-        .line_height(px(22.))
+        .typography(ty::PLANNER_ITEM)
         .text_color(ink)
         .child(Label::new(text.to_string()).selectable(true))
 }
@@ -29,8 +32,12 @@ fn spec(name: &str, value: String, c: Colors) -> Div {
     row()
         .min_h(px(26.))
         .gap(px(8.))
-        .child(label(name.to_owned(), 13., c.sub).w(px(108.)).flex_none())
-        .child(label(value, 13., c.text).min_w_0())
+        .child(
+            label(name.to_owned(), ty::BODY, c.sub)
+                .w(px(108.))
+                .flex_none(),
+        )
+        .child(label(value, ty::BODY, c.text).min_w_0())
 }
 fn result(v: &Value, c: Colors) -> (&'static str, Hsla, &'static str) {
     match v.s("state") {
@@ -136,7 +143,7 @@ impl Cala {
                         .px(px(12.))
                         .pb(px(8.))
                         .flex_none()
-                        .child(Input::new(field).text_size(px(13.))),
+                        .child(Input::new(field).text_size(ty::BODY.size())),
                 );
             }
             left = left
@@ -154,9 +161,9 @@ impl Cala {
                     .gap(px(8.))
                     .when(p.archived, |v| v.bg(c.selected))
                     .child(icon("archive", 15., c.sub))
-                    .child(strong(
+                    .child(label(
                         tr(if p.archived { "back" } else { "archived" }),
-                        13.,
+                        ty::ACTION,
                         c.text,
                     ))
                     .child(spacer())
@@ -186,9 +193,9 @@ impl Cala {
                     .as_ref()
                     .is_none_or(|q| q.read(cx).value().is_empty());
             right.items_center().justify_center().when(empty, |v| {
-                v.child(icon("calendar-clock", 32., c.muted)).child(strong(
+                v.child(icon("calendar-clock", 32., c.muted)).child(label(
                     tr("planEmpty"),
-                    15.,
+                    ty::TITLE,
                     c.sub,
                 ))
             })
@@ -293,7 +300,7 @@ impl Cala {
                 } else {
                     "botEmpty"
                 }),
-                13.,
+                ty::BODY,
                 c.sub,
             ));
         }
@@ -369,7 +376,7 @@ impl Cala {
                 .h_full()
                 .hover(move |v| v.bg(c.selected))
                 .child(
-                    label(scope, 11., ink)
+                    label(scope, ty::META, ink)
                         .min_w(px(42.))
                         .px(px(5.))
                         .py(px(3.))
@@ -383,10 +390,10 @@ impl Cala {
                         .gap(px(5.))
                         .min_w_0()
                         .flex_1()
-                        .child(strong(name.clone(), 14., c.text))
+                        .child(label(name.clone(), ty::ITEM_ACTION, c.text))
                         .child(label(
                             format!("{mode} · {state}"),
-                            12.,
+                            ty::CONTROL,
                             if v.yes("blocked") && enabled {
                                 c.attention
                             } else {
@@ -437,13 +444,15 @@ impl Cala {
         let stamp = duration(v);
         let mut content = col().flex_1().min_w_0().gap(px(4.));
         if p.history {
-            content = content.child(strong(v.s("name").to_owned(), 14., c.text))
+            content = content.child(label(v.s("name").to_owned(), ty::ITEM_ACTION, c.text))
         }
-        content = content.child(label(stamp.clone(), 11., c.sub)).child(label(
-            summary,
-            13.,
-            if state == "botFailed" { c.red } else { c.text },
-        ));
+        content = content
+            .child(label(stamp.clone(), ty::META, c.sub))
+            .child(label(
+                summary,
+                ty::BODY,
+                if state == "botFailed" { c.red } else { c.text },
+            ));
         div()
             .h(px(if p.history { 82. } else { 58. }))
             .px(px(4.))
@@ -494,7 +503,7 @@ impl Cala {
         let mut top = row()
             .gap(px(6.))
             .flex_none()
-            .child(strong(v.s("name").to_string(), 19., c.text).flex_1());
+            .child(label(v.s("name").to_string(), ty::PANEL_TITLE, c.text).flex_1());
         if !v.yes("archived") {
             if p.removing {
                 top = top
@@ -580,7 +589,7 @@ impl Cala {
                     .py(px(6.))
                     .rounded(px(8.))
                     .child(icon("clock", 15., ink))
-                    .child(label(text, 13., ink).flex_1())
+                    .child(label(text, ty::BODY, ink).flex_1())
                     .when(!archived.is_empty(), |el| {
                         el.child(workspace_button(
                             "restore-target",
@@ -612,11 +621,11 @@ impl Cala {
             .gap(px(8.))
             .min_h(px(26.))
             .child(
-                label(tr("planExecution"), 13., c.sub)
+                label(tr("planExecution"), ty::BODY, c.sub)
                     .w(px(108.))
                     .flex_none(),
             )
-            .child(label(execution(v), 13., c.text));
+            .child(label(execution(v), ty::BODY, c.text));
         if !missing && (!task.is_empty() || !topic.is_empty() && v.s("execution") == "new_session")
         {
             line = line.child(
@@ -633,11 +642,11 @@ impl Cala {
                 .gap(px(4.))
                 .min_w_0()
                 .aria_label(target.clone())
-                .child(label(target, 13., c.accent))
+                .child(label(target, ty::BODY, c.accent))
                 .child(icon("arrow-up-right", 13., c.accent)),
             );
         } else if v.s("execution") != "legacy_bot" {
-            line = line.child(label(target, 13., c.sub))
+            line = line.child(label(target, ty::BODY, c.sub))
         }
         details = details.child(line).child(spec(
             &tr("botRepeat"),
@@ -649,7 +658,7 @@ impl Cala {
         }
         details = details
             .child(separator(c))
-            .child(strong(tr("botPrompt"), 15., c.text))
+            .child(label(tr("botPrompt"), ty::TITLE, c.text))
             .child(prose(v.s("prompt"), c.text));
         col()
             .size_full()
@@ -668,7 +677,7 @@ impl Cala {
                     .flex_none()
                     .flex_wrap()
                     .justify_between()
-                    .child(strong(tr("planHistory"), 15., c.text))
+                    .child(label(tr("planHistory"), ty::TITLE, c.text))
                     .child(self.plan_filters(cx)),
             )
             .child(self.plan_rows(RUNS, cx))
@@ -688,11 +697,11 @@ impl Cala {
                 .gap(px(4.))
                 .aria_label(tr("back"))
                 .child(icon("chevron-left", 14., c.sub))
-                .child(label(p.plan.s("name").to_owned(), 13., c.sub)),
+                .child(label(p.plan.s("name").to_owned(), ty::BODY, c.sub)),
             );
         }
         if v.s("state").is_empty() {
-            return panel.child(label(tr("loading"), 13., c.sub));
+            return panel.child(label(tr("loading"), ty::BODY, c.sub));
         }
         let (symbol, ink, state) = result(v, c);
         let task = v.s("task").to_string();
@@ -705,9 +714,9 @@ impl Cala {
                     .flex_none()
                     .gap(px(7.))
                     .flex_wrap()
-                    .child(strong(v.s("name").to_owned(), 19., c.text))
+                    .child(label(v.s("name").to_owned(), ty::PANEL_TITLE, c.text))
                     .child(icon(symbol, 16., ink))
-                    .child(label(tr(state), 13., ink))
+                    .child(label(tr(state), ty::BODY, ink))
                     .child(spacer())
                     .when(!task.is_empty(), |el| {
                         el.child(workspace_button(
@@ -724,16 +733,16 @@ impl Cala {
                         ))
                     }),
             )
-            .child(label(duration(v), 13., c.sub))
+            .child(label(duration(v), ty::BODY, c.sub))
             .child(separator(c));
         let mut body = col().flex_none().gap(px(12.));
         let failed = matches!(v.s("state"), "error" | "interrupted");
         let content = first(v.s("error"), v.s("summary"));
         if !content.is_empty() {
             body = body
-                .child(strong(
+                .child(label(
                     tr(if failed { "botFailed" } else { "planResult" }),
-                    16.,
+                    ty::LARGE_TITLE,
                     c.text,
                 ))
                 .child(prose(content, if failed { c.red } else { c.text }));
@@ -747,7 +756,7 @@ impl Cala {
             }
         }
         if v.yes("deleted") {
-            body = body.child(label(tr("planDeleted"), 12., c.sub))
+            body = body.child(label(tr("planDeleted"), ty::CONTROL, c.sub))
         } else if failed && v.yes("canRun") && !plan.is_empty() {
             body = body.child(row().child(workspace_button(
                 "retry-current",
@@ -780,7 +789,7 @@ impl Cala {
                     14.,
                     c.sub,
                 ))
-                .child(strong(tr(name), 14., c.text)),
+                .child(label(tr(name), ty::ITEM_ACTION, c.text)),
             );
             if !open {
                 continue;

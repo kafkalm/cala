@@ -526,6 +526,7 @@ impl Diagram {
 }
 mod preview;
 mod selection;
+pub(crate) use selection::copyable_message;
 pub(crate) struct Photo {
     pub source: PhotoSource,
     pub frame: Arc<RenderImage>,
@@ -1265,7 +1266,7 @@ impl Cala {
         let Size { width, height: cap } = bounds;
         let mut area = col().w_full().flex_none();
         if block.source == Embed::Pending {
-            return area.child(label(tr("rendering"), 12., c.sub));
+            return area.child(label(tr("rendering"), ty::CONTROL, c.sub));
         }
 
         let Some(core) = self.core.clone() else {
@@ -1437,7 +1438,7 @@ impl Cala {
             return area
                 .h(px(64.))
                 .justify_center()
-                .child(label(tr("rendering"), 11., c.sub));
+                .child(label(tr("rendering"), ty::META, c.sub));
         }
         if let Some(error) = &m.error {
             let mut actions = row().gap(px(8.)).child(button(
@@ -1482,7 +1483,7 @@ impl Cala {
                 .child(
                     label(
                         format!("{} · {}", first(&block.title, &tr("preview")), error),
-                        12.,
+                        ty::CONTROL,
                         c.red,
                     )
                     .whitespace_normal(),
@@ -1495,7 +1496,7 @@ impl Cala {
                 .h(px(if m.height == 0. { 156. } else { m.height }))
                 .child(surface.panel(visible, true).size_full());
         } else {
-            area = area.child(label(tr("rendering"), 12., c.sub))
+            area = area.child(label(tr("rendering"), ty::CONTROL, c.sub))
         }
         area
     }
@@ -1552,10 +1553,10 @@ impl Cala {
             return self.generation(ch, m, width, None, w, cx);
         }
         if m.status == "running" {
-            return col().child(label(tr("rendering"), 12., c.sub));
+            return col().child(label(tr("rendering"), ty::CONTROL, c.sub));
         }
         if m.status == "failed" {
-            return col().child(label(tr("imageUnavailable"), 12., c.red));
+            return col().child(label(tr("imageUnavailable"), ty::CONTROL, c.red));
         }
         let uri = if m.role == transcript::Role::User {
             m.attachments[n].as_str()
@@ -1605,16 +1606,8 @@ impl Cala {
     ) -> Div {
         let search =
             (turn.is_some() && ch.find.hit().is_some_and(|id| m.contains(id))).then_some(ch);
-        let origin = (ch.id.clone(), m.event, m.source);
         let font = self.prefs.chat_size as f32;
-        let mut out = col()
-            .w_full()
-            .gap(px(font * 0.9))
-            .capture_any_mouse_down(cx.listener(move |a, e: &MouseDownEvent, _, _| {
-                if e.button == MouseButton::Left {
-                    a.popup.selection_origin = Some(origin.clone());
-                }
-            }));
+        let mut out = col().w_full().gap(px(font * 0.9));
         // Keep the larger gap between list items, not after the last one.
         let finish =
             |view: TextView, text: &str| view.when(ends_in_list(text), |v| v.mb(-marker_pad(font)));
@@ -1686,8 +1679,7 @@ impl Cala {
                             div()
                                 .min_w_0()
                                 .flex_1()
-                                .text_size(px(13.))
-                                .line_height(px(20.8))
+                                .typography(ty::CHAT_QUOTE)
                                 .text_color(c.text)
                                 .child(m.automation_title(id)),
                         ),
@@ -1702,7 +1694,7 @@ impl Cala {
                 // Round code and its author's line on the same physical grid.
                 // Rounding each fenced block separately accumulates drift
                 // below short, repeated snippets.
-                let h = px((font * 0.92).max(12.) * 1.55 * lines as f32);
+                let h = ty::chat_code(font).leading() * lines as f32;
                 let adjust = w.pixel_snap(baseline + h) - w.pixel_snap(baseline) - w.pixel_snap(h);
                 baseline += h;
                 // The 12 px code margin replaces the paragraph gap. Consecutive
@@ -1741,7 +1733,8 @@ impl Cala {
                 out = out.child(self.embedded(ch, m, block, size(width, 440.), w, cx))
             }
         }
-        prose(out, offset..m.text.len(), w, cx)
+        let body = prose(out, offset..m.text.len(), w, cx);
+        copyable_message(body, m.event as u64, m.copy_text(w, cx), cx)
     }
     pub(crate) fn zoom_image(
         &mut self,
@@ -1836,7 +1829,7 @@ impl Cala {
             .border_color(c.panel)
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
-                strong(z.name.clone(), 13., c.text)
+                label(z.name.clone(), ty::ACTION, c.text)
                     .max_w(px(234.))
                     .mr(px(12.)),
             );
@@ -1869,7 +1862,7 @@ impl Cala {
             .when(disabled, |v| v.tab_stop(false).opacity(0.4));
             top = top.child(if i == 1 {
                 item.w(px(50.))
-                    .child(label(format!("{:.0}%", z.scale * 100.), 13., c.text))
+                    .child(label(format!("{:.0}%", z.scale * 100.), ty::BODY, c.text))
             } else {
                 item.child(icon(symbol, 16., c.text))
             })
@@ -2101,7 +2094,7 @@ impl Cala {
             ));
         let mut controls = row()
             .gap(px(12.))
-            .child(label(tr(status), 14., white).flex_1());
+            .child(label(tr(status), ty::ITEM, white).flex_1());
         if unavailable {
             let state =
                 w.use_keyed_state(format!("regenerate-{field}-{}", msg.event), cx, |_, _| {
@@ -2157,18 +2150,18 @@ impl Cala {
                 .bg(white.opacity(0.15))
                 .hover(move |v| v.bg(white.opacity(0.22)))
                 .when(pending, |v| v.child(icon("loader-circle", 16., white)))
-                .when(!pending, |v| v.child(label(title, 14., white)));
+                .when(!pending, |v| v.child(label(title, ty::ITEM, white)));
                 controls = controls.child(button)
             }
             footer = footer.child(controls).when(!error.is_empty(), |v| {
-                v.child(label(error, 12., white).whitespace_normal())
+                v.child(label(error, ty::CONTROL, white).whitespace_normal())
             })
         } else {
             if let Some(since) = msg.since {
                 let secs = (chrono::Utc::now().timestamp_millis() - since).max(0) / 1000;
                 controls = controls.child(label(
                     format!("{}:{:02}", secs / 60, secs % 60),
-                    14.,
+                    ty::ITEM,
                     white.opacity(0.8),
                 ));
             }
@@ -2215,6 +2208,11 @@ pub(crate) enum Selection {
     Image(Entity<Photo>),
 }
 impl Cala {
+    pub(crate) fn copy_text_menu(&mut self, text: String, e: &MouseDownEvent, cx: &mut Cx) {
+        self.popup.selection = Some((e.position, Selection::Text(text)));
+        cx.stop_propagation();
+        cx.notify()
+    }
     pub(crate) fn copy_image_menu(
         &mut self,
         image: Entity<Photo>,
@@ -2345,7 +2343,7 @@ impl PlainTable {
                 .text_size(px(font))
                 .when(i > 0, |v| v.border_t_1().border_color(c.seam))
                 .when(i == 0, |v| {
-                    v.bg(c.text.opacity(0.04)).font_weight(FontWeight(550.))
+                    v.bg(c.text.opacity(0.04)).font_weight(ty::ACTION_WEIGHT)
                 });
             for (j, text) in values.iter().enumerate() {
                 let ranges = pattern.iter().flat_map(|re| re.find_iter(text)).map(|m| {
@@ -2365,7 +2363,7 @@ impl PlainTable {
                     .min_w_0()
                     .role(gpui::Role::Label)
                     .aria_value(text.clone())
-                    .line_height(px(font * 1.5))
+                    .line_height(ty::content(font).leading())
                     .text_color(c.text)
                     .child(selection::CellText {
                         text: selectable,

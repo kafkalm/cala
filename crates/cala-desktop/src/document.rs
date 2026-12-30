@@ -1524,7 +1524,7 @@ impl Document {
             .gap(px(2.))
             .flex_none()
             .child(
-                label(self.address.clone(), 12., c.sub)
+                label(self.address.clone(), ty::CONTROL, c.sub)
                     .when(!narrow, |v| v.ml(px(6.)))
                     .font_family(MONO)
                     .flex_1()
@@ -1613,7 +1613,7 @@ impl Document {
                         .rounded(px(6.))
                         .hover(move |v| v.bg(c.selected))
                         .child(
-                            label(format!("{}%", self.zoom), 11., c.sub)
+                            label(format!("{}%", self.zoom), ty::META, c.sub)
                                 .font_features(tabular_numbers()),
                         ),
                 )
@@ -1638,8 +1638,12 @@ impl Document {
                 };
                 if i == 1 {
                     addr = addr.child(
-                        label(format!("{} / {}", page.index + 1, page.count), 12., c.sub)
-                            .font_features(tabular_numbers()),
+                        label(
+                            format!("{} / {}", page.index + 1, page.count),
+                            ty::CONTROL,
+                            c.sub,
+                        )
+                        .font_features(tabular_numbers()),
                     );
                 }
                 addr = addr.child(
@@ -1726,8 +1730,16 @@ impl Document {
                 if width > 395. || self.patch.count() == 1 {
                     hops = hops
                         .font_features(tabular_numbers())
-                        .child(label(format!("+{}", self.patch.additions), 12., c.done))
-                        .child(label(format!("−{}", self.patch.removals), 12., c.red));
+                        .child(label(
+                            format!("+{}", self.patch.additions),
+                            ty::CONTROL,
+                            c.done,
+                        ))
+                        .child(label(
+                            format!("−{}", self.patch.removals),
+                            ty::CONTROL,
+                            c.red,
+                        ));
                 }
                 diff = Some(hops);
             }
@@ -1775,11 +1787,10 @@ impl Document {
                     .hover(move |v| v.bg(c.selected))
                     .tool_label(tr("reviewNotes"))
                     .child(icon("message-square", 15., c.sub))
-                    .child(label(tr("notes"), 11., c.sub))
+                    .child(label(tr("notes"), ty::META, c.sub))
                     .child(
-                        strong(self.review.count().to_string(), 11., c.sub)
+                        label(self.review.count().to_string(), ty::COUNT_BADGE, c.sub)
                             .font_features(tabular_numbers())
-                            .line_height(px(20.))
                             .text_center()
                             .min_w(px(22.))
                             .px(px(6.))
@@ -1791,8 +1802,7 @@ impl Document {
             out = out.child(buttons);
             if self.error == tr("fileConflict") {
                 out = out.child(
-                    label(self.error.clone(), 11., c.red)
-                        .line_height(px(16.5))
+                    label(self.error.clone(), ty::NOTE, c.red)
                         .mt(px(2.))
                         .id("write-conflict")
                         .role(gpui::Role::Alert),
@@ -1853,7 +1863,7 @@ impl Render for Document {
                 row()
                     .p(px(8.))
                     .gap(px(4.))
-                    .child(label(self.error.clone(), 12., c.red).flex_1())
+                    .child(label(self.error.clone(), ty::CONTROL, c.red).flex_1())
                     .when(self.editor.is_none() && self.scope.is_none(), |v| {
                         v.child(button(
                             "open-original",
@@ -1975,7 +1985,7 @@ impl Render for Document {
                     .flex_1()
                     .justify_center()
                     .gap(px(10.))
-                    .child(label(tr("binary"), 13., c.sub))
+                    .child(label(tr("binary"), ty::BODY, c.sub))
                     .child(
                         tool("save-binary", "download", c, cx, Self::download)
                             .tool_label(tr("botDownload")),
@@ -2063,10 +2073,9 @@ impl Render for Document {
                 .min_h_0()
                 .pb(px(28.))
                 .font_features(tabular_numbers())
-                .text_size(px(14.))
+                .typography(ty::DOCUMENT_TEXT)
                 .font_weight(FontWeight::NORMAL)
-                .when(cfg!(target_os = "macos"), |v| v.font(prose_font()))
-                .line_height(px(23.8));
+                .when(cfg!(target_os = "macos"), |v| v.font(prose_font()));
             // A link definition occupies an invisible final block. Its
             // preceding paragraph already supplied 12px of the bottom inset.
             if let Some(model) = &self.find.preview {
@@ -2137,7 +2146,7 @@ impl Render for Document {
             body = body.child(
                 label(
                     first(&self.diff_error, &tr("noChanges")).to_owned(),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(12.)),
@@ -2195,10 +2204,9 @@ impl Render for Document {
                             .appearance(false)
                             .bordered(false)
                             .readonly(self.mode != Mode::Edit || self.moving)
-                            .text_size(px(13.))
+                            .typography(ty::HISTORY_TEXT)
                             .text_color(c.text)
                             .font_weight(FontWeight::NORMAL)
-                            .line_height(px(13. * 1.65))
                             .h(relative(1.0)),
                     )
                     .child(
@@ -2355,8 +2363,7 @@ fn metadata(
                                     .id(("metadata-key", index))
                                     .selectable(true)
                                     .font_family(MONO)
-                                    .text_size(px(12.))
-                                    .line_height(px(20.4))
+                                    .typography(ty::SOURCE_TEXT)
                                     .text_color(c.sub),
                             ),
                         )
@@ -2365,8 +2372,7 @@ fn metadata(
                                 gpui_component::label::Label::new(value.clone())
                                     .id(("metadata", index))
                                     .selectable(true)
-                                    .text_size(px(13.))
-                                    .line_height(px(20.15)),
+                                    .typography(ty::DESCRIPTION),
                             ),
                         ),
                 );

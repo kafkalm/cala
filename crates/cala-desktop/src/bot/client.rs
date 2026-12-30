@@ -536,9 +536,8 @@ impl Cala {
         let mut view = row()
             .flex_wrap()
             .gap(px(8.))
-            .line_height(px(21.))
+            .typography(ty::PARAGRAPH)
             .text_color(c.sub)
-            .text_size(px(13.))
             .child(icon(
                 if e.yes("pending") {
                     "loader-circle"
@@ -561,11 +560,11 @@ impl Cala {
                     "cancelled" => "botCancelled",
                     _ => "botFailed",
                 }),
-                11.,
+                ty::META,
                 c.sub,
             ));
             if effect.s("action") == "connect" && !e["answer"].s("error").is_empty() {
-                view = view.child(label(e["answer"].s("error").to_string(), 11., c.sub))
+                view = view.child(label(e["answer"].s("error").to_string(), ty::META, c.sub))
             }
         }
         if !e.yes("pending") && slot(effect) == "window" {

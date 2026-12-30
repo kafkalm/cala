@@ -2,7 +2,7 @@
 //! go into drafts. Recalled queue attachments already exist on the target Core.
 use crate::{
     Core, routed,
-    ui::{label, row},
+    ui::{label, row, ty},
 };
 use gpui::{Div, Hsla, prelude::*, px};
 use serde_json::{Value, json};
@@ -145,13 +145,17 @@ pub(crate) fn name(name: &str, files: &[PathBuf], color: Hsla) -> Div {
         .overflow_hidden()
         .when(!prefix.is_empty(), |v| {
             v.child(
-                label(prefix.to_string(), 11., color)
+                label(prefix.to_string(), ty::META, color)
                     .min_w(px(22.))
                     .flex_1()
                     .truncate(),
             )
         })
-        .child(label(tail.to_string(), 11., color).min_w_0().truncate())
+        .child(
+            label(tail.to_string(), ty::META, color)
+                .min_w_0()
+                .truncate(),
+        )
 }
 
 #[cfg(test)]

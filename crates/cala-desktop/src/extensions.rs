@@ -313,7 +313,7 @@ impl Item {
             _ => c.sub,
         }
     }
-    pub fn content(&self, chip: bool, c: Colors) -> Div {
+    pub fn content(&self, chip: bool, style: ty::Style, c: Colors) -> Div {
         let color = self.color(c);
         row()
             .min_w_0()
@@ -326,23 +326,17 @@ impl Item {
             })
             .child(icon(self.icon, 14., color))
             .child(
-                label(
-                    first(&self.summary, &self.value).to_owned(),
-                    if chip { 11. } else { 12. },
-                    color,
-                )
-                .when(cfg!(target_os = "linux") && !chip, |v| {
-                    v.relative()
-                        .bottom(px(if contains_han(first(&self.summary, &self.value)) {
-                            2.
-                        } else {
-                            1.
-                        }))
-                })
-                .when(cfg!(target_os = "macos") && !chip, |v| {
-                    v.relative().bottom(px(0.5))
-                })
-                .when(self.key == "timing", |v| v.font_features(tabular_numbers())),
+                summary_label(first(&self.summary, &self.value).to_owned(), style, color)
+                    .when(cfg!(target_os = "linux") && !chip, |v| {
+                        v.relative().bottom(px(
+                            if contains_han(first(&self.summary, &self.value)) {
+                                2.
+                            } else {
+                                1.
+                            },
+                        ))
+                    })
+                    .when(self.key == "timing", |v| v.font_features(tabular_numbers())),
             )
             .when(!self.error.is_empty(), |v| {
                 v.child(icon("clock", 12., color))
@@ -352,6 +346,11 @@ impl Item {
             })
     }
 }
+// Align the summary optically with its icon on macOS.
+fn summary_label(text: String, style: ty::Style, color: Hsla) -> Div {
+    label(text, style, color).when(cfg!(target_os = "macos"), |v| v.relative().bottom(px(0.5)))
+}
+
 #[derive(Default)]
 pub struct Group {
     pub items: Vec<Item>,
@@ -419,7 +418,15 @@ impl Group {
             .min_w_0()
             .h(px(28.))
             .max_w(relative(if visible.len() == 1 { 0.88 } else { 0.52 }))
-            .child(item.content(!footer, c));
+            .child(item.content(
+                !footer,
+                if footer {
+                    ty::CARD_DETAIL
+                } else {
+                    ty::CARD_CHIP
+                },
+                c,
+            ));
             if matches!(item.key.as_str(), "timing" | "usage") {
                 count = count.flex_none()
             }
@@ -446,15 +453,12 @@ impl Group {
             .gap(px(5.))
             .px(px(if footer { 0. } else { 7. }))
             .when(extra > 0, |v| {
-                v.child(label(
-                    format!("+{extra}"),
-                    12.,
-                    if hidden_alerts > 0 {
-                        c.attention
-                    } else {
-                        c.sub
-                    },
-                ))
+                let color = if hidden_alerts > 0 {
+                    c.attention
+                } else {
+                    c.sub
+                };
+                v.child(summary_label(format!("+{extra}"), ty::CARD_DETAIL, color))
             })
             .child(icon("chevron-down", 13., c.sub)),
         )
@@ -481,7 +485,7 @@ pub(super) fn task_metrics(task: &Value, order: &[&str], c: Colors) -> Option<Di
     metrics.peek()?;
     Some(
         row()
-            .mt(px(8.))
+            .mt(px(4.))
             .pl(px(49.))
             .gap(px(10.))
             .flex_wrap()
@@ -492,7 +496,7 @@ pub(super) fn task_metrics(task: &Value, order: &[&str], c: Colors) -> Option<Di
                     .h(px(14.))
                     .flex_none()
                     .child(icon(item.icon, 12., c.muted))
-                    .child(label(item.value, 11., c.muted).font_features(tabular_numbers()))
+                    .child(label(item.value, ty::META, c.muted).font_features(tabular_numbers()))
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(item.detail.clone()).build(w, cx)
                     })
@@ -674,7 +678,7 @@ impl Cala {
             g.row(id, false, width, c, cx)
         };
         if !footer {
-            header = header.mb(px(6.))
+            header = header.mb(px(4.))
         }
         view = view.child(header);
         if detail.total > 6 || !search.is_empty() || detail.alerts > 0 || alert {
@@ -687,7 +691,7 @@ impl Cala {
                     .child(
                         div().flex_1().child(
                             Input::new(query)
-                                .text_size(px(12.))
+                                .text_size(ty::BODY.size())
                                 .bordered(false)
                                 .appearance(false)
                                 .cleanable(true),
@@ -709,7 +713,7 @@ impl Cala {
                             .child(icon("triangle-alert", 13., c.attention))
                             .child(label(
                                 tr("cardAlerts"),
-                                12.,
+                                ty::CONTROL,
                                 c.sub,
                             )),
                         )
@@ -762,27 +766,42 @@ impl Cala {
                     }
                 },
             )
-            .px(px(6.))
-            .gap(px(6.))
-            .py(px(7.))
+            .gap(px(8.))
+            .py(px(6.))
+            .min_h(px(30.))
+            .items_start()
             .flex_none()
             .rounded(px(6.))
             .hover(move |s| s.bg(c.weak))
-            .child(icon(item.icon, 14., item.color(c)))
+            .child(icon(item.icon, 14., item.color(c)).mt(px(1.)))
             .child(
                 col()
                     .min_w_0()
                     .flex_1()
-                    .gap(px(3.))
+                    .gap(px(4.))
                     .child(
                         row()
                             .gap(px(8.))
-                            .child(label(name, 12., c.sub))
-                            .child(spacer())
-                            .child(label(item.value.clone(), 12., c.text)),
+                            .items_start()
+                            .justify_between()
+                            .when(width < 330., |v| v.flex_wrap().gap_y(px(2.)))
+                            .child(label(name, ty::EXTENSION_NAME, c.text))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .typography(ty::BODY)
+                                    .text_color(item.color(c))
+                                    .text_right()
+                                    .child(item.value.clone()),
+                            ),
                     )
                     .when(!item.detail.is_empty(), |v| {
-                        v.child(label(item.detail.clone(), 11., c.sub).whitespace_normal())
+                        v.child(
+                            div()
+                                .typography(ty::DETAIL_TEXT)
+                                .text_color(c.sub)
+                                .child(item.detail.clone()),
+                        )
                     }),
             );
             if !item.error.is_empty() {
@@ -814,14 +833,14 @@ impl Cala {
             list = list.child(line)
         }
         if matches == 0 {
-            list = list.child(label(tr("noResults"), 12., c.sub).py(px(12.)))
+            list = list.child(label(tr("noResults"), ty::CONTROL, c.sub).py(px(12.)))
         }
         view = view.child(list);
         if !state.data.s("error").is_empty() {
             let tid = id.to_string();
             view = view.child(
                 row()
-                    .child(label(state.data.s("error").to_owned(), 11., c.red).flex_1())
+                    .child(label(state.data.s("error").to_owned(), ty::META, c.red).flex_1())
                     .child(
                         tool(
                             ("retry-extensions", slot),
@@ -859,7 +878,7 @@ mod tests {
         };
         assert!(item("checking").is_none());
         let pending = item("pending").unwrap();
-        assert_eq!(pending.value, "未合入 本地 main");
+        assert_eq!(pending.value, "未合入");
         assert!(!pending.warning());
         assert_eq!(item("unpushed").unwrap().value, "未推送 · 本地 main");
         assert_eq!(item("merged").unwrap().value, "已合入 本地 main");
@@ -867,6 +886,14 @@ mod tests {
         assert_eq!(unknown.icon, "circle-help");
         assert_eq!(unknown.value, "待核实");
         assert!(!unknown.warning());
+    }
+    #[test]
+    fn unmerged_card_matches_the_done_filter() {
+        locale("en");
+        let topic = json!({"git":{"state":"pending","target":"master"}});
+        let item = Item::native("git", &topic, &[]).unwrap();
+        assert_eq!(item.summary, "Unmerged");
+        assert_eq!(item.summary, tr("gitUnmerged"));
     }
     #[test]
     fn agent_summary_uses_effective_model_and_groups_effort() {

@@ -568,7 +568,7 @@ impl Cala {
             .find(|&kind| routes[kind].is_null());
         let head = row()
             .h(px(32.))
-            .child(strong(tr("remoteAccess"), 17., c.text))
+            .child(label(tr("remoteAccess"), ty::SECTION, c.text))
             .child(spacer())
             .when_some(available, |v, kind| {
                 v.child(small_button(
@@ -586,7 +586,7 @@ impl Cala {
             });
         let mut list = box_view(c);
         if !routes.s("error").is_empty() {
-            list = list.child(label(routes.s("error").to_owned(), 13., c.red).p(px(18.)))
+            list = list.child(label(routes.s("error").to_owned(), ty::BODY, c.red).p(px(18.)))
         } else if routes["https"].is_null() && routes["relay"].is_null() {
             list = list.child(
                 row()
@@ -600,7 +600,7 @@ impl Cala {
                         } else {
                             "routeNotSet"
                         }),
-                        13.,
+                        ty::FIELD,
                         c.sub,
                     )),
             )
@@ -640,10 +640,10 @@ impl Cala {
                     col()
                         .gap(px(4.))
                         .flex_1()
-                        .child(strong(title, 14., c.text))
-                        .child(label(url, 12., c.sub)),
+                        .child(label(title, ty::ITEM_ACTION, c.text))
+                        .child(label(url, ty::CONTROL, c.sub)),
                 )
-                .child(label(state, 13., c.sub))
+                .child(label(state, ty::BODY, c.sub))
                 .when(!managed, |v| {
                     v.hover(move |s| s.bg(c.weak))
                         .child(icon("chevron-right", 16., c.sub))
@@ -784,7 +784,11 @@ fn address(
                     .readonly(off)
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(if height > 46. { 16. } else { 13. })),
+                    .text_size(if height > 46. {
+                        ty::LARGE.size()
+                    } else {
+                        ty::BODY.size()
+                    }),
             ),
         )
 }
@@ -798,11 +802,7 @@ fn input_field(
 ) -> Div {
     col()
         .gap(px(8.))
-        .child(
-            label(tr(text), 13., c.text)
-                .h(px(19.5))
-                .line_height(px(19.5)),
-        )
+        .child(label(tr(text), ty::FIELD, c.text).h(px(19.5)))
         .child(address(input, 45.5, off, c, w, cx))
 }
 fn code_cells(
@@ -822,9 +822,9 @@ fn code_cells(
     let n = code.len();
     for i in 0..8 {
         if i == 4 {
-            digits = digits.child(row().w(px(12.)).flex_none().justify_center().child(strong(
+            digits = digits.child(row().w(px(12.)).flex_none().justify_center().child(label(
                 "–",
-                20.,
+                ty::PAIR_SEPARATOR,
                 c.sub.opacity(0.65),
             )));
         }
@@ -859,7 +859,9 @@ fn code_cells(
                         spread_radius: px(3.),
                     }])
                 })
-                .when_some(value, |e, d| e.child(strong(d.to_string(), 32., c.text)))
+                .when_some(value, |e, d| {
+                    e.child(label(d.to_string(), ty::PAIR_DIGIT, c.text))
+                })
                 .when(current && value.is_none(), |e| {
                     e.child(div().w(px(2.)).h(px(29.)).bg(accent))
                 })
@@ -933,10 +935,16 @@ impl Cala {
                 )
             })
             .child(
-                strong(name, if invite { 18. } else { 22. }, c.text)
-                    .min_w_0()
-                    .line_height(px(30.8))
-                    .font_weight(FontWeight::SEMIBOLD),
+                label(
+                    name,
+                    if invite {
+                        ty::INVITE_TITLE
+                    } else {
+                        ty::ACCESS_TITLE
+                    },
+                    c.text,
+                )
+                .min_w_0(),
             )
             .when(help, |v| v.child(self.mesh_button(cx)))
             .child(spacer())
@@ -987,11 +995,7 @@ impl Cala {
                 .border_color(c.seam)
                 .py(px(14.))
                 .px(px(16.))
-                .child(
-                    label(tr("keepAwakeHint"), 13., c.text)
-                        .line_height(px(20.))
-                        .whitespace_normal(),
-                );
+                .child(label(tr("keepAwakeHint"), ty::TEXT_ROW, c.text).whitespace_normal());
             return Some(
                 click_area("awake-dismiss", cx, Self::back)
                     .absolute()
@@ -1034,19 +1038,11 @@ impl Cala {
                 "oneWayDescription"
             });
             body = body
-                .child(
-                    strong(title, 15., c.text)
-                        .line_height(px(21.75))
-                        .when(!mesh, |s| {
-                            s.mt(px(12.)).pt(px(12.)).border_t_1().border_color(c.seam)
-                        }),
-                )
+                .child(label(title, ty::ACCESS_OPTION, c.text).when(!mesh, |s| {
+                    s.mt(px(12.)).pt(px(12.)).border_t_1().border_color(c.seam)
+                }))
                 .child(devices::control_flow(mesh, c, since))
-                .child(
-                    label(description, 14., c.sub)
-                        .line_height(px(20.3))
-                        .whitespace_normal(),
-                );
+                .child(label(description, ty::ACCESS_DESCRIPTION, c.sub).whitespace_normal());
         }
         Some(
             click_area("mesh-dismiss", cx, Self::back)
@@ -1085,7 +1081,7 @@ impl Cala {
         };
         body.when(
             !route && self.panel != Some(Panel::Pair) && !s.error.is_empty(),
-            |v| v.child(label(s.error.clone(), 13., c.red).whitespace_normal()),
+            |v| v.child(label(s.error.clone(), ty::BODY, c.red).whitespace_normal()),
         )
     }
     fn route_dialog(&self, mut body: Stateful<Div>, w: &Window, cx: &Cx) -> Stateful<Div> {
@@ -1145,11 +1141,7 @@ impl Cala {
             body = body.child(input_field("relayKey", &a.inputs[2], off, c, w, cx))
         }
         if !a.error.is_empty() {
-            body = body.child(
-                label(a.error.clone(), 13., c.red)
-                    .line_height(px(19.5))
-                    .whitespace_normal(),
-            )
+            body = body.child(label(a.error.clone(), ty::FIELD, c.red).whitespace_normal())
         }
         let mut actions = row().mt(px(4.)).gap(px(10.)).flex_none();
         if edit && !a.removing {
@@ -1229,7 +1221,7 @@ impl Cala {
         });
         if partial {
             return body
-                .child(label(tr("reverseConnectionFailed"), 14., c.text).whitespace_normal())
+                .child(label(tr("reverseConnectionFailed"), ty::ITEM, c.text).whitespace_normal())
                 .child(
                     button("continue", tr("continue"), true, c, cx, Self::pair_submit).h(px(42.)),
                 );
@@ -1250,15 +1242,13 @@ impl Cala {
                     .gap(px(6.))
                     .child(icon(symbol, 50., c.text))
                     .child(
-                        strong(name.to_owned(), 16., c.text)
-                            .line_height(px(22.))
+                        label(name.to_owned(), ty::ACCESS_HEADING, c.text)
                             .whitespace_normal()
                             .text_center(),
                     )
                     .when(local, |v| {
                         v.child(
-                            label(tr("thisDevice"), 12., c.sub)
-                                .line_height(px(17.))
+                            label(tr("thisDevice"), ty::LIST_DETAIL, c.sub)
                                 .rounded_full()
                                 .px(px(8.))
                                 .py(px(2.))
@@ -1298,7 +1288,7 @@ impl Cala {
                         .hover(move |v| v.bg(if primary { c.info } else { c.weak }))
                         .when(a.pending, |v| v.opacity(0.5))
                         .child(
-                            strong(text, 14., if primary { c.ink } else { c.text })
+                            label(text, ty::ITEM_ACTION, if primary { c.ink } else { c.text })
                                 .whitespace_normal(),
                         )
                 };
@@ -1331,29 +1321,24 @@ impl Cala {
                         .py(px(12.))
                         .flex_none()
                         .child(icon("network", 17., c.sub))
+                        .child(label(tr("sharingScope"), ty::PANEL_ROW, c.sub).flex_none())
                         .child(
-                            label(tr("sharingScope"), 14., c.sub)
-                                .line_height(px(20.))
-                                .flex_none(),
-                        )
-                        .child(
-                            strong(
+                            label(
                                 if mesh {
                                     tr("meshScope")
                                 } else {
                                     a.offer.s("name").to_owned()
                                 },
-                                14.,
+                                ty::PANEL_ROW_ACTION,
                                 c.text,
                             )
                             .flex_1()
-                            .line_height(px(20.))
                             .whitespace_normal()
                             .text_right(),
                         ),
                 )
                 .when(!a.error.is_empty(), |v| {
-                    v.child(label(a.error.clone(), 13., c.red).whitespace_normal())
+                    v.child(label(a.error.clone(), ty::BODY, c.red).whitespace_normal())
                 })
                 .child(
                     row()
@@ -1378,20 +1363,17 @@ impl Cala {
                     } else {
                         "inviteLink"
                     }),
-                    13.,
+                    ty::BODY,
                     c.text,
                 ))
                 .when(code && a.pending, |v| {
-                    v.child(spacer()).child(label(tr("connecting"), 12., c.sub))
+                    v.child(spacer())
+                        .child(label(tr("connecting"), ty::CONTROL, c.sub))
                 }),
         );
         let error = |form: Div| {
             form.when(!a.error.is_empty(), |v| {
-                v.child(
-                    label(a.error.clone(), 13., c.red)
-                        .whitespace_normal()
-                        .line_height(px(20.)),
-                )
+                v.child(label(a.error.clone(), ty::TEXT_ROW, c.red).whitespace_normal())
             })
         };
         if code {
@@ -1412,7 +1394,7 @@ impl Cala {
                         value.starts_with("cala://pair#"),
                         |v| {
                             v.child(
-                                label(value.clone(), 13., c.text)
+                                label(value.clone(), ty::BODY, c.text)
                                     .flex_1()
                                     .px(px(12.))
                                     .py(px(14.))
@@ -1481,7 +1463,7 @@ impl Cala {
                     .tool_label(tr(name))
                     .hover(move |s| s.bg(c.weak))
                     .child(icon(symbol, 17., c.text))
-                    .child(label(tr(name), 13., c.text))
+                    .child(label(tr(name), ty::BODY, c.text))
                     .child(spacer())
                     .child(icon("chevron-right", 16., c.sub)),
                 )
@@ -1683,14 +1665,14 @@ impl Cala {
                         v.tab_stop(false).cursor_default().opacity(0.55)
                     })
                     .child(icon("check", 15., tint).when(!selected, |v| v.opacity(0.)))
-                    .child(strong(tr(key), 14., tint))
+                    .child(label(tr(key), ty::ITEM_ACTION, tint))
                     .when(mesh, |v| v.child(self.mesh_button(cx).size(px(22.))))
                     .when(!mesh, |v| v.pr(px(20.)));
                     options = options.child(choice);
                 }
             } else {
                 if !s.pending {
-                    options = options.child(strong(tr("oneWayControl"), 14., c.sub));
+                    options = options.child(label(tr("oneWayControl"), ty::ITEM_ACTION, c.sub));
                 }
                 options = options.child(self.mesh_button(cx))
             }
@@ -1724,7 +1706,7 @@ impl Cala {
                                 if phone { 16. } else { 14. },
                                 if phone { c.accent } else { c.sub },
                             ))
-                            .child(label(tr(key), 13., c.sub).line_height(px(20.))),
+                            .child(label(tr(key), ty::TEXT_ROW, c.sub)),
                     );
                 }
                 area = area
@@ -1749,8 +1731,7 @@ impl Cala {
         } else if active {
             if link {
                 display = display.child(
-                    label(code.s("link").to_string(), 15., c.text)
-                        .line_height(px(22.))
+                    label(code.s("link").to_string(), ty::ACCESS_PROMPT, c.text)
                         .border_1()
                         .border_color(c.seam)
                         .font_family(MONO)
@@ -1763,9 +1744,9 @@ impl Cala {
                 display = display.child(code_cells(code.s("code"), None, false, c, w, cx))
             }
         } else if paired {
-            display = display.child(icon("check", 20., c.done)).child(strong(
+            display = display.child(icon("check", 20., c.done)).child(label(
                 format!("{} {}", code.s("paired_name"), tr("connected")),
-                16.,
+                ty::LARGE_TITLE,
                 c.text,
             ))
         } else {
@@ -1777,7 +1758,7 @@ impl Cala {
                 } else {
                     "noActiveCode"
                 }),
-                14.,
+                ty::ITEM,
                 c.sub,
             ))
         }
@@ -1817,9 +1798,9 @@ impl Cala {
                                     .w(relative(time as f32 / 300.)),
                             ),
                     )
-                    .child(strong(
+                    .child(label(
                         format!("{:02}:{:02}", time / 60, time % 60),
-                        14.,
+                        ty::ITEM_ACTION,
                         c.sub,
                     ))
                 }),
@@ -1843,7 +1824,7 @@ impl Cala {
                 .active(move |v| v.bg(tint.opacity(0.2)))
                 .when(s.pending, |v| v.tab_stop(false).cursor_default())
                 .child(icon(symbol, 16., tint))
-                .child(strong(tr(key), 14., tint))
+                .child(label(tr(key), ty::ITEM_ACTION, tint))
         };
         let mut actions = row().gap(px(10.)).flex_none();
         if active {

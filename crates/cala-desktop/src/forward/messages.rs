@@ -138,7 +138,7 @@ impl Cala {
                 .gap(px(4.))
                 .child(icon("forward", 13., c.accent))
                 .child(
-                    label(title, 11., c.accent)
+                    label(title, ty::META, c.accent)
                         .min_w_0()
                         .font_weight(FontWeight::MEDIUM),
                 );
@@ -216,8 +216,7 @@ impl Cala {
                 .child(
                     gpui_component::label::Label::new(shown)
                         .selectable(true)
-                        .text_size(px(12.))
-                        .line_height(px(17.4))
+                        .typography(ty::DETAIL_TEXT)
                         .text_color(c.sub)
                         .when(!expanded, |v| v.line_clamp(2)),
                 );

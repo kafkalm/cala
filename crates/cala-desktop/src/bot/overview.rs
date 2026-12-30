@@ -153,8 +153,7 @@ impl Cala {
                 16.
             }))
             .pb(px(24.))
-            .text_size(px(13.))
-            .line_height(px(20.));
+            .typography(ty::TEXT_ROW);
         if !b.nav.side && (detail.is_some() || p == Pane::Memory) {
             let key = if b.nav.stack.len() > 1 {
                 "back"
@@ -170,7 +169,7 @@ impl Cala {
                         .gap(px(3.))
                         .h(px(25.))
                         .child(icon("chevron-left", 15., c.sub))
-                        .child(strong(tr(key), 13., c.sub)),
+                        .child(label(tr(key), ty::ACTION, c.sub)),
                 ),
             )
         }
@@ -206,7 +205,7 @@ impl Cala {
                     .ml(px(-6.))
                     .h(px(32.)),
             )
-            .child(strong(tr(title_key(pane)), 17., c.text).font_weight(FontWeight::SEMIBOLD))
+            .child(label(tr(title_key(pane)), ty::BOT_SECTION, c.text))
             .child(spacer())
             .when(pane == Pane::Schedules, |v| {
                 v.child(self.add_bot_plan(cx).size(px(34.)))
@@ -224,11 +223,7 @@ impl Cala {
         let mut body = if inline {
             row().gap(px(6.)).flex_wrap()
         } else {
-            col().child(
-                strong(tr("botShortcuts"), 12., c.sub)
-                    .line_height(px(18.))
-                    .my(px(4.)),
-            )
+            col().child(label(tr("botShortcuts"), ty::BOT_SHORTCUT, c.sub).my(px(4.)))
         };
         for (key, glyph) in [("botTriage", "scan-search"), ("botBrief", "milestone")] {
             body = body.child(
@@ -242,7 +237,11 @@ impl Cala {
                 .hover(move |s| s.bg(c.selected))
                 .when(inline, |v| v.px(px(10.)).border_1().border_color(c.seam))
                 .child(icon(glyph, 17., c.sub))
-                .child(strong(tr(key), 13., if inline { c.sub } else { c.text }))
+                .child(label(
+                    tr(key),
+                    ty::FIELD_LABEL,
+                    if inline { c.sub } else { c.text },
+                ))
                 .when(!inline, |v| {
                     v.child(spacer()).child(icon("arrow-up-right", 14., c.sub))
                 }),
@@ -270,17 +269,9 @@ impl Cala {
             .rounded(px(8.))
             .hover(move |s| s.bg(c.selected))
             .child(icon(glyph, 17., c.sub))
-            .child(
-                strong(tr(key), 14., c.text)
-                    .font_weight(FontWeight(590.))
-                    .flex_1(),
-            )
+            .child(label(tr(key), ty::BOT_LINK, c.text).flex_1())
             .when_some(more, |v, s| {
-                v.child(
-                    label(s, 12., c.sub)
-                        .font_weight(FontWeight(450.))
-                        .flex_none(),
-                )
+                v.child(label(s, ty::CONTROL_HINT, c.sub).flex_none())
             })
             .when(pane == Pane::Schedules, |v| v.child(self.add_bot_plan(cx)))
             .child(icon("chevron-right", 14., c.sub)),
@@ -377,8 +368,8 @@ impl Cala {
                 .rounded(px(8.))
                 .hover(move |s| s.bg(c.selected))
                 .child(icon("calendar-clock", 16., c.sub))
-                .child(label(plan.s("name").to_owned(), 13., c.text).flex_1())
-                .child(label(status, 12., c.sub)),
+                .child(label(plan.s("name").to_owned(), ty::BODY, c.text).flex_1())
+                .child(label(status, ty::CONTROL, c.sub)),
             )
         }
         if b.first() {
@@ -503,24 +494,30 @@ impl Cala {
             c.sub
         };
         let context = !item.project.is_empty() || !item.device.is_empty();
-        let mut label_view = col()
-            .flex_1()
-            .gap(px(4.))
-            .child(strong(item.name.to_string(), 13., c.text).line_height(px(18.)));
+        let mut label_view = col().flex_1().gap(px(4.)).child(label(
+            item.name.to_string(),
+            ty::INLINE_ACTION,
+            c.text,
+        ));
         if context {
             label_view = label_view.child(
                 row()
                     .gap(px(6.))
                     .h(px(16.))
+                    .font_weight(ty::SUBTLE)
                     .when(!item.project.is_empty(), |v| {
-                        v.child(label(item.project.clone(), 12., c.sub))
+                        v.child(label(item.project.clone(), ty::INLINE, c.sub))
                     })
                     .when(!item.device.is_empty(), |v| {
                         v.when(!item.project.is_empty(), |v| {
-                            v.child(label("·", 12., c.sub))
+                            v.child(label("·", ty::INLINE, c.sub))
                         })
                         .child(icon("hard-drive", 13., c.sub))
-                        .child(label(item.device.to_owned(), 12., c.sub))
+                        .child(label(
+                            item.device.to_owned(),
+                            ty::INLINE,
+                            c.sub,
+                        ))
                     }),
             )
         }
@@ -577,9 +574,8 @@ impl Cala {
                     })
                 })
                 .child(
-                    label(item.label.clone(), 12., tone)
-                        .line_height(px(16.))
-                        .when(waiting, |v| v.font_weight(FontWeight(550.))),
+                    label(item.label.clone(), ty::INLINE, tone)
+                        .when(waiting, |v| v.font_weight(ty::ACTION_WEIGHT)),
                 ),
         )
         .child(icon("chevron-right", 14., c.sub).ml(px(-4.)))
@@ -648,9 +644,8 @@ impl Cala {
         }
         if n == 0 {
             body = body.child(
-                label(tr("botEmpty"), 13., c.sub)
+                label(tr("botEmpty"), ty::TEXT_ROW, c.sub)
                     .py(px(34.))
-                    .line_height(px(20.))
                     .text_center(),
             )
         }

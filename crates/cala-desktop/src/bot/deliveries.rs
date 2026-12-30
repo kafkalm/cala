@@ -49,7 +49,7 @@ pub(super) fn project(name: &str, c: Colors) -> Div {
         .child(icon("layout-grid", 13., c.sub))
         .child(label(
             first(name, &tr("allProjects")).to_owned(),
-            12.,
+            ty::CONTROL,
             c.sub,
         ))
 }
@@ -271,11 +271,10 @@ impl Cala {
                 page = page.child(
                     label(
                         content,
-                        size,
+                        ty::content(size),
                         rgb(if heading { 0x193747 } else { 0x395667 }).into(),
                     )
-                    .line_height(px(size * 1.5))
-                    .when(heading, |v| v.font_weight(FontWeight(680.))),
+                    .when(heading, |v| v.font_weight(ty::PREVIEW_HEADING)),
                 )
             }
             return wrap.child(page);
@@ -294,7 +293,7 @@ impl Cala {
                 .items_center()
                 .gap(px(2.))
                 .child(icon("file-text", 23., c.info))
-                .child(strong(ext, 9., c.info)),
+                .child(label(ext, ty::SYMBOL_ACTION, c.info)),
         )
     }
     pub(super) fn bot_file_card(&self, file: &Value, name: &str, cx: &Cx) -> Stateful<Div> {
@@ -317,14 +316,14 @@ impl Cala {
             col()
                 .flex_1()
                 .gap(px(2.))
-                .child(strong(file.s("name").to_owned(), 14., c.text).line_height(px(22.)))
+                .child(label(file.s("name").to_owned(), ty::BOT_FILE_NAME, c.text))
                 .child(
                     row()
                         .gap(px(8.))
                         .child(project(name, c))
-                        .child(label(size(file.n("bytes")), 12., c.sub))
+                        .child(label(size(file.n("bytes")), ty::CONTROL, c.sub))
                         .when(file.n("version") > 1, |v| {
-                            v.child(label(format!("v{}", file.n("version")), 12., c.sub))
+                            v.child(label(format!("v{}", file.n("version")), ty::CONTROL, c.sub))
                         }),
                 ),
         )
@@ -358,7 +357,7 @@ impl Cala {
             col()
                 .gap(px(2.))
                 .px(px(2.))
-                .child(strong(file.s("name").to_owned(), 13., c.text).line_height(px(21.)))
+                .child(label(file.s("name").to_owned(), ty::BOT_FILE_LINK, c.text))
                 .child(
                     row()
                         .h(px(18.))
@@ -369,13 +368,13 @@ impl Cala {
                         .child(
                             label(
                                 time.rsplit(' ').next().unwrap_or("").to_string(),
-                                12.,
+                                ty::CONTROL,
                                 c.sub,
                             )
                             .max_w(relative(0.34)),
                         )
                         .when(file.n("version") > 1, |v| {
-                            v.child(label(format!("v{}", file.n("version")), 12., c.sub))
+                            v.child(label(format!("v{}", file.n("version")), ty::CONTROL, c.sub))
                         }),
                 ),
         )
@@ -423,7 +422,7 @@ impl Cala {
                 .iter()
                 .take_while(|f| day(f) == name)
                 .count();
-            body = body.child(strong(name, 15., c.text).line_height(px(25.)).mb(px(12.)));
+            body = body.child(label(name, ty::BOT_FILE_TITLE, c.text).mb(px(12.)));
             if offset == 0 {
                 for pair in files[..count].chunks(2) {
                     body = body.child(
@@ -495,22 +494,16 @@ impl Cala {
         } else if file.s("mime").starts_with("text/") {
             let mut content = col()
                 .p(px(16.))
-                .text_size(px(14.))
-                .line_height(px(24.08))
+                .typography(ty::BOT_FILE_CONTENT)
                 .max_h(w.viewport_size().height * 0.48)
                 .min_h(px(100.));
             if file.s("mime").starts_with("text/markdown") {
                 let style = gpui_base::TextViewStyle::from_theme(&gpui_base::Theme::global(cx))
                     .with_paragraph_gap(rems(12. / 16.))
                     .with_heading(|level| {
-                        let size = match level {
-                            1 => 18.,
-                            2 => 15.,
-                            _ => 14.,
-                        };
+                        let heading = ty::delivery_heading(level);
                         StyleRefinement::default()
-                            .text_size(px(size))
-                            .line_height(px(size * 1.45))
+                            .typography(heading)
                             .pt(px(if level == 2 { 16. } else { 0. }))
                             .pb(px(12.))
                     });
@@ -541,17 +534,17 @@ impl Cala {
             .get(&owner(id))
             .filter(|s| !s.name.is_empty() && self.assistant.feed.sources.len() > 1);
         let mut body = col()
-            .child(strong(name, 17., c.text).line_height(px(24.65)).mb(px(6.)))
+            .child(label(name, ty::BOT_FILE_SECTION, c.text).mb(px(6.)))
             .child(
                 row()
                     .gap(px(8.))
                     .h(px(18.))
                     .child(project(file.s("projectName"), c).min_w_0())
                     .when_some(source, |v, s| {
-                        v.child(label(s.name.clone(), 12., c.sub).max_w(relative(0.3)))
+                        v.child(label(s.name.clone(), ty::CONTROL, c.sub).max_w(relative(0.3)))
                     })
-                    .child(label(stamp(file.n("at")), 12., c.sub))
-                    .child(label(size(file.n("bytes")), 12., c.sub)),
+                    .child(label(stamp(file.n("at")), ty::CONTROL, c.sub))
+                    .child(label(size(file.n("bytes")), ty::CONTROL, c.sub)),
             )
             .child(view)
             .child(
@@ -614,7 +607,7 @@ impl Cala {
                     .h(px(23.))
                     .mb(px(10.))
                     .child(icon("layers", 16., c.sub))
-                    .child(strong(tr("botVersions"), 15., c.text)),
+                    .child(label(tr("botVersions"), ty::TITLE, c.text)),
             );
             for file in versions {
                 let key = file.s("id").to_owned();
@@ -630,7 +623,7 @@ impl Cala {
                     .rounded(px(8.))
                     .child(label(
                         format!("v{} · {}", file.n("version"), stamp(file.n("at"))),
-                        13.,
+                        ty::BODY,
                         c.text,
                     ))
                     .child(spacer())

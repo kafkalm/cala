@@ -43,31 +43,24 @@ impl<'a> Group<'a> {
     }
     pub fn attention(&self) -> Option<&'a Value> {
         self.members()
-            .filter(|t| {
-                t.s("race_state") != "inactive"
-                    && matches!(
-                        status(t),
-                        "waiting_for_approval" | "needs_input" | "failed" | "interrupted"
-                    )
-            })
-            .min_by_key(|t| {
-                (
-                    matches!(status(t), "failed" | "interrupted"),
-                    t["attention"]["since"].as_i64().unwrap_or(i64::MAX),
-                )
-            })
+            .filter(|t| directory::rank(t) < 2)
+            .min_by_key(|t| directory::attention_order(t))
     }
     pub fn style(&self, c: Colors) -> (&'static str, String, Hsla) {
         let task = self
             .attention()
             .or_else(|| self.members().find(|t| status(t) == "running"))
             .unwrap_or(self.root);
-        let (glyph, status, tone) = cards::task_style(task, c);
-        match glyph {
-            "circle-dashed" => ("race-running", status, tone),
-            "circle-pause" => ("circle-alert", status, c.red),
-            _ => (glyph, status, tone),
-        }
+        mark(task, c)
+    }
+}
+
+pub(super) fn mark(task: &Value, c: Colors) -> (&'static str, String, Hsla) {
+    let (glyph, status, tone) = cards::task_style(task, c);
+    match glyph {
+        "circle-dashed" => ("race-running", status, c.info),
+        "circle-pause" => ("circle-alert", status, c.red),
+        _ => (glyph, status, tone),
     }
 }
 // The same action can be visible on the card and in a comparison.
@@ -97,6 +90,34 @@ pub(crate) struct Round<'a> {
     pub decided: bool,
     pub continuation: Option<usize>,
 }
+impl<'a> Round<'a> {
+    pub(super) fn alert(&self) -> Option<(usize, &'a Value)> {
+        self.groups
+            .iter()
+            .enumerate()
+            .filter_map(|(i, group)| Some((i, group.attention()?)))
+            .min_by_key(|(_, t)| directory::attention_order(t))
+    }
+
+    // Hover and keyboard focus can inspect any member. The live preview
+    // leaves requests and failures to the separate attention row.
+    pub(super) fn preview(&self, highlight: Option<usize>) -> Option<(usize, &'a Value)> {
+        self.groups
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| highlight.is_none_or(|x| x == *i))
+            .flat_map(|(i, g)| g.members().map(move |t| (i, t)))
+            .filter(|(_, t)| highlight.is_some() || directory::rank(t) >= 2)
+            .min_by_key(|(_, t)| {
+                let event = t["preview"].n("event_id");
+                (
+                    std::cmp::Reverse(event),
+                    if event == 0 { directory::rank(t) } else { 0 },
+                )
+            })
+    }
+}
+
 impl Board {
     // Card totals, unread indicators and extension tags refer to sessions
     // reachable without opening a past contest. History stays in the tree.
@@ -699,13 +720,15 @@ impl Cala {
                     })
                 })
             })
-            .child(
-                label(txt, 12., if stop { c.sub } else { ink }).font_weight(if stop {
-                    FontWeight::MEDIUM
+            .child(label(
+                txt,
+                if stop {
+                    ty::CONTROL_VALUE
                 } else {
-                    FontWeight::SEMIBOLD
-                }),
-            ),
+                    ty::CONTROL_TITLE
+                },
+                if stop { c.sub } else { ink },
+            )),
         )
     }
     pub(crate) fn switch_notice(&self, round: &Round, i: usize, cx: &Cx) -> Option<Stateful<Div>> {
@@ -722,7 +745,7 @@ impl Cala {
                         .id(("race-feedback", i))
                         .role(gpui::Role::Alert)
                         .text_color(c.red)
-                        .text_size(px(12.))
+                        .text_size(ty::CONTROL.size())
                         .child(text.clone()),
                 );
             }
@@ -740,7 +763,7 @@ impl Cala {
                 .gap(px(6.))
                 .rounded(px(8.))
                 .bg(c.attention.opacity(0.09))
-                .text_size(px(13.))
+                .text_size(ty::BODY.size())
                 .child(warning)
                 .child(
                     row()
@@ -810,9 +833,9 @@ impl Cala {
             .mb(px(6.))
             .rounded(px(8.))
             .hover(move |s| s.bg(c.selected))
-            .child(label(tr("endWithoutChoosing"), 11., c.sub).font_weight(FontWeight::MEDIUM))
+            .child(label(tr("endWithoutChoosing"), ty::BADGE, c.sub))
             .when_some(state, |v, f| match f {
-                Feedback::Failed(s) => v.child(label(s.clone(), 12., c.red).ml(px(5.))),
+                Feedback::Failed(s) => v.child(label(s.clone(), ty::CONTROL, c.red).ml(px(5.))),
                 _ => v,
             })
         })
@@ -871,9 +894,13 @@ impl Cala {
                         focus_tab(i, targets, e, w, cx);
                     }))
                     .child(
-                        strong(
+                        label(
                             text,
-                            if filter { 11. } else { 12. },
+                            if filter {
+                                ty::META_ACTION
+                            } else {
+                                ty::CONTROL_ACTION
+                            },
                             if active { c.text } else { c.sub },
                         )
                         .when(cfg!(target_os = "linux"), |v| {
@@ -956,12 +983,17 @@ impl Cala {
                 .rounded(px(7.))
                 .when(active, |v| v.bg(c.card).shadow_sm())
                 .when(!active, |v| v.hover(move |s| s.bg(c.selected)))
-                .child(
-                    strong(letter(i), 12., if active { c.info } else { c.sub })
-                        .font_weight(FontWeight::BOLD),
-                )
+                .child(label(
+                    letter(i),
+                    ty::CONTROL_BOLD,
+                    if active { c.info } else { c.sub },
+                ))
                 .child(icon(agent_icon(agent), 15., tone))
-                .child(label(agent_name(agent).to_owned(), 12., tone).font_weight(FontWeight(550.)))
+                .child(label(
+                    agent_name(agent).to_owned(),
+                    ty::CONTROL_ACTION,
+                    tone,
+                ))
                 .when(group.attention().is_some(), |v| {
                     v.child(div().size(px(6.)).rounded_full().bg(c.attention))
                 }),
@@ -1026,12 +1058,11 @@ impl Cala {
                         .mb(px(10.))
                         .justify_between()
                         .child(
-                            strong(
+                            label(
                                 format!("{} · {}", tr("raceEntries"), round.groups.len()),
-                                15.,
+                                ty::TITLE,
                                 c.text,
                             )
-                            .font_weight(FontWeight::SEMIBOLD)
                             .when(cfg!(target_os = "linux"), |label| {
                                 label.relative().bottom(px(2.))
                             }),
@@ -1147,7 +1178,7 @@ impl Cala {
                         .flex_none()
                         .gap(px(3.5))
                         .child(icon(glyph, 14., color))
-                        .child(label(letter(i), 13., tone))
+                        .child(label(letter(i), ty::BODY, tone))
                 })
                 .child(icon(agent, 17., tone))
                 .child(
@@ -1158,7 +1189,7 @@ impl Cala {
                         // the first line and Latin in the second. Separate
                         // their ink without moving the row or its hit box.
                         .child(
-                            model_label(lead.to_owned(), 12., tone)
+                            model_label(lead.to_owned(), ty::CONTROL, tone)
                                 .when(cfg!(target_os = "linux"), |v| {
                                     v.relative().bottom(px(lead_offset))
                                 })
@@ -1169,7 +1200,7 @@ impl Cala {
                         )
                         .when(!worker.is_empty(), |v| {
                             v.child(
-                                model_label(format!("→ {worker}"), 11., c.sub)
+                                model_label(format!("→ {worker}"), ty::META, c.sub)
                                     .font_features(tabular_numbers())
                                     .mt(px(2.))
                                     .line_height(subtitle_height)
@@ -1181,14 +1212,14 @@ impl Cala {
                             )
                         })
                         .when(issue.is_some(), |v| {
-                            v.child(label(label_status, 11., color))
+                            v.child(label(label_status, ty::META, color))
                         })
                         .when_some(
                             round.acceptance.as_ref().filter(|_| issue.is_none()),
                             |v, plan| {
                                 v.child(label(
                                     check_text(check_state(plan, group.root.s("id"))),
-                                    11.,
+                                    ty::META,
                                     c.sub,
                                 ))
                             },
@@ -1198,7 +1229,7 @@ impl Cala {
             )
         }
         if count == 0 {
-            list = list.child(label(tr("noResults"), 13., c.muted).p(px(10.)))
+            list = list.child(label(tr("noResults"), ty::BODY, c.muted).p(px(10.)))
         }
         col()
             .gap(px(10.))
@@ -1224,14 +1255,13 @@ impl Cala {
                             .px(px(4.))
                             .gap(px(6.))
                             .child(
-                                strong(tr("raceEntries"), 13., c.text)
+                                label(tr("raceEntries"), ty::ACTION, c.text)
                                     .when(cfg!(target_os = "linux"), |v| {
                                         v.font_weight(FontWeight::SEMIBOLD)
                                     }),
                             )
                             .child(
-                                label(round.groups.len().to_string(), 13., c.sub)
-                                    .font_weight(FontWeight(450.))
+                                label(round.groups.len().to_string(), ty::BODY_HINT, c.sub)
                                     .ml(px(4.))
                                     .font_features(tabular_numbers()),
                             ),
@@ -1261,7 +1291,7 @@ impl Cala {
                                 .cleanable(true)
                                 .appearance(false)
                                 .bordered(false)
-                                .text_size(px(13.)),
+                                .text_size(ty::BODY.size()),
                         ),
                     ),
             )
@@ -1464,17 +1494,15 @@ impl Cala {
                 col()
                     .flex_1()
                     .child(
-                        model_label(lead.to_owned(), 13., c.text)
-                            .font_weight(FontWeight::SEMIBOLD)
+                        model_label(lead.to_owned(), ty::BODY_TITLE, c.text)
                             .when(cfg!(target_os = "linux") && contains_han(lead), |v| {
                                 v.relative().bottom(px(2.))
                             }),
                     )
                     .when(!worker.is_empty(), |v| {
                         v.child(
-                            model_label(format!("→ {worker}"), 11., c.sub)
+                            model_label(format!("→ {worker}"), ty::WORKER_DETAIL, c.sub)
                                 .font_features(tabular_numbers())
-                                .line_height(px(15.18))
                                 .when(cfg!(target_os = "linux"), |v| v.relative().top(px(1.)))
                                 .mt(px(2.))
                                 .whitespace_normal()
@@ -1483,7 +1511,7 @@ impl Cala {
                     }),
             )
             .when(elapsed > 0, |v| {
-                v.child(label(duration(elapsed), 11., c.sub).font_features(tabular_numbers()))
+                v.child(label(duration(elapsed), ty::META, c.sub).font_features(tabular_numbers()))
             })
             .when(round.groups.len() > 2, |v| {
                 v.child(
@@ -1542,7 +1570,7 @@ impl Cala {
                             a.race_choose(i, true, w, cx)
                         })
                         .p(px(16.))
-                        .child(label(tr("boardNeedsYou"), 14., c.attention))
+                        .child(label(tr("boardNeedsYou"), ty::ITEM, c.attention))
                         .into_any_element()
                     }
                 } else {
@@ -1565,7 +1593,7 @@ impl Cala {
                 })
                 .h(px(32.))
                 .gap(px(8.))
-                .child(label(tr("boardNeedsYou"), 13., c.attention))
+                .child(label(tr("boardNeedsYou"), ty::BODY, c.attention))
                 .child(icon("chevron-right", 14., c.sub)),
             )
         }
@@ -1651,16 +1679,17 @@ impl Cala {
                     .tool_label(tr("close"))
                     .size(px(32.)),
             )
-            .child(
-                strong(heading.to_string(), 15., c.text).when(cfg!(target_os = "linux"), |v| {
+            .child(label(heading.to_string(), ty::TITLE, c.text).when(
+                cfg!(target_os = "linux"),
+                |v| {
                     v.font_weight(FontWeight::SEMIBOLD)
                         .relative()
                         .bottom(px(if contains_han(heading) { 2. } else { 0. }))
-                }),
-            )
+                },
+            ))
             .child(label(
                 format!("{done} / {}", round.groups.len()),
-                13.,
+                ty::BODY,
                 c.sub,
             ))
             .child(spacer());
@@ -1692,7 +1721,7 @@ impl Cala {
                 div()
                     .px(px(24.))
                     .pb(px(8.))
-                    .text_size(px(12.))
+                    .text_size(ty::CONTROL.size())
                     .text_color(c.red)
                     .child(r.review_error.clone()),
             );
@@ -1712,7 +1741,7 @@ impl Cala {
                     .flex_none()
                     .child(icon("message-square", 15., c.sub))
                     .child(
-                        selectable_label("race-question", text.to_owned(), 13., c.sub)
+                        selectable_label("race-question", text.to_owned(), ty::BODY, c.sub)
                             .when(cfg!(target_os = "linux"), |v| v.relative().top(px(1.))),
                     ),
             )
@@ -1744,23 +1773,23 @@ fn directory_leading(
     rail: bool,
     worker: bool,
 ) -> (Pixels, Pixels, Pixels) {
-    const TITLE: f32 = 12. * 1.38;
-    const SUBTITLE: f32 = 11. * 1.38;
+    let title = f32::from(ty::WORKER_TITLE.leading());
+    let subtitle = f32::from(ty::WORKER_DETAIL.leading());
     if cfg!(target_os = "linux") && w.scale_factor() == 1. && worker {
         // Browser layout units are 1/64 px. The narrow two-line rail is
         // aligned to the last visible entry, the single-line sheet to the first.
         let excess = |line: f32| line.round() - (line * 64.).floor() / 64.;
-        let delta = excess(TITLE) + excess(SUBTITLE);
+        let delta = excess(title) + excess(subtitle);
         let pad = if rail {
             row_leading(w, 2. * delta, count - pos - 1)
         } else {
             row_leading(w, delta, pos)
         };
-        (px(TITLE.round()), px(SUBTITLE.round()), pad)
+        (px(title.round()), px(subtitle.round()), pad)
     } else {
         (
-            row_leading(w, TITLE, pos),
-            row_leading(w, SUBTITLE, pos),
+            row_leading(w, title, pos),
+            row_leading(w, subtitle, pos),
             px(0.),
         )
     }
@@ -1768,20 +1797,6 @@ fn directory_leading(
 
 fn entry_padding(w: &Window) -> Pixels {
     px((f32::from(w.viewport_size().width) * 0.013).clamp(12., 22.))
-}
-pub(crate) fn short_name(t: &Value) -> String {
-    let s = &t["session"];
-    let agent = agent_name(first(s["effective_config"].s("agent"), s.s("agent")));
-    let model = first(s["effective_config"].s("model"), s.s("model"));
-    let effort = forms::effort(first(
-        s["effective_config"].s("reasoning_effort"),
-        s.s("reasoning_effort"),
-    ));
-    if model.is_empty() {
-        agent.into()
-    } else {
-        format!("{agent} · {model} {effort}").trim_end().to_owned()
-    }
 }
 pub(crate) fn describe(t: &Value) -> String {
     let lead = cards::agent_info(t);
@@ -1804,7 +1819,11 @@ pub(crate) fn badge(group: &Group, i: usize, pinned: bool, c: Colors) -> Div {
                 .size(px(20.))
                 .rounded(px(5.))
                 .bg(if pinned { c.info } else { c.selected })
-                .child(strong(letter(i), 12., if pinned { c.ink } else { c.info })),
+                .child(label(
+                    letter(i),
+                    ty::CONTROL_ACTION,
+                    if pinned { c.ink } else { c.info },
+                )),
         )
 }
 
@@ -1812,6 +1831,35 @@ pub(crate) fn badge(group: &Group, i: usize, pinned: bool, c: Colors) -> Div {
 mod tests {
     use super::{Board, letter, visible};
     use serde_json::json;
+
+    #[test]
+    fn collapsed_preview_and_oldest_request_are_independent() {
+        let board = Board::index(json!({"tasks":[
+            {"id":"a","topic_id":"t","status":"failed","preview":{"event_id":12}},
+            {"id":"b","topic_id":"t","status":"needs_input","attention":{"since":30}},
+            {"id":"c","topic_id":"t","status":"running","preview":{"event_id":3}},
+            {"id":"worker","topic_id":"t","orchestration_id":"c","status":"running","preview":{"event_id":7}},
+            {"id":"review","topic_id":"t","orchestration_id":"c","status":"waiting_for_approval","attention":{"since":10}}
+        ]}));
+        let topic = json!({"id":"t","races":[{"id":"r","roots":["a","b","c"]}]});
+        let round = board.round(&topic, &topic["races"][0]);
+        assert_eq!(round.alert(), Some((2, board.task("review"))));
+        assert_eq!(round.preview(None), Some((2, board.task("worker"))));
+        assert_eq!(round.preview(Some(0)), Some((0, board.task("a"))));
+    }
+
+    #[test]
+    fn before_first_output_the_first_running_entry_wins() {
+        let board = Board::index(json!({"tasks":[
+            {"id":"a","topic_id":"t","status":"queued"},
+            {"id":"b","topic_id":"t","status":"running"},
+            {"id":"c","topic_id":"t","status":"running"}
+        ]}));
+        let topic = json!({"id":"t","races":[{"id":"r","roots":["a","b","c"]}]});
+        let round = board.round(&topic, &topic["races"][0]);
+        assert_eq!(round.preview(None), Some((1, board.task("b"))));
+        assert!(round.alert().is_none());
+    }
 
     #[test]
     fn decided_round_keeps_the_latest_continuation_and_active_commanders() {

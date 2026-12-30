@@ -29,6 +29,13 @@ impl Edit {
         !value.trim().is_empty() && value.trim() != self.original
     }
 }
+fn account_button_label(text: String, setup: bool, c: Colors) -> Div {
+    if setup {
+        label(text, ty::NOTE, c.text)
+    } else {
+        label(text, ty::CONTROL_ACTION, c.text)
+    }
+}
 fn suggested_name(provider: &str, accounts: &[Value]) -> String {
     let mut n = accounts.len() + 1;
     loop {
@@ -64,7 +71,7 @@ impl Render for AccountDrag {
             .rounded(px(9.))
             .shadow_sm()
             .child(icon("grip-vertical", 16., self.c.sub))
-            .child(label(self.name.clone(), 13., self.c.text))
+            .child(label(self.name.clone(), ty::BODY, self.c.text))
     }
 }
 fn account_url(source: &str, id: &str, suffix: &str) -> String {
@@ -478,7 +485,7 @@ impl Cala {
                     15.,
                     c.text,
                 ))
-                .child(strong(tr("signIn"), 13., c.text))
+                .child(label(tr("signIn"), ty::FIELD_LABEL, c.text))
                 .into_any_element()
             } else {
                 row()
@@ -494,7 +501,7 @@ impl Cala {
                         c.accent,
                     ))
                     .child(
-                        label(edit.hint.clone(), 13., c.sub)
+                        label(edit.hint.clone(), ty::BODY, c.sub)
                             .flex_shrink(1.)
                             .whitespace_normal(),
                     )
@@ -537,7 +544,7 @@ impl Cala {
                 } else {
                     "quotaUnavailable"
                 }),
-                12.,
+                ty::CONTROL,
                 c.sub,
             ));
         }
@@ -547,7 +554,7 @@ impl Cala {
             let mut line = row()
                 .gap(px(10.))
                 .h(px(16.))
-                .child(label(metrics::duration(p, zh), 12., c.text).min_w(px(42.)))
+                .child(label(metrics::duration(p, zh), ty::INLINE, c.text).min_w(px(42.)))
                 .child(
                     p["remaining_percent"]
                         .as_f64()
@@ -560,15 +567,15 @@ impl Cala {
                 );
             if width > 480. {
                 line = line.child(
-                    label(reset.unwrap_or_default(), 11., c.sub)
+                    label(reset.unwrap_or_default(), ty::INLINE_META, c.sub)
                         .w(px(if zh { 132. } else { 174. }))
                         .text_right(),
                 );
                 meters = meters.child(line)
             } else {
-                meters = meters
-                    .child(line)
-                    .when_some(reset, |v, s| v.child(label(s, 11., c.sub).text_right()))
+                meters = meters.child(line).when_some(reset, |v, s| {
+                    v.child(label(s, ty::INLINE_META, c.sub).text_right())
+                })
             }
         }
         meters
@@ -679,20 +686,14 @@ impl Cala {
                 row()
                     .gap(px(if small { 4. } else { 6. }))
                     .flex_wrap()
-                    .child(
-                        label(name.clone(), 14., c.text)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .whitespace_normal()
-                            .line_height(px(21.)),
-                    )
+                    .child(label(name.clone(), ty::ROW_TITLE, c.text).whitespace_normal())
                     .when(!plan.is_empty() && ready, |v| {
                         v.child(metrics::plan_badge(plan, false, c))
                     })
                     .when(item.yes("preferred"), |v| {
                         v.child(
-                            strong(tr("preferred"), 11., c.done)
+                            label(tr("preferred"), ty::SMALL_COUNT, c.done)
                                 .px(px(8.))
-                                .line_height(px(16.))
                                 .py(px(2.))
                                 .bg(c.done.opacity(0.12))
                                 .rounded_full(),
@@ -703,7 +704,7 @@ impl Cala {
             identity = identity.child(selectable_label(
                 "account-email",
                 email.to_string(),
-                12.,
+                ty::CONTROL,
                 c.sub,
             ))
         }
@@ -736,7 +737,7 @@ impl Cala {
             let identifier = id.to_owned();
             let key = source.to_string();
             if let Some(hint) = state.hint.get(id) {
-                line = line.child(label(hint.clone(), 12., c.sub))
+                line = line.child(label(hint.clone(), ty::CONTROL, c.sub))
             } else if pending || item.s("login") == "failed" {
                 line = line.child(label(
                     tr(if pending {
@@ -744,13 +745,13 @@ impl Cala {
                     } else {
                         "loginFailed"
                     }),
-                    12.,
+                    ty::CONTROL,
                     c.sub,
                 ))
             }
             if !pending && !item["native"].s("error").is_empty() {
                 line = line.child(
-                    label(item["native"].s("error").to_owned(), 12., c.red)
+                    label(item["native"].s("error").to_owned(), ty::CONTROL, c.red)
                         .whitespace_normal()
                         .flex_1(),
                 )
@@ -779,7 +780,11 @@ impl Cala {
                 .bg(c.card.opacity(0.3))
                 .mx(px(10.))
                 .hover(move |v| v.bg(c.selected))
-                .child(strong(login, 12., c.text)),
+                .child(account_button_label(
+                    login,
+                    matches!(self.page, Page::Setup(_)),
+                    c,
+                )),
             );
         }
         if !default {
@@ -870,7 +875,7 @@ impl Cala {
                 .h_full()
                 .gap(px(if setup { 10. } else { 16. }))
                 .child(agent_mark(agent, 22., c))
-                .child(label(name, 14., c.text).font_weight(FontWeight::SEMIBOLD))
+                .child(label(name, ty::GROUP_TITLE, c.text))
                 .child(icon(
                     if expanded {
                         "chevron-down"
@@ -893,7 +898,7 @@ impl Cala {
                 })
                 .replace("{count}", &items.len().to_string())
             };
-            header = header.child(label(count, 12., c.sub))
+            header = header.child(label(count, ty::CAPTION, c.sub))
         }
         if items.len() > 1 && setup {
             let name = source.to_owned();
@@ -904,7 +909,7 @@ impl Cala {
                     a.change_policy(&name, None, w, cx)
                 })
                 .gap(px(8.))
-                .child(label(tr("autoSwitch"), 13., c.sub))
+                .child(label(tr("autoSwitch"), ty::BODY, c.sub))
                 .switch_label(tr("autoSwitch"), auto)
                 .child(toggle(auto, c)),
             )
@@ -945,10 +950,7 @@ impl Cala {
                 .when(width <= 480., |v| v.size(px(32.)).px_0().justify_center())
                 .child(icon("plus", 15., c.text))
                 .when(width > 480., |v| {
-                    v.child(
-                        label(tr("addAccount"), if setup { 11. } else { 12. }, c.text)
-                            .when(!setup, |v| v.font_weight(FontWeight(550.))),
-                    )
+                    v.child(account_button_label(tr("addAccount"), setup, c))
                 }),
             );
         } else {
@@ -1019,7 +1021,7 @@ impl Cala {
             }
         }
         if !list.s("error").is_empty() {
-            group = group.child(label(list.s("error").to_string(), 13., c.red).p(px(12.)))
+            group = group.child(label(list.s("error").to_string(), ty::BODY, c.red).p(px(12.)))
         }
         group
     }
@@ -1072,14 +1074,14 @@ impl Cala {
                 .h(px(51.))
                 .px(px(if setup { 16. } else { 20. }))
                 .child(agent_mark(id, 22., c))
-                .child(label(name.clone(), 14., c.text).font_weight(FontWeight::SEMIBOLD))
+                .child(label(name.clone(), ty::GROUP_TITLE, c.text))
                 .child(spacer())
                 .children(
                     self.preferences
                         .accounts
                         .hint
                         .get(&key)
-                        .map(|s| label(s.clone(), 12., c.sub)),
+                        .map(|s| label(s.clone(), ty::CAPTION, c.sub)),
                 )
                 .child(
                     action(format!("login-{id}"), cx, move |a, w, cx| {
@@ -1110,7 +1112,7 @@ impl Cala {
                     .border_color(c.seam)
                     .hover(move |v| v.bg(c.selected))
                     .child(icon("external-link", 15., c.sub))
-                    .child(strong(tr("setUpAccount"), 12., c.text)),
+                    .child(account_button_label(tr("setUpAccount"), setup, c)),
                 );
             all = all.child(if setup {
                 box_view(c).child(header)
@@ -1120,7 +1122,15 @@ impl Cala {
         }
         let title = row()
             .h(px(if setup { 46. } else { 30. }))
-            .child(strong("API", if setup { 13. } else { 17. }, c.text))
+            .child(label(
+                "API",
+                if setup {
+                    ty::ACCOUNT_TITLE
+                } else {
+                    ty::SECTION
+                },
+                c.text,
+            ))
             .child(spacer())
             .when(!setup, |v| v.px(px(4.)))
             .child(
@@ -1128,7 +1138,7 @@ impl Cala {
                     .gap(px(7.))
                     .h(px(32.))
                     .child(icon("plus", 15., c.sub))
-                    .child(strong(tr("addAPI"), if setup { 12. } else { 13. }, c.sub)),
+                    .child(label(tr("addAPI"), ty::FIELD_ACTION, c.sub)),
             );
         let mut section = col()
             .flex_none()
@@ -1159,7 +1169,7 @@ impl Cala {
             section = section.child(
                 label(
                     tr("noAPIConnections"),
-                    if setup { 13. } else { 16. },
+                    if setup { ty::FIELD } else { ty::LARGE },
                     c.text,
                 )
                 .pl(px(4.))
@@ -1171,7 +1181,7 @@ impl Cala {
             section = section.child(
                 row()
                     .gap(px(8.))
-                    .child(label(error.to_string(), 12., c.red))
+                    .child(label(error.to_string(), ty::CONTROL, c.red))
                     .child(button(
                         "reload",
                         tr("retry"),
@@ -1228,16 +1238,14 @@ impl Cala {
                     .flex_basis(px(0.))
                     .min_w_0()
                     .flex_grow(1.35)
-                    .child(
-                        label(name.to_owned(), 14., c.text)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(px(21.)),
-                    )
+                    .child(label(name.to_owned(), ty::ROW_TITLE, c.text))
                     .when(!address.is_empty(), |v| {
-                        v.child(
-                            selectable_label("api-address", address.to_owned(), 12., c.sub)
-                                .line_height(px(18.)),
-                        )
+                        v.child(selectable_label(
+                            "api-address",
+                            address.to_owned(),
+                            ty::CAPTION,
+                            c.sub,
+                        ))
                     }),
             );
         let key = id.to_owned();
@@ -1252,11 +1260,11 @@ impl Cala {
         if tokens > 0 {
             values = values.child(label(
                 format!("{} {}", metrics::fmt_count(tokens), tr("tokenUnit")),
-                12.,
+                ty::CONTROL,
                 c.sub,
             ))
         } else if cost == 0. {
-            values = values.child(label("—", 13., c.text).line_height(px(19.5)))
+            values = values.child(label("—", ty::FIELD, c.text))
         }
         if cost > 0. {
             let suffix = if usage.s("cost_source") == "reported" {
@@ -1264,7 +1272,7 @@ impl Cala {
             } else {
                 format!(" {}", tr("estimated"))
             };
-            values = values.child(label(format!("$ {cost:.3}{suffix}"), 12., c.sub));
+            values = values.child(label(format!("$ {cost:.3}{suffix}"), ty::CONTROL, c.sub));
         }
         if let Some(trigger) = self.confirmation(&ConfirmTarget::Provider(key.clone())) {
             let route = self.setting_path(&format!("providers/{}", enc(&key)));
@@ -1330,8 +1338,7 @@ impl Cala {
                 v.child(control(true))
             })
             .when(can("delete"), |v| v.child(control(false)));
-        let agents = label(agents, 13., c.text)
-            .line_height(px(19.5))
+        let agents = label(agents, ty::FIELD, c.text)
             .whitespace_normal()
             .min_w_0();
         if compact {

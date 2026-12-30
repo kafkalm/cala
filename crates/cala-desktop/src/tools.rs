@@ -370,6 +370,9 @@ impl Cala {
         if self.global_shortcuts() {
             return self.toggle_global_tools(w, cx);
         }
+        if self.session_closing() {
+            return;
+        }
         let open = self.tools_visible();
         if self.chat.as_ref().is_some_and(|ch| ch.full) {
             self.desk_mut().dismissed = open;
@@ -936,13 +939,17 @@ impl Cala {
                     .max_w(px(220.))
                     .child(icon(symbol, 15., if selected { c.text } else { c.sub }))
                     .child(
-                        label(name.clone(), 12., if selected { c.text } else { c.sub })
-                            .flex_1()
-                            .font_weight(if selected {
-                                FontWeight(550.)
-                            } else {
-                                FontWeight::NORMAL
-                            }),
+                        label(
+                            name.clone(),
+                            ty::MENU_OPTION,
+                            if selected { c.text } else { c.sub },
+                        )
+                        .flex_1()
+                        .font_weight(if selected {
+                            ty::ACTION_WEIGHT
+                        } else {
+                            FontWeight::NORMAL
+                        }),
                     )
                     .child(
                         tool_sized(("close-tab", i), "x", 13., c, cx, move |a, w, cx| {

@@ -84,6 +84,9 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
     state["project_history_rows"] = json!(a.project_history_rows());
     state["trash_count"] = json!(a.trash_count());
     state["rail_width"] = json!(a.session_rail_width() as u32);
+    if let Some(list) = a.rail.list(cx) {
+        state["rail_list_left"] = json!(f32::from(list.viewport_bounds().origin.x));
+    }
     state["tool_menu"] = json!(matches!(a.panel, Some(Panel::NewTool)));
     state["explorer_preferred"] = json!(a.prefs.topic_explorer_open.unwrap_or(true));
     state["explorer_width"] = json!(t.width.map(|v| v as u32));
@@ -102,11 +105,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
             f32::from(ch.list.max_offset_for_scrollbar().y)
         ]);
         state["session_left"] = json!(f32::from(ch.list.viewport_bounds().origin.x));
-        state["session_clip"] = json!(
-            a.session_motion
-                .as_ref()
-                .and_then(session::SessionMotion::width)
-        );
+        state["session_clip"] = json!(a.session_motion.as_ref().map(session::SessionMotion::width));
         if let Some(input) = &ch.side_input {
             state["side_draft"] = json!(input.read(cx).value().chars().count());
             state["side_pending"] = json!(a.side_questions.contains_key(&ch.id));

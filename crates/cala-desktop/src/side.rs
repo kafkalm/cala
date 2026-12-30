@@ -561,8 +561,7 @@ impl Cala {
                         .pb(px(8.))
                         .gap(px(8.))
                         .child(
-                            label(ch.side_error.clone(), 12., c.attention)
-                                .line_height(px(18.))
+                            label(ch.side_error.clone(), ty::CAPTION, c.attention)
                                 .whitespace_normal()
                                 .flex_1(),
                         )

@@ -161,20 +161,15 @@ impl Cala {
                     .child(
                         div()
                             .text_color(c.text)
-                            .text_size(px(13.))
-                            .font_weight(FontWeight(550.))
-                            .line_height(px(16.))
+                            .typography(ty::ACTION)
                             .line_clamp(2)
                             .child(Label::new(r.title.clone()).selectable(true)),
                     )
-                    .child(
-                        if r.error.is_empty() {
-                            label(tr("archived"), 11., c.sub)
-                        } else {
-                            label(r.error.clone(), 11., c.attention)
-                        }
-                        .line_height(px(14.)),
-                    ),
+                    .child(if r.error.is_empty() {
+                        label(tr("archived"), ty::META, c.sub)
+                    } else {
+                        label(r.error.clone(), ty::META, c.attention)
+                    }),
             )
             .child(
                 action("undo", cx, move |a, w, cx| a.undo_archive(&undo, w, cx))
@@ -189,7 +184,7 @@ impl Cala {
                     .hover(move |v| v.bg(c.selected))
                     .child(label(
                         if r.busy { "…".into() } else { tr("undoMove") },
-                        12.,
+                        ty::CONTROL,
                         c.text,
                     )),
             )
@@ -261,7 +256,7 @@ impl Cala {
                         .when(self.popup.option == Some(i), |v| v.bg(c.selected))
                         .hover(move |s| s.bg(c.selected))
                         .child(icon(glyph, 15., c.text))
-                        .child(label(tr(key), 12., c.text))
+                        .child(label(tr(key), ty::CONTROL, c.text))
                     }),
             )
     }

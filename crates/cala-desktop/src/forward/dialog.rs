@@ -31,7 +31,7 @@ impl Cala {
             .gap(px(5.))
             .child(icon("forward", 13., c.sub))
             .child(
-                label(tr("quotedFrom").replace("{title}", &title), 11., c.sub)
+                label(tr("quotedFrom").replace("{title}", &title), ty::META, c.sub)
                     .flex_1()
                     .font_weight(FontWeight::MEDIUM),
             )
@@ -45,7 +45,7 @@ impl Cala {
                     .flex_none()
                     .hover(move |s| s.bg(c.selected))
                     .when(!d.editing, |v| v.child(icon("pencil", 12., c.accent)))
-                    .child(label(edit, 12., c.accent).font_weight(FontWeight::MEDIUM)),
+                    .child(label(edit, ty::CONTROL_VALUE, c.accent)),
             );
         let mut card = col()
             .flex_none()
@@ -87,8 +87,7 @@ impl Cala {
                             .appearance(false)
                             .bordered(false)
                             .disabled(self.busy)
-                            .text_size(px(12.))
-                            .line_height(px(17.4))
+                            .typography(ty::DETAIL_TEXT)
                             .min_h(px(74.))
                             .max_h(px(160.))
                     }),
@@ -105,8 +104,7 @@ impl Cala {
                 .join(" ");
             card = card.child(
                 div()
-                    .text_size(px(12.))
-                    .line_height(px(17.4))
+                    .typography(ty::DETAIL_TEXT)
                     .text_color(c.sub)
                     .line_clamp(2)
                     .overflow_hidden()
@@ -146,7 +144,7 @@ impl Cala {
                     .p_0()
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(13.))
+                    .text_size(ty::BODY.size())
                     .flex_1(),
             )
             .when(!empty, |v| {
@@ -178,7 +176,7 @@ impl Cala {
             .border_1()
             .border_color(c.seam)
             .hover(move |s| s.bg(c.selected))
-            .child(label(project, 13., c.text))
+            .child(label(project, ty::BODY, c.text))
             .child(icon("chevron-down", 16., c.sub));
         row().flex_none().gap(px(8.)).child(input).child(picker)
     }
@@ -284,8 +282,7 @@ impl Cala {
                     .disabled(self.busy)
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(13.))
-                    .line_height(px(18.85))
+                    .typography(ty::FORWARD_TEXT)
                     .min_h(px(44.))
                     .max_h(px(120.))
                     .items_start()
@@ -355,7 +352,7 @@ impl Cala {
                 .bg(c.card)
                 .when(draft, |v| v.hover(move |s| s.bg(c.selected)))
                 .when(!draft, |v| v.tab_stop(false).cursor_default().opacity(0.45))
-                .child(label(tr("saveToDraft"), 12., c.text).font_weight(FontWeight::MEDIUM)),
+                .child(label(tr("saveToDraft"), ty::CONTROL_VALUE, c.text)),
             )
             .child(
                 action("forward-send", cx, |a, w, cx| {
@@ -372,7 +369,7 @@ impl Cala {
                 .when(send, |v| v.hover(move |s| s.bg(c.info)))
                 .when(!send, |v| v.tab_stop(false).cursor_default().opacity(0.45))
                 .when(self.busy, |v| v.child(icon("loader-circle", 14., c.ink)))
-                .child(strong(text, 12., c.ink))
+                .child(label(text, ty::CONTROL_ACTION, c.ink))
                 .child(
                     row()
                         .ml(px(4.))
@@ -382,7 +379,7 @@ impl Cala {
                             v.child(icon("command", 11., c.ink))
                         })
                         .when(!cfg!(target_os = "macos"), |v| {
-                            v.child(label("Ctrl", 11., c.ink))
+                            v.child(label("Ctrl", ty::META, c.ink))
                         })
                         .child(icon("corner-down-left", 14., c.ink)),
                 ),
@@ -397,7 +394,7 @@ impl Cala {
             .pt(px(16.))
             .pb(px(12.))
             .px(px(20.))
-            .child(strong(tr("forwardToSession"), 17., c.text).flex_1())
+            .child(label(tr("forwardToSession"), ty::SECTION, c.text).flex_1())
             .child(
                 tool_sized("close-forward", "x", 18., c, cx, Self::back)
                     .size(px(30.))
@@ -418,7 +415,7 @@ impl Cala {
                 v.tab_stop(false).opacity(0.45).cursor_default()
             })
             .child(icon("plus", 15., c.accent))
-            .child(label(tr("newSessionOrTopic"), 13., c.accent).font_weight(FontWeight::MEDIUM));
+            .child(label(tr("newSessionOrTopic"), ty::BODY_VALUE, c.accent));
         let body = col()
             .gap(px(10.))
             .px(px(20.))
@@ -440,11 +437,11 @@ impl Cala {
             .child(self.forward_note(d, w, cx))
             .when(
                 d.targets.selected().is_some_and(|item| item.offline) && self.error.is_empty(),
-                |v| v.child(label(tr("targetOfflineDraftOnly"), 12., c.sub)),
+                |v| v.child(label(tr("targetOfflineDraftOnly"), ty::CONTROL, c.sub)),
             )
             .when(!self.error.is_empty(), |v| {
                 v.child(
-                    label(self.error.clone(), 12., c.attention)
+                    label(self.error.clone(), ty::CONTROL, c.attention)
                         .id("forward-error")
                         .role(gpui::Role::Alert)
                         .whitespace_normal()

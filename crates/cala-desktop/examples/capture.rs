@@ -395,7 +395,7 @@ fn main() -> std::io::Result<()> {
                         "visible":instant.then(||handle.read_with(cx,cala_desktop::reading_frame).unwrap()).flatten().map(|f|f.1),
                         "loaded":state["loaded_bytes"],"prompts":state["loaded_prompts"],
                         "settingsTop":state["settings_top"],"settingsExtent":state["settings_extent"],
-                        "replyPreviewBytes":state["reply_preview_bytes"],"boardFirst":state["board_first"],"scroll":state["session_scroll"],"sessionLeft":state["session_left"],"clip":state["session_clip"],
+                        "replyPreviewBytes":state["reply_preview_bytes"],"boardFirst":state["board_first"],"scroll":state["session_scroll"],"sessionLeft":state["session_left"],"railLeft":state["rail_list_left"],"clip":state["session_clip"],
                         "draftHeight":state["draft_height"],"draftLine":state["draft_line"],"draftCaret":state["draft_caret"],"traySize":state["tray_size"],
                         "botWindow":state["bot_window"],"emoji":state["emoji_scroll"],"older":state["older"],"later":state["later"],"first":state["first_event"],"last":state["cursor"]
                     }));

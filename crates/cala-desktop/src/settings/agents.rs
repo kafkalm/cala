@@ -137,7 +137,7 @@ impl Cala {
             .min_h(px(28.))
             .gap(px(10.))
             .child(agent_mark(if registry { "acp" } else { id }, 24., c))
-            .child(label(name.clone(), 13., c.text).font_weight(FontWeight::SEMIBOLD));
+            .child(label(name.clone(), ty::FIELD_TITLE, c.text));
         let custom = agent.yes("custom");
         let mut entry = if custom || registry {
             brand.id("name")
@@ -182,7 +182,7 @@ impl Cala {
                             .min_w(px(76.))
                             .justify_center()
                             .child(icon("loader-circle", 15., c.sub))
-                            .child(label(tr("installing"), 13., c.sub)),
+                            .child(label(tr("installing"), ty::BODY, c.sub)),
                     );
                 } else {
                     let version = version.clone();
@@ -190,6 +190,7 @@ impl Cala {
                         button("register", tr("install"), false, c, cx, move |a, w, cx| {
                             a.install_registry_agent(&key, &version, w, cx)
                         })
+                        .typography(ty::CONTROL_ACTION)
                         .min_w(px(76.))
                         .when(pending.is_some(), |v| {
                             v.tab_stop(false).cursor_default().opacity(0.45)
@@ -229,7 +230,7 @@ impl Cala {
                     tr("notInstalled")
                 }
             };
-            let desc = label(desc, 12., c.sub).line_height(px(18.));
+            let desc = label(desc, ty::CAPTION, c.sub);
             line = if narrow {
                 line.py(px(10.))
                     .child(
@@ -254,7 +255,7 @@ impl Cala {
                         .id("registry-error")
                         .role(gpui::Role::Alert)
                         .pb(px(12.))
-                        .child(label(message.clone(), 13., c.red)),
+                        .child(label(message.clone(), ty::BODY, c.red)),
                 );
             }
             return view;
@@ -275,7 +276,7 @@ impl Cala {
                     .aria_label(tr("setExecutablePath"))
                     .gap(px(10.))
                     .pb(px(12.))
-                    .child(label(tr("executablePath"), 13., c.sub))
+                    .child(label(tr("executablePath"), ty::BODY, c.sub))
                     .child(Input::new(path).flex_1().h(px(34.)))
                     .child(
                         button("executable", tr("detect"), false, c, cx, move |a, w, cx| {
@@ -304,7 +305,7 @@ impl Cala {
                 .child(
                     row()
                         .gap(px(6.))
-                        .child(strong(name, 13., c.text))
+                        .child(label(name, ty::ACTION, c.text))
                         .child(spacer())
                         .child(
                             tool("reload", "refresh-cw", c, cx, move |a, w, cx| {
@@ -324,7 +325,7 @@ impl Cala {
                         .id("log")
                         .max_h(px(200.))
                         .overflow_y_scroll()
-                        .text_size(px(12.))
+                        .text_size(ty::CONTROL.size())
                         .font_family(MONO)
                         .p(px(12.))
                         .bg(c.weak)
@@ -388,15 +389,18 @@ impl Cala {
             15.,
             c.text,
         ))
-        .child(label(tr("availableToInstall"), 13., c.text).font_weight(FontWeight::SEMIBOLD))
+        .child(label(tr("availableToInstall"), ty::FIELD_BOLD, c.text))
         .when(registry["agents"].is_array(), |v| {
             v.child(
-                label(available.clone().count().to_string(), 11., c.text)
-                    .line_height(px(16.))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .rounded(px(8.))
-                    .bg(c.selected),
+                label(
+                    available.clone().count().to_string(),
+                    ty::INLINE_META,
+                    c.text,
+                )
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(px(8.))
+                .bg(c.selected),
             )
         });
         // The label, including the magnifier and padding, focuses the field.
@@ -429,7 +433,7 @@ impl Cala {
                     .aria_label(tr("searchAgents"))
                     .appearance(false)
                     .bordered(false)
-                    .text_size(px(16.))
+                    .text_size(ty::LARGE.size())
                     .p_0()
                     .flex_1(),
             );
@@ -437,6 +441,7 @@ impl Cala {
             a.toggle_launch("", w, cx);
             a.preferences.agents.reveal = true;
         })
+        .typography(ty::CONTROL_ACTION)
         .track_focus(
             state
                 .local_trigger
@@ -525,7 +530,7 @@ impl Cala {
                 row()
                     .gap(px(10.))
                     .p(px(12.))
-                    .child(label(registry.s("error").to_string(), 12., c.red).flex_1())
+                    .child(label(registry.s("error").to_string(), ty::CONTROL, c.red).flex_1())
                     .child(button("retry", tr("retry"), false, c, cx, |a, w, cx| {
                         a.load("registry", &a.setting_path("agents/registry"), w, cx)
                     })),
@@ -538,7 +543,7 @@ impl Cala {
                     } else {
                         "loading"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(14.)),
@@ -568,13 +573,13 @@ impl Cala {
         if has_update && !component.s("latest").is_empty() {
             title.push_str(&format!(" → {}", component.s("latest")))
         }
-        info = info.child(label(title, 12., c.sub));
+        info = info.child(label(title, ty::VERSION, c.sub));
         if self.preferences.software.running.contains(id)
             || agent["operation"].s("status") == "running"
         {
-            info = info.child(label(tr("updating"), 12., c.sub))
+            info = info.child(label(tr("updating"), ty::VERSION, c.sub))
         } else if version.is_null() {
-            info = info.child(label(tr("checking"), 12., c.sub))
+            info = info.child(label(tr("checking"), ty::VERSION, c.sub))
         } else if software::version_failed(version) {
             let key = id.to_owned();
             info = info.child(
@@ -590,10 +595,10 @@ impl Cala {
                 .h_full()
                 .rounded(px(5.))
                 .hover(move |v| v.bg(c.selected))
-                .child(strong(tr("retryCheck"), 12., c.accent)),
+                .child(label(tr("retryCheck"), ty::VERSION_ACTION, c.accent)),
             );
         } else if has_update && agent.s("update_command").is_empty() {
-            info = info.child(label(tr("systemManaged"), 12., c.sub))
+            info = info.child(label(tr("systemManaged"), ty::VERSION, c.sub))
         } else if has_update {
             let id = id.to_owned();
             info = info.child(
@@ -604,7 +609,7 @@ impl Cala {
                 .h_full()
                 .rounded(px(5.))
                 .hover(move |v| v.bg(c.selected))
-                .child(strong(tr("update"), 12., c.accent)),
+                .child(label(tr("update"), ty::VERSION_ACTION, c.accent)),
             )
         }
         info
@@ -638,11 +643,7 @@ impl Cala {
                 col()
                     .flex_1()
                     .gap(px(2.))
-                    .child(
-                        label(name, 14., c.text)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(px(21.)),
-                    )
+                    .child(label(name, ty::ROW_TITLE, c.text))
                     .child(self.installed_version_view(agent, cx)),
             );
         let header = if compact {
@@ -700,7 +701,7 @@ impl Cala {
         }
         if !data.s("error").is_empty() && !self.preferences.software.loading {
             installed = installed.child(
-                label(data.s("error").to_string(), 13., c.red)
+                label(data.s("error").to_string(), ty::BODY, c.red)
                     .whitespace_normal()
                     .p(px(20.)),
             );
@@ -712,7 +713,7 @@ impl Cala {
                     } else {
                         "noInstalledAgentsDetected"
                     }),
-                    13.,
+                    ty::BODY,
                     c.sub,
                 )
                 .p(px(20.)),
@@ -721,20 +722,20 @@ impl Cala {
         let top = row()
             .h(px(30.))
             .px(px(4.))
-            .child(strong(tr("installed"), 17., c.text))
+            .child(label(tr("installed"), ty::SECTION, c.text))
             .child(spacer())
             .child(
                 action("detect", cx, |a, w, cx| a.refresh_agent_settings(w, cx))
                     .gap(px(7.))
                     .h_full()
                     .child(icon("refresh-cw", 14., c.sub))
-                    .child(strong(
+                    .child(label(
                         tr(if self.preferences.software.loading {
                             "detecting"
                         } else {
                             "detectAgain"
                         }),
-                        13.,
+                        ty::FIELD_ACTION,
                         c.sub,
                     )),
             );
@@ -774,9 +775,9 @@ impl Cala {
                                 )
                             })
                     })
-                    .child(row().h(px(22.)).mb(px(10.)).px(px(4.)).child(strong(
+                    .child(row().h(px(22.)).mb(px(10.)).px(px(4.)).child(label(
                         tr("subscription"),
-                        17.,
+                        ty::SECTION,
                         c.text,
                     )))
                     .child(self.account_list(false, self.settings_content_width(w, cx), w, cx)),

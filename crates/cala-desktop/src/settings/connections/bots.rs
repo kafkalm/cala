@@ -19,17 +19,18 @@ pub(in crate::settings) struct Avatar(
     pub(in crate::settings) String,
     pub(in crate::settings) &'static str,
     pub(in crate::settings) Colors,
+    pub(in crate::settings) f32,
 );
 impl RenderOnce for Avatar {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(uri, fallback, c) = self;
+        let Self(uri, fallback, c, size) = self;
         let image = if uri.is_empty() {
             None
         } else {
             w.use_asset::<AvatarImage>(&uri, cx).flatten()
         };
         row()
-            .size(px(26.))
+            .size(px(size))
             .flex_none()
             .justify_center()
             .rounded_full()
@@ -41,94 +42,106 @@ impl RenderOnce for Avatar {
             })
     }
 }
-pub(in crate::settings) fn bot_identity(bot: &Value, c: Colors) -> Div {
+pub(in crate::settings) fn brand_badge(bot: &Value, c: Colors) -> Div {
     let tone = Hsla::from(rgb(match (bot.s("brand"), c.dark) {
         ("lark", true) => 0xcc86ff,
         ("lark", false) => 0xa039dc,
         (_, true) => 0x50aaff,
         (_, false) => 0x0876ed,
     }));
+    let brand = brand_name(first(bot.s("brand"), "feishu"));
+    let width = if brand.is_ascii() { 53. } else { 42. };
+    label(brand, ty::META_HEADING, tone.blend(c.text.opacity(0.32)))
+        .flex_none()
+        .min_w(px(width))
+        .text_center()
+        .py(px(2.))
+        .px(px(6.))
+        .rounded_full()
+        .bg(tone.opacity(0.13))
+}
+
+pub(in crate::settings) fn bot_identity(bot: &Value, c: Colors) -> Div {
+    identity(bot, c, 26.)
+}
+
+fn identity(bot: &Value, c: Colors, size: f32) -> Div {
     row()
         .flex_1()
-        .min_w_0()
         .gap(px(8.))
-        .child(Avatar(bot.s("avatar_url").into(), "bot", c))
-        .child(
-            strong(brand_name(first(bot.s("brand"), "feishu")), 11., tone)
-                .flex_none()
-                .min_w(px(44.))
-                .text_center()
-                .py(px(3.))
-                .px(px(6.))
-                .rounded_full()
-                .bg(tone.opacity(0.1)),
-        )
-        .child(strong(space::account_caption(bot), 13., c.text).min_w_0())
+        .child(Avatar(bot.s("avatar_url").into(), "bot", c, size))
+        .child(brand_badge(bot, c).ml(px(2.)))
+        .child(label(space::account_caption(bot), ty::BODY_VALUE, c.text).min_w_0())
 }
+
 impl Cala {
-    fn feishu_bot_row(&self, bot: &Value, home: bool, usable: bool, cx: &Cx) -> Stateful<Div> {
+    fn feishu_bot_row(
+        &self,
+        bot: &Value,
+        heading: Option<Div>,
+        usable: bool,
+        width: f32,
+        cx: &Cx,
+    ) -> Stateful<Div> {
         let c = self.colors;
         let id = bot.s("id");
         let state = status(bot, true);
-        let mut line = row()
+        let home = heading.is_some();
+        let narrow = width <= 560.;
+        let line = row()
             .id(format!("bot-{home}-{id}"))
-            .gap(px(8.))
-            .min_h(px(if home { 50. } else { 60. }))
-            .py(px(6.))
+            .gap(px(if home { 14. } else { 16. }))
+            .gap_y(px(10.))
             .flex_wrap()
             .flex_none()
-            .child(bot_identity(bot, c).min_w(px(138.)));
-        if !home && usable {
-            let ids = projects::route_ids(&bot["route"]);
-            let projects = self.route_detail(id)["projects"].items();
-            let name = ids
-                .first()
-                .map(|id| {
-                    let p = projects
-                        .iter()
-                        .find(|p| p.s("id") == id)
-                        .unwrap_or(&Value::Null);
-                    format!("{} {}", p.s("icon"), first(p.s("name"), id))
-                        .trim()
-                        .to_string()
-                })
-                .unwrap_or_else(|| tr("selectProjects"));
-            let key = id.to_owned();
-            line = line.child(
-                trigger("projects", cx, move |a, w, cx| {
-                    a.bot_menu("bot-projects", &key, w, cx)
-                })
-                .w(px(182.))
-                .min_w_0()
-                .px(px(8.))
-                .h(px(36.))
-                .rounded(px(9.))
-                .gap(px(6.))
-                .border_1()
-                .border_color(c.seam)
-                .hover(move |s| s.bg(c.weak))
-                .child(label(name, 12., if ids.is_empty() { c.sub } else { c.text }).flex_1())
-                .when(ids.len() > 1, |v| {
-                    v.child(strong(format!("+{}", ids.len() - 1), 11., c.accent))
-                })
-                .child(icon("chevron-down", 13., c.sub)),
+            .when(home, |v| v.pb(px(14.)))
+            .when(!home, |v| v.py(px(12.)).px(px(2.)).min_h(px(60.)))
+            .child(
+                row()
+                    .flex_1()
+                    .min_w(px(if home { 180. } else { 136. }))
+                    .gap(px(10.))
+                    .flex_wrap()
+                    .when_some(heading, |v, head| {
+                        v.child(head).when(!narrow, |v| {
+                            v.child(label("·", ty::LARGE, c.sub).opacity(0.45))
+                        })
+                    })
+                    .child(identity(bot, c, 30.).min_w(px(136.))),
             );
-        }
-        line = line.child(label(
-            tr(state),
-            12.,
-            if state == "connected" { c.done } else { c.sub },
-        ));
+        let status = connection_status(tr(state), state == "connected", c);
         if !usable {
-            return line;
+            return line.child(status);
         }
+        let actions = self.bot_actions(bot, cx);
+        if home {
+            line.child(row().gap(px(14.)).flex_wrap().child(status).child(actions))
+        } else if narrow {
+            line.child(status)
+                .child(row().w_full().child(self.project_trigger(bot, cx)))
+                .child(actions)
+        } else {
+            line.child(
+                self.project_trigger(bot, cx)
+                    .min_w(px(156.))
+                    .flex_1()
+                    .max_w(px(224.)),
+            )
+            .child(status.min_w(px(78.)))
+            .child(actions)
+        }
+    }
+
+    fn bot_actions(&self, bot: &Value, cx: &Cx) -> Div {
+        let c = self.colors;
+        let id = bot.s("id");
+        let mut actions = row().gap(px(8.)).flex_wrap();
         if bot.yes("enabled") {
             let path = self.setting_path(&setup_path("feishu", id, false));
             let key = id.to_owned();
-            line = line.child(button(
+            actions = actions.child(compact_button(
                 "disconnect",
                 tr("disconnect"),
-                false,
                 c,
                 cx,
                 move |a, w, cx| {
@@ -158,27 +171,72 @@ impl Cala {
         if !bot.yes("enabled") || bot.s("phase") == "scan" {
             let key = id.to_owned();
             let brand = first(bot.s("brand"), "feishu").to_string();
-            line = line.child(button(
+            actions = actions.child(compact_button(
                 "connect",
                 tr("connect"),
-                false,
                 c,
                 cx,
                 move |a, w, cx| a.configure_connection(&brand, &key, w, cx),
             ));
         }
         let key = id.to_owned();
-        line.child(
-            trigger("role", cx, move |a, w, cx| {
-                a.bot_menu("bot-role", &key, w, cx)
-            })
-            .size(px(30.))
-            .justify_center()
-            .rounded(px(7.))
-            .hover(move |s| s.bg(c.weak))
-            .child(icon("ellipsis", 16., c.sub))
+        actions.child(
+            compact_action(
+                trigger("role", cx, move |a, w, cx| {
+                    a.bot_menu("bot-role", &key, w, cx)
+                }),
+                c,
+            )
+            .w(px(32.))
+            .px_0()
+            .child(icon("ellipsis", 15., c.text))
             .tool_label(format!("{}{}", tr("moreOptionsFor"), bot.s("name"))),
         )
+    }
+
+    fn project_trigger(&self, bot: &Value, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let id = bot.s("id");
+        let ids = projects::route_ids(&bot["route"]);
+        let projects = self.route_detail(id)["projects"].items();
+        let name = ids
+            .first()
+            .map(|id| {
+                let p = projects
+                    .iter()
+                    .find(|p| p.s("id") == id)
+                    .unwrap_or(&Value::Null);
+                format!("{} {}", p.s("icon"), first(p.s("name"), id))
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_else(|| tr("selectProjects"));
+        let key = id.to_owned();
+        trigger("projects", cx, move |a, w, cx| {
+            a.bot_menu("bot-projects", &key, w, cx)
+        })
+        .aria_label(name.clone())
+        .w(px(224.))
+        .max_w_full()
+        .when(ids.is_empty(), |v| v.border_dashed())
+        .when(!ids.is_empty(), |v| v.bg(c.bg))
+        .min_w_0()
+        .px(px(12.))
+        .h(px(36.))
+        .rounded(px(9.))
+        .gap(px(8.))
+        .border_1()
+        .border_color(c.seam)
+        .hover(move |s| s.bg(c.weak))
+        .child(label(name, ty::BODY, if ids.is_empty() { c.sub } else { c.text }).flex_1())
+        .when(ids.len() > 1, |v| {
+            v.child(label(
+                format!("+{}", ids.len() - 1),
+                ty::META_ACTION,
+                c.accent,
+            ))
+        })
+        .child(icon("chevron-down", 13., c.sub))
     }
 
     fn personal_controls(&self, bot: &Value, cx: &Cx) -> Div {
@@ -196,29 +254,67 @@ impl Cala {
         };
         let original = route.s("visibility") == "original";
         let mut modes = row()
-            .h(px(32.))
-            .w(px(244.))
-            .rounded(px(9.))
-            .bg(c.weak)
-            .p(px(2.));
+            .max_w_full()
+            .flex_wrap()
+            .rounded(px(10.))
+            .gap(px(2.))
+            .p(px(3.))
+            .border_1()
+            .border_color(c.seam)
+            .bg(if c.dark {
+                rgba(0x202022c7).into()
+            } else {
+                c.bg
+            });
         for (key, visibility) in [("replyPrivate", "private"), ("replyOriginal", "original")] {
             let key_id = id.to_owned();
             let selected = original == (visibility == "original");
-            modes = modes.child(segment(key, tr(key), selected, c, cx, move |a, w, cx| {
-                if !selected {
-                    a.save_route(
-                        &key_id,
-                        json!({"role":"personal","visibility":visibility}),
-                        w,
-                        cx,
-                    )
-                }
-            }));
+            modes = modes.child(
+                action(key, cx, move |a, w, cx| {
+                    if !selected {
+                        a.save_route(
+                            &key_id,
+                            json!({"role":"personal","visibility":visibility}),
+                            w,
+                            cx,
+                        )
+                    }
+                })
+                .aria_label(tr(key))
+                .aria_selected(selected)
+                .rounded(px(7.))
+                .px(px(12.))
+                .min_h(px(27.))
+                .flex_grow(1.)
+                .justify_center()
+                .typography(ty::CONTROL)
+                .text_center()
+                .text_color(c.sub)
+                .when(selected, |v| {
+                    v.text_color(c.text)
+                        .border_1()
+                        .border_color(c.seam.opacity(0.75))
+                        .px(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .bg(c.card)
+                        .shadow_sm()
+                })
+                .hover(move |s| s.text_color(c.text))
+                .child(tr(key)),
+            );
         }
-        let mut body = col().gap(px(10.)).child(
+        let setting = || {
             row()
-                .child(label(tr("replyVisibility"), 13., c.text))
-                .child(spacer())
+                .gap(px(14.))
+                .flex_wrap()
+                .justify_between()
+                .border_t_1()
+                .border_color(c.seam.opacity(0.64))
+                .pt(px(14.))
+        };
+        let mut body = col().gap(px(14.)).child(
+            setting()
+                .child(label(tr("replyVisibility"), ty::BODY, c.sub))
                 .child(modes),
         );
         let pending = scanning(route);
@@ -245,52 +341,48 @@ impl Cala {
             ("", "scanToAuthorize", true)
         };
         let key = id.to_owned();
-        let control = button(
-            "authorize",
-            tr(command),
-            authorize,
-            c,
-            cx,
-            move |a, w, cx| {
-                a.save_route(&key,json!({"role":"personal","visibility":if original{"original"}else{"private"},"authorize":authorize}),w,cx)
-            },
-        );
-        let mut line = row()
-            .gap(px(8.))
-            .child(label(tr("personalCommand"), 13., c.text))
-            .child(
-                strong("/ai", 12., c.text)
-                    .px(px(6.))
-                    .py(px(3.))
-                    .rounded(px(5.))
-                    .bg(c.weak),
+        let control = compact_button("authorize", tr(command), c, cx, move |a, w, cx| {
+            let visibility = if original { "original" } else { "private" };
+            a.save_route(
+                &key,
+                json!({"role":"personal", "visibility":visibility, "authorize":authorize}),
+                w,
+                cx,
             )
-            .child(spacer());
-        if !caption.is_empty() {
-            let text = if warning {
-                first(auth.s("message"), &tr(caption)).to_owned()
-            } else {
-                tr(caption)
-            };
-            line = line.child(
+        });
+        let mut actions = row().gap(px(8.)).flex_wrap();
+        if warning {
+            actions = actions.child(
                 div()
-                    .text_size(px(12.))
-                    .text_color(if warning {
-                        c.red
-                    } else if connected {
-                        c.done
-                    } else {
-                        c.sub
-                    })
-                    .child(text),
+                    .text_size(ty::CONTROL.size())
+                    .text_color(c.red)
+                    .child(first(auth.s("message"), &tr(caption)).to_owned()),
             );
+        } else if !caption.is_empty() {
+            actions = actions.child(connection_status(tr(caption), connected, c));
         }
+        let line = setting().child(
+            row()
+                .gap(px(8.))
+                .child(label(tr("personalCommand"), ty::BODY, c.sub))
+                .child(
+                    label("/ai", ty::INLINE_META, c.text)
+                        .font_family(MONO)
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(c.seam)
+                        .bg(c.card),
+                ),
+        );
         if !pending {
-            return body.child(line.child(control));
+            return body.child(line.child(actions.child(control)));
         }
+        body = body.child(line.child(actions));
         let seconds = (auth.n("expires") - chrono::Utc::now().timestamp_millis()).max(0) / 1000;
         let brand = brand_name(first(bot.s("brand"), "feishu"));
-        body = body.child(line);
+
         body.child(
             row()
                 .gap(px(16.))
@@ -306,15 +398,15 @@ impl Cala {
                     col()
                         .gap(px(8.))
                         .items_start()
-                        .child(strong(
+                        .child(label(
                             tr("scanWithBrandToAuthorize").replace("{brand}", &brand),
-                            13.,
+                            ty::ACTION,
                             c.text,
                         ))
                         .when(auth.n("expires") > 0, |v| {
                             v.child(label(
                                 format!("{:02}:{:02}", seconds / 60, seconds % 60),
-                                12.,
+                                ty::CONTROL,
                                 c.sub,
                             ))
                         })
@@ -323,20 +415,19 @@ impl Cala {
         )
     }
 
-    pub(super) fn bot_sections(&self, rows: &[Value], usable: bool, cx: &Cx) -> Div {
+    pub(super) fn bot_sections(&self, rows: &[Value], usable: bool, width: f32, cx: &Cx) -> Div {
         let c = self.colors;
         let mut body = col().gap(px(20.)).px(px(20.)).pt(px(8.)).pb(px(18.));
         let mut head = row()
             .gap(px(8.))
             .child(brand_logo(
                 if c.dark { "puffin-dark" } else { "puffin" },
-                18.,
+                21.,
                 cx,
             ))
-            .child(strong(tr("calaBot"), 13., c.text).font_weight(FontWeight::SEMIBOLD))
+            .child(label(tr("calaBot"), ty::BODY_TITLE, c.text))
             .child(
-                strong(tr("personalOnly"), 11., c.accent)
-                    .line_height(px(16.))
+                label(tr("personalOnly"), ty::SMALL_COUNT, c.accent)
                     .px(px(8.))
                     .py(px(2.))
                     .rounded_full()
@@ -350,48 +441,42 @@ impl Cala {
             .border_color(c.seam);
         if let Some(bot) = personal(rows) {
             body = body.child(
-                home.bg(c.selected.opacity(0.42))
-                    .child(head)
-                    .child(self.feishu_bot_row(bot, true, usable, cx))
+                home.bg(c.selected.opacity(if c.dark { 0.22 } else { 0.48 }))
+                    .child(self.feishu_bot_row(bot, Some(head), usable, width, cx))
                     .when(usable, |v| v.child(self.personal_controls(bot, cx)))
                     .children(self.route_error(bot.s("id"))),
             );
         } else if usable {
             let open = self.panel == Some(Panel::Destination("bot-link"));
             head = head.child(spacer()).child(
-                trigger("link", cx, |a, w, cx| {
-                    if let Some(focus) = &a.preferences.connections.link_focus {
-                        focus.focus(w, cx)
-                    }
-                    // Destination anchors at bottom left. Align the link menu with the trailing edge.
-                    let width = menus::link_width(a.data("connection-catalog")["feishu"].items());
-                    let trigger = &mut a.popup.trigger;
-                    trigger.origin.x += trigger.size.width - px(width);
-                    trigger.origin.y += px(1.);
-                    a.bot_menu("bot-link", "", w, cx)
-                })
+                compact_action(
+                    trigger("link", cx, |a, w, cx| {
+                        if let Some(focus) = &a.preferences.connections.link_focus {
+                            focus.focus(w, cx)
+                        }
+                        // Destination anchors at bottom left. Align the link menu with the trailing edge.
+                        let width =
+                            menus::link_width(a.data("connection-catalog")["feishu"].items());
+                        let trigger = &mut a.popup.trigger;
+                        trigger.origin.x += trigger.size.width - px(width);
+                        trigger.origin.y += px(1.);
+                        a.bot_menu("bot-link", "", w, cx)
+                    }),
+                    c,
+                )
                 .aria_label(tr("linkBot"))
                 .aria_expanded(open)
                 .when_some(
                     self.preferences.connections.link_focus.as_ref(),
                     |v, focus| v.track_focus(focus),
                 )
-                .bg(c.card)
-                .shadow_sm()
                 .focus_visible(move |s| s.shadow(c.focus_outline()))
-                .h(px(32.))
-                .px(px(10.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(c.seam)
-                .gap(px(6.))
-                .hover(move |s| s.bg(c.weak))
                 .when(open, |v| {
                     v.bg(c.text.opacity(0.06))
                         .border_color(c.text.opacity(0.22))
                 })
                 .child(icon("plus", 14., c.text))
-                .child(strong(tr("linkBot"), 12., c.text))
+                .child(label(tr("linkBot"), ty::CONTROL_ACTION, c.text))
                 .child(icon("chevron-down", 13., c.text)),
             );
             body = body.child(home.py(px(14.)).border_dashed().child(head));
@@ -400,9 +485,17 @@ impl Cala {
             return body;
         }
         let mut header = row()
-            .gap(px(8.))
-            .child(strong(tr("projectBots"), 13., c.sub))
-            .child(label(rows.len().to_string(), 12., c.sub))
+            .gap(px(10.))
+            .mb(px(8.))
+            .child(label(tr("projectBots"), ty::CONTROL, c.sub))
+            .child(
+                label(rows.len().to_string(), ty::COUNT_BADGE, c.sub)
+                    .min_w(px(22.))
+                    .text_center()
+                    .px(px(6.))
+                    .rounded_full()
+                    .bg(c.weak),
+            )
             .child(div().flex_1().h(px(1.)).bg(c.seam));
         let mut query = String::new();
         if rows.len() >= 6
@@ -426,11 +519,11 @@ impl Cala {
             }
             empty = false;
             list = list
-                .child(self.feishu_bot_row(bot, false, usable, cx))
+                .child(self.feishu_bot_row(bot, None, usable, width, cx))
                 .children(self.route_error(bot.s("id")));
         }
         body.child(list.when(empty, |v| {
-            v.child(label(tr("noMatchingBots"), 13., c.sub).py(px(12.)))
+            v.child(label(tr("noMatchingBots"), ty::BODY, c.sub).py(px(12.)))
         }))
     }
 }

@@ -2,6 +2,8 @@ use super::*;
 use std::borrow::Cow;
 use std::cell::RefCell;
 pub(crate) mod form;
+pub(crate) mod typography;
+pub(crate) use typography::{self as ty, Typography};
 mod fragments;
 mod single_line;
 pub use fragments::SelectableFragments;
@@ -601,10 +603,9 @@ pub fn unread_dot(c: Colors, diameter: f32) -> Div {
 pub fn spacer() -> Div {
     div().flex_1().min_w_0().min_h_0()
 }
-pub fn label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
+pub fn label(text: impl Into<SharedString>, style: ty::Style, color: Hsla) -> Div {
     div()
-        .text_size(px(size))
-        .line_height(px((size * 1.2).ceil()))
+        .typography(style)
         .text_color(color)
         .truncate()
         .child(text.into())
@@ -622,7 +623,7 @@ pub fn selection_fill(cx: &App) -> Hsla {
 pub fn selectable_label(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
-    size: f32,
+    style: ty::Style,
     color: Hsla,
 ) -> Stateful<Div> {
     let text = text.into();
@@ -630,8 +631,7 @@ pub fn selectable_label(
         .id(id)
         .role(gpui::Role::Label)
         .aria_value(text.clone())
-        .text_size(px(size))
-        .line_height(px((size * 1.2).ceil()))
+        .typography(style)
         .text_color(color)
         .overflow_hidden()
         .whitespace_nowrap()
@@ -641,7 +641,7 @@ pub fn selectable_label(
 // Core Text can substitute CJK Symbols for the middle dot even in an
 // English model name. Use a Latin dot for UI separators like Chromium.
 // Keep the original text (including spaces) for search and accessibility.
-pub fn model_label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
+pub fn model_label(text: impl Into<SharedString>, style: ty::Style, color: Hsla) -> Div {
     let text = text.into();
     #[cfg(target_os = "macos")]
     if text.contains(" · ") {
@@ -652,28 +652,12 @@ pub fn model_label(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div
             .with_highlights(dots.clone().map(|r| (r, HighlightStyle::default())))
             .with_font_family_overrides(dots.map(|r| (r, "Arial".into())));
         return div()
-            .text_size(px(size))
-            .line_height(px((size * 1.2).ceil()))
+            .typography(style)
             .text_color(color)
             .truncate()
             .child(content);
     }
-    label(text, size, color)
-}
-// Linux usually has regular and bold faces for CJK. At the midpoint
-// fontconfig selects bold while Chromium keeps the regular UI face.
-pub const CONTROL_WEIGHT: FontWeight = if cfg!(target_os = "linux") {
-    FontWeight::MEDIUM
-} else {
-    FontWeight(550.)
-};
-pub fn strong(text: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
-    // Section and page headings use weight 600 in the desktop stylesheet.
-    label(text, size, color).font_weight(if size >= 16. {
-        FontWeight::SEMIBOLD
-    } else {
-        CONTROL_WEIGHT
-    })
+    label(text, style, color)
 }
 pub fn speed_label(id: &str) -> String {
     match id {
@@ -692,7 +676,7 @@ pub fn speed_mark(id: &str, color: Hsla) -> Option<AnyElement> {
                 .w(px(if double { 18. } else { 13. }))
                 .into_any_element(),
         ),
-        _ => Some(label(id.to_owned(), 12., color).into_any_element()),
+        _ => Some(label(id.to_owned(), ty::CONTROL, color).into_any_element()),
     }
 }
 pub fn icon(name: &str, size: f32, color: Hsla) -> Svg {
@@ -862,7 +846,7 @@ pub fn files_field(
                 .appearance(false)
                 .bordered(false)
                 .focus_bordered(false)
-                .text_size(px(13.))
+                .text_size(ty::BODY.size())
                 .font_weight(FontWeight::NORMAL),
         )
 }
@@ -896,7 +880,7 @@ pub fn find_controls<T: 'static>(
         .gap(px(4.))
         .pl(px(8.))
         .pr(px(2.))
-        .child(label(result, 12., c.sub).font_features(tabular_numbers()))
+        .child(label(result, ty::CONTROL, c.sub).font_features(tabular_numbers()))
         .child(arrow("prev", "arrow-up", "previousMatch", -1))
         .child(arrow("next", "arrow-down", "nextMatch", 1))
         .child(
@@ -926,7 +910,8 @@ pub fn workspace_button(
         .border_color(c.seam)
         .hover(move |s| s.bg(c.weak))
         .when(!glyph.is_empty(), |v| v.child(icon(glyph, 16., c.text)))
-        .child(strong(text, 13., c.text))
+        .typography(ty::FIELD_LABEL)
+        .child(div().truncate().text_color(c.text).child(text))
 }
 pub fn button<T: 'static>(
     id: impl Into<ElementId>,
@@ -949,7 +934,13 @@ pub fn button<T: 'static>(
         .bg(if primary { c.accent } else { c.card })
         .hover(move |s| s.bg(if primary { c.info } else { c.weak }))
         .active(|s| s.opacity(0.8))
-        .child(strong(text, 13., if primary { c.ink } else { c.text }))
+        .typography(if primary {
+            ty::PRIMARY_BUTTON
+        } else {
+            ty::BUTTON
+        })
+        .text_color(if primary { c.ink } else { c.text })
+        .child(div().truncate().child(text))
 }
 // Keep pointer and keyboard targets identical across tools and PTY panes.
 pub fn splitter_mark(
@@ -998,62 +989,93 @@ pub struct RollingCount {
     pub stage: Option<Hsla>,
 }
 
+#[derive(Clone, Copy)]
+struct CountRoll {
+    from: usize,
+    to: usize,
+    started: std::time::Instant,
+    progress: f32,
+    pulse: f32,
+}
+
+impl CountRoll {
+    fn settled(n: usize, now: std::time::Instant) -> Self {
+        Self {
+            from: n,
+            to: n,
+            started: now,
+            progress: 1.,
+            pulse: 0.,
+        }
+    }
+
+    fn sample(self, now: std::time::Instant, stage: bool) -> (f32, f32, bool) {
+        if self.from == self.to {
+            return (1., 0., false);
+        }
+        let ease = gpui_base::animation::cubic_bezier(0.22, 1., 0.36, 1.);
+        let ms = now.duration_since(self.started).as_secs_f32() * 1000.;
+        let delay = if self.progress == 0. { 45. } else { 0. };
+        let t = ease(((ms - delay) / 290.).clamp(0., 1.));
+        let roll = self.progress + (1. - self.progress) * t;
+        let rising = stage && self.from < self.to;
+        let pulse = if !rising {
+            self.pulse * (1. - t)
+        } else if ms < 264. {
+            self.pulse + (1. - self.pulse) * ease(ms / 264.)
+        } else {
+            1. - ease(((ms - 264.) / 616.).min(1.))
+        };
+        (roll, pulse, ms < if rising { 880. } else { delay + 290. })
+    }
+
+    fn retarget(&mut self, n: usize, now: std::time::Instant, stage: bool) {
+        if self.to == n {
+            return;
+        }
+        let (roll, pulse, _) = self.sample(now, stage);
+        // On reversal the two labels exchange roles at the same positions.
+        self.progress = if self.from == n { 1. - roll } else { 0. };
+        self.pulse = pulse;
+        self.from = self.to;
+        self.to = n;
+        self.started = now;
+    }
+}
+
 impl RenderOnce for RollingCount {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        use gpui_base::animation::cubic_bezier;
-        use std::{cell::Cell, time::Instant};
-
         let n = self.value;
-        let state = w.use_state(cx, |_, _| Cell::new((n, n, Instant::now())));
+        let now = std::time::Instant::now();
+        let state = w.use_state(cx, |_, _| std::cell::Cell::new(CountRoll::settled(n, now)));
         let state = state.read(cx);
-        let (from, last, start) = state.get();
+        let mut motion = state.get();
         if cx.reduce_motion() {
-            if from != n || last != n {
-                state.set((n, n, start));
-            }
-        } else if last != n {
-            state.set((last, n, Instant::now()));
-        }
-        let (from, _, start) = state.get();
-        let rising = self.stage.is_some() && from < n;
-        let elapsed = if from == n {
-            880.
+            motion = CountRoll::settled(n, now);
         } else {
-            start.elapsed().as_secs_f32() * 1000.
-        };
-        if elapsed < if rising { 880. } else { 335. } {
+            motion.retarget(n, now, self.stage.is_some());
+        }
+        state.set(motion);
+        let from = motion.from;
+        let (roll, pulse, running) = motion.sample(now, self.stage.is_some());
+        if running {
             w.request_animation_frame();
         }
-        let ease = cubic_bezier(0.22, 1., 0.36, 1.);
-        let roll = ease(((elapsed - 45.) / 290.).clamp(0., 1.));
-        let pulse = if rising && elapsed < 880. {
-            let t = elapsed / 880.;
-            if t < 0.3 {
-                ease(t / 0.3)
-            } else {
-                1. - ease((t - 0.3) / 0.7)
-            }
-        } else {
-            0.
-        };
         let stage = self.stage.is_some();
         let scale = 1. + 0.12 * pulse;
         let height = if stage { 22. } else { 15. };
-        let shift = if stage { 1.45 } else { 1.05 };
-        let travel = if stage { 14. } else { 15. } * shift * scale;
+        let travel = if stage { 14. * 1.45 } else { 15. * 1.05 } * scale;
         let sign = if from < n { 1. } else { -1. };
         let digit = |value: usize| {
             label(
                 value.to_string(),
-                if stage { 11. * scale } else { 12. },
+                if stage {
+                    ty::stage_count(scale)
+                } else {
+                    ty::CONTROL_TITLE
+                },
                 self.color,
             )
-            .line_height(px(if stage { 14. } else { 15. }))
-            .font_weight(if stage {
-                FontWeight::MEDIUM
-            } else {
-                CONTROL_WEIGHT
-            })
             .font_features(tabular_numbers())
         };
         let counter = row()
@@ -1064,13 +1086,13 @@ impl RenderOnce for RollingCount {
             .overflow_hidden()
             .when(stage, |s| s.min_w(px(24.)).px(px(8.)))
             .child(digit(n).relative().top(px((1. - roll) * travel * sign)))
-            .when(elapsed < 335., |s| {
+            .when(roll < 1., |s| {
                 s.child(
-                    row().absolute().inset_0().justify_center().child(
-                        digit(from)
-                            .relative()
-                            .top(px(-roll * height * shift * scale * sign)),
-                    ),
+                    row()
+                        .absolute()
+                        .inset_0()
+                        .justify_center()
+                        .child(digit(from).relative().top(px(-roll * travel * sign))),
                 )
             });
         row()
@@ -1102,7 +1124,7 @@ pub fn chip(text: impl Into<SharedString>, color: Hsla) -> Div {
         .rounded(px(6.))
         .gap(px(4.))
         .bg(color.opacity(0.09))
-        .child(label(text, 12., color))
+        .child(label(text, ty::CONTROL, color))
 }
 pub fn first<'a>(a: &'a str, b: &'a str) -> &'a str {
     if a.is_empty() { b } else { a }
@@ -1212,13 +1234,11 @@ pub fn toggle(on: bool, c: Colors) -> Div {
             rgb(0xd0d0d3).into()
         })
         .when(on, |v| v.justify_end())
-        .child(
-            div()
-                .size(px(18.))
-                .rounded_full()
-                .shadow_sm()
-                .bg(gpui::white()),
-        )
+        .child(div().size(px(18.)).rounded_full().shadow_sm().bg(if on {
+            c.ink
+        } else {
+            gpui::white()
+        }))
 }
 pub fn segment<T: 'static>(
     id: impl Into<ElementId>,
@@ -1238,7 +1258,11 @@ pub fn segment<T: 'static>(
         .justify_center()
         .when(selected, |v| v.bg(c.card).shadow_sm())
         .when(!selected, |v| v.hover(move |s| s.bg(c.selected)))
-        .child(strong(text, 12., if selected { c.accent } else { c.sub }))
+        .child(label(
+            text,
+            ty::CONTROL_ACTION,
+            if selected { c.accent } else { c.sub },
+        ))
 }
 pub fn option_line<T: 'static>(
     id: impl Into<ElementId>,
@@ -1261,19 +1285,15 @@ pub fn option_line<T: 'static>(
         .bg(c.card)
         .hover(move |s| s.border_color(c.muted))
         .children(symbol)
-        .child(label(text, 13., c.text).flex_1())
+        .typography(ty::PICKER)
+        .child(div().flex_1().text_color(c.text).truncate().child(text))
         .child(icon("chevrons-up-down", 14., c.muted))
 }
 pub fn field(name: &str, control: impl IntoElement, c: Colors) -> Div {
     col()
         .flex_1()
         .gap(px(8.))
-        .child(
-            label(tr(name), 13., c.text)
-                .font_weight(FontWeight::SEMIBOLD)
-                .h(px(19.))
-                .line_height(px(19.)),
-        )
+        .child(label(tr(name), ty::FORM_LABEL, c.text))
         .child(control)
 }
 pub fn dialog(id: impl Into<ElementId>, width: f32, c: Colors) -> Stateful<Div> {
@@ -1308,11 +1328,7 @@ pub fn heading_with_back(
         .pt(px(24.))
         .px(px(24.))
         .children(back.map(|button| button.mr(px(16.))))
-        .child(
-            label(name, 22., c.text)
-                .font_weight(FontWeight::SEMIBOLD)
-                .when(han, |v| v.relative().bottom(px(2.))),
-        )
+        .child(label(name, ty::PAGE, c.text).when(han, |v| v.relative().bottom(px(2.))))
         .child(spacer())
         .child(tool("close", "x", c, cx, Cala::back).tool_label(tr("close")))
 }
@@ -1326,7 +1342,7 @@ pub fn hint_key(cmd: &str, c: Colors) -> Div {
         .border_1()
         .border_color(c.line)
         .bg(c.bg)
-        .child(label(cmd.to_owned(), 11., c.sub))
+        .child(label(cmd.to_owned(), ty::META, c.sub))
 }
 
 pub fn menu_item<T: 'static>(
@@ -1348,7 +1364,7 @@ pub fn menu_item<T: 'static>(
         .gap(px(9.))
         .hover(move |s| s.bg(c.selected))
         .when(!symbol.is_empty(), |v| v.child(icon(symbol, 15., c.sub)))
-        .child(label(text, 13., c.text).flex_1())
+        .child(label(text, ty::BODY, c.text).flex_1())
 }
 pub fn popup(id: impl Into<ElementId>, width: f32, c: Colors) -> Stateful<Div> {
     dialog(id, width, c)
@@ -1405,6 +1421,27 @@ mod tests {
     use super::{Assets, Colors, syntax_theme};
     use gpui::{AssetSource, SvgRenderer};
     use std::sync::Arc;
+
+    #[test]
+    fn reversing_a_count_preserves_both_digits_and_the_pulse() {
+        let start = std::time::Instant::now();
+        for stage in [false, true] {
+            let mut motion = super::CountRoll::settled(9, start);
+            motion.retarget(10, start, stage);
+            for (ms, value) in [(92, 9), (139, 10)] {
+                let now = start + std::time::Duration::from_millis(ms);
+                let (roll, pulse, _) = motion.sample(now, stage);
+                motion.retarget(value, now, stage);
+                let (reverse, next_pulse, _) = motion.sample(now, stage);
+                assert!((reverse + roll - 1.).abs() < 0.0001);
+                assert!((next_pulse - pulse).abs() < 0.0001);
+            }
+            assert_eq!(
+                motion.sample(start + std::time::Duration::from_secs(2), stage),
+                (1., 0., false)
+            );
+        }
+    }
 
     #[test]
     fn toolbar_icons_keep_the_lucide_paths_and_local_strokes() {

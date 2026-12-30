@@ -81,10 +81,15 @@ fn input_group(
     col()
         .flex_none()
         .gap(px(8.))
-        .child(
-            label(tr(name), if name == "API" { 13. } else { 12. }, c.text)
-                .line_height(px(if name == "API" { 19.5 } else { 18. })),
-        )
+        .child(label(
+            tr(name),
+            if name == "API" {
+                ty::FIELD
+            } else {
+                ty::CAPTION
+            },
+            c.text,
+        ))
         .child(
             row()
                 .relative()
@@ -105,7 +110,7 @@ fn input_group(
                             .border_color(c.focus()),
                     )
                 })
-                .when(reddit, |s| s.child(label("r/", 13., c.sub)))
+                .when(reddit, |s| s.child(label("r/", ty::BODY, c.sub)))
                 .child(
                     div().flex_1().min_w_0().child(
                         Input::new(input)
@@ -116,7 +121,11 @@ fn input_group(
                             .appearance(false)
                             .bordered(false)
                             .focus_bordered(false)
-                            .text_size(px(if name == "API" { 14. } else { 13. })),
+                            .text_size(if name == "API" {
+                                ty::ITEM.size()
+                            } else {
+                                ty::BODY.size()
+                            }),
                     ),
                 ),
         )
@@ -672,7 +681,7 @@ impl Cala {
             .rounded(px(9.))
             .px(px(12.))
             .bg(c.card)
-            .child(label(value, 13., c.text).flex_1())
+            .child(label(value, ty::BODY, c.text).flex_1())
             .when(!single, |v| v.child(icon("chevrons-up-down", 15., c.sub)))
             .when(single, |v| v.cursor_default()),
             c,
@@ -710,7 +719,7 @@ impl Cala {
                 .rounded(px(6.))
                 .flex_none()
                 .hover(move |s| s.bg(c.weak))
-                .child(label(text.clone(), 13., c.text).flex_1())
+                .child(label(text.clone(), ty::BODY, c.text).flex_1())
                 .when(active, |s| s.child(icon("check", 14., c.accent))),
             )
         }
@@ -723,7 +732,7 @@ impl Cala {
                 .p(px(10.))
                 .gap(px(8.))
                 .child(icon("plus", 15., c.sub))
-                .child(label(tr("connectAccount"), 13., c.text)),
+                .child(label(tr("connectAccount"), ty::BODY, c.text)),
             )
         }
         body
@@ -745,7 +754,7 @@ impl Cala {
                         } else {
                             "loading"
                         }),
-                        13.,
+                        ty::BODY,
                         c.sub,
                     )),
             );
@@ -757,11 +766,12 @@ impl Cala {
                 if d.discovery.is_null() {
                     form = form.child(
                         source_action("discover", "continue", c, cx, Self::connect_imap)
-                            .child(label(tr("continue"), 12., c.text))
+                            .child(label(tr("continue"), ty::CONTROL, c.text))
                             .when(d.address.read(cx).value().is_empty(), |v| v.opacity(0.45)),
                     )
                 } else if d.discovery["supported"].as_bool() == Some(false) {
-                    form = form.child(label(tr("oauthRequired"), 13., c.sub).whitespace_normal())
+                    form =
+                        form.child(label(tr("oauthRequired"), ty::BODY, c.sub).whitespace_normal())
                 } else {
                     form = form.child(
                         field("appPassword", Input::new(&d.password).h(px(42.)), c).flex_none(),
@@ -786,7 +796,7 @@ impl Cala {
                         .items_center()
                         .child(icon("mail", 28., c.sub))
                         .child(
-                            label(tr("googleMailboxAccess"), 13., c.sub)
+                            label(tr("googleMailboxAccess"), ty::BODY, c.sub)
                                 .whitespace_normal()
                                 .text_center(),
                         )
@@ -809,7 +819,11 @@ impl Cala {
                     action("existing-email", cx, |a, _, _| {
                         a.preferences.radar.dialog.as_mut().unwrap().connecting = false
                     })
-                    .child(label(tr("useConnectedAccount"), 12., c.accent)),
+                    .child(label(
+                        tr("useConnectedAccount"),
+                        ty::CONTROL,
+                        c.accent,
+                    )),
                 )
             }
         } else if d.kind == "x-mail" && !d.account.is_empty() {
@@ -818,7 +832,7 @@ impl Cala {
                     action("notifications", cx, |_, _, cx| {
                         cx.open_url("https://x.com/settings/email_notifications")
                     })
-                    .child(label(tr("xEmailNotifications"), 13., c.accent))
+                    .child(label(tr("xEmailNotifications"), ty::BODY, c.accent))
                     .child(icon("external-link", 14., c.accent)),
                 )
                 .child(
@@ -832,19 +846,27 @@ impl Cala {
                         16.,
                         c.sub,
                     ))
-                    .child(label(tr("xMailboxNotifications"), 13., c.text)),
+                    .child(label(
+                        tr("xMailboxNotifications"),
+                        ty::BODY,
+                        c.text,
+                    )),
                 );
             let sample = d.sample.clone();
             if sample.starts_with("https://") || sample.starts_with("http://") {
                 form = form.child(
                     action("sample", cx, move |_, _, cx| cx.open_url(&sample)).child(label(
                         tr("viewOriginalSample"),
-                        12.,
+                        ty::CONTROL,
                         c.accent,
                     )),
                 )
             } else {
-                form = form.child(label(tr("waitingForTheFirstNotification"), 12., c.sub))
+                form = form.child(label(
+                    tr("waitingForTheFirstNotification"),
+                    ty::CONTROL,
+                    c.sub,
+                ))
             }
         } else if !d.folders.is_empty() {
             form = form.child(self.source_picker(d, false, cx))
@@ -880,9 +902,12 @@ impl Cala {
                     .hover(move |s| s.bg(c.selected))
                     .child(source_icon(kind, 18., c, cx))
                     .child(
-                        label(key_name(kind), 13., if active { c.accent } else { c.text })
-                            .line_height(px(19.5))
-                            .flex_1(),
+                        label(
+                            key_name(kind),
+                            ty::FIELD,
+                            if active { c.accent } else { c.text },
+                        )
+                        .flex_1(),
                     )
                     .when(active, |s| s.child(icon("check", 15., c.accent))),
                 )
@@ -899,18 +924,15 @@ impl Cala {
             section = section.child(self.source_mail(d, w, cx))
         } else if d.kind == "feishu" {
             if d.accounts.is_empty() {
-                section = section.child(
-                    label(
-                        tr(if d.loading {
-                            "loading"
-                        } else {
-                            "noConnectionEnabledInThisSpace"
-                        }),
-                        12.,
-                        c.sub,
-                    )
-                    .line_height(px(18.)),
-                )
+                section = section.child(label(
+                    tr(if d.loading {
+                        "loading"
+                    } else {
+                        "noConnectionEnabledInThisSpace"
+                    }),
+                    ty::CAPTION,
+                    c.sub,
+                ))
             } else {
                 section = section
                     .child(self.source_picker(d, true, cx))
@@ -938,7 +960,7 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .child(
-                        label(d.error.clone(), 13., c.red)
+                        label(d.error.clone(), ty::BODY, c.red)
                             .whitespace_normal()
                             .flex_1(),
                     )
@@ -949,7 +971,7 @@ impl Cala {
             )
         }
         if !self.error.is_empty() {
-            section = section.child(label(self.error.clone(), 13., c.red).whitespace_normal())
+            section = section.child(label(self.error.clone(), ty::BODY, c.red).whitespace_normal())
         }
         let count = if d.kind == "feishu" {
             self.feishu_selection_count()
@@ -1006,8 +1028,8 @@ impl Cala {
             let path = format!("channels/{}/{}", enc(kind), enc(&id));
             let direct = d.direct;
             return view
-                .child(strong(source_name(record).to_string(), 15., c.text))
-                .child(label(tr("existingFeedbackWillBeKept"), 13., c.sub))
+                .child(label(source_name(record).to_string(), ty::TITLE, c.text))
+                .child(label(tr("existingFeedbackWillBeKept"), ty::BODY, c.sub))
                 .child(
                     row()
                         .gap(px(10.))
@@ -1036,11 +1058,7 @@ impl Cala {
                 .gap(px(12.))
                 .h(px(24.))
                 .child(source_tile(record, c, cx))
-                .child(
-                    strong(key_name(kind), 14., c.text)
-                        .font_weight(FontWeight::BOLD)
-                        .line_height(px(21.)),
-                )
+                .child(label(key_name(kind), ty::GROUP_TITLE, c.text))
                 .child(spacer())
                 .child(state_mark(enabled, !record.s("error").is_empty(), c)),
         );
@@ -1050,11 +1068,7 @@ impl Cala {
             }
             view = view.child(
                 row()
-                    .child(
-                        label(tr(field), 12., c.sub)
-                            .line_height(px(20.4))
-                            .w(px(84.)),
-                    )
+                    .child(label(tr(field), ty::SOURCE_TEXT, c.sub).w(px(84.)))
                     .child(
                         label(
                             if field == "target" {
@@ -1063,17 +1077,17 @@ impl Cala {
                                 record.s(field)
                             }
                             .to_owned(),
-                            12.,
+                            ty::SOURCE_TEXT,
                             c.text,
                         )
-                        .line_height(px(20.4))
                         .whitespace_normal()
                         .flex_1(),
                     ),
             )
         }
         if !record.s("error").is_empty() {
-            view = view.child(label(record.s("error").to_string(), 13., c.red).whitespace_normal())
+            view = view
+                .child(label(record.s("error").to_string(), ty::BODY, c.red).whitespace_normal())
         }
         if kind == "push" {
             let copy = if d.copied { "copied" } else { "copyPath" };
@@ -1084,7 +1098,7 @@ impl Cala {
                         copy_string(d.target.read(cx).value().to_string(), cx);
                         d.copied = true
                     })
-                    .child(label(tr(copy), 12., c.text)),
+                    .child(label(tr(copy), ty::CONTROL, c.text)),
                 ),
             )
         }
@@ -1102,7 +1116,7 @@ impl Cala {
                         a.toggle_radar_source(&id, !enabled, w, cx)
                     })
                     .child(icon(if enabled { "pause" } else { "play" }, 15., c.text))
-                    .child(label(tr(toggle), 12., c.text)),
+                    .child(label(tr(toggle), ty::CONTROL, c.text)),
                 )
                 .child(
                     source_action("remove", "remove", c, cx, |a, _, _| {
@@ -1110,7 +1124,7 @@ impl Cala {
                     })
                     .border_color(c.red.opacity(0.4))
                     .child(icon("trash-2", 15., c.red))
-                    .child(label(tr("remove"), 12., c.red)),
+                    .child(label(tr("remove"), ty::CONTROL, c.red)),
                 ),
         )
     }
@@ -1139,7 +1153,7 @@ impl Cala {
             .border_b_1()
             .border_color(c.seam)
             .flex_none()
-            .child(strong(title, 22., c.text).line_height(px(26.)).flex_1())
+            .child(label(title, ty::PAGE, c.text).flex_1())
             .child(
                 tool_sized("close", "x", 12., c, cx, Self::back)
                     .tool_label(tr("close"))
