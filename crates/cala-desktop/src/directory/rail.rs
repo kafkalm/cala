@@ -234,6 +234,8 @@ impl Cala {
             self.expanded.remove(id);
             self.parked_terminals.remove(id);
             self.side_questions.remove(id);
+            self.queries.remove(&format!("side:{id}"));
+            self.prefs.side_tabs.remove(id);
             self.prefs.reading.remove(id);
             self.prefs.tabs.remove(id);
             self.prefs.active_file.remove(id);

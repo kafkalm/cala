@@ -311,11 +311,17 @@ Use `/v1/tasks/{id}/session/side/{request}` on the Task's execution host. Each q
 
 | Method | Behavior |
 | --- | --- |
-| POST | Send `{"prompt":"Why?","history":[["Earlier question","Earlier answer"]]}`. Use an empty array on the first request. Returns `{"accepted":true}`. |
+| POST | Send `{"prompt":"Why?"}`. The host supplies the context. Returns `{"accepted":true}`. |
 | GET | Read `{"running":true}`, `{"text":"…"}` or `{"error":"…"}`. A removed or expired question returns 404. |
-| DELETE | Stop this question or release its result. Returns `{}` and leaves the main turn unchanged. |
+| DELETE | Stop an outstanding question or release its polling result. Completed history survives. |
 
-Each question uses a separate Agent process in a temporary directory with the current Session's provider, account and model. The input includes the original goal and recent history within the Agent handoff budget, plus earlier side exchanges. It consumes model quota. The process has no Cala worker bridge. Native Agent storage and tool policies depend on the adapter. Cala keeps the question result in memory for up to five minutes after completion. The client releases it after reading and stores completed exchanges and the draft locally by host and Session. Closing a tab does not cancel the request. If the app quits mid-request, the client restores the question as a draft.
+Each question runs an independent Agent in a temporary directory using the current Session's provider, account and model. Core supplies the main goal and recent main history, then the newest contiguous complete side exchanges within the 128 KiB JSON context budget. Side questions consume model quota and have no Cala worker bridge. A successful answer is committed before polling returns it. Stopped and failed requests do not add turns. The polling result expires after five minutes.
+
+Use the same task route with `history` in place of the UUID.
+
+- `GET /v1/tasks/{id}/session/side/history` returns `{"turns":[{"id":"…","question":"…","answer":"…","agent":"…","sent_at":"…","answered_at":"…"}]}`. New IDs are request UUIDs. Replaying a completed UUID with the same question returns its prior answer. Deleting the session hides its history, restoring it brings it back, and purging removes it.
+- `POST /v1/tasks/{id}/session/side/history` imports legacy exchanges as `{"offset":0,"turns":[{"question":"…","answer":"…"}]}`. Agent and timestamps are optional. Offset is the original zero-based position of the batch's first turn. Retries use those same positions. The response `{"imported":n}` counts new rows. Imports precede new answers. Clients keep their local copy until a successful readback. An import request can contain up to 8 MiB.
+- Pre-upgrade clients include `history` with their question and retain the response locally until migration. Current clients store drafts locally and refresh completed history on opening the panel or finishing a question. Side exchanges stay separate from the main event stream.
 
 ## Session configuration
 

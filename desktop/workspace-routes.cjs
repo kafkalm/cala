@@ -2,25 +2,12 @@ const {uiText}=require('./src/i18n/catalog.cjs');
 const segment=encodeURIComponent;
 const accountRoute='/v1/connectors/feishu/accounts';
 
-// Core counts the UTF-8 bytes of the entire JSON request. Include only the
-// most recent contiguous question/answer pairs without changing local history.
-function sideRequest(prompt, history) {
-  const limit = 128 * 1024;
+function sideRequest(prompt) {
   const encoder = new TextEncoder();
-  const bytes = value => encoder.encode(JSON.stringify(value)).byteLength;
-  let remaining = prompt.length > limit ? -1 : limit - bytes({prompt, history: []});
-  if (remaining < 0) throw Error(uiText('sideQuestionTooLong'));
-
-  let start = history.length;
-  while (start > 0) {
-    const pair = history[start - 1];
-    if (pair[0].length + pair[1].length > remaining) break;
-    const cost = bytes(pair) + (start < history.length ? 1 : 0); // comma between pairs
-    if (cost > remaining) break;
-    remaining -= cost;
-    start--;
-  }
-  return {prompt, history: history.slice(start)};
+  const body = {prompt};
+  if (encoder.encode(prompt).length > 100000 || encoder.encode(JSON.stringify(body)).length > 128 * 1024)
+    throw Error(uiText('sideQuestionTooLong'));
+  return body;
 }
 
 const operations={
@@ -229,7 +216,9 @@ const operations={
     deleteSession:({id,expected})=>['/v1/tasks/'+segment(id)+(expected?'?cascade=true&expected='+segment(expected):''),'DELETE'],
     replyReview:({id,review,dismissed,completed_event})=>['/v1/tasks/'+segment(id)+'/reply-review','POST',{review,dismissed,completed_event}],
     sessionPrediction:({id,turn})=>['/v1/tasks/'+segment(id)+'/session/prediction','POST',{turn}],
-    sideAsk:({id,request,prompt,history})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',sideRequest(prompt,history)],
+    sideHistory:({id})=>['/v1/tasks/'+segment(id)+'/session/side/history'],
+    sideImport:({id,turns,offset})=>['/v1/tasks/'+segment(id)+'/session/side/history','POST',{turns,offset}],
+    sideAsk:({id,request,prompt})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'POST',sideRequest(prompt)],
     sideStatus:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request)],
     sideStop:({id,request})=>['/v1/tasks/'+segment(id)+'/session/side/'+segment(request),'DELETE'],
     existingFiles:({id,paths})=>['/v1/tasks/'+segment(id)+'/files','POST',paths],

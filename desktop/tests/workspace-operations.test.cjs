@@ -112,42 +112,35 @@ test('Pi component actions keep the selected host and package', async () => {
   assert.deepEqual(calls.map(call=>JSON.parse(call.body)),[{component:'openma-pi-acp'},{component:'pi'}]);
 });
 
-test('side questions and stop use an independent request on the session executor',async()=>{
+test('side requests import history, send only the prompt and stop on the session executor',async()=>{
   const {run,calls}=pairedClient();
-  const key={hostId:'mini',id:'task',request:'question'};
-  const input={prompt:'why?',history:[['one','two']]};
-  await run('sideAsk',{...key,...input});
+  const task={hostId:'mini',id:'task'};
+  const body={turns:[{question:'old',answer:'reply'}],offset:21};
+  await run('sideImport',{...task,...body});
+  await run('sideHistory',task);
+  const key={...task,request:'question'};
+  await run('sideAsk',{...key,prompt:'why?'});
   await run('sideStatus',key);
   await run('sideStop',key);
-  assert.ok(calls.every(c=>c.url.endsWith('/v1/workspace/v2/hosts/mini/tasks/task/session/side/question')));
-  assert.deepEqual(calls.map(c=>c.method),['POST','GET','DELETE']);
-  assert.deepEqual(JSON.parse(calls[0].body),input);
+  const base='/v1/workspace/v2/hosts/mini/tasks/task/session/side/';
+  assert.deepEqual(calls.map(c=>[c.method,c.url,c.body&&JSON.parse(c.body)]),[
+    ['POST',base+'history',body],['GET',base+'history',undefined],
+    ['POST',base+'question',{prompt:'why?'}],['GET',base+'question',undefined],['DELETE',base+'question',undefined],
+  ]);
 });
-for(const sample of require('../../scripts/desktop/side-cases.json')){
-  test('desktop side request · '+sample.name,async()=>{
-    const {run,calls}=pairedClient();
-    const prompt=sample.prompt.repeat(sample.copies??1);
-    const history=[];
-    for(const {count,text,repeat} of sample.answers){
-      for(let i=0;i<count;i++)history.push(['第'+(history.length+1)+'问',text.repeat(repeat)]);
-    }
-    const recent=history.slice(history.length-sample.keep);
-    const original=JSON.stringify(history);
-    for(const hostId of ['', 'mini']){
-      const send=()=>run('sideAsk',{id:'task',request:'question',hostId,prompt,history});
-      if(sample.bytes===null){
-        await assert.rejects(send,/too long/);
-        assert.equal(calls.length,0);
-      }else{
-        await send();
-        const {body}=calls.at(-1);
-        assert.equal(Buffer.byteLength(body),sample.bytes);
-        assert.deepEqual(JSON.parse(body),{prompt,history:recent});
-      }
-      assert.equal(JSON.stringify(history),original);
-    }
-  });
-}
+
+test('prompt-only side questions enforce raw and escaped UTF-8 limits',async()=>{
+  const {run,calls}=pairedClient();
+  const send=prompt=>run('sideAsk',{id:'task',request:'question',prompt});
+  await send('x'.repeat(100000));
+  await assert.rejects(send('问'.repeat(33334)),/too long/);
+  const exact='\n'.repeat(65529)+'a';
+  await send(exact);
+  assert.equal(Buffer.byteLength(calls.at(-1).body),128*1024);
+  await assert.rejects(send(exact+'b'),/too long/);
+  assert.equal(calls.length,2);
+});
+
 test('Topic and independent workspace reviews use their own executor routes',async()=>{
   const {run,calls}=pairedClient();
   await run('topicChanges',{hostId:'mini',id:'parent'});

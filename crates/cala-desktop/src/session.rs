@@ -173,6 +173,8 @@ pub struct Chat {
     pub turn_index: usize,
     pub search: Entity<InputState>,
     pub side_input: Option<Entity<TextareaState>>,
+    pub side_history: Vec<side::Turn>,
+    pub side_ready: bool,
     pub side_error: String,
     pub side_scroll: ListState,
 }
@@ -625,6 +627,8 @@ impl Cala {
             dismissed: false,
             turn_index: usize::MAX,
             side_input: None,
+            side_history: Vec::new(),
+            side_ready: false,
             side_error: String::new(),
             side_scroll: ListState::new(0, ListAlignment::Top, px(120.)),
         }
@@ -667,7 +671,6 @@ impl Cala {
                 "patch",
                 "session-agents",
                 "race",
-                "side",
                 "suggestions",
                 "changes",
             ] {

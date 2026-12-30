@@ -370,6 +370,7 @@ impl Cala {
                 if let Some(input) = self.chat.as_ref().and_then(|c| c.side_input.as_ref()) {
                     input.update(cx, |s, cx| s.focus(w, cx))
                 }
+                self.refresh_side(w, cx);
             }
             Some(Tab::File(doc)) => doc.update(cx, |d, cx| d.focus(w, cx)),
             Some(Tab::Diff(_)) | None => self.focus.focus(w, cx),

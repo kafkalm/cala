@@ -341,7 +341,7 @@ impl Repository<'_> {
     }
 
     // Side questions use a short preview. They never take over the session.
-    fn side_context(c: &Connection, id: &str) -> Result<Vec<Value>> {
+    pub(super) fn side_context(c: &Connection, id: &str) -> Result<Vec<Value>> {
         let boundary = Self::last_clear(c, id, i64::MAX)?;
         let goal: String = if boundary == 0 {
             c.query_row("SELECT prompt FROM visible_tasks WHERE id=?", [id], |r| {

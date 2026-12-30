@@ -111,6 +111,12 @@ pub fn router(app: Arc<App>) -> Router {
             get(federation::activity),
         )
         .route("/v1/events", get(events))
+        .route(
+            "/v1/tasks/{id}/session/side/history",
+            get(side_chat::history)
+                .post(side_chat::import)
+                .layer(DefaultBodyLimit::max(side_chat::IMPORT_LIMIT)),
+        )
         .layer(middleware::from_fn(compression::large_json));
     Router::new()
         .merge(large_reads)

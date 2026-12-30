@@ -72,6 +72,10 @@ impl Queries {
         self.values.insert(key, value);
     }
 
+    pub(crate) fn pending(&self, key: &str) -> bool {
+        self.pending.contains_key(key)
+    }
+
     /// A completed read may contain JSON null (e.g. no project commander).
     pub(crate) fn loaded(&self, key: &str) -> bool {
         self.values.contains_key(key)

@@ -214,6 +214,14 @@ def exercise(tmp, stack):
     book.request(prefix+'/tasks', dict(data, title='Other'), key, 409)
     assert len(mini.request('/v1/snapshot')['tasks']) == 1
     path = prefix+'/tasks/'+task['id']
+    # The proxy must forward even an individually oversized legacy exchange.
+    history = path+'/session/side/history'
+    legacy = {'turns':[{'question':'First','answer':'x'*135000}]}
+    assert book.request(history, legacy, str(uuid.uuid4())) == {'imported':1}
+    assert book.request(history, legacy, str(uuid.uuid4())) == {'imported':0}
+    imported = mini.request('/v1/tasks/'+task['id']+'/session/side/history')
+    assert book.request(history) == imported
+    assert [t['answer'] for t in imported['turns']] == ['x'*135000]
     started = cli('--host', peer['host_id'], 'task', 'run', task['id'], '-', stdin='{}')
     assert started.returncode == 0 and 'Idempotency-Key:' in started.stderr, started.stderr
     for _ in range(150):

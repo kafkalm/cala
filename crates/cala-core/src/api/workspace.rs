@@ -438,7 +438,7 @@ fn generate_title(app: Arc<App>, created: &Value, prompt: String) {
             "Generate the title.",
         );
         // Naming must never hold up task startup or replace a manual edit.
-        if let Ok(Ok(answer)) =
+        if let Ok(Ok((answer, _))) =
             tokio::time::timeout(std::time::Duration::from_secs(30), naming).await
         {
             let title = answer.trim();

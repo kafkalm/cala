@@ -26,7 +26,7 @@ fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
     fs::rename(tmp, path)
 }
 
-fn history_path(dir: &Path, id: &str) -> std::path::PathBuf {
+pub(super) fn history_path(dir: &Path, id: &str) -> std::path::PathBuf {
     // A remote task id can contain JSON and path components.
     dir.join("desktop-side")
         .join(format!("{:x}.json", Sha256::digest(id)))
@@ -70,11 +70,11 @@ pub(crate) struct Preferences {
     pub(crate) answers: HashMap<String, requests::Draft>,
     pub(crate) reading: HashMap<String, (i64, f32)>,
     pub(crate) drafts: HashMap<String, String>,
-    // Read embedded histories once. Only the affected task is written after that.
+    // Stage old embedded histories once. Only Core stores new replies.
     #[serde(skip_serializing)]
     side_history: HashMap<String, Vec<side::Turn>>,
-    #[serde(skip)]
-    dirty_history: HashSet<String>,
+    #[serde(skip_serializing_if = "HashSet::is_empty")]
+    pub(crate) side_tabs: HashSet<String>,
     pub(crate) tabs: HashMap<String, Vec<String>>,
     pub(crate) active_file: HashMap<String, String>,
 }
@@ -104,7 +104,6 @@ impl Preferences {
                 }
             },
         };
-        p.dirty_history.extend(p.side_history.keys().cloned());
         if p.locale.is_empty() {
             p.locale = "zh-CN".into();
         }
@@ -117,33 +116,17 @@ impl Preferences {
         Ok(p)
     }
 
-    pub(crate) fn load_history(&mut self, id: &str) -> io::Result<()> {
-        self.load_history_from(&data_dir(), id)
+    pub(super) fn has_legacy_side(&self, id: &str) -> bool {
+        self.side_history.contains_key(id) || history_path(&data_dir(), id).exists()
     }
 
-    fn load_history_from(&mut self, dir: &Path, id: &str) -> io::Result<()> {
-        if !self.side_history.contains_key(id) {
-            let turns = match fs::read(history_path(dir, id)) {
-                Ok(data) => serde_json::from_slice(&data)?,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-                Err(e) => return Err(e),
-            };
-            self.side_history.insert(id.to_owned(), turns);
+    pub(super) fn stage_legacy_side(&mut self, id: &str) -> io::Result<()> {
+        if self.side_history.contains_key(id) {
+            self.try_save()?;
         }
         Ok(())
     }
 
-    pub(crate) fn history(&self, id: &str) -> &[side::Turn] {
-        self.side_history.get(id).map_or(&[], Vec::as_slice)
-    }
-
-    pub(crate) fn append_turn(&mut self, id: &str, turn: side::Turn) -> usize {
-        let history = self.side_history.get_mut(id).expect("loaded before asking");
-        let index = history.len();
-        history.push(turn);
-        self.dirty_history.insert(id.to_owned());
-        index
-    }
     pub(crate) fn set_draft(&mut self, key: String, text: String) {
         if text.is_empty() {
             self.drafts.remove(&key);
@@ -181,15 +164,15 @@ impl Preferences {
     }
 
     fn save_to(&mut self, dir: &Path) -> io::Result<()> {
-        let dirty = &mut self.dirty_history;
-        if !dirty.is_empty() {
+        if !self.side_history.is_empty() {
             fs::create_dir_all(dir.join("desktop-side"))?;
-            for id in dirty.iter() {
-                write_json(&history_path(dir, id), &self.side_history[id])?;
+            for (id, turns) in &self.side_history {
+                write_json(&history_path(dir, id), turns)?;
             }
-            dirty.clear();
         }
-        write_json(&dir.join("desktop.json"), self)
+        write_json(&dir.join("desktop.json"), self)?;
+        self.side_history.clear();
+        Ok(())
     }
 }
 
@@ -260,24 +243,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&file).unwrap(), original.to_string());
         fs::remove_file(dir.join("desktop-side")).unwrap();
         prefs.save_to(&dir).unwrap();
-        let mut prefs = Preferences::load(&dir).unwrap();
-        assert!(prefs.history(id).is_empty());
-        prefs.load_history_from(&dir, id).unwrap();
-        let first = prefs.history(id)[0].clone();
-        assert_eq!(serde_json::to_value(&first).unwrap()["answer"], "answer");
-        // An unrelated history cannot be rewritten, even if it is already loaded.
-        prefs.load_history_from(&dir, "other").unwrap();
+        assert!(prefs.side_history.is_empty());
+        let path = history_path(&dir, id);
+        let turns: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(turns[0]["answer"], "answer");
+        // After import, no preference write should recreate the old file.
+        fs::remove_file(&path).unwrap();
         let other = history_path(&dir, "other");
         fs::remove_file(&other).unwrap();
         fs::create_dir(other).unwrap();
-        prefs.append_turn(id, first);
-        prefs.save_to(&dir).unwrap();
+        prefs.side_tabs.insert(id.into());
         prefs.set_draft(id.into(), "edited".into());
         prefs.save_to(&dir).unwrap();
         assert!(!fs::read_to_string(file).unwrap().contains("side_history"));
-        let mut reopened = Preferences::load(&dir).unwrap();
-        reopened.load_history_from(&dir, id).unwrap();
-        assert_eq!(reopened.history(id).len(), 2);
+        let reopened = Preferences::load(&dir).unwrap();
+        assert!(!path.exists());
+        assert!(reopened.side_tabs.contains(id));
         assert_eq!(reopened.drafts[id], "edited");
         fs::remove_dir_all(dir).unwrap();
     }

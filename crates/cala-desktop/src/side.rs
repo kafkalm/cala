@@ -5,16 +5,19 @@ use transcript::{Message, Role};
 
 mod request;
 
-// The original two-element preference arrays deserialize as the first
-// two fields of Turn. Core still accepts exactly those two strings.
+// Keep the first two fields in order to read the old preference arrays.
 #[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
 pub(super) struct Turn {
     question: String,
     answer: String,
+    #[serde(default)]
     agent: String,
+    #[serde(default)]
     sent_at: String,
+    #[serde(default)]
     answered_at: String,
+    #[serde(default, skip_serializing)]
+    id: String,
 }
 impl Turn {
     fn restore(&self, draft: &str) -> String {
@@ -39,7 +42,13 @@ pub(super) struct Pending {
     route: String,
     turn: Turn,
     draft: String,
-    polling: bool,
+    phase: Phase,
+}
+enum Phase {
+    WaitingForHistory(Value),
+    Busy,
+    Poll,
+    CheckingResult(String),
 }
 impl Pending {
     pub(crate) fn recover(&self, draft: &str) -> String {
@@ -47,44 +56,115 @@ impl Pending {
     }
 }
 impl Cala {
-    fn load_side_history(&mut self, cx: &mut Cx) -> bool {
-        let Some(ch) = &self.chat else { return false };
-        if let Err(error) = self.prefs.load_history(&ch.id) {
-            self.error = error.to_string();
-            cx.notify();
-            return false;
-        }
-        true
+    pub(super) fn refresh_side(&mut self, w: &mut Window, cx: &mut Cx) {
+        let Some(ch) = &self.chat else { return };
+        self.load_side_history(ch.id.clone(), w, cx);
     }
-    pub(super) fn restore_side(&mut self, w: &mut Window, cx: &mut Cx) {
-        if !self.load_side_history(cx) {
+
+    fn load_side_history(&mut self, id: String, w: &mut Window, cx: &mut Cx) {
+        let key = format!("side:{id}");
+        if self.queries.pending(&key) {
             return;
         }
+        if let Some(ch) = self.chat_mut(&id).filter(|ch| ch.side_input.is_some()) {
+            if !ch.side_ready {
+                ch.side_error.clear();
+            }
+            ch.side_ready = false;
+        } else if !self.side_questions.contains_key(&id) {
+            return;
+        }
+        let staged = self.prefs.stage_legacy_side(&id);
+        let file = preferences::history_path(&data_dir(), &id);
+        let route = resource("tasks", &id, "session/side/history");
+        cx.notify();
+        self.latest_job(
+            key,
+            w,
+            cx,
+            move |core| {
+                staged?;
+                request::history(&core, &route, &file)
+            },
+            move |a, result, w, cx| {
+                let turns = match result {
+                    Ok(turns) => turns,
+                    Err(error) => {
+                        if a.side_questions.get(&id).is_some_and(|p| {
+                            matches!(
+                                p.phase,
+                                Phase::WaitingForHistory(_) | Phase::CheckingResult(_)
+                            )
+                        }) {
+                            a.stop_side(&id, error.to_string(), w, cx);
+                        } else if let Some(ch) = a.chat_mut(&id) {
+                            ch.side_error = error.to_string();
+                        }
+                        cx.notify();
+                        return;
+                    }
+                };
+                // A status poll may still be in flight when the tab reopens.
+                // A completed Core row supersedes the matching placeholder.
+                if let Some(p) = a.side_questions.get(&id) {
+                    if turns.iter().any(|turn| turn.id == p.turn.id) {
+                        a.finish_side(&id, cx);
+                    } else if let Phase::CheckingResult(error) = &p.phase {
+                        a.stop_side(&id, error.clone(), w, cx);
+                    }
+                }
+                let pending = a.side_questions.contains_key(&id);
+                if let Some(ch) = a.chat_mut(&id).filter(|ch| ch.side_input.is_some()) {
+                    let pinned = ch.side_scroll.is_following_tail() || ch.side_history.is_empty();
+                    let shared = ch
+                        .side_history
+                        .iter()
+                        .zip(&turns)
+                        .take_while(|(old, new)| old.id == new.id)
+                        .count();
+                    let rows = turns.len() + usize::from(pending);
+                    let end = ch.side_scroll.item_count();
+                    ch.side_history = turns;
+                    ch.side_ready = true;
+                    if shared < end || shared < rows {
+                        ch.side_scroll.splice(shared..end, rows - shared);
+                        if pinned {
+                            ch.side_scroll.scroll_to_end();
+                        }
+                    }
+                }
+                // A submitted /side command still belongs to this task if
+                // the user has switched panes or closed the tab meanwhile.
+                a.send_side(&id, w, cx);
+                cx.notify();
+            },
+        );
+    }
+
+    pub(super) fn restore_side(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = &self.chat else { return };
         if self.side_questions.contains_key(&ch.id)
-            || !self.prefs.history(&ch.id).is_empty()
+            || self.prefs.side_tabs.contains(&ch.id)
+            || self.prefs.has_legacy_side(&ch.id)
             || self.prefs.drafts.contains_key(&format!("side:{}", ch.id))
         {
             self.show_side(w, cx)
         }
     }
     pub(crate) fn open_side(&mut self, command: Option<&str>, w: &mut Window, cx: &mut Cx) {
-        if !self.load_side_history(cx) {
-            return;
-        }
-        // Drop a /side command only once its destination is readable. Opening
-        // the tab from the menu must leave the main composer untouched.
+        let Some(ch) = &self.chat else { return };
+        // Hand the command and any existing draft over in one save.
         if let Some(prompt) = command
-            && let Some(ch) = &self.chat
             && (prompt.is_empty() || !self.side_questions.contains_key(&ch.id))
         {
             ch.input.update(cx, |s, cx| s.set_value("", w, cx));
-            self.save_draft(cx);
         }
         self.reveal_tools(w, cx);
         self.show_side(w, cx);
         if let Some(prompt) = command.filter(|p| !p.is_empty()) {
             self.ask_side(prompt, w, cx)
+        } else if command.is_some() {
+            self.save_draft(cx);
         }
         cx.notify()
     }
@@ -121,7 +201,7 @@ impl Cala {
             })
             .detach();
             ch.side_input = Some(input);
-            let rows = self.prefs.history(&ch.id).len();
+            let rows = ch.side_history.len();
             ch.side_scroll.reset(rows + usize::from(pending.is_some()));
             ch.side_scroll.set_follow_mode(FollowMode::Tail);
             ch.side_scroll.scroll_to_end();
@@ -155,6 +235,7 @@ impl Cala {
         }
         let id = ch.id.clone();
         let turn = Turn {
+            id: uuid::Uuid::new_v4().to_string(),
             question,
             agent: self.board.task(&id)["session"].s("agent").to_owned(),
             sent_at: chrono::Utc::now().to_rfc3339(),
@@ -165,8 +246,7 @@ impl Cala {
         } else {
             String::new()
         };
-        let history = self.prefs.history(&id);
-        let Some(body) = request::body(&turn.question, history) else {
+        let Some(body) = request::body(&turn.question) else {
             ch.side_error = tr("sideQuestionTooLong");
             if from_main {
                 // The main composer has already handed its /side command over.
@@ -176,28 +256,44 @@ impl Cala {
             cx.notify();
             return;
         };
-        let route = resource(
-            "tasks",
-            &id,
-            &format!("session/side/{}", uuid::Uuid::new_v4()),
-        );
+        let route = resource("tasks", &id, &format!("session/side/{}", turn.id));
         ch.side_error.clear();
-        let count = history.len();
+        let ready = ch.side_ready;
+        let count = ch.side_history.len();
         ch.side_scroll.splice(count..count, 1);
         ch.side_scroll.scroll_to_end();
         self.side_questions.insert(
             id.clone(),
             Pending {
                 turn,
-                route: route.clone(),
+                route,
                 draft,
-                polling: true,
+                phase: Phase::WaitingForHistory(body),
             },
         );
         if !from_main {
             input.update(cx, |s, cx| s.set_value("", w, cx));
         }
         self.save_draft(cx);
+        if ready {
+            self.send_side(&id, w, cx);
+        } else {
+            self.load_side_history(id, w, cx);
+        }
+        cx.notify()
+    }
+
+    fn send_side(&mut self, id: &str, w: &mut Window, cx: &mut Cx) {
+        let Some(p) = self.side_questions.get_mut(id) else {
+            return;
+        };
+        let Phase::WaitingForHistory(body) = &mut p.phase else {
+            return;
+        };
+        let body = body.take();
+        p.phase = Phase::Busy;
+        let id = id.to_owned();
+        let route = p.route.clone();
         let key = route.clone();
         self.job(
             w,
@@ -205,9 +301,14 @@ impl Cala {
             move |core| core.request("POST", &route, body),
             move |a, result, w, cx| {
                 let Some(p) = a.side_questions.get_mut(&id).filter(|p| p.route == key) else {
+                    // Stop can reach Core before the original POST. Release only
+                    // that UUID once the late acknowledgement arrives.
+                    if result.is_ok() {
+                        a.release_side(key, w, cx);
+                    }
                     return;
                 };
-                p.polling = false;
+                p.phase = Phase::Poll;
                 match result {
                     Ok(_) => a.poll_side(w, cx),
                     Err(e) => a.stop_side(&id, e.to_string(), w, cx),
@@ -222,7 +323,7 @@ impl Cala {
         };
         let draft = p.recover(&p.draft);
         self.prefs.set_draft(format!("side:{id}"), draft.clone());
-        self.prefs.save();
+        self.persist_drafts(cx);
         if let Some(ch) = self.chat_mut(id)
             && let Some(input) = &ch.side_input
         {
@@ -237,21 +338,35 @@ impl Cala {
                 }
             });
         }
+        if !matches!(p.phase, Phase::WaitingForHistory(_)) {
+            self.release_side(p.route, w, cx);
+        }
+        cx.notify()
+    }
+
+    fn release_side(&self, route: String, w: &mut Window, cx: &mut Cx) {
         self.job(
             w,
             cx,
-            move |api| api.request("DELETE", &p.route, Value::Null),
+            move |api| api.request("DELETE", &route, Value::Null),
             |_, _, _, _| (),
         );
-        cx.notify()
     }
+
+    fn finish_side(&mut self, id: &str, cx: &mut Cx) -> Turn {
+        let Pending { turn, draft, .. } = self.side_questions.remove(id).unwrap();
+        self.prefs.set_draft(format!("side:{id}"), draft);
+        self.persist_drafts(cx);
+        turn
+    }
+
     pub(crate) fn poll_side(&mut self, w: &mut Window, cx: &mut Cx) {
         let work: Vec<_> = self
             .side_questions
             .iter_mut()
-            .filter(|(_, p)| !p.polling)
+            .filter(|(_, p)| matches!(p.phase, Phase::Poll))
             .map(|(id, p)| {
-                p.polling = true;
+                p.phase = Phase::Busy;
                 (id.clone(), p.route.clone())
             })
             .collect();
@@ -271,32 +386,42 @@ impl Cala {
                     let Some(p) = a.side_questions.get_mut(&id).filter(|p| p.route == key) else {
                         return;
                     };
-                    p.polling = false;
-                    let v = r.unwrap_or_else(|e| json!({"error":e.to_string()}));
+                    let v = match r {
+                        Ok(v) => v,
+                        Err(error) => {
+                            // The window may have slept through the five-minute
+                            // polling lifetime. Check the durable row before
+                            // returning an already answered question as a draft.
+                            p.phase = Phase::CheckingResult(error.to_string());
+                            a.queries.remove(&format!("side:{id}"));
+                            a.load_side_history(id, w, cx);
+                            return;
+                        }
+                    };
                     if v.yes("running") {
+                        p.phase = Phase::Poll;
                         return;
                     }
                     if !v.s("error").is_empty() {
                         a.stop_side(&id, v.s("error").into(), w, cx);
                         return;
                     }
-                    let Pending {
-                        mut turn, draft, ..
-                    } = a.side_questions.remove(&id).unwrap();
+                    let mut turn = a.finish_side(&id, cx);
                     turn.answer = v.s("text").into();
                     turn.answered_at = chrono::Utc::now().to_rfc3339();
-                    let n = a.prefs.append_turn(&id, turn);
-                    a.prefs.set_draft(format!("side:{id}"), draft);
-                    a.persist_drafts(cx);
                     if let Some(ch) = a.chat_mut(&id)
                         && ch.side_input.is_some()
                     {
+                        let n = ch.side_history.len();
                         let pinned = ch.side_scroll.is_following_tail();
+                        ch.side_history.push(turn);
                         ch.side_scroll.splice(n..n + 1, 1);
                         if pinned {
                             ch.side_scroll.scroll_to_end();
                         }
                     }
+                    a.queries.remove(&format!("side:{id}"));
+                    a.load_side_history(id, w, cx);
                     cx.notify()
                 },
             )
@@ -311,7 +436,7 @@ impl Cala {
         cx: &mut Cx,
     ) -> Div {
         let c = self.colors;
-        let turn = self.prefs.history(&ch.id).get(i);
+        let turn = ch.side_history.get(i);
         let pending = turn.is_none();
         let Some(turn) = turn.or_else(|| self.side_questions.get(&ch.id).map(|p| &p.turn)) else {
             return col();
@@ -361,6 +486,7 @@ impl Cala {
         let running = self.side_questions.contains_key(&ch.id);
         let empty = input.read(cx).value().trim().is_empty();
         let id = ch.id.clone();
+        let loading = self.queries.pending(&format!("side:{id}"));
         let inset = if ch.full {
             16. + scrollbar_gutter(cx)
         } else {
@@ -392,6 +518,13 @@ impl Cala {
             .min_h_0()
             .px(px(inset))
             .child(feed)
+            .when(loading && !running && ch.side_history.is_empty(), |v| {
+                v.child(row().absolute().inset_0().justify_center().child(icon(
+                    "loader-circle",
+                    16.,
+                    c.sub,
+                )))
+            })
             .vertical_scrollbar(&ch.side_scroll)
             .id("side-list");
         let task = ch.id.clone();
@@ -422,14 +555,23 @@ impl Cala {
             .child(body)
             .when(!ch.side_error.is_empty(), |v| {
                 v.child(
-                    div()
+                    row()
                         .mx(px(16.))
                         .pt(px(20.))
                         .pb(px(8.))
-                        .text_size(px(12.))
-                        .line_height(px(18.))
-                        .text_color(c.attention)
-                        .child(ch.side_error.clone()),
+                        .gap(px(8.))
+                        .child(
+                            label(ch.side_error.clone(), 12., c.attention)
+                                .line_height(px(18.))
+                                .whitespace_normal()
+                                .flex_1(),
+                        )
+                        .when(!ch.side_ready && !loading, |v| {
+                            v.child(
+                                tool("side-retry", "refresh-cw", c, cx, Self::refresh_side)
+                                    .tool_label(tr("retry")),
+                            )
+                        }),
                 )
             })
             .child(

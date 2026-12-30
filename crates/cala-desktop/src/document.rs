@@ -1035,6 +1035,11 @@ impl Cala {
         if ch.tools.explorer.is_none() {
             return false;
         }
+        if ch.tools.tabs.iter().any(|tab| matches!(tab, Tab::Side)) {
+            self.prefs.side_tabs.insert(ch.id.clone());
+        } else {
+            self.prefs.side_tabs.remove(&ch.id);
+        }
         let mut paths = vec![];
         self.prefs.active_file.remove(&ch.id);
         for (i, item) in ch.tools.tabs.iter().enumerate() {

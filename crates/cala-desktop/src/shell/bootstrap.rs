@@ -39,6 +39,13 @@ impl Cala {
             } else if app.sync.connected {
                 app.sync.invalidate_git_focus();
                 app.acknowledge_sessions(w, cx);
+                if app.tools_visible()
+                    && !app.full_bot()
+                    && !app.comparing()
+                    && matches!(app.desk().selected(), Some(tools::Tab::Side))
+                {
+                    app.refresh_side(w, cx);
+                }
                 app.poll_board(false, w, cx);
             }
         })

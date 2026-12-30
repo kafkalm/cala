@@ -8,6 +8,7 @@ pub(crate) mod references;
 pub(crate) mod repository;
 mod request;
 mod session;
+pub(crate) mod side;
 mod trash;
 use anyhow::{bail, Result};
 

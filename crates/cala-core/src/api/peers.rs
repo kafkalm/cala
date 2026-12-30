@@ -19,6 +19,12 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
                 .layer(DefaultBodyLimit::max(super::preview::EDIT_LIMIT)),
         )
         .route(
+            "/v1/hosts/{id}/tasks/{task}/session/side/history",
+            get(forward_side_history)
+                .post(forward_side_history)
+                .layer(DefaultBodyLimit::max(super::side_chat::IMPORT_LIMIT)),
+        )
+        .route(
             "/v1/hosts/{id}/attachments",
             post(forward_upload).layer(axum::extract::DefaultBodyLimit::max(
                 crate::attachments::BODY_LIMIT,
@@ -376,6 +382,25 @@ async fn forward_file(
     forward(
         state,
         Path((id, format!("tasks/{task}/file"))),
+        uri,
+        method,
+        headers,
+        body,
+    )
+    .await
+}
+
+async fn forward_side_history(
+    state: State<Arc<App>>,
+    Path((id, task)): Path<(String, String)>,
+    uri: OriginalUri,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    forward(
+        state,
+        Path((id, format!("tasks/{task}/session/side/history"))),
         uri,
         method,
         headers,
