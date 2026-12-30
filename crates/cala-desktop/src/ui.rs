@@ -900,6 +900,30 @@ pub fn find_controls<T: 'static>(
                 .tool_label(tr("closeNamed").replace("{name}", &tr(name))),
         )
 }
+pub fn workspace_button(
+    id: impl Into<ElementId>,
+    glyph: &str,
+    key: &str,
+    c: Colors,
+    cx: &Cx,
+    f: impl Fn(&mut Cala, &mut Window, &mut Cx) + 'static,
+) -> Stateful<Div> {
+    let text = tr(key);
+    action(id, cx, f)
+        .aria_label(text.clone())
+        .h(px(34.))
+        .flex_none()
+        .justify_center()
+        .rounded(px(8.))
+        .px(px(12.))
+        .gap(px(4.))
+        .bg(if c.dark { c.surface } else { c.card })
+        .border_1()
+        .border_color(c.seam)
+        .hover(move |s| s.bg(c.weak))
+        .when(!glyph.is_empty(), |v| v.child(icon(glyph, 16., c.text)))
+        .child(strong(text, 13., c.text))
+}
 pub fn button<T: 'static>(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,

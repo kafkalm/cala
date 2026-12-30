@@ -807,10 +807,10 @@ impl Cala {
             };
             let project = self.board.topic(topic).s("project_id").to_string();
             if !project.is_empty() {
-                body = body.child(button(
+                body = body.child(workspace_button(
                     "to-project",
-                    tr("planProject"),
-                    false,
+                    "",
+                    "planProject",
                     c,
                     cx,
                     move |a, w, cx| a.open_plan_source(&project, "", 0, w, cx),
@@ -858,11 +858,10 @@ impl Cala {
         if empty && term.is_empty() {
             body = body.when(scope.is_none(), |v| v.mt(px(8.))).child(
                 row().when(scope.is_some(), |v| v.mt(px(4.))).child(
-                    bot_button(
+                    workspace_button(
                         "create-plan",
                         "plus",
                         "botNewSchedule",
-                        true,
                         c,
                         cx,
                         |a, w, cx| a.inspect_bot(Detail::Edit(Value::Null), w, cx),
@@ -1031,10 +1030,10 @@ impl Cala {
         let current = self.data("bot-plan");
         if current.s("id") != id {
             if !self.assistant.error.is_empty() {
-                return row().justify_center().child(button(
+                return row().justify_center().child(workspace_button(
                     "retry-plan",
-                    tr("retry"),
-                    false,
+                    "",
+                    "retry",
                     c,
                     cx,
                     |a, w, cx| {
@@ -1129,11 +1128,10 @@ impl Cala {
                     row()
                         .gap(px(12.))
                         .child(
-                            bot_button(
+                            workspace_button(
                                 "edit-plan",
                                 "pencil",
                                 "botEditSchedule",
-                                false,
                                 c,
                                 cx,
                                 move |a, w, cx| a.inspect_bot(Detail::Edit(editing.clone()), w, cx),
@@ -1141,11 +1139,10 @@ impl Cala {
                             .flex_1(),
                         )
                         .child(
-                            bot_button(
+                            workspace_button(
                                 "run-plan",
                                 if busy { "loader-circle" } else { "play" },
                                 if busy { "botWorking" } else { "botRun" },
-                                false,
                                 c,
                                 cx,
                                 move |a, w, cx| {
@@ -1231,15 +1228,9 @@ impl Cala {
                 .mt(px(16.))
                 .when(confirm, |v| {
                     v.child(
-                        bot_button(
-                            "cancel-delete",
-                            "",
-                            "cancelEdit",
-                            false,
-                            c,
-                            cx,
-                            |a, _, _| a.assistant.schedules.removing = false,
-                        )
+                        workspace_button("cancel-delete", "", "cancelEdit", c, cx, |a, _, _| {
+                            a.assistant.schedules.removing = false
+                        })
                         .flex_1(),
                     )
                 })
@@ -1569,21 +1560,19 @@ impl Cala {
                 row()
                     .gap(px(8.))
                     .child(
-                        bot_button(
+                        workspace_button(
                             "cancel-plan",
                             "",
                             "cancelEdit",
-                            false,
                             c,
                             cx,
                             Self::schedule_back,
                         )
-                        .bg(c.control_surface())
                         .when(s.pending, |v| v.tab_stop(false).opacity(0.48))
                         .flex_1(),
                     )
                     .child(
-                        bot_button(
+                        workspace_button(
                             "save-plan",
                             if s.pending { "loader-circle" } else { "" },
                             if !s.preview_error.is_empty() || !self.assistant.error.is_empty() {
@@ -1591,7 +1580,6 @@ impl Cala {
                             } else {
                                 "save"
                             },
-                            true,
                             c,
                             cx,
                             |a, w, cx| {
@@ -1601,8 +1589,6 @@ impl Cala {
                             },
                         )
                         .flex_1()
-                        .border_1()
-                        .border_color(transparent_black())
                         .gap(px(6.))
                         .when(!valid, |v| v.tab_stop(false).opacity(0.48)),
                     ),

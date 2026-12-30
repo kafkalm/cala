@@ -469,21 +469,14 @@ impl Cala {
                     },
                 )),
             )
-            .child(
-                action("topic-create", cx, |a, w, cx| a.new_topic(None, w, cx))
-                    .aria_label(tr("newTopic"))
-                    .h(px(34.))
-                    .flex_none()
-                    .rounded(px(8.))
-                    .px(px(12.))
-                    .gap(px(4.))
-                    .bg(if c.dark { c.surface } else { c.card })
-                    .border_1()
-                    .border_color(c.seam)
-                    .hover(move |s| s.bg(c.weak))
-                    .child(icon("plus", 16., c.text))
-                    .child(strong(tr("newTopic"), 13., c.text)),
-            );
+            .child(workspace_button(
+                "topic-create",
+                "plus",
+                "newTopic",
+                c,
+                cx,
+                |a, w, cx| a.new_topic(None, w, cx),
+            ));
         // The previous frame's viewport can belong to the undocked workspace.
         let column = ((self.stage_width(w) - 44.) / 3.).max(248.);
         let narrow = column <= 248.;

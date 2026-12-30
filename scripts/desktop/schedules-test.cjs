@@ -236,7 +236,7 @@ async function sources(c) {
   const steps = [
     openSession(task), 'until=schedule_count:2 session-groups tap=支付链路巡查',
     'until=plan_name:支付链路巡查,plan_count:40 project-mixed',
-    'scroll=-32,455,595 wait=500 until=plan_count:46 project-page-two',
+    'move=455,595 wait=300 scroll=-160,455,595 wait=500 project-page-two until=plan_count:46',
     'tap=编辑 until=bot_edit:true,bot_valid:true key=cmd-a text=支付链路复查 tap=保存',
     'until=plan_name:支付链路复查,bot_edit:false tap=运行历史 until=plan_history:true',
     'tap=失败 tap=近~7~天 project-filter',

@@ -97,7 +97,7 @@ impl Cala {
             )
             .child(spacer())
             .child(
-                button("add-plan", tr("botNewSchedule"), true, c, cx, |a, w, cx| {
+                workspace_button("add-plan", "plus", "botNewSchedule", c, cx, |a, w, cx| {
                     a.edit_project_plan(Value::Null, w, cx)
                 })
                 .flex_none(),
@@ -295,14 +295,16 @@ impl Cala {
         let count = rows.items.len();
         let mut list = col().flex_1().min_h_0().w_full();
         if !rows.error.is_empty() {
-            list = list.child(prose(&rows.error, c.red)).child(button(
-                format!("retry-{key}"),
-                tr("retry"),
-                false,
-                c,
-                cx,
-                move |a, w, cx| a.planner_fetch(key, false, w, cx),
-            ))
+            list = list
+                .child(prose(&rows.error, c.red))
+                .child(workspace_button(
+                    format!("retry-{key}"),
+                    "",
+                    "retry",
+                    c,
+                    cx,
+                    move |a, w, cx| a.planner_fetch(key, false, w, cx),
+                ))
         } else if count == 0 {
             if key == PLANS
                 && !self.planner.archived
@@ -337,10 +339,7 @@ impl Cala {
                         && rows.error.is_empty()
                         && !a.queries.pending(key)
                     {
-                        let weak = cx.weak_entity();
-                        w.on_next_frame(move |w, cx| {
-                            let _ = weak.update(cx, |a, cx| a.planner_fetch(key, true, w, cx));
-                        });
+                        cx.defer_in(w, move |a, w, cx| a.planner_fetch(key, true, w, cx));
                     }
                     range
                         .filter_map(|i| rows.items.get(i))
@@ -530,10 +529,10 @@ impl Cala {
         if !v.yes("archived") {
             if p.removing {
                 top = top
-                    .child(button(
+                    .child(workspace_button(
                         "cancel-remove",
-                        tr("cancelEdit"),
-                        false,
+                        "",
+                        "cancelEdit",
                         c,
                         cx,
                         |a, _, cx| {
@@ -556,17 +555,17 @@ impl Cala {
                 let edit = v.clone();
                 top = top
                     .child(
-                        button("run-now", tr("botRun"), false, c, cx, move |a, w, cx| {
+                        workspace_button("run-now", "", "botRun", c, cx, move |a, w, cx| {
                             if !disabled {
                                 a.planner_write(&id, "run", json!({}), w, cx)
                             }
                         })
                         .when(disabled, |el| el.tab_stop(false).opacity(0.45)),
                     )
-                    .child(button(
+                    .child(workspace_button(
                         "edit-schedule",
-                        tr(if missing { "planRebind" } else { "edit" }),
-                        false,
+                        "",
+                        if missing { "planRebind" } else { "edit" },
                         c,
                         cx,
                         move |a, w, cx| a.edit_project_plan(edit.clone(), w, cx),
@@ -614,10 +613,10 @@ impl Cala {
                     .child(icon("clock", 15., ink))
                     .child(label(text, 13., ink).flex_1())
                     .when(!archived.is_empty(), |el| {
-                        el.child(button(
+                        el.child(workspace_button(
                             "restore-target",
-                            tr("restore"),
-                            false,
+                            "",
+                            "restore",
                             c,
                             cx,
                             move |a, w, cx| {
@@ -742,14 +741,14 @@ impl Cala {
                     .child(label(tr(state), 13., ink))
                     .child(spacer())
                     .when(!task.is_empty(), |el| {
-                        el.child(button(
+                        el.child(workspace_button(
                             "open-turn",
-                            tr(if state == "needsYou" {
+                            "",
+                            if state == "needsYou" {
                                 "planHandle"
                             } else {
                                 "planTurn"
-                            }),
-                            true,
+                            },
                             c,
                             cx,
                             move |a, w, cx| a.open_schedule_turn(&task, &topic, start, w, cx),
@@ -781,10 +780,10 @@ impl Cala {
         if v.yes("deleted") {
             body = body.child(label(tr("planDeleted"), 12., c.sub))
         } else if failed && v.yes("canRun") && !plan.is_empty() {
-            body = body.child(row().child(button(
+            body = body.child(row().child(workspace_button(
                 "retry-current",
-                tr("planRetry"),
-                false,
+                "",
+                "planRetry",
                 c,
                 cx,
                 move |a, w, cx| a.planner_write(&plan, "run", json!({}), w, cx),

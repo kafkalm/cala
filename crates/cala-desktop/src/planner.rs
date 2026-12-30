@@ -97,6 +97,9 @@ impl Cala {
     pub(crate) fn inspect_planner(&self, out: &mut Value) {
         let p = &self.planner;
         out["plan_count"] = json!(p.plans.items.len());
+        out["plan_next"] = json!(p.plans.next);
+        out["plan_pending"] = json!(self.queries.pending(PLANS));
+        out["plan_error"] = json!(!p.plans.error.is_empty());
         out["plan_name"] = p.plan["name"].clone();
         out["plan_enabled"] = p.plan["enabled"].clone();
         out["plan_history"] = json!(p.history);
@@ -361,6 +364,14 @@ impl Cala {
                 match r {
                     Ok(mut v) => {
                         bot::qualify_schedule(&mut v, &host);
+                        // A short turn can finish between the launch snapshot and
+                        // the next board poll. Refresh before opening its session.
+                        let task = a.board.task(v.s("task"));
+                        if task.is_null()
+                            || (task.s("status") == "running" && v.s("state") != "running")
+                        {
+                            a.poll_board(true, w, cx);
+                        }
                         a.planner.run = v;
                     }
                     Err(e) => a.planner.error = e.to_string(),
