@@ -63,7 +63,6 @@ impl Cala {
         let narrow = self.stage_width(w) < 790.;
         let header = row()
             .flex_none()
-            .h(px(36.))
             .gap(px(8.))
             .child(self.project_page_heading(
                 "calendar-clock",
@@ -194,23 +193,18 @@ impl Cala {
                 ))
             })
         };
-        col()
-            .size_full()
-            .p(px(14.))
-            .gap(px(12.))
-            .child(header)
-            .child(
-                row()
-                    .flex_1()
-                    .min_h_0()
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(c.seam)
-                    .bg(c.card)
-                    .overflow_hidden()
-                    .child(left)
-                    .child(right),
-            )
+        self.project_page(w).child(header).child(
+            row()
+                .flex_1()
+                .min_h_0()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(c.seam)
+                .bg(c.card)
+                .overflow_hidden()
+                .child(left)
+                .child(right),
+        )
     }
     fn plan_filters(&self, cx: &Cx) -> Div {
         let c = self.colors;

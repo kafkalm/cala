@@ -68,6 +68,23 @@ pub(crate) enum Panel {
     Directory(String),
 }
 impl Cala {
+    pub(crate) fn project_page_padding(&self, w: &Window) -> f32 {
+        if self.stage_width(w) <= 740. {
+            14.
+        } else {
+            34.
+        }
+    }
+    pub(crate) fn project_page(&self, w: &Window) -> Div {
+        col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(self.project_page_padding(w)))
+            .py(px(34.))
+            .gap(px(14.))
+    }
+
     pub(crate) fn project(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.prefs.project = id.into();
         self.update_quota(false, w, cx);

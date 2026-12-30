@@ -58,9 +58,6 @@ pub(crate) fn source_icon(kind: &str, size: f32, c: Colors, cx: &Cx) -> AnyEleme
         _ => icon("link-2", size, c.sub).into_any_element(),
     }
 }
-fn workspace_padding(width: f32) -> f32 {
-    if width <= 740. { 14. } else { 34. }
-}
 pub(super) fn pane_background(c: Colors) -> Hsla {
     rgb(if c.dark { 0x1b1b1e } else { 0xfafafb }).into()
 }
@@ -473,7 +470,7 @@ impl Cala {
         let width = if settings {
             self.settings_content_width(w, cx)
         } else {
-            self.stage_width(w) - 2. * workspace_padding(self.stage_width(w))
+            self.stage_width(w) - 2. * self.project_page_padding(w)
         };
         let compact = width <= 600.;
         let c = self.colors;
@@ -599,17 +596,12 @@ impl Cala {
     fn radar_page(&self, settings: bool, narrow: bool, w: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let r = &self.preferences.radar;
-        let mut page = col()
-            .gap(px(14.))
-            .when(settings, |v| v.flex_none())
-            .when(!settings, |v| {
-                v.flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .px(px(workspace_padding(self.stage_width(w))))
-                    .py(px(34.))
-            })
-            .child(self.radar_controls(settings, w, cx));
+        let mut page = if settings {
+            col().gap(px(14.)).flex_none()
+        } else {
+            self.project_page(w)
+        }
+        .child(self.radar_controls(settings, w, cx));
         for (key, msg) in [
             ("retry-radar", &r.analysis.read_error),
             ("retry-setting", &r.analysis.error),

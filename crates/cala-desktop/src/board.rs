@@ -476,26 +476,28 @@ impl Cala {
         } else {
             self.board.project(pid).s("name").to_owned()
         };
+        let project_action = |id: &'static str, glyph: &str, title: &str, page| {
+            tool_sized(id, glyph, 18., c, cx, move |a, w, cx| a.go(page, w, cx))
+                .tool_label(tr(title))
+                .size(px(36.))
+                .rounded(px(8.))
+        };
         let header = row()
             .flex_none()
             .h(px(34.))
             .mb(px(12.))
             .pb(px(2.))
-            .pl(px(8.))
-            .pr(px(6.))
+            .px(px(6.))
             .gap(px(8.))
             .child(strong(heading, 22., c.text).line_height(px(26.)).pb(px(4.)))
             .when(!all, |v| {
-                v.child(
-                    tool("radar", "radar", c, cx, |a, w, cx| a.go(Page::Radar, w, cx))
-                        .tool_label(tr("radar")),
-                )
-                .child(
-                    tool("project-schedules", "calendar-clock", c, cx, |a, w, cx| {
-                        a.go(Page::Schedules, w, cx)
-                    })
-                    .tool_label(tr("botSchedules")),
-                )
+                v.child(project_action("radar", "radar", "radar", Page::Radar))
+                    .child(project_action(
+                        "project-schedules",
+                        "calendar-clock",
+                        "botSchedules",
+                        Page::Schedules,
+                    ))
             })
             .child(spacer())
             .child(self.meter_bar(w, cx))
