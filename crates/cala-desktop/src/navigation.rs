@@ -266,13 +266,13 @@ impl Cala {
                 })
                 .hover(move |s| s.bg(c.selected))
                 .child(
-                    label(
-                        first(space.s("icon"), "🏝️").to_string(),
-                        ty::SPACE_ICON,
-                        c.text,
-                    )
-                    .w(px(18.))
-                    .text_center(),
+                    div()
+                        .min_w(px(18.))
+                        .flex_none()
+                        .typography(ty::SPACE_ICON)
+                        .text_color(c.text)
+                        .text_center()
+                        .child(first(space.s("icon"), "🏝️").to_owned()),
                 )
                 .child(
                     label(space.s("name").to_string(), ty::MENU_OPTION, c.text)
