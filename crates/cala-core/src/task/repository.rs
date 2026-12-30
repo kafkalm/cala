@@ -175,7 +175,8 @@ impl Repository<'_> {
         mut project_prompt: impl FnMut(&mut Value),
     ) -> Result<(Vec<Value>, Vec<Option<String>>)> {
         let mut stmt = c.prepare_cached(&format!(
-            "{},s.usage_state,t.unread_event,(SELECT count(*) FROM bot_schedules WHERE task=t.id) schedule_count {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
+            "{},s.usage_state,t.unread_event,(SELECT count(*) FROM schedules WHERE task=t.id) schedule_count,
+            (SELECT count(*) FROM schedules WHERE target_task=t.id) external_schedule_count {} WHERE t.topic_id IN (SELECT value FROM json_each(?)) ORDER BY t.rowid",
             Self::TASK_FIELDS, Self::TASK_JOINS
         ))?;
         let mut rows = stmt.query([topics])?;
@@ -188,9 +189,11 @@ impl Repository<'_> {
             if let Some(event) = row.get::<_, Option<i64>>("unread_event")? {
                 task["unread_event"] = json!(event);
             }
-            let count: i64 = row.get("schedule_count")?;
-            if count > 0 {
-                task["schedule_count"] = count.into();
+            for field in ["schedule_count", "external_schedule_count"] {
+                let count: i64 = row.get(field)?;
+                if count > 0 {
+                    task[field] = count.into();
+                }
             }
             project_prompt(&mut task);
             tasks.push(task);
@@ -418,6 +421,15 @@ impl Repository<'_> {
         );
         Ok(())
     }
+    pub(crate) fn needs_first_start(tx: &Connection, id: &str) -> Result<bool> {
+        let unbound: bool = tx.query_row(
+            "SELECT provider_id IS NULL FROM sessions WHERE task_id=?",
+            [id],
+            |r| r.get(0),
+        )?;
+        Ok(unbound && Self::last_clear(tx, id, i64::MAX)? == 0)
+    }
+
     pub(crate) fn claim_on(
         tx: &rusqlite::Transaction<'_>,
         id: &str,
@@ -496,11 +508,10 @@ impl Repository<'_> {
             params![id, started_payload.to_string()],
         )?;
         let raw_agent_prompt = first_reply.unwrap_or_else(|| user_prompt.to_owned());
-        let agent_prompt = super::references::format_for_agent(
-            &effective_refs,
-            &raw_agent_prompt,
-            |src| Self::task_exists_on(tx, src),
-        );
+        let agent_prompt =
+            super::references::format_for_agent(&effective_refs, &raw_agent_prompt, |src| {
+                Self::task_exists_on(tx, src)
+            });
         Ok((workdir, agent_prompt, access, provider))
     }
     pub fn finish(&self, id: &str, status: &str, payload: Value) -> Result<()> {

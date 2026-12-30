@@ -4,9 +4,21 @@
 const path = require('node:path');
 const resource = path.resolve(__dirname, '../../ios/Resources/index.html');
 
-exports.openIOS = async function openIOS(page, origin) {
+exports.openIOS = async function openIOS(page, origin, pairURL) {
   const url = origin + '/index.html';
   await page.route(url, (route) => route.fulfill({ path: resource, contentType: 'text/html' }));
+  if (pairURL) {
+    // In the app the native bridge resolves a short code before claiming it
+    // on the execution host. The registry here is a private test instance.
+    await page.exposeFunction('resolveTestCode', async code => {
+      const result = await fetch(pairURL + '/v1/pair/resolve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      });
+      if (!result.ok) throw Error('Invalid or expired pairing invite');
+      return (await result.json()).qr_payload;
+    });
+  }
   await page.addInitScript(() => {
     if (window !== window.top) return; // WKUserScript is main-frame only.
     const key = 'ios.test.pair';
@@ -19,8 +31,9 @@ exports.openIOS = async function openIOS(page, origin) {
         if (op === 'focusInput') return document.getElementById(id).focus({ preventScroll: true });
         if (op === 'pastePairingLink') return navigator.clipboard.readText();
         if (op === 'pair') {
-          const invite = invitation.startsWith('{') ? JSON.parse(invitation) : undefined;
-          const reply = await fetch(invite ? '/v1/pairing/claim' : '/v1/pairing/code/claim', {
+          const invite = invitation.startsWith('{') ? JSON.parse(invitation)
+            : /^\d{8}$/.test(invitation) ? await window.resolveTestCode(invitation) : undefined;
+          const reply = await fetch('/v1/pairing/claim', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ code: invite?.code || invitation, device_name: deviceName ?? 'iPhone' }),

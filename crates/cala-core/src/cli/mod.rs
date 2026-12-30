@@ -549,6 +549,9 @@ mod tests {
             if name == "race start" {
                 words.extend(["--agent", "codex", "--agent", "pi"]);
             }
+            if name == "schedule history" {
+                words.extend(["--project", "id"]);
+            }
             if name == "schedule create" {
                 words.extend(["--prompt", "test", "--time", "12:00"]);
             }

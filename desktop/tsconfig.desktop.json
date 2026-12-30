@@ -1,4 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "include": ["src/desktop", "src/assets.d.ts"]
-}

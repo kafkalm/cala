@@ -126,14 +126,13 @@ mod tests {
             (20, true, [true, true]),
         ] {
             let mut state = State {
-                enabled: true,
                 remote,
                 working,
                 ..Default::default()
             };
-            assert_eq!([state.needed(false), state.needed(true)], expected);
-            state.enabled = false;
             assert!(!state.needed(false) && !state.needed(true));
+            state.enabled = true;
+            assert_eq!([state.needed(false), state.needed(true)], expected);
         }
     }
 

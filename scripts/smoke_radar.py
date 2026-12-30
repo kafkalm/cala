@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     trace = Path(directory)/'radar-calls.jsonl'
     env['CALA_TEST_RADAR_TRACE'] = str(trace)
     env.pop('CALA_CLI_DIR',None)  # Keep CLI requests on the isolated test Core.
+    env.pop('CALA_FEISHU_WORKER',None)
     env.pop('FEISHU_APP_ID',None)
     env.pop('FEISHU_APP_SECRET',None)
 
@@ -53,9 +54,10 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         except urllib.error.HTTPError as e:
             response = e
         with response:
-            payload = json.load(response)
-            assert response.status == expected, (path, payload)
-            return payload
+            assert response.status == expected, (path, response.status, expected)
+            if expected == 422:
+                return response.read().decode()
+            return json.load(response)
 
     def start():
         proc = subprocess.Popen([ROOT/'target/debug/cala-core'], env=env)
@@ -96,7 +98,10 @@ with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
     binding = {'project_id':'inspiration','kind':'chat','target':'oc_fixture'}
     assert api(accounts) == []
     api(bindings, binding, expected=400)
-    api(bindings, {'space_id':'personal','kind':'base','target':'base'}, expected=400)
+    # Only project chat bindings are supported. Distinguish request
+    # extraction (no project) from validation of an unsupported kind.
+    assert 'project_id' in api(bindings, {'space_id':'personal','kind':'base','target':'base'}, expected=422)
+    api(bindings, {'project_id':'inspiration','kind':'base','target':'base'}, expected=400)
     api(p+'/sources', {'kind':'feishu','target':'oc_fixture'}, expected=400)
     api(p+'/sources', {'kind':'feishu','target':'oc_fixture','account':'default'}, expected=400)
     profile = Path(directory)/'feishu-account.json'

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  formatCountdown,
   normalizeRoute,
   normalizeRouteDetail,
 } from '../src/shared/settings/feishuRoute.ts';
@@ -55,10 +54,4 @@ test('normalizeRouteDetail preserves project icons, spaces, bound groups and gro
     { id: 'p1', name: 'Polaris', icon: '🧭', space: 'Design', groups: ['oc_1', 'oc_2'] },
     { id: 'p2', name: 'Growth', icon: null, space: 'Engineering', groups: [] },
   ]);
-});
-
-test('formatCountdown clamps at 00:00 and pads minutes and seconds', () => {
-  assert.equal(formatCountdown(undefined, 1000), '');
-  assert.equal(formatCountdown(1000 + 272_000, 1000), '04:32');
-  assert.equal(formatCountdown(500, 1000), '00:00');
 });

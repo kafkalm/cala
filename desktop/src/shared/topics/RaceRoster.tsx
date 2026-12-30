@@ -125,7 +125,7 @@ function RacePreview({task,index,root,onTask}:{task:ExecutionTask;index:number;r
   const name=[task!==root&&task.title,agent.name,agent.modelEffort].filter(Boolean).join(' · ');
   return <button type="button" className="race-preview" data-state={state} data-board-task={task.id}
     aria-label={[entryLabel(index),name,statusText(status),preview?.text].filter(Boolean).join(' · ')}
-    onClick={e=>onTask(task,e.currentTarget,e)}>
+    onClick={e=>onTask(task,e.currentTarget)}>
     <span className="execution-task-title">
       <RaceBadge index={index} status={status}/>
       <span className="execution-task-name" title={agent.full}>{name}</span>
@@ -151,7 +151,7 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
   const showGrid=total>3&&!race.decision;
   const result=race.decision==='original'?uiText('noSelection'):race.decision?uiText('selected')+entryLabel(race.roots.indexOf(race.decision)):null;
   return <div className="race-round" data-decided={!!race.decision||undefined} data-expanded={expanded}>
-    {parent&&<button type="button" className="fork-origin" onClick={e=>onTask(parent,e.currentTarget,e)}>{uiText('forkFrom')} · {parent.title}<ChevronRight size={14}/></button>}
+    {parent&&<button type="button" className="fork-origin" onClick={e=>onTask(parent,e.currentTarget)}>{uiText('forkFrom')} · {parent.title}<ChevronRight size={14}/></button>}
     <button type="button" className="race-bar" ref={bar} aria-expanded={expanded} aria-controls={panelId}
       onClick={()=>{setHover(undefined);setFocus(undefined);toggle()}}>
       <Trophy size={14}/><strong>{label}</strong>
@@ -160,7 +160,7 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
         <RaceCount count={groups.filter(complete).length} total={total}/>}
       <ChevronRight size={15}/>
     </button>
-    {acceptance&&groups[0]?.[0]&&<button type="button" className="check-summary" onClick={e=>onTask(groups[0][0],e.currentTarget,e,true)}>
+    {acceptance&&groups[0]?.[0]&&<button type="button" className="check-summary" onClick={e=>onTask(groups[0][0],e.currentTarget,true)}>
       {uiText('acceptance')} · {uiText('criteriaPassed')} {passed}/{total}<ChevronRight size={14}/></button>}
     <div className="race-panel" ref={panel} id={panelId} data-moving={moving||undefined}>
       {(!expanded||moving)&&<div inert={expanded}>
@@ -178,7 +178,7 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
               data-board-task={root?.id} data-status={status}
               onPointerEnter={e=>{if(e.pointerType==='mouse')setHover(i)}}
               onFocus={e=>{if(e.currentTarget.matches(':focus-visible')){setHover(undefined);setFocus(i)}}}
-              onClick={e=>onTask(root,e.currentTarget,e)}>
+              onClick={e=>onTask(root,e.currentTarget)}>
               <RaceBadge index={i} status={status}/>
             </button>;
           })}
@@ -189,7 +189,7 @@ export function RaceRoster({round:{race,groups,parent},label,expansion,onTask,on
         {continuation}
         {latest&&<RacePreview {...latest} root={groups[latest.index][0]} onTask={onTask}/>}
         {alert&&alertStatus&&<button type="button" className="race-alert" data-status={alertStatus}
-          onClick={e=>onAttention(alert,e.currentTarget,e)}>
+          onClick={e=>onAttention(alert,e.currentTarget)}>
           <RaceMark status={alertStatus}/>{entryLabel(attention.indexOf(alert))}
           <span>{alert.attention?.title||(alertStatus==='failed'||alertStatus==='interrupted'?alert.preview?.text:null)||statusText(alertStatus)}</span><ChevronRight size={14}/>
         </button>}

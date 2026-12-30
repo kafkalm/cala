@@ -27,7 +27,6 @@ export function workspaceReader<T>(read: () => Promise<T>, publish: (value: T) =
   return { invalidate, refresh, poll: () => active ?? refresh() };
 }
 
-// Electron can report a visible page while the Mac is locked.
 export function displayPaused() {
   return document.hidden || document.documentElement.hasAttribute('data-display-paused');
 }

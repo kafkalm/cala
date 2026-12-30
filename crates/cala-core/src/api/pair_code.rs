@@ -24,7 +24,6 @@ pub(super) fn routes(app: Arc<App>) -> Router<Arc<App>> {
                 ))
                 .route_layer(middleware::from_fn_with_state(app, auth)),
         )
-        .route("/v1/pairing/code/claim", post(browser_claim))
 }
 
 async fn reachable(client: &reqwest::Client, base: &str) -> bool {
@@ -334,31 +333,6 @@ async fn connect(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiRe
         }),
         allow_control,
         input.mesh,
-    )
-    .await
-}
-// A browser on this Core may exchange its short code, never use this endpoint
-// to pair a different host or obtain the host's management credential.
-async fn browser_claim(State(app): State<Arc<App>>, Json(input): Json<Input>) -> ApiResult {
-    let row = resolve(&app, &input.code).await?;
-    let own = app.db.host_id().map_err(internal)?;
-    if row["qr_payload"]["host_id"].as_str() != Some(&own) {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "Open Cala on the computer displaying this code".into(),
-        ));
-    }
-    pairing::claim(
-        State(app),
-        Json(pairing::Claim {
-            code: row["qr_payload"]["code"]
-                .as_str()
-                .unwrap_or_default()
-                .into(),
-            device_name: "Browser".into(),
-            host_id: None,
-            reverse: None,
-        }),
     )
     .await
 }

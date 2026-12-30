@@ -28,7 +28,7 @@ async function core(name){
  const child=spawn(join(root,'target/debug/cala-core'),[],{cwd:root,env,stdio:['ignore','ignore','inherit']});cores.push(child);
  for(let i=0;i<100;i++){
   if(child.exitCode!==null)throw Error(name+' exited with '+child.exitCode);
-  try{if((await fetch(base+'/app')).ok)return base}catch{}
+  try{if((await fetch(base+'/health',{headers:{Authorization:'Bearer '+token}})).ok)return base}catch{}
   await new Promise(r=>setTimeout(r,100));
  }
  throw Error(name+' did not start');
@@ -64,11 +64,14 @@ try{
  assert.equal((await api(a,'/v1/pairing/code',undefined,'DELETE')).status,200);
  assert.equal((await request(pair,'/v1/pair/resolve',{code:next.data.code})).status,404);
  assert.notEqual((await request(a,'/v1/pairing/claim',{code:resolved.data.qr_payload.code,device_name:'Replay'})).status,200);
- const browser=await api(a,'/v1/pairing/code',{});
- assert.equal((await request(b,'/v1/pairing/code/claim',{code:browser.data.code})).status,400);
- const phone=await request(a,'/v1/pairing/code/claim',{code:browser.data.code});
+ const invitation=await api(a,'/v1/pairing/code',{});
+ const lookup=await request(pair,'/v1/pair/resolve',{code:invitation.data.code});
+ assert.equal(lookup.status,200);
+ const claim={code:lookup.data.qr_payload.code,device_name:'Phone'};
+ assert.equal((await request(b,'/v1/pairing/claim',claim)).status,401);
+ const phone=await request(a,'/v1/pairing/claim',claim);
  assert.equal(phone.status,200);
- assert.equal((await request(a,'/v1/pairing/code/claim',{code:browser.data.code})).status,401);
+ assert.equal((await request(a,'/v1/pairing/claim',claim)).status,401);
  const fromPhone=(path,method='GET')=>request(a,path,method==='POST'?{}:undefined,method,phone.data.token);
  assert.equal((await fromPhone('/v1/peers/code','POST')).status,403);
  const [first,second]=await Promise.all([fromPhone('/v1/pairing/code','POST'),api(a,'/v1/pairing/code',{})]);
@@ -88,5 +91,5 @@ try{
  await new Promise(r=>setTimeout(r,2100));assert.equal((await request(pair,'/v1/pair/resolve',{code:short.data.code})).status,404);
  assert.equal((await request(pair,'/v1/pair/resolve',{code:'bad'})).status,400);
  let limited=false;for(let i=0;i<31;i++){const result=await request(pair,'/v1/pair/resolve',{code:'00000000'});if(result.status===429){limited=true;break}}assert.ok(limited);
- console.log('PASS: Cala Pair + two Cores; LAN opt-in, pairing, single use, remote project writes, cancellation, browser host binding, expiry, idempotent registration and rate limit. '+dir);
+ console.log('PASS: Cala Pair + two Cores; LAN opt-in, pairing, single use, remote project writes, cancellation, phone host binding, expiry, idempotent registration and rate limit. '+dir);
 }finally{for(const child of cores)child.kill('SIGTERM')}

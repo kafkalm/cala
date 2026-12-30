@@ -1,0 +1,130 @@
+--- a/src/text_system.rs
++++ b/src/text_system.rs
+@@ -82,4 +82,6 @@
+     fonts: Vec<FontKitFont>,
+     font_selections: FxHashMap<Font, FontId>,
++    synthetic_ids: FxHashMap<FontId, FontId>,
++    synthetic_bold: FxHashSet<FontId>,
+     font_ids_by_postscript_name: FxHashMap<String, FontId>,
+     font_ids_by_font_key: FxHashMap<FontKey, SmallVec<[FontId; 4]>>,
+@@ -102,4 +104,6 @@
+             fonts: Vec::new(),
+             font_selections: FxHashMap::default(),
++            synthetic_ids: FxHashMap::default(),
++            synthetic_bold: FxHashSet::default(),
+             font_ids_by_postscript_name: FxHashMap::default(),
+             font_ids_by_font_key: FxHashMap::default(),
+@@ -178,4 +182,12 @@
+             let candidate_properties = candidates
+                 .iter()
+-                .map(|font_id| lock.fonts[font_id.0].properties())
++                .map(|font_id| {
++                    let mut properties = lock.fonts[font_id.0].properties();
++                    // Core Text reports SF and PingFang Medium as 0.23. FontKit
++                    // maps that to 530, so a CSS 500 query selects Regular.
++                    if properties.weight == FontkitWeight(530.) {
++                        properties.weight = FontkitWeight(500.);
++                    }
++                    properties
++                })
+                 .collect::<SmallVec<[_; 4]>>();
+@@ -190,5 +202,8 @@
+             )?;
+
+-            let font_id = candidates[ix];
++            let mut font_id = candidates[ix];
++            if font.family.as_ref() == ".SystemUIFont" && (550.0..600.0).contains(&font.weight.0) {
++                font_id = lock.synthetic_id(font_id);
++            }
+             lock.font_selections.insert(font.clone(), font_id);
+             Ok(font_id)
+@@ -416,4 +431,15 @@
+     }
+
++    // Keep the glyph atlas and line layout cache separate from ordinary 600 text.
++    fn synthetic_id(&mut self, base: FontId) -> FontId {
++        *self.synthetic_ids.entry(base).or_insert_with(|| {
++            let id = FontId(self.fonts.len());
++            self.fonts.push(self.fonts[base.0].clone());
++            self.has_color_glyphs.push(self.has_color_glyphs[base.0]);
++            self.synthetic_bold.insert(id);
++            id
++        })
++    }
++
+     fn id_for_native_font(&mut self, requested_font: CTFont) -> FontId {
+         let postscript_name = requested_font.postscript_name();
+@@ -512,7 +538,14 @@
+                 .subpixel_variant
+                 .map(|v| v as f32 / SUBPIXEL_VARIANTS_X as f32);
+-            cx.set_text_drawing_mode(CGTextDrawingMode::CGTextFill);
++            if self.synthetic_bold.contains(&params.font_id) {
++                cx.set_line_width(f32::from(params.font_size) as CGFloat * 0.028);
++                cx.set_text_drawing_mode(CGTextDrawingMode::CGTextFillStroke);
++            } else {
++                cx.set_text_drawing_mode(CGTextDrawingMode::CGTextFill);
++            }
+             cx.set_allows_antialiasing(true);
+             cx.set_should_antialias(true);
++            // Match -webkit-font-smoothing: antialiased without changing user defaults.
++            cx.set_allows_font_smoothing(false);
+             cx.set_allows_font_subpixel_positioning(true);
+             cx.set_should_subpixel_position_fonts(true);
+@@ -674,5 +707,13 @@
+                     .unwrap()
+             };
+-            let font_id = self.id_for_native_font(font);
++            // Blink applies synthetic bold to PingFang Medium for 550–599.
++            // Restrict the stroke to UI labels, leaving mixed-style runs alone.
++            let stroke = font_runs.len() == 1
++                && self.synthetic_bold.contains(&font_runs[0].font_id)
++                && font.postscript_name().contains("PingFang");
++            let mut font_id = self.id_for_native_font(font);
++            if stroke {
++                font_id = self.synthetic_id(font_id);
++            }
+
+             let glyphs = match runs.last_mut() {
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -319,3 +319,6 @@
+ [lints.rust.unexpected_cfgs]
+ level = "allow"
+ priority = 0
++
++# The shader build script runs cargo metadata in this extracted crate.
++[workspace]
+--- a/src/shaders.metal
++++ b/src/shaders.metal
+@@ -714,4 +714,5 @@
+   float4 position [[position]];
+   float2 tile_position;
++  float4 sample_bounds [[flat]];
+   uint sprite_id [[flat]];
+   float opacity [[flat]];
+@@ -733,4 +734,10 @@
+   float2 tile_position =
+       to_tile_position(clipped.unit_vertex, sprite.tile, atlas_size);
++  // Linear filtering must stop at this sprite's outer texel centers.
++  // A magnified image otherwise picks up colors from adjacent atlas tiles.
++  float2 origin = float2(sprite.tile.bounds.origin.x, sprite.tile.bounds.origin.y);
++  float2 extent = float2(sprite.tile.bounds.size.width, sprite.tile.bounds.size.height);
++  float2 texel = 1.0 / float2(atlas_size->width, atlas_size->height);
++  float4 sample_bounds = float4((origin + 0.5) * texel, (origin + extent - 0.5) * texel);
+   bool simple =
+       !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
+@@ -738,4 +745,5 @@
+       device_position,
+       tile_position,
++      sample_bounds,
+       sprite_id | (simple ? SIMPLE_PRIMITIVE_FLAG : 0u),
+       sprite.opacity};
+@@ -748,6 +756,6 @@
+   constexpr sampler atlas_texture_sampler(mag_filter::linear,
+                                           min_filter::linear);
+-  float4 color =
+-      atlas_texture.sample(atlas_texture_sampler, input.tile_position);
++  float2 uv = clamp(input.tile_position, input.sample_bounds.xy, input.sample_bounds.zw);
++  float4 color = atlas_texture.sample(atlas_texture_sampler, uv);
+   if ((input.sprite_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
+     return float4(color.rgb, color.a * input.opacity);

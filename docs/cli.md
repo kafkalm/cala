@@ -77,15 +77,25 @@ JSON
 
 ## 定时任务
 
-普通会话里新建的定时任务默认跟随本会话，到点在原对话中继续一轮。终端和 Cala Bot 默认独立运行。Topic 只汇总各会话的定时任务。旧版 `cala bot schedule` 仍创建独立任务。
+Core 按归属和执行方式运行计划。项目或 Topic 下可选两种方式，频率由你决定。
+
+| 执行方式 | 首次运行 | 之后每次 |
+| --- | --- | --- |
+| `new_session` | 使用所属 Topic 或指定的 `--target-topic ID`，缺少时创建 Topic | 在同一工作树新建 Session |
+| `continue_session` | 使用指定的 `--target-session ID`，缺少时创建 Session 和所需的 Topic | 在同一 Session 继续一轮 |
+
+会话内默认跟随当前 Session，也可用 `--session ID` 指定归属。这种计划只允许继续本会话。终端和 Cala Bot 无归属参数时保留原先的独立 Bot 提醒。
 
 ```sh
+cala schedule create 每日评审 --project PROJECT_ID --execution new_session --time 09:30 --prompt '评审最近的变更'
+cala schedule create 持续巡查 --topic TOPIC_ID --execution continue_session --every 10 --prompt '检查进度并记录变化'
 cala schedule create 日报 --time 09:30 --days weekdays --prompt '汇总今天的待办'
 cala schedule create 巡查 --every 5 --prompt '检查三组任务的进度'
 cala schedule create 周中巡查 --cron '*/15 9-17 * * MON-FRI' --prompt '检查发布进度'
 cala schedule create 月末 --cron '0 18 L * *' --prompt '汇总本月进展'
 cala schedule create 提醒 --at 2030-05-02T10:30 --prompt '提醒我复核结果'
 cala schedule list
+cala schedule list --project PROJECT_ID
 cala schedule list --topic TOPIC_ID
 cala schedule list --session SESSION_ID
 cala schedule list --all
@@ -94,6 +104,8 @@ cala schedule update ID --time 10:00
 cala schedule pause ID
 cala schedule run ID --wait
 cala schedule runs ID
+cala schedule history --project PROJECT_ID --state error
+cala schedule result RUN_ID
 cala schedule resume ID
 cala schedule delete ID
 ```
@@ -101,8 +113,8 @@ cala schedule delete ID
 - 创建和修改都可选一种时间规则。`--every N` 从保存或恢复起每隔 N 分钟运行，修改名称或指令不重置间隔。用 `--cron '*/5 * * * *'` 可对齐到每小时的第 0、5、10 … 分钟。五段依次是分钟、小时、日、月、星期，周日可用 0 或 7。工作日每天两次可写 `0 9,18 * * MON-FRI`。
 - `--at` 指定一次性任务，启动后关闭开关，保留历史。设备重新上线时，过期任务至多触发一次。
 - `--time` 默认每天按执行设备的时区运行。可指定 `--zone Asia/Shanghai`，用 `--days weekdays` 选工作日、`--days weekends` 选周末，或用 `--days 1,3,5` 指定星期（周一为 1）。用 `--prompt -` 从标准输入读取指令。
-- 会话内 `list` 默认只列本会话。创建或修改时用 `--session ID` 指定会话，或用 `--independent` 改为独立执行。显式指定 `--project ID` 或 `--global` 也会改为独立执行。
-- 会话须完成首轮。到点时如果会话占用、等待审批或输入，任务显示原因和「待补跑」。恢复空闲后合并补跑一次。定时执行期间通过会话输入框发送的新消息排到下一轮，原轮次无权修改定时任务。Topic 归档或会话进回收站后停跑，两者均恢复时保留原开关，从下次计划时间继续。永久删除会话会清理绑定任务，独立任务不受影响。
+- 会话内 `list` 默认只列本会话。新建 Session 默认使用项目 Agent，可通过 `--agent`、`--provider` 和 `--model` 指定。已有 Session 沿用自身配置。复用目标不可用时计划保留，恢复目标或通过 `update` 改选目标后继续。旧版独立 Bot 提醒可用 `--independent` 创建。
+- 会话须完成首轮。到点时如果会话占用、等待审批或输入，任务显示原因和「待补跑」。恢复空闲后合并补跑一次。定时执行期间通过会话输入框发送的新消息排到下一轮，原轮次无权修改定时任务。Topic 归档或会话进回收站后停跑，两者均恢复时保留原开关，从下次计划时间继续。永久删除会话会清理归属于它的计划和该会话内的运行记录。
 - 创建时可加 `--paused`。手动运行一次不会解除暂停。删除后仍可按原 ID 查询运行记录，已交付的文件也会保留。
 
 ## 注册 ACP Agent
@@ -219,6 +231,6 @@ macOS、Linux 使用[会话专属命名管道](../crates/cala-core/src/session_p
 | [原生会话验收](../scripts/smoke_bot_native.py) | `python3 scripts/smoke_bot_native.py codex claude opencode pi dsh agy`。可只传已安装的客户端。使用隔离目录和本地模型响应，核对普通会话 A → A → B → A、空闲回收后原生恢复、消息角色、Bot 工具回执和跨窗口恢复。分别测量独立委托和续聊到首次本地模型请求的耗时 |
 | 原生客户端实测 | macOS 下的 Codex、Claude Code、OpenCode、Pi、DSH 使用本地模型响应，各验证 Task 读历史、Commander 派工并收取结果、Bot 列项目。移除旧工具后，调试版与发布版各复验 15 组 |
 | Antigravity 实测 | 经授权，在空白项目中用已登录的 `agy acp` 单次验证 `cala --json context` 和 `cala --json task read --limit 1`。移除旧工具后用隔离配置和本地模型响应实测 Bot 列项目与前端工具 |
-| 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[跨端测试](../scripts/smoke_cala_bot.cjs) 连接实际 Core、Electron 和手机视口 |
+| 部署与界面 | [SSH](../scripts/smoke_ssh.py) 覆盖双二进制和离线 Core 单文件部署。[双机测试](../scripts/smoke_peers.py) 覆盖指定主机派工、重试、返工、竞赛与选择。[iOS 测试](../scripts/smoke_cala_bot.cjs) 用包内页面连接隔离的真实 Core，桌面使用 [GPUI 测试](../scripts/desktop/README.md#日常开发) |
 
 在仓库根目录运行 `cargo build --locked --bins`，再依次运行上表中的 Python 集成测试。CLI、会话、竞赛与 Bot 的协议测试无需模型账号。[发布工作流](../.github/workflows/release-core.yml) 使用优化构建的两个二进制重新跑 CLI 和 Bot 测试。

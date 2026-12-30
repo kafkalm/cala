@@ -108,16 +108,14 @@ Cala is open source and works with [21 built-in coding agents](docs/agents.md), 
 
 ## Quick start
 
-On macOS or Linux, install stable Rust, Node.js 22.12 or later, and npm. Run these commands from the repository root to launch the desktop app.
+Cala Desktop runs on [GPUI](crates/cala-desktop/README.md). On macOS or Linux, install the [platform build tools](scripts/desktop/README.md#构建), stable Rust and Node.js 22.13 or later. Run these commands from the repository root.
 
 ```sh
-npm --prefix desktop ci
-npm --prefix desktop run build:desktop
-cargo build --locked -p cala-core
+npm ci --ignore-scripts --prefix desktop
 npm --prefix desktop start
 ```
 
-On macOS, use [the development launcher](desktop/README.md#macos-开发启动) after installing dependencies. Run `./scripts/cala-dev start` to start Cala or `./scripts/cala-dev restart` to rebuild and restart both Electron and Core.
+On macOS, use [the development launcher](desktop/README.md#macos-开发启动) after installing dependencies. Run `./scripts/cala-dev start` to start Cala or `./scripts/cala-dev restart` to rebuild and restart GPUI and Core.
 
 On first launch, [set up an agent](docs/agents.md). Press <kbd>⌘ K</kbd> or <kbd>Ctrl K</kbd> and type what you want to do. If you don’t have a project yet, start in **Inspiration**.
 
@@ -127,7 +125,6 @@ The desktop app connects to Cala Core or starts it automatically. Closing the wi
 
 Open **Settings → Devices → Pairing code** on the host computer. The eight-digit code expires in five minutes.
 
-- **Browser** — Open the [local workspace](http://127.0.0.1:4318/app) on the same computer and enter the code.
 - **iPhone** — [Build and install the iOS app](ios/README.md), tap **Connect computer**, and enter the code. Your phone must be able to reach the host.
 - **Another computer** — Enter the code under **Settings → Devices → Add device** or [connect over SSH](docs/remote-pairing.md). For a headless host, see [Core and CLI releases](docs/core-release.md).
 

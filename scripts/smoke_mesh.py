@@ -296,6 +296,10 @@ def main():
         first = p.request(remote + "/topics/start", prompt, k)
         assert first == p.request(remote + "/topics/start", prompt, k)
         task = first["task"]["id"]
+        topic_path = "/topics/" + first["topic"]["id"]
+        for tail in ["/sources?offset=0", "/card-extensions"]:
+            assert p.request(remote + topic_path + tail) == b.request("/v1" + topic_path + tail)
+        assert p.request(remote + "/tasks/" + task + "/session/side/history") == {"turns": []}
         wait(lambda: p.request(remote + "/tasks/" + task + "/requests")["requests"])
         info = "/tasks/" + task + "/session/processes"
         roots = p.request(remote + info)["processes"]
@@ -369,15 +373,15 @@ def main():
         job = wait(operation)
         assert job["tasks"][0]["host"] == host and len(b.request("/v1/snapshot")["tasks"]) == 2
         print("real Bot CLI to mini ok", flush=True)
+        kind = b.request("/v1/device/info")["kind"]
+        for client in (a, p):
+            board = client.request("/v1/workspace/spaces/personal/snapshot")
+            assert all(
+                topic["device"]["kind"] == kind
+                for topic in board["topics"]
+                if topic["hostId"] == host
+            )
         if "--ui" in sys.argv:
-            kind = b.request("/v1/device/info")["kind"]
-            for client in (a, p):
-                board = client.request("/v1/workspace/spaces/personal/snapshot")
-                assert all(
-                    topic["device"]["kind"] == kind
-                    for topic in board["topics"]
-                    if topic["hostId"] == host
-                )
             subprocess.run(
                 ["node", "scripts/smoke_mesh_ui.cjs"],
                 check=True,

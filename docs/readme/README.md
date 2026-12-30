@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 只改首图排版，或已手动换好原图 | `swift scripts/readme/render.swift` | 全部原图 |
 | 只重拍 iPhone | `node scripts/readme/capture.cjs ios` | 桌面原图和全部功能图 |
-| 只重拍桌面 | `node scripts/readme/capture.cjs desktop` | iPhone 原图 |
+| 只重拍旧版桌面（在 `electron-before-gpui` 检出中执行） | `node scripts/readme/capture.cjs desktop` | iPhone 原图 |
 | 验证四张首图是否与原图一致 | `swift scripts/readme/render.swift --check` | 只读检查 |
 
 ## 合成首图
@@ -20,12 +20,12 @@
 
 ## 自动重拍
 
-需要 Node.js、Python 3、Git 和本地构建的 Core。首次使用或切换代码版本后，按下列步骤准备依赖和构建产物。桌面拍摄读取 `desktop/dist/index.html`，改动桌面界面后重新运行 `build:desktop`。
+需要 Node.js、Python 3、Git 和本地构建的 Core。首次使用或切换代码版本后，按下列步骤准备依赖和构建产物。当前分支使用下列命令准备 iPhone 拍摄。旧版桌面截图仅用于复现历史版本，需在独立检出的 `electron-before-gpui` 中按当时的说明构建。
 
 ```sh
 npm --prefix desktop ci
 npm --prefix crates/cala-core/browser ci
-npm --prefix desktop run build:desktop
+npm --prefix desktop run build:ios
 cargo build --locked -p cala-core
 ```
 

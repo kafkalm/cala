@@ -1,0 +1,451 @@
+--- a/src/input/base/element.rs
++++ b/src/input/base/element.rs
+@@ -1348,6 +1348,24 @@
+ }
+ 
+ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
++    fn caret_inset(state: &InputBaseState<M>, line_height: Pixels) -> Pixels {
++        if cfg!(target_os = "macos") && state.mode.is_auto_grow() {
++            (line_height * 0.1).round()
++        } else {
++            line_height * 0.075
++        }
++    }
++
++    // Preserve fractional CSS leading across all rows, including the IME caret.
++    fn text_line_height(&self, window: &Window, cx: &App) -> Pixels {
++        if M::CODE_EDITOR || self.state.read(cx).mode.is_auto_grow() {
++            let style = window.text_style();
++            style.line_height.to_pixels(style.font_size, window.rem_size())
++        } else {
++            window.line_height()
++        }
++    }
++
+     pub(super) fn with_line_number_renderer<T: EditorLineNumberRenderer>(
+         self,
+         renderer: T,
+@@ -1591,12 +1609,23 @@
+                 line_height,
+             );
+             let cursor_y_f64 = line_height_f64 * (display_row_for(cursor) as f64);
++            // When typing increases the field's height, scroll just far
++            // enough to reveal the insertion point, as in a native textarea.
++            // Navigation and window resizing still reveal the full line.
++            let growing = cfg!(target_os = "macos") && state.mode.is_auto_grow()
++                && selection_changed
++                && state.last_bounds.is_some_and(|old| old.size.height < bounds_size.height);
++            let clearance = if growing {
++                f64::from(f32::from(Self::caret_inset(state, line_height)))
++            } else {
++                0.
++            };
+             scroll_y = reveal_row_f64(
+                 scroll_y,
+                 cursor_y_f64,
+-                line_height_f64,
++                line_height_f64 - clearance,
+                 input_height_f64,
+-                f64::from(f32::from(top_bottom_margin)),
++                f64::from(f32::from(top_bottom_margin)) - clearance,
+             );
+             resize_reveal_owned = reveal_on_resize;
+ 
+@@ -1671,7 +1700,7 @@
+             )
+         };
+ 
+-        let cursor_height = 0.85 * line_height;
++        let cursor_height = line_height - Self::caret_inset(state, line_height) * 2.;
+ 
+         for selection in state.selections.iter() {
+             let is_active = selection.id == active_id;
+@@ -3602,6 +3631,8 @@
+                 let sub_line: SharedString = line_text[range.clone()].to_string().into();
+                 let line_runs =
+                     align_runs_to_char_boundaries(&sub_line, &line_runs).unwrap_or(line_runs);
++                #[cfg(target_os = "macos")]
++                let line_runs = crate::text::prose_runs(&sub_line, line_runs);
+                 let mut shaped_line = window
+                     .text_system()
+                     .shape_line(sub_line, font_size, &line_runs, None);
+@@ -4197,7 +4228,7 @@
+         }
+ 
+         let state = self.state.read(cx);
+-        let line_height = window.line_height();
++        let line_height = self.text_line_height(window, cx);
+ 
+         let mut style = Style::default();
+         style.size.width = relative(1.).into();
+@@ -4329,6 +4360,14 @@
+         let gutter_side = state.gutter_side;
+         let (text_origin_x, gutter_origin_x, reserved_width) =
+             Self::text_columns(&state, line_number_width, bounds.size.width, cx);
++        // Native and Chromium textarea masks differ by one horizontal
++        // subpixel. Keep paint, selection, hit testing and IME on one origin.
++        #[cfg(target_os = "macos")]
++        let text_origin_x = if state.mode.is_auto_grow() {
++            text_origin_x + px(0.25 / window.scale_factor())
++        } else {
++            text_origin_x
++        };
+         let text_width = bounds.size.width - reserved_width;
+ 
+         let mut bounds = bounds;
+@@ -4347,7 +4386,7 @@
+             .map(|l| l.wrapping_indent != wrapping_indent)
+             .unwrap_or(true);
+ 
+-        let line_height = window.line_height();
++        let line_height = self.text_line_height(window, cx);
+         let viewport_height = bounds.size.height;
+         self.state.update(cx, |state, cx| {
+             state.wrap_for_frame(
+@@ -5124,7 +5163,7 @@
+         }
+ 
+         // Paint multi line text
+-        let line_height = window.line_height();
++        let line_height = self.text_line_height(window, cx);
+         let origin = bounds.origin;
+ 
+         let active_line_color = editor_style
+--- a/src/text/node.rs
++++ b/src/text/node.rs
+@@ -3635,6 +3635,23 @@
+     } else {
+         style.paragraph_gap()
+     }
++}
++
++// TextLayout and each virtual block snap independently. Carry the fractional
++// part of the first line and gap between paragraphs so repeated one-line
++// paragraphs do not drift. Derive the phase from the index, not scroll order.
++fn paragraph_gap(gap: Rems, ix: usize, window: &Window) -> Rems {
++    if gap.is_zero() {
++        return gap;
++    }
++    let rem = window.rem_size();
++    let style = window.text_style();
++    let line = style.line_height.to_pixels(style.font_size, rem);
++    let height = gap.to_pixels(rem);
++    let step = line + height - window.pixel_snap(line) - window.pixel_snap(height);
++    let carry = |index| window.pixel_snap(step * index as f32);
++    let adjusted = window.pixel_snap(height) + (carry(ix + 1) - carry(ix));
++    rems(adjusted.max(px(0.)) / rem)
+ }
+ 
+ /// `block` with `gap` below it. The box only exists to hold the padding,
+@@ -4169,8 +4186,11 @@
+                 div()
+                     .w_full()
+                     .min_w_0()
+-                    // Items breathe a little apart, less than paragraphs do.
+-                    .when(ix > 0, |this| this.pt(body * 0.25))
++                    // Allow a tighter list without changing paragraph spacing.
++                    .when(ix > 0, |this| match node_cx.style.block_style("li") {
++                        Some(style) => this.refine_style(style),
++                        None => this.pt(body * 0.25),
++                    })
+                     .when(*spread, |this| this.child(div()))
+                     .children({
+                         let mut items: Vec<Div> = Vec::with_capacity(children.len());
+@@ -4697,7 +4717,7 @@
+                     window,
+                     cx,
+                 ),
+-                mb,
++                paragraph_gap(mb, options.ix, window),
+             ),
+             BlockNode::Heading {
+                 level,
+--- a/src/text/mod.rs
++++ b/src/text/mod.rs
+@@ -35,6 +35,60 @@
+ pub use style::*;
+ pub use text_view::*;
+ 
++// With an explicit PingFang fallback, use that font directly for full-width
++// glyphs. Core Text otherwise adds tracking when falling back from SF,
++// despite the glyph's full-em advance. Keep byte indices and marks intact.
++#[cfg(target_os = "macos")]
++pub(crate) fn prose_runs(text: &str, runs: Vec<gpui::TextRun>) -> Vec<gpui::TextRun> {
++    if text.is_ascii() || !runs.iter().any(|r| r.font.fallbacks.is_some()) {
++        return runs;
++    }
++    let mut start = 0;
++    let mut result = Vec::with_capacity(runs.len());
++    for run in runs {
++        let end = start + run.len;
++        let cjk = run.font.fallbacks.as_ref()
++            .and_then(|f| f.fallback_list().first())
++            .filter(|f| f.starts_with("PingFang ") && run.font.family == ".SystemUIFont");
++        if let Some(cjk) = cjk {
++            let mut part = start;
++            let mut family = None;
++            for (ix, ch) in text[start..end].char_indices() {
++                let i = start + ix;
++                let next = match ch {
++                    '\u{3000}'..='\u{303f}' | '\u{3400}'..='\u{9fff}' | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{323af}' => Some(cjk.as_str()),
++                    '·' if text[..i].ends_with(' ') && text[i+ch.len_utf8()..].starts_with(' ') =>
++                        Some("Helvetica Neue"),
++                    _ => None,
++                };
++                if family != next {
++                    if i > part {
++                        result.push(prose_run(&run, i - part, family));
++                    }
++                    family = next;
++                    part = i;
++                }
++            }
++            result.push(prose_run(&run, end - part, family));
++        } else {
++            result.push(run);
++        }
++        start = end;
++    }
++    result
++}
++
++#[cfg(target_os = "macos")]
++fn prose_run(run: &gpui::TextRun, len: usize, family: Option<&str>) -> gpui::TextRun {
++    let mut part = run.clone();
++    part.len = len;
++    if let Some(family) = family {
++        part.font.family = family.to_owned().into();
++        part.font.fallbacks = None;
++    }
++    part
++}
++
+ pub(crate) fn init(cx: &mut App) {
+     inline::init(cx);
+     state::init(cx);
+--- a/src/text/inline.rs
++++ b/src/text/inline.rs
+@@ -1428,14 +1428,34 @@
+         let line_height = text_layout.line_height();
+         for (range, paint) in &self.range_backgrounds {
+             let color = &paint.background;
++            // A search match covers the font, without the interline leading.
++            let inset = text_layout.line_layout_for_index(range.start).map_or(px(0.), |line| {
++                let metrics = &line.unwrapped_layout;
++                let extra = line_height - metrics.ascent - metrics.descent;
++                window.pixel_snap(extra.max(px(0.)) * 0.5)
++            });
++            let em = window.text_style().font_size.to_pixels(window.rem_size());
+             for (row, left, right) in range_boxes(&glyphs, range.clone()) {
+-                window.paint_quad(gpui::fill(
+-                    Bounds::from_corners(
+-                        point(origin.x + left, origin.y + line_height * row as f32),
+-                        point(origin.x + right, origin.y + line_height * (row + 1) as f32),
+-                    ),
+-                    *color,
+-                ));
++                let bounds = Bounds::from_corners(
++                    point(origin.x + left, origin.y + line_height * row as f32 + inset),
++                    point(origin.x + right, origin.y + line_height * (row + 1) as f32 - inset),
++                );
++                let Some(outline) = paint.marker else {
++                    window.paint_quad(gpui::fill(bounds, *color));
++                    continue;
++                };
++                // Paint only. Keep the selectable text, line breaks and caret
++                // positions identical when a search starts or ends.
++                let pad = point(em * 0.25, em * 0.04);
++                let stroke = if outline.a > 0. { px(1.) } else { px(0.) };
++                let bounds = Bounds::from_corners(bounds.origin - pad, bounds.bottom_right() + pad)
++                    .dilate(stroke);
++                window.paint_quad(
++                    gpui::fill(bounds, *color)
++                        .corner_radii(em * 0.32 + stroke)
++                        .border_color(outline)
++                        .border_widths(stroke),
++                );
+             }
+         }
+     }
+@@ -1484,6 +1504,9 @@
+             ),
+             None => text_runs(self.text.len(), &text_style, highlights),
+         };
++
++        #[cfg(target_os = "macos")]
++        let runs = super::prose_runs(&self.text, runs);
+ 
+         if !HAND_OVER_SHAPED_TEXT {
+             self.styled_text = StyledText::new(self.text.clone()).with_runs(runs);
+@@ -1710,5 +1733,6 @@
+                         .map(|marker| {
+-                            cx.observe_release(&marker, move |state, _, cx| {
++                            let watch = cx.observe_release(&marker, move |state, _, cx| {
+                                 state.report_link_hover_gone(window_handle, cx);
+-                            })
++                            });
++                            (marker.entity_id(), watch)
+                         });
+@@ -3293,6 +3317,7 @@
+             RangePaint {
+                 background: gpui::white(),
+                 foreground: Some(gpui::red()),
++                marker: None,
+             },
+         )];
+ 
+--- a/src/text/range_highlight.rs
++++ b/src/text/range_highlight.rs
+@@ -156,6 +156,17 @@
+             return None;
+         }
+         self.index().range_for_source(&source)
++    }
++
++    /// Source position of a rendered byte (including matches spanning markup).
++    pub fn source_for_index(&self, offset: usize) -> Option<usize> {
++        let segment = self.index().source_map.iter().find(|s| s.rendered.contains(&offset))?;
++        let start = segment.source.start;
++        Some(if segment.linear {
++            self.source().floor_char_boundary(start + (offset - segment.rendered.start))
++        } else {
++            start
++        })
+     }
+ 
+     pub(super) fn index(&self) -> &RenderedIndex {
+@@ -181,6 +192,7 @@
+     range: Range<usize>,
+     background: Hsla,
+     foreground: Option<Hsla>,
++    marker: Option<Hsla>,
+ }
+ 
+ impl RangeHighlight {
+@@ -190,6 +202,7 @@
+             range,
+             background: background.into(),
+             foreground: None,
++            marker: None,
+         }
+     }
+ 
+@@ -202,6 +215,12 @@
+         self
+     }
+ 
++    /// Round the background and outline the match without altering text offsets.
++    pub fn with_marker(mut self, outline: impl Into<Hsla>) -> Self {
++        self.marker = Some(outline.into());
++        self
++    }
++
+     /// The colour the range's text is drawn in, if the highlight sets one.
+     pub fn foreground(&self) -> Option<Hsla> {
+         self.foreground
+@@ -734,6 +753,7 @@
+ pub(crate) struct RangePaint {
+     pub(crate) background: Hsla,
+     pub(crate) foreground: Option<Hsla>,
++    pub(crate) marker: Option<Hsla>,
+ }
+ 
+ impl RangePaint {
+@@ -742,6 +762,7 @@
+         Self {
+             background,
+             foreground: None,
++            marker: None,
+         }
+     }
+ }
+@@ -762,6 +783,7 @@
+                 let paint = RangePaint {
+                     background: highlight.background,
+                     foreground: highlight.foreground,
++                    marker: highlight.marker,
+                 };
+                 (key, range, paint)
+             }));
+--- a/src/scrollbar.rs
++++ b/src/scrollbar.rs
+@@ -9,9 +9,9 @@
+     theme::ActiveTheme as _,
+ };
+ use gpui::{
+-    Anchor, App, Axis, Background, BorderStyle, Bounds, ContentMask, CursorStyle, Edges, Element,
++    Anchor, App, Axis, Background, Bounds, ContentMask, CursorStyle, Element,
+     ElementId, EntityId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, IsZero,
+-    LayoutId, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
++    LayoutId, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+     Pixels, Point, Position, ScrollEvent, ScrollHandle, Size, Style, TouchDragEvent, TouchPhase,
+     UniformListScrollHandle, Window, fill, point, prelude::FluentBuilder, px, relative, size,
+ };
+@@ -1720,28 +1720,23 @@
+                     let paint = |cx: &mut Window| {
+                         cx.paint_quad(fill(painted_bounds, painted_track_bg));
+ 
+-                        cx.paint_quad(PaintQuad {
+-                            bounds: painted_bounds,
+-                            corner_radii: (0.).into(),
+-                            background: gpui::transparent_black().into(),
+-                            border_widths: if is_vertical {
+-                                Edges {
+-                                    top: px(0.),
+-                                    right: px(0.),
+-                                    bottom: px(0.),
+-                                    left: px(0.),
+-                                }
++                        // Honor track borders. The leading edge separates the
++                        // content, the outer edge meets the containing view.
++                        if painted_border.a > 0. {
++                            let mut start = painted_bounds;
++                            let mut end = painted_bounds;
++                            if is_vertical {
++                                start.size.width = px(1.);
++                                end.size.width = px(1.);
++                                end.origin.x = painted_bounds.right() - px(1.);
+                             } else {
+-                                Edges {
+-                                    top: px(0.),
+-                                    right: px(0.),
+-                                    bottom: px(0.),
+-                                    left: px(0.),
+-                                }
+-                            },
+-                            border_color: painted_border,
+-                            border_style: BorderStyle::default(),
+-                        });
++                                start.size.height = px(1.);
++                                end.size.height = px(1.);
++                                end.origin.y = painted_bounds.bottom() - px(1.);
++                            }
++                            cx.paint_quad(fill(start, painted_border));
++                            cx.paint_quad(fill(end, painted_border.opacity(0.7)));
++                        }
+ 
+                         cx.paint_quad(
+                             fill(painted_thumb_bounds, painted_thumb_bg).corner_radii(radius),
+--- a/src/text/text_view.rs
++++ b/src/text/text_view.rs
+@@ -964 +964,3 @@
+-        if self.text_view_style.is_none() && defaults.is_some_and(|d| d.inherit_text_color) {
++        // Keep inheriting the surrounding transcript's foreground even when
++        // the component supplies a custom Markdown layout.
++        if defaults.is_some_and(|d| d.inherit_text_color) {
+@@ -1256,5 +1258,8 @@
+                 && state
+-                    .link_tooltip_target
++                    // A reflow can move this view entirely outside its old
++                    // bounds. Identify the rendering by its paint marker.
++                    .link_hover_watch
+                     .as_ref()
+-                    .is_some_and(|((_, owner), _)| bounds.intersects(owner))
++                    .zip(state.link_hover_marker.as_ref())
++                    .is_some_and(|((owner, _), current)| *owner == current.entity_id())
+         };
+--- a/src/text/state.rs
++++ b/src/text/state.rs
+@@ -165 +165 @@
+-    pub(super) link_hover_watch: Option<gpui::Subscription>,
++    pub(super) link_hover_watch: Option<(gpui::EntityId, gpui::Subscription)>,

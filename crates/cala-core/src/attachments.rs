@@ -148,7 +148,7 @@ pub(crate) fn cleanup(
     let version = || reader.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0));
     let before = version()?;
     let mut q=reader.prepare("SELECT prompt FROM topics UNION ALL SELECT prompt FROM tasks
-      UNION ALL SELECT prompt FROM session_switches UNION ALL SELECT prompt FROM bot_schedules
+      UNION ALL SELECT prompt FROM session_switches UNION ALL SELECT prompt FROM schedules
       UNION ALL SELECT text FROM bot_items UNION ALL SELECT data FROM bot_items
       UNION ALL SELECT params FROM requests UNION ALL SELECT response FROM requests
       UNION ALL SELECT CAST(result AS TEXT) FROM peer_operations

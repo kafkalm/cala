@@ -1,15 +1,15 @@
 import React from 'react';
 import {ContextMenu} from '@base-ui/react/context-menu';
 import {Menu} from '@base-ui/react/menu';
-import {Check,Clipboard,Copy,CopyPlus,FilePlus,FolderPlus,FolderSearch,FolderOpen,Link,MoreHorizontal,Pencil,Scissors,Search,Terminal,Trash2,Undo2,type LucideIcon} from 'lucide-react';
+import {Check,Clipboard,Copy,CopyPlus,FilePlus,FolderPlus,FolderSearch,Link,MoreHorizontal,Pencil,Scissors,Search,Trash2,Undo2,type LucideIcon} from 'lucide-react';
 import {uiText,type MessageKey} from '../../i18n';
 
-export type TreeAction='newFile'|'newFolder'|'showInFinder'|'openInTerminal'|'findInFolder'|'cut'|'copy'|'paste'|'duplicateFile'|'copyFullPath'|'copyRelativePath'|'rename'|'moveToTrash'|'undoMove';
+export type TreeAction='newFile'|'newFolder'|'findInFolder'|'cut'|'copy'|'paste'|'duplicateFile'|'copyFullPath'|'copyRelativePath'|'rename'|'moveToTrash'|'undoMove';
 type Props={
-  desktop:boolean; local:boolean; writable:boolean; root:boolean; multiple:boolean; canPaste:boolean; canUndo:boolean;
+  desktop:boolean; writable:boolean; root:boolean; multiple:boolean; canPaste:boolean; canUndo:boolean;
   run:(action:TreeAction)=>void; children:React.ReactElement;
 };
-export function FileTreeMenu({desktop,local,writable,root,multiple,canPaste,canUndo,run,children}:Props){
+export function FileTreeMenu({desktop,writable,root,multiple,canPaste,canUndo,run,children}:Props){
   const mac=navigator.platform.includes('Mac');
   const mod=mac?'⌘':'Ctrl+';
   function item(key:TreeAction,Icon:LucideIcon,hint?:string,disabled=false){
@@ -25,8 +25,6 @@ export function FileTreeMenu({desktop,local,writable,root,multiple,canPaste,canU
         <ContextMenu.Popup className="agent-picker-menu base-popup file-context-menu">
           {writable&&!multiple&&<>{item('newFile',FilePlus)}{item('newFolder',FolderPlus)}<ContextMenu.Separator/></>}
           {desktop&&!multiple&&<>
-            {local&&item('showInFinder',FolderOpen)}
-            {item('openInTerminal',Terminal)}
             {item('findInFolder',FolderSearch)}
             <ContextMenu.Separator/>
           </>}

@@ -1,11 +1,9 @@
 import type {WorkspaceApi} from '../../api/workspace';
 import {uiText} from '../../i18n';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useState,useSyncExternalStore} from 'react';
 import {Check,ChevronRight,LoaderCircle,SlidersHorizontal} from 'lucide-react';
 import {workspaceError} from '../../api/workspace';
 import {AutoSave} from '../../ui/autoSave';
-import {Switch} from '@base-ui/react/switch';
-import {DeviceHelp} from './PairingMode';
 
 
 const channelNames:Record<string,string>={gmail:'Gmail',imap:'IMAP',x:'X',reddit:'Reddit',github:'GitHub'};
@@ -37,42 +35,7 @@ function ScannerRow({api,hostId,channel,concurrency}:Props&Scanner){
   </form>;
 }
 
-export type KeepAwake={enabled:boolean;failed:boolean};
-type AwakeProps=KeepAwake & {busy:boolean;save:(enabled:boolean)=>Promise<void>};
-
-function KeepAwakeRow({enabled,failed,busy,save}:AwakeProps){
-  const title=useRef<HTMLDivElement>(null);
-  const [saving,setSaving]=useState<boolean>();
-  const [retry,setRetry]=useState<boolean>();
-  const saveFailed=retry!==undefined && retry!==enabled;
-
-  async function change(next:boolean){
-    setRetry(undefined);
-    setSaving(next);
-    try{await save(next)}
-    catch{setRetry(next)}
-    finally{setSaving(undefined)}
-  }
-
-  return <div className="keep-awake">
-    <div ref={title}>
-      <label htmlFor="keep-awake">{uiText('keepAwake')}</label>
-      <DeviceHelp label={uiText('aboutKeepAwake')} anchor={title}>
-        <p className="keep-awake-hint">{uiText('keepAwakeHint')}</p>
-      </DeviceHelp>
-    </div>
-    {saving===undefined && (saveFailed || failed) && <span role="alert">
-      {uiText(saveFailed?'keepAwakeSaveFailed':'keepAwakeFailed')}{' '}
-      <button type="button" disabled={busy} onClick={()=>void change(saveFailed?retry:enabled)}>{uiText('retry')}</button>
-    </span>}
-    <Switch.Root id="keep-awake" className="topic-switch" checked={saving??enabled}
-      disabled={busy} aria-busy={saving!==undefined} onCheckedChange={change}>
-      <Switch.Thumb/>
-    </Switch.Root>
-  </div>;
-}
-
-export function DeviceExecution({api,hostId,awake}:Props & {awake?:AwakeProps}){
+export function DeviceExecution({api,hostId}:Props){
   const [scanners,setScanners]=useState<Scanner[]>([]);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -96,7 +59,6 @@ export function DeviceExecution({api,hostId,awake}:Props & {awake?:AwakeProps}){
       <ChevronRight size={16} aria-hidden="true"/>
     </summary>
     <div className="device-options">
-      {awake&&<KeepAwakeRow {...awake}/>}
       <h3>{uiText('radarScannerConcurrency')}</h3>
       {scanners.map(s=><ScannerRow key={hostId+':'+s.channel} {...s} api={api} hostId={hostId}/>)}
       {error&&<p className="settings-error" role="alert">{error}</p>}

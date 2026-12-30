@@ -181,7 +181,7 @@ pub async fn schedule(
     seconds: Option<u64>,
 ) -> Result<Value> {
     let flow = data["flow"].as_str().context("Missing scheduled run")?;
-    let runs = host_path(host, &format!("/v1/bot/schedules/{id}/runs?flow={flow}"))?;
+    let runs = host_path(host, &format!("/v1/schedules/{id}/runs?flow={flow}"))?;
     let poll = async {
         loop {
             let page: Value = client

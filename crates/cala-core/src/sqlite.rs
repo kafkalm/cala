@@ -81,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 24, "Unsupported Cala database schema");
+        ensure!(version <= 25, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -143,6 +143,20 @@ impl Db {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS card_extension_settings(
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, entries TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
+        // Independent of the main event stream. Older Cores can still open
+        // the database and purging a task removes its side conversations.
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS side_turns(
+                seq INTEGER PRIMARY KEY,
+                task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                request TEXT NOT NULL,
+                imported INTEGER NOT NULL,
+                question TEXT NOT NULL, answer TEXT NOT NULL, agent TEXT NOT NULL,
+                sent_at TEXT NOT NULL, answered_at TEXT NOT NULL,
+                UNIQUE(task, request)
+             );
+             CREATE INDEX IF NOT EXISTS side_turn_order ON side_turns(task, imported DESC, seq)",
+        )?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS revoked_pairing_grants (id TEXT PRIMARY KEY NOT NULL, token_digest BLOB NOT NULL)")?;
         if !tx.column_exists(None, "paired_devices", "mobile_model")? {
             tx.execute_batch("ALTER TABLE paired_devices ADD COLUMN mobile_model TEXT")?;
@@ -335,7 +349,7 @@ impl Db {
             }
             tx.execute_batch("PRAGMA user_version=21;")?;
         }
-        if version < 22 {
+        if version < 22 && !tx.table_exists(None, "schedules")? {
             if !tx.column_exists(None, "bot_schedules", "task")? {
                 tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN task TEXT REFERENCES tasks(id) ON DELETE CASCADE;")?;
             }
@@ -352,11 +366,17 @@ impl Db {
         if version < 23 {
             tx.execute_batch(include_str!("sqlite/bot_messages.sql"))?;
         }
-        if version < 24 {
+        if version < 24 && !tx.table_exists(None, "schedules")? {
             if !tx.column_exists(None, "bot_schedules", "rule")? {
                 tx.execute_batch("ALTER TABLE bot_schedules ADD COLUMN rule TEXT;")?;
             }
             tx.execute_batch("PRAGMA user_version=24;")?;
+        }
+        if version < 25 {
+            if !tx.table_exists(None, "schedules")? {
+                tx.execute_batch(include_str!("sqlite/schedules.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=25;")?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

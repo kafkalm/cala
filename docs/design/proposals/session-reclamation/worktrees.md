@@ -57,7 +57,7 @@ flowchart TD
 |---|---|
 | [正文路径识别](../../../../desktop/src/shared/session/SessionFrame.tsx)、[批量文件存在性](../../../../crates/cala-core/src/api/session_files.rs) | 只读现有目录，缺失返回空匹配。已知文件链接保留原始路径和主动打开动作。绝对路径映射用已保存的根路径 |
 | [内嵌图片](../../../../crates/cala-core/src/api/preview.rs)、历史附件 | 优先按事件和附件引用读已有文件。相对路径仅尝试现成目录。不可用显示现有文件入口，点击才恢复 |
-| [自动重开侧栏](../../../../desktop/src/desktop/session/SessionPage.tsx)、差异刷新、输入建议 | 展示已有结果或延迟加载，禁止缺失时自动重建。切换会话取消旧请求，迟到的响应不能触发恢复 |
+| [自动重开侧栏](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/SessionPage.tsx)、差异刷新、输入建议 | 展示已有结果或延迟加载，禁止缺失时自动重建。切换会话取消旧请求，迟到的响应不能触发恢复 |
 | 明确打开、搜索、查看当前差异、开终端、执行下一轮 | 通过同一路径锁恢复一次。多个并发请求等同一次恢复，完成后各自校验并继续。文件操作不启动主 Agent |
 
 区分只读探测与主动操作，在 [目录解析入口](../../../../crates/cala-core/src/preview.rs) 实施。探测走 existing-only 路径，不得调用能创建目录的 `prepare`。已有批量探测接口固定为只读，其余复用原接口增加可选 `existing_only`，本地、配对和 Mesh 保持语义。并行读取共用同一目录锁。等待后重新判断路径，已移除则直接返回缺失。文件显示失败和文件被删要区分，缺目录时不能缓存成永久不存在。

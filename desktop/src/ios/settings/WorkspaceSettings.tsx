@@ -72,7 +72,6 @@ export function WorkspaceSettings(props: SettingsProps) {
         <h2>{uiText('settings')}</h2>
       </nav>
       <SettingsContent
-        readOnlyConnections
         {...props}
         deviceTools={DeviceGit}
         appOptions={botHost && (

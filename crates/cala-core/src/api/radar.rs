@@ -200,6 +200,8 @@ async fn add(
         let mut conn = app.db.0.lock().unwrap();
         let tx = conn.transaction().map_err(anyhow::Error::from)?;
         let mut groups = bound_groups(&tx, &p, s.account.as_deref())?;
+        // A local binding can outlive its sign-in. Peer credentials stay on their host.
+        groups.retain(|(_, id)| crate::connectors::feishu::Worker::configured(&app.data, id));
         for (target, account) in remote {
             if tx.query_row("SELECT feishu_connections IS NULL OR ?1 IN (SELECT value FROM json_each(feishu_connections))
                 FROM spaces s JOIN space_projects sp ON sp.space_id=s.id WHERE sp.project_id=?2",

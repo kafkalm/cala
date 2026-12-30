@@ -36,7 +36,7 @@ export function WindowPicker({model,effort,tier,value,disabled,onChange}:{
           :options?.auto_tokens&&<small>· {windowLabel(options.auto_tokens)}</small>}
         <ChevronsUpDown size={15}/>
       </Popover.Trigger>
-      <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
+      <Popover.Portal container={document.querySelector('.workspace-app')}>
         <Popover.Positioner className="base-positioner" side="top" align="end" sideOffset={5} collisionPadding={12}>
           <Popover.Popup className="agent-picker-menu window-menu base-popup" aria-label={label} initialFocus={type=>type==='keyboard'}>
             {item(null,'Auto',options?.auto_tokens)}

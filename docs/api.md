@@ -222,6 +222,35 @@ The excerpt does not change stored history. Use `cala task read --limit 20` and 
 
 `GET /v1/tasks/{id}/session/history?after=0&limit=30` returns `{entries,next_after}`. Entries carry `event_id,role,text,agent`; pass the returned cursor to continue. The limit accepts 1–100. Add `turns=true` for completed replies only. Use the returned `event_id` as `fork_at`. The raw event stream remains available for UI rendering and diagnostics.
 
+## Core schedules
+
+The execution host schedules ordinary Agent turns. CLI, app and Bot callers use the same Core API. The schedule owner limits where a turn can run.
+
+| Owner field | `execution` | Optional existing target |
+| --- | --- | --- |
+| `project` | `new_session` | `target_topic` in that project |
+| `project` | `continue_session` | `target_task` in that project |
+| `topic` | `new_session` | The owner supplies the worktree |
+| `topic` | `continue_session` | `target_task` in that Topic |
+| `task` (Task or Session ID) | `continue_session` by default | The owner supplies the Session |
+
+The first run creates any missing Topic or Session and saves the reusable ID atomically with its first turn. New Sessions use the project defaults unless overridden with `agent`, `provider_id`, `model`, `reasoning_effort` or `service_tier`. Continuing an existing Session uses its own settings. `new_topic` is reserved. A missing or archived target leaves the plan visible with `blockedReason=target`. Restore or rebind it explicitly. Archiving the owner Topic or trashing the owner Session suspends the plan. Restoration skips missed ticks.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/v1/schedules` | Filter by `project`, `topic`, `task`, `archived`, `q`, `before`, `limit`. Set `core_only=true` to exclude legacy Bot plans. With `task`, set `include_targets=true` to also list plans that reuse the Session. With `archived=false` the response includes `archivedCount`. |
+| POST | `/v1/schedules` | Create with an owner field, execution, name, prompt and timing. Edit with `id` and changed fields. Include `updated` to reject concurrent edits. Set `enabled` to pause or resume. |
+| GET | `/v1/schedules/next` | Preview with IANA `zone` plus `every`, `cron`, `at`, or `time` with `days=1,2,3,4,5`. |
+| GET, DELETE | `/v1/schedules/{id}` | Read or remove a schedule. Deletion retains turns and generated Topics. |
+| POST | `/v1/schedules/{id}/run` | Run once, including when paused. Returns `run_id` and its compatibility alias `flow`. Reuse the same `Idempotency-Key` for retries of a manual run or save. |
+| GET | `/v1/schedules/{id}/runs` | List runs for one plan. Use `flow` to follow one run. Legacy Bot deliveries keep their original references. |
+| GET | `/v1/schedule-runs?project=ID` | List Core turns in the project at execution time, including deleted plans. |
+| GET | `/v1/schedule-runs/{run_id}` | Return the exact turn, prompt, Agent configuration, pending requests or full result. For linked files use the task file endpoint with `event=end` from this response. |
+
+For timing use `time` (HH:MM) and optional `days` (Monday 1 to Sunday 7, default daily), or `rule` with `{"every":5}` for fixed minutes, `{"cron":"0 9,18 * * MON-FRI"}` for a five-field calendar rule, or `{"at":"2030-05-02T10:30"}` for one local occurrence. The default zone is the host time zone. A manual run leaves the clock unchanged. A busy or waiting turn defers all missed ticks into one run. `next` keeps the original deadline while `deferred` is true.
+
+Core run lists accept `state` (running, waiting, idle, error, interrupted), `from` inclusive and `to` exclusive in Unix milliseconds. Pass `next` as `before` for older results, with `limit` from 1 to 100. Run IDs use `turn-START_EVENT`. `deleted` indicates a removed plan. Times and durations are in milliseconds. Unknown legacy fields are null. `merged` counts combined ticks when available. Purging the underlying Session also purges its events and runs.
+
 ## Cala Bot
 
 Bot memory selection ranks exact keys first, then matching words, identifiers, numbers and adjacent Han characters in visible preference text. Scope, manual search and the limits of 16 entries and 4,096 serialized bytes are unchanged.
@@ -241,10 +270,7 @@ See the [Bot API](design/proposals/cala-bot/implementation/README.md#实际接�
 | POST | `/v1/bot/jobs/{id}/forward`, `/v1/bot/jobs/{id}/stop` | Forward the caller's own message once to the named live job, or stop the named job alone. A stopping job stays visible until its process exits. |
 | POST, GET | `/v1/bot/files` | Deliver `name` and either `text` or a Task ID in `task` and its relative `path`. Pass `previous` to revise the latest version. Filter by `q`, `project`, MIME prefix `type`, or `series` for all versions. |
 | GET | `/v1/bot/files/{id}` | Retrieve one immutable delivery, including base64 `data`, or use `?text=true` for a text file. |
-| GET, POST | `/v1/bot/schedules` | Filter by `task`, `topic`, `archived` and `q`. With `archived=false` the response includes `archivedCount`. Pass `task` (Task or Session ID) to run in that session, or null to run independently. Archived Topics suspend bound schedules without changing `enabled`. Trashed sessions hide them until restored. Create with `name`, `prompt` and either `time` (HH:MM, optional `days` from Monday 1 to Sunday 7, default daily) or a `rule` object. Use `{"every":5}` for fixed positive minutes, `{"cron":"0 9,18 * * MON-FRI"}` for five-field cron, or `{"at":"2030-05-02T10:30"}` for a single local date and time. Providing `time` or `rule` replaces the other. Intervals start after one period and keep their phase across delayed ticks. `busy` indicates this schedule is running. `blockedReason` distinguishes `session`, `approval`, `input`, `firstTurn`, `attention` and `maintenance`. An overdue `deferred` schedule keeps its original deadline until it can claim one run. A single run disables on claim. IANA `zone` defaults to the interactive Bot or execution host time zone. CLI requests without agent overrides use the saved Bot agent. Edit with `id` and changed fields. Pass the previous `updated` to reject conflicting edits. Set `enabled` to pause or resume. |
-| GET | `/v1/bot/schedules/next` | Preview with `zone` plus one of `every`, `cron`, `at`, or `time` with `days=1,2,3,4,5`. |
-| GET, DELETE | `/v1/bot/schedules/{id}` | Read or remove a schedule. Runs and files survive removal. |
-| POST, GET | `/v1/bot/schedules/{id}/run`, `/v1/bot/schedules/{id}/runs` | POST starts one session turn or headless Bot run. Session history links to `topic`, `task` and the `start` event. GET lists run state and result references including delegated work. Filter by `?flow=ID` to follow one run. Reuse the same `Idempotency-Key` to retry a save or manual run. |
+| GET, POST, DELETE | `/v1/bot/schedules` and subroutes | Compatibility aliases for Core schedules. Older creates without an owner, execution or task still create independent Bot jobs. Existing independent jobs keep their Agent, delivery and flow history. |
 | GET | `/v1/bot/client-actions?client_id=UUID&wait=true` | Read `{items,active}` for this window. An active, empty queue waits up to five seconds. Omit `wait` for an immediate response. |
 | POST | `/v1/bot/client-actions/{id}` | Return `client_id`, `status` and the actual outcome. Use `applied` with `actual`, `failed` with `error`, or `cancelled`. The first valid receipt settles the pending tool. Ordinary operations expire after 30 seconds. A connection dialog uses the remaining turn budget. |
 | POST | `/v1/bot/actions` | Submit `{id, reply, client?}` or `{id, cancel:true}`. Only the first valid answer resumes the thread. |
@@ -311,11 +337,17 @@ Use `/v1/tasks/{id}/session/side/{request}` on the Task's execution host. Each q
 
 | Method | Behavior |
 | --- | --- |
-| POST | Send `{"prompt":"Why?","history":[["Earlier question","Earlier answer"]]}`. Use an empty array on the first request. Returns `{"accepted":true}`. |
+| POST | Send `{"prompt":"Why?"}`. The host supplies the context. Returns `{"accepted":true}`. |
 | GET | Read `{"running":true}`, `{"text":"…"}` or `{"error":"…"}`. A removed or expired question returns 404. |
-| DELETE | Stop this question or release its result. Returns `{}` and leaves the main turn unchanged. |
+| DELETE | Stop an outstanding question or release its polling result. Completed history survives. |
 
-Each question uses a separate Agent process in a temporary directory with the current Session's provider, account and model. The input includes the original goal and recent history within the Agent handoff budget, plus earlier side exchanges. It consumes model quota. The process has no Cala worker bridge. Native Agent storage and tool policies depend on the adapter. Cala keeps the question result in memory for up to five minutes after completion. The client releases it after reading and stores completed exchanges and the draft locally by host and Session. Closing a tab does not cancel the request. If the app quits mid-request, the client restores the question as a draft.
+Each question runs an independent Agent in a temporary directory using the current Session's provider, account and model. Core supplies the main goal and recent main history, then the newest contiguous complete side exchanges within the 128 KiB JSON context budget. Side questions consume model quota and have no Cala worker bridge. A successful answer is committed before polling returns it. Stopped and failed requests do not add turns. The polling result expires after five minutes.
+
+Use the same task route with `history` in place of the UUID.
+
+- `GET /v1/tasks/{id}/session/side/history` returns `{"turns":[{"id":"…","question":"…","answer":"…","agent":"…","sent_at":"…","answered_at":"…"}]}`. New IDs are request UUIDs. Replaying a completed UUID with the same question returns its prior answer. Deleting the session hides its history, restoring it brings it back, and purging removes it.
+- `POST /v1/tasks/{id}/session/side/history` imports legacy exchanges as `{"offset":0,"turns":[{"question":"…","answer":"…"}]}`. Agent and timestamps are optional. Offset is the original zero-based position of the batch's first turn. Retries use those same positions. The response `{"imported":n}` counts new rows. Imports precede new answers. Clients keep their local copy until a successful readback. An import request can contain up to 8 MiB.
+- Pre-upgrade clients include `history` with their question and retain the response locally until migration. Current clients store drafts locally and refresh completed history on opening the panel or finishing a question. Side exchanges stay separate from the main event stream.
 
 ## Session configuration
 
@@ -456,7 +488,7 @@ Task sessions receive these preview MCP tools scoped to their own Task. Session 
 
 `open_file` returns `status: "preview_requested"` and emits `file.opened` with the Task ID, relative path and MIME type. This confirms the request only. The active workspace snapshot carries the latest live request for each Task as `file_request: { id, path }`. Desktop uses its first snapshot as a baseline and applies later requests to the matching Session without changing the selected Session.
 
-Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. A missing workspace file returns HTTP 404 and Desktop skips the preview. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
+Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. A missing workspace file returns HTTP 404 and Desktop skips the preview. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP. The single-response route supports up to 16 MiB. For larger previews, add `&stat=true` to obtain `{path, size, mime}`, then use `&offset=<byte>&length=<bytes>` to read up to 1 MiB at a time. Each request uses the same Task and reply access checks. Paths returned by another executor belong to that machine. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
 
 ### Interactive session replies
 
@@ -579,15 +611,15 @@ App 调用**浏览设备本机的 Core**，用本机管理凭据开关预览。�
 3. 重连后继续使用原来的事件游标 `GET /v1/events?after=…`，并刷新快照。发起过的写请求如果响应丢失，先读回状态再决定是否重试，避免重复建 Task。
 4. 对已保存过主机配置的设备，可在已认证连接上重新读取 endpoints 并更新本地缓存。若新旧两个入口都已失效，需要重新扫码获取新地址。
 
-### 桌面 Web 与 iOS 工作区
+### GPUI 与 iOS 工作区
 
-Core 通过 `GET /app` 提供 Electron 使用的桌面页面。开发时可设置 `CALA_APP_HTML` 指向桌面构建产物。窗口宽度、触控能力和 User Agent 均不改变页面。参见 [iOS 功能表](mobile-features.md)。
+GPUI 桌面端直接访问 Core。参见 [iOS 功能表](mobile-features.md)。
 
 [原生 iOS App](../ios/README.md)独立打包 iOS 页面，通过原生 URLSession 访问配对的 Core，凭据保存在钥匙串。
 
-在桌面「设置 → 设备 → 配对码」生成邀请。复制的 `cala://pair#…` 链接由接收端解析，片段为 Base64 编码的 JSON，包含 `name,expires_at,qr_payload`。仅输入 8 位短码时需要查询登记服务。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。浏览器通过同源的 `POST /v1/pairing/code/claim` 兑换短码或邀请链接，仅可配对当前页面所属的主机。旧链接中的邀请码仍通过 `POST /v1/pairing/claim` 兑换，页面打开后移除链接片段。浏览器凭据保存在该标签页的会话存储中，同一标签页重新加载可继续使用。可在桌面撤销设备访问。
+在桌面「设置 → 设备 → 配对码」生成邀请。复制的 `cala://pair#…` 链接由接收端解析，片段为 Base64 编码的 JSON，包含 `name,expires_at,qr_payload`。仅输入 8 位短码时需要查询登记服务。iOS 调用 [Cala Pair](remote-pairing.md) 的 `POST /v1/pair/resolve` 取回邀请，核对主机身份后调用目标主机的 `POST /v1/pairing/claim`。可在桌面撤销设备访问。
 
-iOS 使用配对时取得的局域网、HTTPS 或 Relay 地址访问主机，网络变化时重新选择线路。桌面 Web 的 HTTPS 入口需将 `/app` 和 `/v1/*` 转发到同一个 Core。浏览器凭据按来源隔离。
+iOS 使用配对时取得的局域网、HTTPS 或 Relay 地址访问主机，网络变化时重新选择线路。
 
 ### 自建 HTTPS 入口
 

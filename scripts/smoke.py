@@ -13,6 +13,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = 'cala-smoke-token-not-a-real-secret-0000'
@@ -123,6 +124,11 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
 
     try:
         start()
+        try:
+            with urllib.request.urlopen(base + '/app', timeout=5):
+                raise AssertionError('Removed browser workspace is still available')
+        except urllib.error.HTTPError as error:
+            assert error.code == 404, error.code
         def git_at(directory,*args):
             return subprocess.check_output(['git','-C',str(directory),*args],text=True).strip()
         assert git_at(data/'inspiration','rev-list','--count','HEAD')=='1'
@@ -181,9 +187,12 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         request('/v1/tasks/'+t+'/run', {}, status=409)
         request('/v1/tasks/'+t+'/reply', {'prompt':'hold'})
         turn_id=active(t)
-        side='/v1/tasks/'+t+'/session/side/780f0822-ec3a-43ec-9ba3-fbc13d06cc68'
-        def ask_side(prompt,history):
-            assert request(side,{'prompt':prompt,'history':history})=={'accepted':True}
+        side_path='/v1/tasks/'+t+'/session/side/'
+        history_path=side_path+'history'
+        assert request(history_path)=={'turns':[]}
+        def ask_side(prompt, request_id=None, **extra):
+            side=side_path+(request_id or str(uuid.uuid4()))
+            assert request(side,{'prompt':prompt, **extra})=={'accepted':True}
             for _ in range(60):
                 result=request(side)
                 if not result.get('running'):
@@ -191,14 +200,31 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
                     return result
                 time.sleep(.01)
             raise AssertionError('Side chat did not finish')
-        assert ask_side('explain',[])=={'text':'Side: explain'}
-        assert ask_side('recall',[['explain','Side: explain']])=={'text':'Side: explain'}
-        assert 'error' in ask_side('fail',[])
-        request(side,{'prompt':'hold','history':[]})
+        first_request=str(uuid.uuid4())
+        assert ask_side('explain',first_request)=={'text':'Side: explain'}
+        assert ask_side('recall')=={'text':'Side: explain'}
+        assert 'error' in ask_side('fail')
+        side=side_path+str(uuid.uuid4())
+        request(side,{'prompt':'hold'})
         time.sleep(2.4)
         assert request(side)=={'running':True}
         request(side,method='DELETE')
         request(side,status=404)
+        saved_side=request(history_path, token=device_token)['turns']
+        assert [turn['question'] for turn in saved_side]==['explain','recall']
+        assert all(turn['answer']=='Side: explain' and turn['agent']=='codex'
+                   and turn['sent_at'] and turn['answered_at'] for turn in saved_side)
+        assert saved_side[0]['id']==first_request
+        # A pre-upgrade client owns its old protocol until it imports the local file.
+        assert ask_side('recall',history=[['earlier','prior answer']])=={'text':'prior answer'}
+        assert request(history_path)['turns']==saved_side
+        legacy={'turns':[{'question':'earlier','answer':'prior answer'},
+                         {'question':'recall','answer':'prior answer'}]}
+        assert request(history_path,legacy)=={'imported':2}
+        assert request(history_path,legacy)=={'imported':0}
+        migrated=request(history_path)['turns']
+        assert len(migrated)==4 and migrated[2:]==saved_side
+        saved_side=migrated
         assert active(t)==turn_id
         assert 'Side: explain' not in json.dumps(request('/v1/events?task_id='+t))
         live = request('/v1/tasks/'+t+'?metrics=true')
@@ -377,6 +403,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         question_id=pending(question)[0]['id']
         stop()
         start()
+        assert request(history_path)['turns']==saved_side
+        assert ask_side('explain',first_request)=={'text':'Side: explain'}
+        assert request(history_path)['turns']==saved_side
         request('/v1/snapshot', token=device_token)
         assert request('/v1/pairing/host', token=None) == {'host_id':host_id}
         assert request(config_path, token=device_token) == dict(endpoints, host_id=host_id)

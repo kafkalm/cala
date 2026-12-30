@@ -66,4 +66,4 @@ flowchart TD
 - [工作树、缓存与快照](session-reclamation/worktrees.md) · 谁可以占用目录，如何约束删除，失败后如何恢复。
 - [实施、验收和回退](session-reclamation/verification.md) · 模块改动、兼容策略、并发用例、性能预算和发布条件。
 
-沿用现有 [资源监控](../../../desktop/src/desktop/monitor/ResourceMonitor.tsx) 和 [设置 → 设备 → Worktrees](../../../desktop/src/desktop/settings/WorktreeSettings.tsx)。首版不增加确认弹窗、清理按钮、常驻扫描服务或第三个超时设置。桌面与 iOS 使用同一执行机判断，保留各自界面。所有自动删除都限于 Cala 受管工作树。独立项目目录、共享构建目录和外部服务不在范围内。
+沿用现有 [资源监控](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/monitor/ResourceMonitor.tsx) 和 [设置 → 设备 → Worktrees](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/settings/WorktreeSettings.tsx)。首版不增加确认弹窗、清理按钮、常驻扫描服务或第三个超时设置。桌面与 iOS 使用同一执行机判断，保留各自界面。所有自动删除都限于 Cala 受管工作树。独立项目目录、共享构建目录和外部服务不在范围内。

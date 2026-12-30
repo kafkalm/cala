@@ -2,5 +2,5 @@
 # Share dependencies, but leave final binaries in each worktree's target/.
 build-dir = "{cargo-cache-home}/cala/build"
 # Cargo hashes the absolute wrapper path for workspace crates only.
-# This symlink to env passes rustc through unchanged.
+# Use a script because multicall env binaries can dispatch by argv[0].
 rustc-workspace-wrapper = ".cargo/workspace-rustc"

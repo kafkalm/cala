@@ -1,0 +1,2065 @@
+{
+  "measured": "2026-12-29",
+  "source": {
+    "commit": "68b9ac734ad91ca63d1e658dd47d71c31edd945e",
+    "desktopTree": "8f3d059103d830c18bdfb1013bc14045d40aa96f",
+    "coreTree": "2bfa7ef8672558c534c3d87f8d6465695b2c24f8",
+    "version": "45.5.0",
+    "runtime": "3f8ebbdf398f4cacb74f99bec2ef3dff2e7fc15a0d16a11eead614c1d48ee1f6",
+    "bundle": "6ea10d4ce55b7f982ff391d0f1fdd4825c387920cdb53fe5584f95d34482ae10",
+    "core": "4283c60eb4ba3749418f300436b9c22a85226324d130faac6fcc419288d566de"
+  },
+  "packages": {
+    "macOS": {
+      "file": "Cala-GPUI-macOS-arm64.zip",
+      "bytes": 64756082,
+      "sha256": "b84fe35db1ee3356813c87f7b7d825aabe1c77daf30904c75b846e836483d71a",
+      "bootstrap": {
+        "coreReadyMs": 1650,
+        "cli": true,
+        "coreReused": true,
+        "stopped": true,
+        "sha256": {
+          "cala-desktop": "e34cbfca748425a4aed5242347761bf602ef718e90a33ab4b0e6ce93aac897fd",
+          "cala-core": "c681fa5b63e52d7a76a735c8cd06e7337d4330aba89b6dd9517dc50fc4bf5c31"
+        }
+      }
+    },
+    "Linux": {
+      "file": "Cala-GPUI-Linux-arm64.tar.gz",
+      "bytes": 64741465,
+      "sha256": "2440878dc2463c312263d22dd11dd538a2e231c5f1966f3f4e49124d9cc66461",
+      "bootstrap": {
+        "coreReadyMs": 632,
+        "cli": true,
+        "coreReused": true,
+        "browser": true,
+        "stopped": true,
+        "sha256": {
+          "cala-desktop": "d88ecee4f9e51c4f667770260efb9bc0cdcf80571e9db300c5f7011552f09915",
+          "cala-core": "94773d0a809c924df7abca1f74f49882c302e3d04f703c0204ba6901163aabf2"
+        }
+      }
+    }
+  },
+  "macAppClientOnlyBytes": [
+    170951904,
+    148882632,
+    148817072
+  ],
+  "memory": {
+    "method": "macOS phys_footprint bytes per client process tree (current) plus shared Core (core), same scripted 120-turn workload. GPUI release capture, Electron release renderer. No agent processes.",
+    "sha256": {
+      "capture": "aa445f6193bb19c796affeb99dea3b1263e54c934891a6cc03abc187c8ab9dac",
+      "cala-desktop": "66ba36992f3aad55a6aa7560c9179dcf58fe0d3aa3257a36fb129d0ae8931caf",
+      "cala-core": "4283c60eb4ba3749418f300436b9c22a85226324d130faac6fcc419288d566de"
+    },
+    "MiB": {
+      "board": {
+        "Electron": {
+          "median": 603.46,
+          "min": 601.038,
+          "max": 631.678
+        },
+        "GPUI": {
+          "median": 163.299,
+          "min": 162.58,
+          "max": 163.471
+        },
+        "savingPct": 72.9
+      },
+      "session": {
+        "Electron": {
+          "median": 781.663,
+          "min": 776.897,
+          "max": 784.35
+        },
+        "GPUI": {
+          "median": 192.064,
+          "min": 172.064,
+          "max": 192.377
+        },
+        "savingPct": 75.4
+      },
+      "scroll": {
+        "Electron": {
+          "median": 765.225,
+          "min": 757.663,
+          "max": 776.803
+        },
+        "GPUI": {
+          "median": 193.705,
+          "min": 173.861,
+          "max": 193.861
+        },
+        "savingPct": 74.7
+      },
+      "closed": {
+        "Electron": {
+          "median": 743.069,
+          "min": 736.569,
+          "max": 797.96
+        },
+        "GPUI": {
+          "median": 193.861,
+          "min": 193.439,
+          "max": 193.939
+        },
+        "savingPct": 73.9
+      }
+    },
+    "bytes": [
+      {
+        "trial": 1,
+        "client": "GPUI",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 152224992,
+        "core": 18252424
+      },
+      {
+        "trial": 1,
+        "client": "GPUI",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 162022624,
+        "core": 18399880
+      },
+      {
+        "trial": 1,
+        "client": "GPUI",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 163890400,
+        "core": 18416264
+      },
+      {
+        "trial": 1,
+        "client": "GPUI",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 184255712,
+        "core": 18580104
+      },
+      {
+        "trial": 1,
+        "client": "Electron",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 614029312,
+        "core": 18743944
+      },
+      {
+        "trial": 1,
+        "client": "Electron",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 795531312,
+        "core": 19104392
+      },
+      {
+        "trial": 1,
+        "client": "Electron",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 795433056,
+        "core": 19104392
+      },
+      {
+        "trial": 1,
+        "client": "Electron",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 817616992,
+        "core": 19104392
+      },
+      {
+        "trial": 2,
+        "client": "Electron",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 611080120,
+        "core": 19153544
+      },
+      {
+        "trial": 2,
+        "client": "Electron",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 803297232,
+        "core": 19153544
+      },
+      {
+        "trial": 2,
+        "client": "Electron",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 775313408,
+        "core": 19153544
+      },
+      {
+        "trial": 2,
+        "client": "Electron",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 753260496,
+        "core": 19088008
+      },
+      {
+        "trial": 2,
+        "client": "GPUI",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 152323296,
+        "core": 19088008
+      },
+      {
+        "trial": 2,
+        "client": "GPUI",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 182633696,
+        "core": 19088008
+      },
+      {
+        "trial": 2,
+        "client": "GPUI",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 184435960,
+        "core": 18678408
+      },
+      {
+        "trial": 2,
+        "client": "GPUI",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 184452344,
+        "core": 18825864
+      },
+      {
+        "trial": 3,
+        "client": "GPUI",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 152372448,
+        "core": 18858632
+      },
+      {
+        "trial": 3,
+        "client": "GPUI",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 182535392,
+        "core": 18858632
+      },
+      {
+        "trial": 3,
+        "client": "GPUI",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 184419576,
+        "core": 18858632
+      },
+      {
+        "trial": 3,
+        "client": "GPUI",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 184468728,
+        "core": 18891400
+      },
+      {
+        "trial": 3,
+        "client": "Electron",
+        "phase": "board",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 643471264,
+        "core": 18891400
+      },
+      {
+        "trial": 3,
+        "client": "Electron",
+        "phase": "session",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 800724944,
+        "core": 18907784
+      },
+      {
+        "trial": 3,
+        "client": "Electron",
+        "phase": "scroll",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 783489024,
+        "core": 18907784
+      },
+      {
+        "trial": 3,
+        "client": "Electron",
+        "phase": "closed",
+        "window": {
+          "active": true,
+          "visible": true
+        },
+        "current": 760256488,
+        "core": 18907784
+      }
+    ]
+  },
+  "mac": {
+    "batches": {
+      "release-changes": {
+        "capture": "9d1db4e52aa115787dddb3e59311e4d010500e3f03f3d2a4deef1b735b06acb6",
+        "ran": [
+          "agents/provider",
+          "connectors",
+          "drafts/topic",
+          "drafts/answers",
+          "drafts/secret",
+          "drafts/scope",
+          "drafts/modes",
+          "drafts/held",
+          "creation/twenty",
+          "creation/pending",
+          "creation/pendingRejected",
+          "creation/rejected",
+          "creation/taskUpload",
+          "creation/raceUpload",
+          "creation/uploadRetry",
+          "creation/runRetry",
+          "creation/replaceFile",
+          "side",
+          "preferences/general",
+          "preferences/composition",
+          "workspace/project",
+          "remote/restore",
+          "remote/reconnect"
+        ],
+        "failed": [],
+        "compared": [
+          "agents/provider",
+          "connectors",
+          "creation/twenty",
+          "preferences/general",
+          "preferences/composition"
+        ],
+        "unpaired": [
+          "api-url-changed",
+          "api-url-restored",
+          "topic-interrupted"
+        ]
+      },
+      "release-final": {
+        "capture": "6c8e250bde60762b4fc27afb497962957e6205306c7f66362f07b76f449332a5",
+        "ran": [
+          "configuration/keys",
+          "attachments",
+          "drafts/topic",
+          "drafts/scope",
+          "drafts/modes",
+          "creation/fork",
+          "creation/files",
+          "creation/pending",
+          "creation/rejected",
+          "creation/taskUpload",
+          "creation/raceUpload",
+          "creation/uploadRetry",
+          "creation/replaceFile",
+          "side",
+          "race/recall",
+          "preferences/lifecycle",
+          "workspace/project"
+        ],
+        "failed": [
+          "side",
+          "preferences/lifecycle"
+        ],
+        "compared": [
+          "attachments",
+          "creation/fork",
+          "creation/files",
+          "workspace/project"
+        ],
+        "unpaired": [
+          "topic-file-missing"
+        ]
+      },
+      "release-recheck": {
+        "capture": "aa445f6193bb19c796affeb99dea3b1263e54c934891a6cc03abc187c8ab9dac",
+        "ran": [
+          "drafts/topic",
+          "side",
+          "race/recall",
+          "preferences/lifecycle"
+        ],
+        "failed": [],
+        "compared": [
+          "preferences/lifecycle"
+        ],
+        "unpaired": []
+      }
+    },
+    "latestCaseResults": {
+      "agents/provider": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 21.8,
+        "driver": "a010a75b9ed197ceb1c542c32be6028e574e7504da5a8c244b680dc9b7154095"
+      },
+      "connectors": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 10.22,
+        "driver": "cc6d560a58ba8a0812f61cb23cac6a77eb7c1b080181d1c42f9609b67fb7761a"
+      },
+      "drafts/topic": {
+        "batch": "release-recheck",
+        "ok": true,
+        "seconds": 15.45,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "drafts/answers": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 7.94,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "drafts/secret": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 14.59,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "drafts/scope": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 7,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "drafts/modes": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 6.6,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "drafts/held": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 7.32,
+        "driver": "6f35f13fbee49d404e821ed805f2dc371284bc150ce83928cd197c4b343caa59"
+      },
+      "creation/twenty": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 10.67,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/pending": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 7.22,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/pendingRejected": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 6.65,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/rejected": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 6.95,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/taskUpload": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 6.86,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/raceUpload": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 7.13,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/uploadRetry": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 7.25,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/runRetry": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 14.35,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/replaceFile": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 7.11,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "side": {
+        "batch": "release-recheck",
+        "ok": true,
+        "seconds": 11.31,
+        "driver": "bbd3fd6de13803bf20a46c6292a03cf403d97ba44c66d77653c59ca991864d3f"
+      },
+      "preferences/general": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 14.07,
+        "driver": "e7b258e248f6ba110bf063473e9b238d70918cde25e8c9b45626ad9914c683e3"
+      },
+      "preferences/composition": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 11.01,
+        "driver": "e7b258e248f6ba110bf063473e9b238d70918cde25e8c9b45626ad9914c683e3"
+      },
+      "workspace/project": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 26.51,
+        "driver": "166109cc811649bc50581427e8280a1a81202cc411096e9f340e4c1cc778e98b"
+      },
+      "remote/restore": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 7.3,
+        "driver": "6b57721b6c10fe366f23fc702084cd35ae631a32d41dcaeff38dfb655c0bbde6"
+      },
+      "remote/reconnect": {
+        "batch": "release-changes",
+        "ok": true,
+        "seconds": 1.92,
+        "driver": "6b57721b6c10fe366f23fc702084cd35ae631a32d41dcaeff38dfb655c0bbde6"
+      },
+      "configuration/keys": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 14.05,
+        "driver": "b421d8136556dc19dd09d9c52bc263b9c1ab60378b629be60b5137175afe6404"
+      },
+      "attachments": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 33.93,
+        "driver": "117558a05bfd7a8fa13ddb74a6de328e7a9a7db5acf7daa3294fa1ec9cc97044"
+      },
+      "creation/fork": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 8.73,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "creation/files": {
+        "batch": "release-final",
+        "ok": true,
+        "seconds": 21.39,
+        "driver": "5925e2b6ba27ece304ff2db8b16c797a213cb2d71ee492b2b6e7077df5dea3b0"
+      },
+      "race/recall": {
+        "batch": "release-recheck",
+        "ok": true,
+        "seconds": 7.21,
+        "driver": "5c29ba60b30292789834751a492e1b86e7c4c102323c00b2c924c24215e00aac"
+      },
+      "preferences/lifecycle": {
+        "batch": "release-recheck",
+        "ok": true,
+        "seconds": 13.45,
+        "driver": "39925180ac88bbc6c44a153d3a5f1fbcc4c38320a80b58dd25419f14cc6d09d3"
+      }
+    },
+    "logicTests": {
+      "rust": 46,
+      "nodeCli": 7,
+      "nodeSideAndLocale": 12
+    },
+    "scenariosAvailable": 215,
+    "ime": {
+      "case": "preferences/composition",
+      "markedConversions": 100,
+      "driver": "AppKit"
+    },
+    "side": {
+      "turnsLocal": 22,
+      "turnsSent": 21,
+      "requestBytes": 126359,
+      "byteLimit": 131072
+    }
+  },
+  "ui": {
+    "method": "RGB sRGB at 1x, edge F1 >= 90%, fraction of pixels with max absolute channel difference > 16 at most 5%, both full and target. First 61 use hash-checked reference images, long uses both fresh frames.",
+    "scenes": [
+      {
+        "case": "agents/provider",
+        "name": "api-area",
+        "whole": {
+          "mae": 1.83,
+          "changed": 2.13,
+          "edge": 98.4,
+          "pass": true
+        },
+        "mae": 1.71,
+        "changed": 2.2,
+        "edge": 98.49,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-form",
+        "whole": {
+          "mae": 1.26,
+          "changed": 0.63,
+          "edge": 99.38,
+          "pass": true
+        },
+        "mae": 1.75,
+        "changed": 0.98,
+        "edge": 99.38,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-list",
+        "whole": {
+          "mae": 1.49,
+          "changed": 0.79,
+          "edge": 96.75,
+          "pass": true
+        },
+        "mae": 2.52,
+        "changed": 1.51,
+        "edge": 96.75,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-custom",
+        "whole": {
+          "mae": 1.32,
+          "changed": 0.75,
+          "edge": 99.4,
+          "pass": true
+        },
+        "mae": 1.94,
+        "changed": 1.35,
+        "edge": 99.4,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-protocol",
+        "whole": {
+          "mae": 1.56,
+          "changed": 0.84,
+          "edge": 96.42,
+          "pass": true
+        },
+        "mae": 2.79,
+        "changed": 1.81,
+        "edge": 96.42,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-saved",
+        "whole": {
+          "mae": 2.05,
+          "changed": 2.37,
+          "edge": 97.48,
+          "pass": true
+        },
+        "mae": 2.11,
+        "changed": 2.64,
+        "edge": 97.28,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-edit",
+        "whole": {
+          "mae": 2.32,
+          "changed": 3.27,
+          "edge": 95.29,
+          "pass": true
+        },
+        "mae": 3.28,
+        "changed": 4.57,
+        "edge": 95.29,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-confirm",
+        "whole": {
+          "mae": 1.94,
+          "changed": 2.31,
+          "edge": 98.92,
+          "pass": true
+        },
+        "mae": 1.9,
+        "changed": 2.52,
+        "edge": 99.14,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "agents/provider",
+        "name": "api-removed",
+        "whole": {
+          "mae": 1.9,
+          "changed": 2.26,
+          "edge": 98.94,
+          "pass": true
+        },
+        "mae": 1.83,
+        "changed": 2.44,
+        "edge": 99.19,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "connectors",
+        "name": "connector-installed",
+        "whole": {
+          "mae": 1.16,
+          "changed": 1.2,
+          "edge": 98.07,
+          "pass": true
+        },
+        "mae": 0.53,
+        "changed": 0.56,
+        "edge": 98.27,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "connectors",
+        "name": "connector-brands",
+        "whole": {
+          "mae": 1.2,
+          "changed": 1.24,
+          "edge": 97.53,
+          "pass": true
+        },
+        "mae": 0.59,
+        "changed": 0.63,
+        "edge": 96.39,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "connectors",
+        "name": "connector-fields",
+        "whole": {
+          "mae": 1.15,
+          "changed": 0.48,
+          "edge": 99.89,
+          "pass": true
+        },
+        "mae": 1.56,
+        "changed": 0.61,
+        "edge": 99.89,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "connectors",
+        "name": "connector-confirm",
+        "whole": {
+          "mae": 1.31,
+          "changed": 1.34,
+          "edge": 97.47,
+          "pass": true
+        },
+        "mae": 0.78,
+        "changed": 0.8,
+        "edge": 96.6,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "connectors",
+        "name": "connector-removed",
+        "whole": {
+          "mae": 1.13,
+          "changed": 1.17,
+          "edge": 98.07,
+          "pass": true
+        },
+        "mae": 0.46,
+        "changed": 0.51,
+        "edge": 98.29,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "creation/twenty",
+        "name": "topic-twenty",
+        "whole": {
+          "mae": 1.37,
+          "changed": 0.89,
+          "edge": 97.24,
+          "pass": true
+        },
+        "mae": 1.64,
+        "changed": 1.73,
+        "edge": 97.24,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "creation/twenty",
+        "name": "topic-focus-after-removal",
+        "whole": {
+          "mae": 1.64,
+          "changed": 1.19,
+          "edge": 91.64,
+          "pass": true
+        },
+        "mae": 2.66,
+        "changed": 3.2,
+        "edge": 91.64,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "creation/twenty",
+        "name": "topic-restore",
+        "whole": {
+          "mae": 1.15,
+          "changed": 0.42,
+          "edge": 93.39,
+          "pass": true
+        },
+        "mae": 1.35,
+        "changed": 0.93,
+        "edge": 93.39,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "general",
+        "whole": {
+          "mae": 1.26,
+          "changed": 1.36,
+          "edge": 98.65,
+          "pass": true
+        },
+        "mae": 0.88,
+        "changed": 1.05,
+        "edge": 99.42,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "general-dark",
+        "whole": {
+          "mae": 2.19,
+          "changed": 1.46,
+          "edge": 97.33,
+          "pass": true
+        },
+        "mae": 1.38,
+        "changed": 1.05,
+        "edge": 97.11,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "menu-size",
+        "whole": {
+          "mae": 1.6,
+          "changed": 1.64,
+          "edge": 96.79,
+          "pass": true
+        },
+        "mae": 1.3,
+        "changed": 1.33,
+        "edge": 95.32,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "menu-palette",
+        "whole": {
+          "mae": 1.77,
+          "changed": 1.85,
+          "edge": 97.52,
+          "pass": true
+        },
+        "mae": 1.61,
+        "changed": 1.72,
+        "edge": 97.08,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "menu-mode",
+        "whole": {
+          "mae": 1.61,
+          "changed": 1.68,
+          "edge": 97.38,
+          "pass": true
+        },
+        "mae": 1.32,
+        "changed": 1.41,
+        "edge": 96.79,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "menu-dock",
+        "whole": {
+          "mae": 1.86,
+          "changed": 2.28,
+          "edge": 95.17,
+          "pass": true
+        },
+        "mae": 1.76,
+        "changed": 2.48,
+        "edge": 92.76,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "menu-locale",
+        "whole": {
+          "mae": 1.76,
+          "changed": 1.85,
+          "edge": 97.48,
+          "pass": true
+        },
+        "mae": 1.57,
+        "changed": 1.72,
+        "edge": 97.02,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "general-english",
+        "whole": {
+          "mae": 1.62,
+          "changed": 1.61,
+          "edge": 98.46,
+          "pass": true
+        },
+        "mae": 1.4,
+        "changed": 1.44,
+        "edge": 99.04,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/general",
+        "name": "general-restored",
+        "whole": {
+          "mae": 1.48,
+          "changed": 1.48,
+          "edge": 98.92,
+          "pass": true
+        },
+        "mae": 1.2,
+        "changed": 1.26,
+        "edge": 99.7,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/composition",
+        "name": "ime-spelling",
+        "whole": {
+          "mae": 1.0,
+          "changed": 1.18,
+          "edge": 97.91,
+          "pass": true
+        },
+        "mae": 2.41,
+        "changed": 3.22,
+        "edge": 98.52,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/composition",
+        "name": "ime-converted",
+        "whole": {
+          "mae": 0.97,
+          "changed": 1.12,
+          "edge": 97.96,
+          "pass": true
+        },
+        "mae": 2.04,
+        "changed": 2.62,
+        "edge": 98.85,
+        "pass": true,
+        "batch": "release-changes",
+        "sha256_rgb": {
+          "electron": "a60dfa6bbfbe555c5045ae4c38f2cd4466180d7dfef4411b57d87be51ea97252",
+          "native": "435fa17ba8489a593f1949a8617bf1ed7327800dadb7ccc5aec5e8c3809a5531"
+        }
+      },
+      {
+        "case": "preferences/composition",
+        "name": "ime-rounds",
+        "whole": {
+          "mae": 1.0,
+          "changed": 1.17,
+          "edge": 98.07,
+          "pass": true
+        },
+        "mae": 2.37,
+        "changed": 3.13,
+        "edge": 99.09,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "preferences/composition",
+        "name": "ime-receipt",
+        "whole": {
+          "mae": 1.23,
+          "changed": 1.33,
+          "edge": 97.99,
+          "pass": true
+        },
+        "mae": 0.78,
+        "changed": 0.95,
+        "edge": 98.78,
+        "pass": true,
+        "batch": "release-changes"
+      },
+      {
+        "case": "attachments",
+        "name": "upload-error",
+        "whole": {
+          "mae": 1.52,
+          "changed": 1.77,
+          "edge": 98.15,
+          "pass": true
+        },
+        "mae": 1.52,
+        "changed": 2.26,
+        "edge": 99.36,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "attachments",
+        "name": "photos-ready",
+        "whole": {
+          "mae": 1.53,
+          "changed": 1.76,
+          "edge": 97.32,
+          "pass": true
+        },
+        "mae": 1.53,
+        "changed": 2.22,
+        "edge": 97.23,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "attachments",
+        "name": "photos-sent",
+        "whole": {
+          "mae": 1.69,
+          "changed": 1.98,
+          "edge": 98.06,
+          "pass": true
+        },
+        "mae": 2.1,
+        "changed": 2.96,
+        "edge": 98.88,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "attachments",
+        "name": "photo-zoom",
+        "whole": {
+          "mae": 0.55,
+          "changed": 0.12,
+          "edge": 99.98,
+          "pass": true
+        },
+        "mae": 0.55,
+        "changed": 0.12,
+        "edge": 99.98,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "attachments",
+        "name": "photo-large",
+        "whole": {
+          "mae": 2.84,
+          "changed": 2.22,
+          "edge": 95.14,
+          "pass": true
+        },
+        "mae": 2.84,
+        "changed": 2.22,
+        "edge": 95.14,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "attachments",
+        "name": "doc-attached",
+        "whole": {
+          "mae": 1.7,
+          "changed": 1.99,
+          "edge": 97.89,
+          "pass": true
+        },
+        "mae": 2.11,
+        "changed": 2.98,
+        "edge": 98.51,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-task",
+        "whole": {
+          "mae": 1.26,
+          "changed": 0.68,
+          "edge": 93.79,
+          "pass": true
+        },
+        "mae": 1.57,
+        "changed": 1.26,
+        "edge": 93.79,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-forks",
+        "whole": {
+          "mae": 1.7,
+          "changed": 0.96,
+          "edge": 94.01,
+          "pass": true
+        },
+        "mae": 3.05,
+        "changed": 2.17,
+        "edge": 94.01,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-forked",
+        "whole": {
+          "mae": 1.26,
+          "changed": 0.67,
+          "edge": 97.55,
+          "pass": true
+        },
+        "mae": 1.55,
+        "changed": 1.23,
+        "edge": 97.55,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-fork-race",
+        "whole": {
+          "mae": 1.28,
+          "changed": 0.77,
+          "edge": 97.97,
+          "pass": true
+        },
+        "mae": 1.49,
+        "changed": 1.55,
+        "edge": 99.32,
+        "pass": true,
+        "batch": "release-final",
+        "sha256_rgb": {
+          "electron": "949e87699d0b02e70cd31f4f615f98c6362ad081dec7df8b956be7c9ae50d50d",
+          "native": "b0ee7bc55b20da6a0db0e9188265c024655da19bcb39cb11e34a3d307c599248"
+        }
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-pairs",
+        "whole": {
+          "mae": 1.53,
+          "changed": 1.05,
+          "edge": 93.26,
+          "pass": true
+        },
+        "mae": 2.3,
+        "changed": 2.47,
+        "edge": 94.32,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/fork",
+        "name": "topic-fork-result",
+        "whole": {
+          "mae": 1.76,
+          "changed": 2.11,
+          "edge": 96.34,
+          "pass": true
+        },
+        "mae": 2.31,
+        "changed": 3.31,
+        "edge": 96.85,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-attachments",
+        "whole": {
+          "mae": 1.3,
+          "changed": 0.77,
+          "edge": 98.39,
+          "pass": true
+        },
+        "mae": 1.67,
+        "changed": 1.55,
+        "edge": 98.39,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-tray",
+        "whole": {
+          "mae": 1.37,
+          "changed": 0.88,
+          "edge": 95.59,
+          "pass": true
+        },
+        "mae": 1.89,
+        "changed": 1.9,
+        "edge": 95.59,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-tray-next",
+        "whole": {
+          "mae": 1.38,
+          "changed": 0.92,
+          "edge": 96.15,
+          "pass": true
+        },
+        "mae": 1.91,
+        "changed": 2.05,
+        "edge": 96.15,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-tray-narrow",
+        "whole": {
+          "mae": 3.94,
+          "changed": 3.87,
+          "edge": 96.22,
+          "pass": true
+        },
+        "mae": 3.94,
+        "changed": 3.87,
+        "edge": 96.22,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-tray-narrow-end",
+        "whole": {
+          "mae": 3.4,
+          "changed": 3.72,
+          "edge": 95.86,
+          "pass": true
+        },
+        "mae": 3.4,
+        "changed": 3.72,
+        "edge": 95.86,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "creation/files",
+        "name": "topic-files-cancelled",
+        "whole": {
+          "mae": 1.18,
+          "changed": 0.5,
+          "edge": 93.48,
+          "pass": true
+        },
+        "mae": 1.52,
+        "changed": 1.32,
+        "edge": 93.48,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-settings",
+        "whole": {
+          "mae": 1.63,
+          "changed": 1.84,
+          "edge": 94.82,
+          "pass": true
+        },
+        "mae": 1.29,
+        "changed": 1.7,
+        "edge": 92.42,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-detail",
+        "whole": {
+          "mae": 1.62,
+          "changed": 1.75,
+          "edge": 98.94,
+          "pass": true
+        },
+        "mae": 1.35,
+        "changed": 1.53,
+        "edge": 99.83,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-agent",
+        "whole": {
+          "mae": 1.01,
+          "changed": 1.1,
+          "edge": 98.53,
+          "pass": true
+        },
+        "mae": 0.26,
+        "changed": 0.38,
+        "edge": 99.99,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-commander",
+        "whole": {
+          "mae": 1.07,
+          "changed": 1.17,
+          "edge": 98.63,
+          "pass": true
+        },
+        "mae": 0.37,
+        "changed": 0.51,
+        "edge": 99.97,
+        "pass": true,
+        "batch": "release-final",
+        "sha256_rgb": {
+          "electron": "72efc3b8a29ec9f22b3a588f577eb0a80f35d85b104fad53adae34bdbc89759b",
+          "native": "ac70d2c42a9823257e2557a8e9f761857098194d5527d440ce0f2b4aee486af1"
+        }
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-picker",
+        "whole": {
+          "mae": 1.93,
+          "changed": 1.92,
+          "edge": 98.4,
+          "pass": true
+        },
+        "mae": 1.87,
+        "changed": 1.84,
+        "edge": 98.73,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-pick-lead",
+        "whole": {
+          "mae": 1.96,
+          "changed": 1.76,
+          "edge": 97.85,
+          "pass": true
+        },
+        "mae": 1.74,
+        "changed": 1.37,
+        "edge": 98.06,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-confirm-lead",
+        "whole": {
+          "mae": 1.12,
+          "changed": 1.21,
+          "edge": 98.55,
+          "pass": true
+        },
+        "mae": 0.44,
+        "changed": 0.57,
+        "edge": 99.66,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-off",
+        "whole": {
+          "mae": 1.05,
+          "changed": 1.13,
+          "edge": 98.45,
+          "pass": true
+        },
+        "mae": 0.32,
+        "changed": 0.44,
+        "edge": 99.6,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-messages",
+        "whole": {
+          "mae": 1.09,
+          "changed": 1.22,
+          "edge": 99.04,
+          "pass": true
+        },
+        "mae": 0.39,
+        "changed": 0.6,
+        "edge": 100.0,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-channels",
+        "whole": {
+          "mae": 1.51,
+          "changed": 1.83,
+          "edge": 95.63,
+          "pass": true
+        },
+        "mae": 1.14,
+        "changed": 1.68,
+        "edge": 93.52,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-saved",
+        "whole": {
+          "mae": 1.62,
+          "changed": 1.74,
+          "edge": 98.94,
+          "pass": true
+        },
+        "mae": 1.34,
+        "changed": 1.53,
+        "edge": 99.84,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "workspace/project",
+        "name": "project-saved-agent",
+        "whole": {
+          "mae": 1.05,
+          "changed": 1.13,
+          "edge": 98.45,
+          "pass": true
+        },
+        "mae": 0.33,
+        "changed": 0.44,
+        "edge": 99.6,
+        "pass": true,
+        "batch": "release-final"
+      },
+      {
+        "case": "preferences/lifecycle",
+        "name": "again",
+        "whole": {
+          "mae": 1.74,
+          "changed": 2.12,
+          "edge": 97.99,
+          "pass": true
+        },
+        "mae": 1.74,
+        "changed": 2.12,
+        "edge": 97.99,
+        "pass": true,
+        "batch": "release-recheck"
+      },
+      {
+        "batch": "chat",
+        "case": "120-turn",
+        "name": "long",
+        "whole": {
+          "mae": 2.18,
+          "changed": 2.38,
+          "edge": 95.5,
+          "pass": true
+        },
+        "mae": 3.5,
+        "edge": 95.18,
+        "changed": 4.15,
+        "pass": true,
+        "sha256_rgb": {
+          "electron": "25a74b63817fa5be35a48cca9fd79ec97ae0ecd6851e650f0ea0b6935d902db3",
+          "native": "be251f3584e983837741a14dd4b00fba64b50b3d9f81ee308b2a6ebebcf22b67"
+        }
+      }
+    ],
+    "noReference": [
+      "api-url-changed",
+      "api-url-restored",
+      "topic-interrupted",
+      "topic-file-missing"
+    ],
+    "historical": {
+      "macOS": {
+        "joint": 875,
+        "total": 893,
+        "unmet": [
+          "long-later",
+          "count-rise",
+          "term-scroll-images",
+          "term-restored",
+          "term-deep",
+          "term-deep-first",
+          "term-deep-mid",
+          "term-neighbor",
+          "preview",
+          "resources",
+          "resource-memory",
+          "resource-menu",
+          "resource-process",
+          "resource-types",
+          "resource-run",
+          "resource-prompt",
+          "resource-stopped",
+          "account-reenter"
+        ]
+      },
+      "Linux": {
+        "joint": 76,
+        "total": 77,
+        "unmet": [
+          "linux-account-reenter"
+        ]
+      }
+    }
+  },
+  "linux": {
+    "host": "Ubuntu 24.04 arm64 VM / X11 / llvmpipe",
+    "inc28": {
+      "mode": "linux-arm64, llvmpipe, native release capture",
+      "capture": "67f0df82915a78d7aedb726f4a8c97198d6a8fd2020c91868849e9d3847a9f78",
+      "core": "94773d0a809c924df7abca1f74f49882c302e3d04f703c0204ba6901163aabf2",
+      "rechecked": [
+        "creation/raceUpload",
+        "creation/taskUpload",
+        "creation/uploadRetry"
+      ],
+      "total": 20,
+      "passed": 20,
+      "failed": [],
+      "cases": {
+        "topic/disclosure": 6.13,
+        "topic/command": 7.36,
+        "requests/secret": 7.84,
+        "drafts/topic": 4.92,
+        "drafts/scope": 3.93,
+        "creation/pending": 5.13,
+        "creation/pendingRejected": 5.21,
+        "creation/rejected": 4.63,
+        "creation/taskUpload": 3.58,
+        "creation/raceUpload": 3.73,
+        "creation/uploadRetry": 4,
+        "creation/runRetry": 4.55,
+        "creation/replaceFile": 4.86,
+        "side": 7.83,
+        "preferences/panes": 8.21,
+        "remote/receipt": 9.36,
+        "remote/restore": 4.4,
+        "remote/reconnect": 1.53,
+        "devices/invitation": 12.67,
+        "statistics/scope": 10.43
+      }
+    },
+    "x11_28": {
+      "quick-quit": {
+        "title": "草稿快速关闭与重启",
+        "checks": [
+          "window active",
+          "Ctrl+W kept desktop open, shortcut sent within 82 ms of first input",
+          "window active",
+          "exact draft saved and restored in composer after Ctrl+W reopen",
+          "Ctrl+Q exited normally, shortcut sent within 64 ms of first input",
+          "window active",
+          "exact draft saved and restored in composer after Ctrl+Q relaunch",
+          "window active",
+          "restored after relaunch"
+        ],
+        "scenes": [
+          "draft-empty",
+          "draft-closed",
+          "draft-after-close",
+          "draft-after-quit"
+        ]
+      },
+      "provider": {
+        "title": "API 校验和保存",
+        "checks": [
+          "window active",
+          "provider not submitted",
+          "custom provider saved to isolated Core, loopback only",
+          "window active",
+          "38 px input with 3 px focus ring",
+          "dialog closed"
+        ],
+        "scenes": [
+          "api-area",
+          "api-form",
+          "api-list",
+          "api-custom",
+          "api-name",
+          "api-ready",
+          "api-saved"
+        ]
+      },
+      "topic-quit": {
+        "checks": [
+          "window active",
+          "Topic saved last edit after Ctrl+Q issued within 54 ms of first input",
+          "window active",
+          "relaunch restored exact Topic text in the original input",
+          "cancelling the reopened Topic cleared the draft",
+          "window active",
+          "restored after relaunch"
+        ],
+        "scenes": [
+          "topic-ready",
+          "topic-restarted",
+          "topic-closed"
+        ]
+      }
+    },
+    "inc29": {
+      "side": {
+        "profile": "release",
+        "mode": "native",
+        "capture": "66402afcad52c0bf2bbb4d78a2832831644e5bce10d3bd99dac172601bd14b66",
+        "core": "94773d0a809c924df7abca1f74f49882c302e3d04f703c0204ba6901163aabf2",
+        "driver": "bbd3fd6de13803bf20a46c6292a03cf403d97ba44c66d77653c59ca991864d3f",
+        "started": "2026-12-29T09:07:19.702Z",
+        "seconds": 7.99,
+        "ok": true,
+        "screens": [],
+        "overlay": [
+          false
+        ]
+      },
+      "x11": {
+        "topic-quit": {
+          "checks": [
+            "window active",
+            "Topic saved last edit after Ctrl+Q issued within 56 ms of first input",
+            "window active",
+            "relaunch restored exact Topic text in the original input",
+            "cancelling the reopened Topic cleared the draft",
+            "window active",
+            "restored after relaunch"
+          ],
+          "scenes": [
+            "topic-ready",
+            "topic-restarted",
+            "topic-closed"
+          ]
+        }
+      }
+    },
+    "inc30": "See packages.Linux.bootstrap. No new full sweep."
+  },
+  "warmEdits": {
+    "method": "Five warm rebuilds after color edit on copies. Electron at pinned commit and GPUI dev alternate. GPUI-no-inc uses same GPUI source with incremental disabled. Jobs=6 for Rust. Times include command but exclude artifact hashing, relaunch and manual validation.",
+    "medians": {
+      "Electron": 1.6679,
+      "GPUI": 3.5986,
+      "GPUI-no-inc": 8.7097
+    },
+    "builds": {
+      "Electron": [
+        {
+          "seconds": 4.4423,
+          "sha256": "6ea10d4ce55b7f982ff391d0f1fdd4825c387920cdb53fe5584f95d34482ae10",
+          "warmup": true
+        },
+        {
+          "seconds": 1.942,
+          "sha256": "9785369b8b6398eb874e5121d67e2b4de49cb42a569ca634e2183170521acd3e",
+          "warmup": false
+        },
+        {
+          "seconds": 1.9139,
+          "sha256": "6ea10d4ce55b7f982ff391d0f1fdd4825c387920cdb53fe5584f95d34482ae10",
+          "warmup": false
+        },
+        {
+          "seconds": 1.6663,
+          "sha256": "9785369b8b6398eb874e5121d67e2b4de49cb42a569ca634e2183170521acd3e",
+          "warmup": false
+        },
+        {
+          "seconds": 1.6679,
+          "sha256": "6ea10d4ce55b7f982ff391d0f1fdd4825c387920cdb53fe5584f95d34482ae10",
+          "warmup": false
+        },
+        {
+          "seconds": 1.6513,
+          "sha256": "9785369b8b6398eb874e5121d67e2b4de49cb42a569ca634e2183170521acd3e",
+          "warmup": false
+        }
+      ],
+      "GPUI": [
+        {
+          "seconds": 14.2427,
+          "sha256": "42c70cfb3222e2cea7988e6e2c80aea0460ece89d5d697a68fa4e2e89c708462",
+          "warmup": true
+        },
+        {
+          "seconds": 4.0011,
+          "sha256": "0d7fc2c7eecf1cc10e18189fcd1e3c438a027c3466acf61d84f34cce080a1756",
+          "warmup": false
+        },
+        {
+          "seconds": 3.8561,
+          "sha256": "fe913d33061705ecabe21bcb7d94c8a879278088a19b7e52414f571992be5c5d",
+          "warmup": false
+        },
+        {
+          "seconds": 3.5986,
+          "sha256": "18319eab87ba9f4800ab3a834464e509d752315ce0640e5ecaf3b20d3b3a5a0c",
+          "warmup": false
+        },
+        {
+          "seconds": 3.3644,
+          "sha256": "fe913d33061705ecabe21bcb7d94c8a879278088a19b7e52414f571992be5c5d",
+          "warmup": false
+        },
+        {
+          "seconds": 3.3999,
+          "sha256": "18319eab87ba9f4800ab3a834464e509d752315ce0640e5ecaf3b20d3b3a5a0c",
+          "warmup": false
+        }
+      ],
+      "GPUI-no-inc": [
+        {
+          "seconds": 10.0757,
+          "sha256": "98a6e72ef618e474c83c0de8ea873f663160fa6dec51e21e786443dfaad5ca8a",
+          "warmup": true
+        },
+        {
+          "seconds": 8.736,
+          "sha256": "4811e308b97b990cbb8164d2a042650c4eba5694e15bca8cfe0344f95b85a712",
+          "warmup": false
+        },
+        {
+          "seconds": 8.6943,
+          "sha256": "b8e4b3e7fc7d29efb39f1ae75f9104dff4c6f104c7d096364d973704307d748b",
+          "warmup": false
+        },
+        {
+          "seconds": 8.6974,
+          "sha256": "8c9a87a108fb98f4fdd407494e3218cf15565df0503f68754e5c06688980a8f7",
+          "warmup": false
+        },
+        {
+          "seconds": 8.7097,
+          "sha256": "98a6e72ef618e474c83c0de8ea873f663160fa6dec51e21e786443dfaad5ca8a",
+          "warmup": false
+        },
+        {
+          "seconds": 8.8668,
+          "sha256": "8c9a87a108fb98f4fdd407494e3218cf15565df0503f68754e5c06688980a8f7",
+          "warmup": false
+        }
+      ]
+    }
+  },
+  "sourceLines": {
+    "method": "cloc 2.06, product lines including 4 shared code files. Excludes GPUI cfg(test), drivers and assets. implCalaFiles counts Rust source files containing impl Cala {, not dependency complexity.",
+    "electron": 40037,
+    "gpuiPrior": 80332,
+    "gpui": 80818,
+    "gpuiTest": 3844,
+    "shared": 162,
+    "before": {
+      "rsFiles": 128,
+      "implCalaFiles": 96,
+      "libPhysical": 1769
+    },
+    "now": {
+      "rsFiles": 145,
+      "implCalaFiles": 104,
+      "libPhysical": 159
+    }
+  },
+  "retention": {
+    "method": "Single separate macOS trial per client, proc_pid_rusage physical footprint. Compare client alone: median of warm interval after first close, vs last five seconds of 60 s idle after closing 20 times. Screen locked at start, not comparable with foreground values.",
+    "count": 10005,
+    "turns": 1428,
+    "trials": 1,
+    "cycles": 20,
+    "lockedAtStart": true,
+    "lockedAtEnd": true,
+    "clients": {
+      "GPUI": {
+        "warm": {
+          "app": 69.86054229736328,
+          "total": 91.34548950195312
+        },
+        "after": {
+          "app": 69.62616729736328,
+          "total": 90.92361450195312
+        },
+        "change": -0.234375
+      },
+      "Electron": {
+        "warm": {
+          "app": 673.9980697631836,
+          "total": 695.6158294677734
+        },
+        "after": {
+          "app": 595.9121551513672,
+          "total": 616.537727355957
+        },
+        "change": -78.0859146118164
+      }
+    },
+    "steadySamples": {
+      "GPUI": {
+        "warm": [
+          {
+            "ms": 11099,
+            "core": 22528600,
+            "current": 73254088,
+            "processes": 1
+          },
+          {
+            "ms": 12103,
+            "core": 22528600,
+            "current": 73254088,
+            "processes": 1
+          },
+          {
+            "ms": 13113,
+            "core": 22528600,
+            "current": 73254088,
+            "processes": 1
+          },
+          {
+            "ms": 14119,
+            "core": 22528600,
+            "current": 73254088,
+            "processes": 1
+          },
+          {
+            "ms": 15128,
+            "core": 22528600,
+            "current": 73270472,
+            "processes": 1
+          }
+        ],
+        "after": [
+          {
+            "ms": 127201,
+            "core": 22331992,
+            "current": 73008328,
+            "processes": 1
+          },
+          {
+            "ms": 128211,
+            "core": 22331992,
+            "current": 73008328,
+            "processes": 1
+          },
+          {
+            "ms": 129221,
+            "core": 22331992,
+            "current": 73008328,
+            "processes": 1
+          },
+          {
+            "ms": 130231,
+            "core": 22331992,
+            "current": 73008328,
+            "processes": 1
+          }
+        ]
+      },
+      "Electron": {
+        "warm": [
+          {
+            "ms": 11099,
+            "core": 22610520,
+            "current": 668948504,
+            "processes": 4
+          },
+          {
+            "ms": 12109,
+            "core": 22659672,
+            "current": 706320408,
+            "processes": 4
+          },
+          {
+            "ms": 13112,
+            "core": 22676056,
+            "current": 707155992,
+            "processes": 4
+          },
+          {
+            "ms": 14122,
+            "core": 22676056,
+            "current": 707188760,
+            "processes": 4
+          }
+        ],
+        "after": [
+          {
+            "ms": 112954,
+            "core": 21627480,
+            "current": 623253552,
+            "processes": 4
+          },
+          {
+            "ms": 113962,
+            "core": 21627480,
+            "current": 624859184,
+            "processes": 4
+          },
+          {
+            "ms": 114970,
+            "core": 21627480,
+            "current": 624957488,
+            "processes": 4
+          },
+          {
+            "ms": 115979,
+            "core": 21627480,
+            "current": 625055792,
+            "processes": 4
+          },
+          {
+            "ms": 116986,
+            "core": 21676632,
+            "current": 581392432,
+            "processes": 4
+          }
+        ]
+      }
+    }
+  }
+}

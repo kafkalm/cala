@@ -1,4 +1,4 @@
-// Bundle the production renderer with the offline test reader.
+// Bundle the reference renderer with the iOS scanner for offline tests.
 const { buildSync } = require('../../desktop/node_modules/esbuild');
 const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
 const { join, dirname } = require('node:path');
@@ -6,7 +6,7 @@ const { join, dirname } = require('node:path');
 const out = join(__dirname, '../../.cala/optical/pairing.html');
 const result = buildSync({
   stdin: {
-    contents: `export {createRenderer} from '../../desktop/src/desktop/settings/pairing/render';
+    contents: `export {createRenderer} from './render';
                export {scan} from '../../desktop/src/shared/pairing/scan';`,
     resolveDir: __dirname,
   },

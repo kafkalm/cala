@@ -2,14 +2,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { buildSync } = require('esbuild');
 
-function load(source, window = {}, storage) {
+function load(source, window = {calaMobile: {scope: 'phone', paired: true}}, storage = {getItem: key => key.endsWith('.bot.host') ? 'a' : null}) {
   const code = buildSync({
     entryPoints: [require('node:path').join(__dirname, '../src/', source)],
     bundle: true, platform: 'node', packages: 'external', write: false,
   }).outputFiles[0].text;
   const loaded = { exports: {} };
-  new Function('module','exports','require','window','sessionStorage','localStorage',code)(
-    loaded, loaded.exports, require, window, { getItem: () => null }, storage,
+  new Function('module','exports','require','window','localStorage',code)(
+    loaded, loaded.exports, require, window, storage,
   );
   return loaded.exports;
 }
@@ -104,6 +104,34 @@ test('iOS merges Bot history but sends all writes via the selected Core across g
   assert.equal(calls.at(-1)[1].hostId, 'a');
 });
 
+test('iOS confirms navigation with the original destination IDs on the action owner', async () => {
+  const { withMesh } = load('api/mesh.ts');
+  const calls = [];
+  const api = withMesh(async (op, args) => {
+    if (op === 'mesh') return {default_host:'a', targets:[{host_id:'a'}, {host_id:'b'}]};
+    if (op === 'botClientActions') return {items:[
+      {id:'first', effect:{action:'reveal', project:'p', topic:'t', task:'s', request:'r'}},
+      {id:'second', effect:{action:'navigate', view:'kanban', project:'p'}},
+    ]};
+    calls.push([op, args]);
+    return {};
+  });
+  await api('botSend', {flow:'b~flow', text:'show topic'});
+  const {items} = await api('botClientActions', {client_id:'client'});
+  assert.equal(items.length, 2);
+  for (const {id, effect} of items) {
+    const {action, ...actual} = effect;
+    assert.equal(actual.project, '["b","p"]');
+    await api('botClientResult', {id, status:'applied', actual});
+    assert.equal(actual.project, '["b","p"]');
+    assert.deepEqual(calls.at(-1), ['botClientResult', {
+      hostId:'a', botOwner:'b', id:id.slice(2), status:'applied',
+      actual:action === 'reveal' ? {project:'p', topic:'t', task:'s', request:'r'} : {project:'p', view:'kanban'},
+    }]);
+  }
+  await assert.rejects(api('botClientResult', {id:'b~first', status:'applied', actual:{project:'["a","p"]'}}));
+});
+
 test('iOS verifies an uncertain Bot write through the same receiver and owner without replay', async () => {
   const calls = [];
   const id = 'operation-id';
@@ -135,10 +163,10 @@ test('Bot unread counts survive partial mesh results but clear on empty reads an
   const { mergeUnread } = load('shared/bot/useConversation.ts');
   let failed, remote = ['1','2'];
   const api = withMesh(async (op, { hostId } = {}) => {
-    if (op === 'mesh') return { personal:true, host_id:'a', targets:[{host_id:'b'}] };
+    if (op === 'mesh') return { phone:true, host_id:'', default_host:'a', targets:[{host_id:'a'},{host_id:'b'}] };
     if (hostId === failed) throw Error('timeout');
-    if (failed === 'revoked' && hostId) throw Object.assign(Error(), {status:403});
-    return { unread:hostId ? remote : ['3'], items:[], version:1 };
+    if (failed === 'revoked' && hostId === 'b') throw Object.assign(Error(), {status:403});
+    return { unread:hostId === 'b' ? remote : ['3'], items:[], version:1 };
   });
   let ids = [];
   async function refresh(expected) {
@@ -149,7 +177,7 @@ test('Bot unread counts survive partial mesh results but clear on empty reads an
   await refresh(all);
   failed = 'b';
   await refresh(all);
-  failed = '';
+  failed = 'a';
   await refresh(all);
   failed = undefined;
   remote = [];
@@ -188,7 +216,7 @@ test('session schedules stay on the Topic executor and retain run destinations',
   const { withMesh } = load('api/mesh.ts');
   const calls = [];
   const api = withMesh(async (op, args) => {
-    if (op === 'mesh') return { personal:true, host_id:'a', targets:[{host_id:'b'}] };
+    if (op === 'mesh') return { phone:true, host_id:'', default_host:'a', targets:[{host_id:'a'},{host_id:'b'}] };
     calls.push([op, args]);
     const item = { id:'daily', task:'session', topic:'topic', project:'project', next:1 };
     if (op === 'botSaveSchedule') return item;
@@ -201,7 +229,7 @@ test('session schedules stay on the Topic executor and retain run destinations',
   assert.equal(items[0].task, remote('session'));
   const saved = await api('botSaveSchedule', {id:items[0].id, task:items[0].task});
   assert.equal(saved.topic, remote('topic'));
-  assert.deepEqual(calls.at(-1)[1], {hostId:'b', id:'daily', task:'session'});
+  assert.deepEqual(calls.at(-1)[1], {hostId:'a', botOwner:'b', id:'daily', task:'session'});
   const history = await api('botRuns', {id:saved.id});
   assert.equal(history.items[0].task, remote('session'));
   await assert.rejects(api('botSaveSchedule', {id:saved.id,task:'local'}));

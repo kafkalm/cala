@@ -350,8 +350,9 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         route='/v1/orchestrations/'+managed['id']
         current=request(route)
         assert current['phase']=='running' and current['dispatched_task_ids']==[waiting_id]
-        for target in [worker_task['id'],waiting_id,'unknown',managed['id']]:
-            request('/v1/tasks/'+managed['id']+'/dispatches/rework',dict(request_id='wrong',instructions='Revise',task_id=target),status=409)
+        # Unknown IDs fail lookup before dispatch eligibility is evaluated.
+        for target, status in [(worker_task['id'],409),(waiting_id,409),('unknown',404),(managed['id'],409)]:
+            request('/v1/tasks/'+managed['id']+'/dispatches/rework',dict(request_id='wrong',instructions='Revise',task_id=target),status=status)
         assert request(route)['dispatched_task_ids']==[waiting_id]
         children_api='/v1/tasks/'+managed['id']+'/dispatches'
         created=request(children_api,dict(request_id='http-create',instructions='hello'))
@@ -629,13 +630,15 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
         route='/v1/agents/pi/defaults'
         assert request(route)['selection'] is None
         request(route,{'provider_id':'native-codex'},method='PUT',status=400)
-        selected={'provider_id':'native-pi','model':'test-model'}
+        request(route,{'provider_id':'native-pi','model':'test-model'},method='PUT',status=400)
+        assert request(route)['selection'] is None
+        selected={'provider_id':'native-pi','model':'fixture-b'}
         request(route,selected,method='PUT')
         inherited=request('/v1/tasks',{'topic_id':topic_id,'title':'Agent default','prompt':'hello','agent':'pi'})
-        assert inherited['session']['provider_id']=='native-pi' and inherited['session']['model']=='test-model'
+        assert inherited['session']['provider_id']=='native-pi' and inherited['session']['model']==selected['model']
         request(route,method='DELETE')
         assert request(route)['selection'] is None
-        assert request('/v1/tasks/'+inherited['id'])['session']['model']=='test-model'
+        assert request('/v1/tasks/'+inherited['id'])['session']['model']==selected['model']
         request('/v1/agents/pi/models?provider_id=native-codex',status=400)
         assert next(p for p in request('/v1/providers')['providers'] if p['id']=='native-codex')['agents']==['codex']
         for provider in ['claude','opencode','agy','pi','dsh']:
@@ -838,8 +841,19 @@ with tempfile.TemporaryDirectory(prefix='cala-test-') as tmp:
             if marker.exists(): break
             time.sleep(.02)
         assert marker.exists(), 'fixture did not reach EOF'
-        request('/v1/tasks/'+racing+'/reply', {'prompt':'accepted during retire'})
-        marker.unlink()
+        # The reply waits for the old process to flush its history. Release EOF
+        # once Core has received the reply, before waiting for its response.
+        key = str(uuid.uuid4())
+        with ThreadPoolExecutor(1) as pool:
+            reply = pool.submit(request, '/v1/tasks/'+racing+'/reply',
+                                {'prompt':'accepted during retire'}, key=key)
+            for _ in range(100):
+                state = request('/v1/operations/'+key, status=(200,404)).get('state')
+                if state is not None: break
+                time.sleep(.01)
+            marker.unlink()
+            reply.result()
+            assert state == 'pending', state
         assert wait(racing)['session']['native_session_id'] == native
         with sqlite3.connect(data/'cala.sqlite') as c:
             for kind in ('session.ready','turn.started','completed'):

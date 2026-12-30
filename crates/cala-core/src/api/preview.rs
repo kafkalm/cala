@@ -1,5 +1,5 @@
 use super::*;
-use crate::preview::FileInput;
+use crate::preview::{preview_content, FileInput, Read};
 
 pub(super) async fn open_file(
     State(app): State<Arc<App>>,
@@ -16,6 +16,10 @@ pub(super) struct PreviewQuery {
     event: Option<i64>,
     #[serde(default)]
     existing_only: bool,
+    #[serde(default)]
+    stat: bool,
+    offset: Option<u64>,
+    length: Option<u64>,
 }
 
 pub(super) async fn file(
@@ -23,8 +27,19 @@ pub(super) async fn file(
     super::collaboration::TaskPath(task): super::collaboration::TaskPath,
     Query(input): Query<PreviewQuery>,
 ) -> Result<Response, ApiError> {
+    let read = match (input.stat, input.offset, input.length) {
+        (true, None, None) => Read::Info,
+        (false, None, None) => Read::Whole,
+        (false, Some(offset), Some(length)) => Read::Part { offset, length },
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "Invalid file range".into(),
+            ))
+        }
+    };
     let path = std::path::Path::new(&input.path);
-    let (bytes, mime) = if let Some(mime) = crate::attachments::image_mime(&app.data, path) {
+    let (bytes, mime) = if crate::attachments::image_mime(&app.data, path).is_some() {
         let reference = format!("Cala attachment: {}", path.display());
         let linked: bool = app.db.0.lock().unwrap().query_row(
             "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND instr(prompt,?2))
@@ -35,12 +50,9 @@ pub(super) async fn file(
         if !linked {
             return Err(ApiError(StatusCode::NOT_FOUND, "Unknown attachment".into()));
         }
-        (
-            tokio::fs::read(path).await.map_err(anyhow::Error::from)?,
-            mime,
-        )
+        preview_content(path, read, false).await?
     } else if !path.is_absolute() {
-        app.read_session_file(&task, &input.path, input.existing_only)
+        app.read_session_file(&task, &input.path, input.existing_only, read)
             .await
             .map_err(|err| {
                 if err.to_string() == "checkout_absent" {
@@ -55,15 +67,11 @@ pub(super) async fn file(
                     err.into()
                 }
             })?
-    } else if let Some(mime) = crate::attachments::mime(path) {
-        let event = input
-            .event
-            .ok_or_else(|| anyhow::anyhow!("Expected an image in an agent reply"))?;
-        let text = report(app, move |db| agent_reply(db, &task, event)).await?;
-        (reply_image(&text, &input.path, mime).await?, mime)
     } else if let Some(event) = input.event {
         let text = report(app, move |db| agent_reply(db, &task, event)).await?;
-        reply_artifact(&text, &input.path).await?
+        reply_artifact(&text, &input.path, read).await?
+    } else if crate::attachments::mime(path).is_some() {
+        return Err(anyhow::anyhow!("Expected an image in an agent reply").into());
     } else {
         let session = app.db.tasks().get_task(&task)?.session;
         let home = crate::subscriptions::chatgpt::home(&app, &session.account)
@@ -139,31 +147,13 @@ fn reply_links_to(text: &str, path: &str) -> bool {
     })
 }
 
-async fn reply_artifact(text: &str, path: &str) -> Result<(Vec<u8>, &'static str)> {
-    use anyhow::ensure;
-    ensure!(
+async fn reply_artifact(text: &str, path: &str, read: Read) -> Result<(Vec<u8>, &'static str)> {
+    anyhow::ensure!(
         reply_links_to(text, path),
         "File not referenced by this reply"
     );
-    crate::preview::preview_content(std::path::Path::new(path)).await
-}
-
-async fn reply_image(text: &str, path: &str, mime: &str) -> Result<Vec<u8>> {
-    use anyhow::ensure;
-    ensure!(
-        reply_links_to(text, path),
-        "Image not referenced by this reply"
-    );
-    let bytes = crate::preview::read_preview(std::path::Path::new(path)).await?;
-    let valid = match mime {
-        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
-        "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => false,
-    };
-    ensure!(valid, "Invalid image");
-    Ok(bytes)
+    let path = std::path::Path::new(path);
+    preview_content(path, read, crate::attachments::mime(path).is_some()).await
 }
 
 // Only GET may read Codex's own response fragments outside the checkout.
@@ -344,15 +334,53 @@ mod tests {
             format!("![design]({url})"),
             format!("![design](sandbox:{url})"),
         ] {
-            assert_eq!(reply_image(&text, path, "image/jpeg").await?, jpeg);
+            assert_eq!(reply_artifact(&text, path, Read::Whole).await?.0, jpeg);
         }
         for text in [
             path.to_owned(),
             format!("[other]({url}.jpg)"),
             format!("![other](sandbox:{url}.jpg)"),
         ] {
-            assert!(reply_image(&text, path, "image/jpeg").await.is_err());
+            assert!(reply_artifact(&text, path, Read::Whole).await.is_err());
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn large_reply_ranges_validate_both_the_link_and_image_header() -> Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("large.png");
+        let path = file.to_str().unwrap();
+        let reply = format!("![large]({path})");
+        let offset = 19 * 1024 * 1024;
+        let mut f = std::fs::File::create(&file)?;
+        f.write_all(b"\x89PNG\r\n\x1a\n")?;
+        f.seek(SeekFrom::Start(offset))?;
+        f.write_all(b"tail")?;
+        let (info, _) = reply_artifact(&reply, path, Read::Info).await?;
+        let info: Value = serde_json::from_slice(&info)?;
+        assert_eq!(info["size"], offset + 4);
+        let tail = Read::Part {
+            offset,
+            length: 1024,
+        };
+        assert_eq!(reply_artifact(&reply, path, tail).await?.0, b"tail");
+        assert!(reply_artifact("unrelated", path, tail).await.is_err());
+        assert!(reply_artifact("unrelated", path, Read::Info).await.is_err());
+        assert!(reply_artifact(
+            &reply,
+            path,
+            Read::Part {
+                offset,
+                length: 1024 * 1024 + 1
+            }
+        )
+        .await
+        .is_err());
+        f.rewind()?;
+        f.write_all(b"bad")?;
+        assert!(reply_artifact(&reply, path, tail).await.is_err());
         Ok(())
     }
 
@@ -366,15 +394,20 @@ mod tests {
         std::fs::write(html, "<h1>Report</h1>")?;
         std::fs::write(zip, b"PK\x05\x06\0")?;
         let reply = format!("[Report]( {html} ) · [Logs]({zip})");
-        assert_eq!(reply_artifact(&reply, html).await?.0, b"<h1>Report</h1>");
         assert_eq!(
-            reply_artifact(&reply, zip).await?.1,
+            reply_artifact(&reply, html, Read::Whole).await?.0,
+            b"<h1>Report</h1>"
+        );
+        assert_eq!(
+            reply_artifact(&reply, zip, Read::Whole).await?.1,
             "application/octet-stream"
         );
-        assert!(reply_artifact(&format!("[Other]({html}.bak)"), html)
-            .await
-            .is_err());
-        assert!(reply_artifact(html, html).await.is_err());
+        assert!(
+            reply_artifact(&format!("[Other]({html}.bak)"), html, Read::Whole)
+                .await
+                .is_err()
+        );
+        assert!(reply_artifact(html, html, Read::Whole).await.is_err());
         Ok(())
     }
 

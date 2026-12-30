@@ -18,7 +18,7 @@ pub(crate) use requests::ContextReads;
 mod wait;
 pub(super) use jobs::changed as job_changed;
 mod files;
-pub(crate) mod schedules;
+pub(super) mod schedules;
 mod stream;
 pub(crate) use stream::Streams;
 pub(super) use stream::{read_kind, record_read};
@@ -65,17 +65,6 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/bot/progress", post(jobs::progress))
         .route("/v1/bot/files", get(files::list).post(files::deliver))
         .route("/v1/bot/files/{id}", get(files::open))
-        .route(
-            "/v1/bot/schedules",
-            get(schedules::list).post(schedules::save),
-        )
-        .route("/v1/bot/schedules/next", get(schedules::preview))
-        .route(
-            "/v1/bot/schedules/{id}",
-            get(schedules::get).delete(schedules::remove),
-        )
-        .route("/v1/bot/schedules/{id}/run", post(schedules::run_now))
-        .route("/v1/bot/schedules/{id}/runs", get(schedules::runs))
         .route("/v1/bot/attention", get(attention::list))
         .route("/v1/bot/capabilities", get(capabilities::list))
         .route("/v1/bot/operations", get(operations::list))

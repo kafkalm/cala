@@ -83,15 +83,17 @@ pub const ROUTES: &[Route] = &[
     ("bot jobs", "GET", "/v1/bot/jobs", "List unfinished Bot jobs"),
     ("bot context", "GET", "/v1/bot/context", "Read earlier messages in the originating chat or topic"),
     ("bot wait", "GET", "/v1/bot/jobs/{flow}/wait", "Wait for a verified result from an earlier Bot job"),
-    ("schedule list", "GET", "/v1/bot/schedules", "List schedules for this session, a Topic or all sessions"),
-    ("schedule get", "GET", "/v1/bot/schedules/{schedule}", "Show the prompt, timing and next run"),
-    ("schedule create", "POST", "/v1/bot/schedules", "Schedule work in a session or independently in Cala Bot"),
-    ("schedule update", "POST", "/v1/bot/schedules", "Change only the supplied fields"),
-    ("schedule pause", "POST", "/v1/bot/schedules", "Pause future runs"),
-    ("schedule resume", "POST", "/v1/bot/schedules", "Resume future runs"),
-    ("schedule run", "POST", "/v1/bot/schedules/{schedule}/run", "Run once without changing the schedule"),
-    ("schedule runs", "GET", "/v1/bot/schedules/{schedule}/runs", "List past runs and delivery IDs"),
-    ("schedule delete", "DELETE", "/v1/bot/schedules/{schedule}", "Remove a schedule and retain its runs"),
+    ("schedule list", "GET", "/v1/schedules", "List schedules for a project, Topic or session"),
+    ("schedule get", "GET", "/v1/schedules/{schedule}", "Show the prompt, timing and next run"),
+    ("schedule create", "POST", "/v1/schedules", "Schedule project, Topic or session work"),
+    ("schedule update", "POST", "/v1/schedules", "Change only the supplied fields"),
+    ("schedule pause", "POST", "/v1/schedules", "Pause future runs"),
+    ("schedule resume", "POST", "/v1/schedules", "Resume future runs"),
+    ("schedule run", "POST", "/v1/schedules/{schedule}/run", "Run once without changing the schedule"),
+    ("schedule runs", "GET", "/v1/schedules/{schedule}/runs", "List past runs and delivery IDs"),
+    ("schedule delete", "DELETE", "/v1/schedules/{schedule}", "Remove a schedule and retain its runs"),
+    ("schedule history","GET","/v1/schedule-runs","List runs for a project"),
+    ("schedule result","GET","/v1/schedule-runs/{run}","Show the exact scheduled turn and outcome"),
     ("bot schedules", "GET", "/v1/bot/schedules", "List scheduled work"),
     ("bot run-schedule", "POST", "/v1/bot/schedules/{schedule}/run", "Run a schedule now"),
     ("bot delete-schedule", "DELETE", "/v1/bot/schedules/{schedule}", "Delete a schedule and retain its runs"),
@@ -239,7 +241,7 @@ pub fn cli() -> Command {
         ("radar", "Monitoring, sources and findings"),
         (
             "schedule",
-            "Session and independent schedules and run history",
+            "Project, Topic and session schedules and run history",
         ),
         ("bot", "Jobs, deliveries, attention and history"),
         ("memory", "Cala Bot preferences and decisions"),
@@ -539,11 +541,20 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(--attachment <ID> "Read one attachment from this request").conflicts_with_all(["cursor", "scope"])),
         "bot attention" => c.arg(space).arg(project),
         "schedule list"=>c.arg(query).arg(before).arg(limit)
+            .arg(project.conflicts_with_all(["session","topic","all"]))
             .arg(arg!(--session <ID>).value_parser(id).conflicts_with_all(["topic","all"]))
             .arg(arg!(--topic <ID>).value_parser(id).conflicts_with("all"))
             .arg(arg!(--all "Include all sessions and independent jobs")),
         "bot schedules"=>c.arg(query).arg(before).arg(limit),
-        "schedule runs"|"bot runs"=>c.arg(before).arg(limit),
+        "bot runs"=>c.arg(before).arg(limit),
+        "schedule result"=>c,
+        "schedule runs"|"schedule history"=>{
+            let c=if name=="schedule history"{c.arg(project.required(true))}else{c};
+            c.arg(before).arg(limit)
+              .arg(arg!(--state <STATE>).value_parser(["running","waiting","idle","error","interrupted"]))
+              .arg(arg!(--from <MS> "Inclusive Unix milliseconds").value_parser(value_parser!(u64)))
+              .arg(arg!(--to <MS> "Exclusive Unix milliseconds").value_parser(value_parser!(u64)))
+        },
         "schedule run"=>wait(c),
         "schedule create"|"schedule update"|"schedule pause"|"schedule resume"=>{
             let create=name=="schedule create";
@@ -562,14 +573,21 @@ Read agent installations first. Use null for saved environment values to keep."#
                 .group(clap::ArgGroup::new("timing").args(["time","every","cron","at"]).required(create))
                 .arg(arg!(--zone <ZONE> "IANA time zone, e.g. Asia/Shanghai"))
                 .arg(arg!(--days <DAYS> "daily, weekdays, weekends or comma-separated weekdays (Mon=1 to Sun=7)").conflicts_with_all(["every","cron","at"]))
+                .arg(arg!(--execution <MODE> "Reuse a worktree or continue a session").value_parser(["new_session","continue_session"]).conflicts_with_all(["global","independent"]))
+                .arg(arg!(--topic <ID> "Own this schedule in a Topic").value_parser(id).conflicts_with_all(["project","session","global","independent"]))
+                .arg(arg!(--"target-topic" <ID> "Reuse an existing Topic worktree").value_parser(id).conflicts_with_all(["target-session","global","independent"]))
+                .arg(arg!(--"target-session" <ID> "Reuse an existing session").value_parser(id).conflicts_with_all(["global","independent"]))
+                .arg(arg!(--agent <AGENT> "Agent for new sessions"))
+                .arg(arg!(--model <MODEL> "Model for new sessions"))
+                .arg(arg!(--provider <ID> "Provider for new sessions").value_parser(id))
                 .arg(arg!(--session <ID> "Run in this session").value_parser(id).conflicts_with_all(["independent","project","global"]))
                 .arg(arg!(--independent "Run independently in Cala Bot"))
                 .arg(project.conflicts_with("global"))
                 .arg(arg!(--global "No project binding"));
             if create {
-                c.after_help("Defaults to the current session, or independent Bot work outside a session. --project and --global imply independent work.\nExamples:\n  cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'\n  cala schedule create Check --every 5 --prompt 'Check progress'\n  cala schedule create Review --cron '0 9,17 * * MON-FRI' --prompt 'Review changes'")
+                c.after_help("Use --project ID or --topic ID with --execution new_session or continue_session. Without a target the first run creates it. Defaults to the current session, or legacy Bot work outside a session.\nExamples:\n  cala schedule create Brief --time 09:30 --days weekdays --prompt 'Review open questions'\n  cala schedule create Check --every 5 --prompt 'Check progress'\n  cala schedule create Review --cron '0 9,17 * * MON-FRI' --prompt 'Review changes'")
             }else{
-                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","every","cron","at","zone","days","project","global","session","independent"]).multiple(true).required(true))
+                c.arg(arg!(--name <NAME>)).group(clap::ArgGroup::new("changes").args(["name","prompt","time","every","cron","at","zone","days","project","global","session","independent","execution","topic","target-topic","target-session","agent","model","provider"]).multiple(true).required(true))
             }
         },
         "bot schedule"=>c.arg(body).after_help(r#"Example:

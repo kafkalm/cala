@@ -21,7 +21,7 @@ test('every locale has the same keys and interpolation fields', () => {
     }
     // Task records are labelled Session. Recurring tasks can belong to a session.
     const jobLabels=new Set(['botCurrent','botDeliveredToJob','botEditSchedule','botFindJob','botNewSchedule','botPrompt','botSchedules',
-      'scheduleFind','scheduleNoMatch']);
+      'scheduleFind','scheduleNoMatch','planEmpty','planProject']);
     for(const [key,value] of Object.entries(messages)){
       if(messages.radarLabel!=='Radar')assert.doesNotMatch(value,/radar/i,locale+' '+key);
       if(!jobLabels.has(key))assert.doesNotMatch(value,/\btasks?\b|任务|任務|タスク|\btareas?\b|\btâches?\b/i,locale+' '+key);

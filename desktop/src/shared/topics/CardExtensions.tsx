@@ -256,7 +256,7 @@ function useCardDetails(topic: Props['topic'], api: WorkspaceApi, needed: boolea
   const [version, reload] = useState(0);
   const full = details?.revision === revision ? details?.items : undefined;
   const read = React.useEffectEvent(() =>
-    api<{ items: ExtensionItem[] }>('cardExtensionItems', { id, executor: hostId }),
+    api<{ items: ExtensionItem[] }>('cardExtensionItems', { id, hostId }),
   );
   useEffect(() => {
     setError('');

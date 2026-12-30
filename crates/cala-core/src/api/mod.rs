@@ -1,7 +1,6 @@
 mod acp_registry;
 mod agent_defaults;
 mod agent_install;
-mod application;
 pub(crate) mod bot;
 mod branches;
 mod card_extensions;
@@ -54,6 +53,7 @@ mod project_history;
 pub(crate) mod races;
 mod radar;
 pub(crate) mod receipts;
+pub(crate) mod schedules;
 mod session_changes;
 mod session_files;
 mod session_suggestions;
@@ -111,6 +111,12 @@ pub fn router(app: Arc<App>) -> Router {
             get(federation::activity),
         )
         .route("/v1/events", get(events))
+        .route(
+            "/v1/tasks/{id}/session/side/history",
+            get(side_chat::history)
+                .post(side_chat::import)
+                .layer(DefaultBodyLimit::max(side_chat::IMPORT_LIMIT)),
+        )
         .layer(middleware::from_fn(compression::large_json));
     Router::new()
         .merge(large_reads)
@@ -136,6 +142,7 @@ pub fn router(app: Arc<App>) -> Router {
             post(preview::upload).layer(DefaultBodyLimit::max(crate::attachments::BODY_LIMIT)),
         )
         .merge(bot::routes())
+        .merge(schedules::routes())
         .merge(mesh::routes())
         .merge(card_extensions::routes())
         .merge(email::routes())
@@ -408,7 +415,6 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(pairing::routes(app.clone()))
         .merge(pair_code::routes(app.clone()))
         .route("/v1/terminal/{ticket}", get(terminal::connect))
-        .route("/app", application::route())
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app)
 }
@@ -426,6 +432,11 @@ fn unauthorized() -> Response {
     )
     .into_response()
 }
+fn schedule_write(method: &axum::http::Method, path: &str) -> bool {
+    *method != axum::http::Method::GET
+        && (path.starts_with("/v1/bot/schedules") || path.starts_with("/v1/schedules"))
+}
+
 async fn auth(
     State(app): State<Arc<App>>,
     mut req: Request<axum::body::Body>,
@@ -449,6 +460,16 @@ async fn auth(
             )
             .into_response();
         }
+        // Check the original caller before a remote request loses its local BotTurn.
+        if schedule_write(req.method(), &path)
+            && !bot::schedules::interactive(&app.db.0.lock().unwrap(), &turn)
+        {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Manage schedules from an interactive request".into(),
+            )
+            .into_response();
+        }
         if req.method() == "GET" {
             bot_read =
                 bot::read_kind(&path, req.uri().query()).map(|kind| (token.to_owned(), kind));
@@ -465,19 +486,17 @@ async fn auth(
             )
             .into_response();
         }
-        if req.method() != axum::http::Method::GET
-            && req.uri().path().starts_with("/v1/bot/schedules")
-        {
-            if !matches!(
-                bot::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
+        if schedule_write(req.method(), req.uri().path())
+            && !matches!(
+                crate::schedules::turn_schedule(&app.db.0.lock().unwrap(), &identity.task),
                 Ok(None)
-            ) {
-                return ApiError(
-                    StatusCode::FORBIDDEN,
-                    "Manage schedules from an interactive request".into(),
-                )
-                .into_response();
-            }
+            )
+        {
+            return ApiError(
+                StatusCode::FORBIDDEN,
+                "Manage schedules from an interactive request".into(),
+            )
+            .into_response();
         }
         req.extensions_mut().insert(identity);
     } else if token != app.token {

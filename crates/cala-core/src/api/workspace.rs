@@ -286,7 +286,13 @@ use crate::topic::NewTopic;
 
 async fn validate_topic(app: &App, body: &NewTopic) -> Result<()> {
     required(&body.title)?;
-    if let Some(prompt) = &body.prompt {
+    // A validated quote can be the entire first message. Keep the empty
+    // string so the title is not sent as an additional instruction.
+    if let Some(prompt) = body
+        .prompt
+        .as_deref()
+        .filter(|s| !s.is_empty() || body.references.is_empty())
+    {
         required(prompt)?;
     }
     let workdir: String = app.db.0.lock().unwrap().query_row(
@@ -432,7 +438,7 @@ fn generate_title(app: Arc<App>, created: &Value, prompt: String) {
             "Generate the title.",
         );
         // Naming must never hold up task startup or replace a manual edit.
-        if let Ok(Ok(answer)) =
+        if let Ok(Ok((answer, _))) =
             tokio::time::timeout(std::time::Duration::from_secs(30), naming).await
         {
             let title = answer.trim();

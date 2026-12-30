@@ -11,8 +11,9 @@ const data = path.resolve(process.env.CALA_DATA_DIR || path.join(homedir(), '.ca
 const daily = data === path.join(homedir(), '.cala');
 const url = process.env.CALA_URL || 'http://127.0.0.1:4318';
 const core = path.join(root, 'target/debug/cala-core');
-const electron = require('electron');
-const args = [...(daily ? [] : ['--user-data-dir=' + path.join(data, 'electron')]), __dirname];
+const client = path.join(root, 'target/debug/cala-desktop');
+// Distinguish development windows sharing a checkout but using different Core data.
+const args = daily ? [] : ['--dev-data-dir=' + data];
 const log = path.join(data, 'dev.log');
 
 function instances() {
@@ -20,8 +21,8 @@ function instances() {
   const owner = existsSync(lock) ? spawnSync('/usr/sbin/lsof', ['-t', lock], {encoding:'utf8'}).stdout.trim() : '';
   const processes = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], {encoding:'utf8'})
     .split('\n').map(line => line.trim().match(/^(\d+) (.+)$/)).filter(Boolean);
-  const command = [electron, ...args].join(' ');
-  const windows = processes.filter(([, , cmd]) => cmd === command || (daily && cmd === electron + ' .'))
+  const command = [client, ...args].join(' ');
+  const windows = processes.filter(([, , cmd]) => cmd === command)
     .map(([, pid]) => Number(pid));
   const host = processes.find(([, pid]) => pid === owner)?.[2];
   if (owner && host !== core) {
@@ -58,11 +59,10 @@ async function main() {
   process.env.PATH = devPath(process.env.PATH).split(':')
     .filter(dir => dir !== process.env.CALA_CLI_DIR).join(':');
   const {windows, owner} = instances();
-  console.log(root, 'Electron:', windows.join(',') || '-', 'Core:', owner || '-');
+  console.log(root, 'GPUI:', windows.join(',') || '-', 'Core:', owner || '-');
   if (mode === 'status' || (mode === 'start' && windows.length && owner)) return;
   if (process.argv[3] !== '--built') {
-    execFileSync('npm', ['run','build:desktop'], {cwd:__dirname, stdio:'inherit'});
-    execFileSync('cargo', ['build','--locked','-p','cala-core'], {cwd:root, stdio:'inherit'});
+    execFileSync('bash', ['scripts/desktop/dev.sh', 'build'], {cwd:root, stdio:'inherit', env:{...process.env, PROFILE:'debug'}});
     if (process.env.CALA_ROLE) {
       // Restarting our own host ends this turn. Hand off before sending SIGTERM.
       const env = {...process.env};
@@ -78,19 +78,21 @@ async function main() {
     }
     return execFileSync(process.execPath, [__filename, mode, '--built'], {stdio:'inherit'});
   }
-  if (mode === 'restart') {
-    for (const pid of windows) await stop(pid);
-    if (owner) await stop(owner);
+  // A running client with a live Core has already returned above.
+  for (const pid of windows) await stop(pid);
+  if (mode === 'restart' && owner) await stop(owner);
+  mkdirSync(data, {recursive:true});
+  const fd = openSync(log, 'a');
+  spawn(client, args, {cwd:root, detached:true, stdio:['ignore',fd,fd]}).unref();
+  for (let attempt = 0; attempt < 50; attempt++) {
+    await delay(200);
+    const current = instances();
+    if (current.windows.length && current.owner) {
+      console.log('Ready:', url, 'GPUI:', current.windows.join(','), 'Core:', current.owner);
+      return;
+    }
   }
-  await require('./core-start.cjs').ensureCore();
-  if (!windows.length || mode === 'restart') {
-    const fd = openSync(log, 'a');
-    spawn(electron, args, {cwd:root, detached:true, stdio:['ignore',fd,fd]}).unref();
-  }
-  await delay(1000);
-  const current = instances();
-  if (!current.windows.length || !current.owner) throw Error('Startup failed. Check ' + log);
-  console.log('Ready:', url, 'Electron:', current.windows.join(','), 'Core:', current.owner);
+  throw Error('Startup failed. Check ' + log);
 }
 
 main().catch(err => { console.error(err.message); process.exitCode = 1; });

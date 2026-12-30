@@ -25,7 +25,7 @@
 | P1 | **说一句查询可能新建 Topic。** 桌面 Go To 对非精确匹配默认选中创建行 | Go To 保留原生回车行为。Bot 独立解析，不能模拟回车。只在明确指示创建时调用 CLI。[GoTo 的 quickIndex 与 activate](../../../../desktop/src/shared/navigation/useGoTo.tsx) |
 | P1 | **会提前报告完成。** 候选全跑完还可能等待采用，会话完成也可能尚未合入 | Topic 按 Core 聚合状态判断，Git 复用 [mergeQueue](../../../../desktop/src/shared/spaces/boardModel.ts)。顶栏按请求和异常计数，列头数 Topic。待采用单列原因，不能伪造审批请求 |
 | P1 | **已升级设备可能跳过建表。** 旧稿拟用数据库版本 10 | [Db::open](../../../../crates/cala-core/src/sqlite.rs) 已用 10 加入工作目录路径。下一空闲版本暂定 11，实施时复核 |
-| P2 | 顶栏挤占现有通知，手机多一组导航，快捷键可能抢焦点 | 复用[通知与指标](../monitor-notifications/README.md)、[手机布局](../../../../desktop/src/ios/spaces/workspace.css)与[终端按键边界](../../../../desktop/src/desktop/session/SessionTerminal.tsx)。界面使用「会话」，文案接七语言目录 |
+| P2 | 顶栏挤占现有通知，手机多一组导航，快捷键可能抢焦点 | 复用[通知与指标](../monitor-notifications/README.md)、[手机布局](../../../../desktop/src/ios/spaces/workspace.css)与[终端按键边界](https://github.com/kafkalm/cala/blob/125f72da87f23c471a261d3007d0a620a3b960f6/desktop/src/desktop/session/SessionTerminal.tsx)。界面使用「会话」，文案接七语言目录 |
 
 ## 20 个方案时怎么用
 

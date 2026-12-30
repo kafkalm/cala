@@ -1,4 +1,4 @@
-"""macOS: restart a real development Core and Electron with a running fixture turn."""
+"""macOS: restart a real development Core and GPUI with a running fixture turn."""
 import os
 import signal
 import subprocess
@@ -31,7 +31,7 @@ def exercise(tmp):
     def pids():
         lines = subprocess.check_output(['/bin/ps', '-axww', '-o', 'pid=,command='], text=True)
         desktop = [int(row.split()[0]) for row in lines.splitlines()
-                   if f'--user-data-dir={data}/electron ' in row and ' --type=' not in row]
+                   if row.strip().endswith(f' {ROOT}/target/debug/cala-desktop --dev-data-dir={data}')]
         host = subprocess.run(['/usr/sbin/lsof','-t',data/'host.lock'], capture_output=True, text=True)
         return desktop, host.stdout.strip()
 

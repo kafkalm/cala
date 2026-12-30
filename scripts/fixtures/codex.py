@@ -8,6 +8,12 @@ import threading
 import time
 import uuid
 from pathlib import Path
+
+# This app-server fixture uses only stdio. On macOS a concurrent Git command's
+# pipe can otherwise stay open for the lifetime of the idle test agent.
+if sys.platform == 'darwin':
+    os.closerange(3, max(map(int, os.listdir('/dev/fd'))) + 1)
+
 sys.dont_write_bytecode = True
 from delegation import check_skill, cli, exercise, radar_decision
 
@@ -105,13 +111,15 @@ for line in sys.stdin:
             if os.environ.get('CALA_TEST_CATALOG_LOG'):
                 with open(os.environ['CALA_TEST_CATALOG_LOG'], 'a') as log:
                     print('model/list', file=log)
-        if more or os.getenv('CALA_TEST_CODEX_ROOT'):
+        if more or os.getenv('CALA_TEST_CODEX_ROOT') or os.getenv('CALA_TEST_DESKTOP_TIERS'):
             item['supportedReasoningEfforts'] = [{'reasoningEffort':level} for level in ('low','medium','high','xhigh')]
         if more and os.getenv('CALA_CLI_TEST_BINARY'):
             item['serviceTiers']=[{'id':'priority','name':'Fast'}]
-        if not more and os.getenv('CALA_TEST_CODEX_ROOT'):
+        if not more and (os.getenv('CALA_TEST_CODEX_ROOT') or os.getenv('CALA_TEST_DESKTOP_TIERS')):
             item['defaultReasoningEffort']='xhigh'
             item['serviceTiers']=[{'id':'priority','name':'Fast'},{'id':'ultrafast','name':'Ultrafast'}]
+            if os.getenv('CALA_TEST_DESKTOP_TIERS') == 'extended':
+                item['serviceTiers'].append({'id':'flex','name':'Flex'})
         if (Path(os.environ.get('CODEX_HOME','/nonexistent'))/'fixture-basic').exists():
             if more: item['supportedReasoningEfforts']=[{'reasoningEffort':'low'}]
             else: item={'model':'basic-only','displayName':'Basic only'}
@@ -267,7 +275,7 @@ for line in sys.stdin:
         event('turn/started', {'threadId':thread, 'turn':{'id':turn,'status':'inProgress','items':[]}})
         if os.getenv('CALA_TEST_README'):
             from readme_board import board_turn
-            if board_turn(prompt, model, thread, turn, complete, event, send):
+            if board_turn(prompt, model, thread, turn, complete, event, send, waiting):
                 continue
         if prompt == 'fixture-long-handoff':
             event('item/completed', {'threadId':thread,'turnId':turn,'item':{

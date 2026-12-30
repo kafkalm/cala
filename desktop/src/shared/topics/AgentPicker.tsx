@@ -182,7 +182,7 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
       {triggerContent?<span id={id+'-value'}>{triggerContent}</span>:missing?<span id={id+'-value'}>{agents.length?uiText('chooseAgent'):uiText('noInstalledAgentsDetected')}</span>:<>
       {busy?<LoaderCircle className="spin" size={20}/>:<AgentIcon agent={shown.agent}/>}<span id={id+'-value'}><span className="agent-trigger-model"><span className={unified&&shown.model?'sr-only':'agent-trigger-name'}>{installed?.names?.[shown.agent]||agentNames[shown.agent]||shown.agent}{(!unified||shown.model)&&<i> · </i>}</span>{shown.model||(!unified&&(!showAccess&&!chooseProvider?label:defaultLabel))}{shown.reasoning_effort&&<span className="agent-trigger-effort">{unified?' ':<i> · </i>}{effortLabel(shown.reasoning_effort)}</span>}<SpeedMark tier={shown.service_tier}/></span>{showAccess&&!unified&&<span className="agent-trigger-access"><i> · </i><span data-permission={access}>{access ? permissionLabel(access) : defaultLabel}</span></span>}</span>{unified&&<span className="agent-permission-icon" data-permission={access} title={access?permissionLabel(access):undefined}><PermissionIcon mode={access}/></span>}</>}{!triggerContent&&<ChevronDown size={15}/>}
     </Popover.Trigger>
-    <Popover.Portal container={document.querySelector('.workspace-app, .setup-page')}>
+    <Popover.Portal container={document.querySelector('.workspace-app')}>
     <Popover.Positioner className="base-positioner" sticky={!openAbove} sideOffset={7} side={unified||openAbove?"top":"bottom"}
       collisionAvoidance={openAbove?{side:"none"}:undefined}
       anchor={unified?()=>trigger.current?.closest('.session-compose')||null:undefined}
@@ -239,7 +239,7 @@ export function AgentPicker({value,currentModel,onChange,api,options,permissionM
             <Menu.Trigger openOnHover delay={120} closeDelay={180} className="agent-model-option" disabled={disabled} aria-pressed={selected} onKeyDown={event=>{if(event.key==='ArrowRight'){event.preventDefault();setCascade(model.id)}}}>
               <span>{model.name}</span>{detail}{selected&&<small>{value.reasoning_effort?effortLabel(value.reasoning_effort):defaultLabel}</small>}<ChevronRight size={14}/>
             </Menu.Trigger>
-            <Menu.Portal container={document.querySelector('.workspace-app, .setup-page')}><Menu.Positioner className="base-positioner" side="right" align="start" sideOffset={5} collisionPadding={10}
+            <Menu.Portal container={document.querySelector('.workspace-app')}><Menu.Positioner className="base-positioner" side="right" align="start" sideOffset={5} collisionPadding={10}
               collisionAvoidance={{fallbackAxisSide:'start'}}
               alignOffset={({side,align,anchor,positioner})=>(side==='top'||side==='bottom')&&align==='start'?anchor.width-positioner.width:0}>
               <Menu.Popup className="agent-effort-menu choice-menu base-popup" aria-label={model.name+' · '+uiText('reasoningEffort')} onKeyDown={event=>{if(event.key==='ArrowLeft'){event.preventDefault();setCascade(undefined)}}}>

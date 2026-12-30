@@ -1,15 +1,15 @@
 import {uiText} from '../i18n';
-import { pairedStorageScope, nativeMobile } from './host'
+import { pairedStorageScope as offlineScope } from './host'
 import type { SessionRequestData } from '../shared/session/SessionRequest'
 import type { SessionEvent } from '../shared/session/transcript'
 
 // Only a paired native host has a persistent offline store. Read it again after pairing.
-export function offlineScope() { return nativeMobile?.scope }
+export { offlineScope }
 
 export function offlineDrafts() { return offlineScope() ? localStorage : undefined }
 
 export function scopedKey(key: string) {
-  const scope = pairedStorageScope()
+  const scope = offlineScope()
   return scope ? 'cala.mobile.' + scope + '.' + key : key
 }
 const connections = new Map<string, Promise<IDBDatabase>>()

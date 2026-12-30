@@ -1132,11 +1132,10 @@ impl Session {
                 if expected.as_ref().is_some_and(|id| id != &turn) {
                     return Err(client("Active turn changed; refresh before steering"));
                 }
-                let agent_prompt = crate::task::references::format_for_agent(
-                    &references,
-                    &prompt,
-                    |src| self.app.db.tasks().task_exists(src),
-                );
+                let agent_prompt =
+                    crate::task::references::format_for_agent(&references, &prompt, |src| {
+                        self.app.db.tasks().task_exists(src)
+                    });
                 let result = self.rpc.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":turn,"input":crate::attachments::input(&self.app.data,&agent_prompt)})).await?;
                 let mut payload = json!({"turn_id":turn,"prompt":prompt});
                 if !references.is_empty() {

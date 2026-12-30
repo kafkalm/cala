@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cala · GPUI 与 main 对照</title>
+<style>
+:root{--bg:#f3f5f8;--card:white;--fg:#1b2333;--muted:#626d7f;--line:#e1e5ed;--accent:#304f9d;--soft:#e9efff;--el:#8694ac;--gp:#13876c;--ok:#09745b;--hint:#fff5e2;--hintink:#804818}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1e232b;--fg:#e9edf7;--muted:#b3bbcd;--line:#343c49;--accent:#acc1ff;--soft:#2e3c5a;--el:#8594b4;--gp:#43bb98;--ok:#71d9ac;--hint:#3c3020;--hintink:#ffd092}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1232px;padding:24px 28px 60px;color:var(--fg);background:var(--bg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+header,.flex,.paging,.switch,.pick,.legend,.logo,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.flex{justify-content:space-between}
+header{font-weight:600;margin-bottom:23px}.logo img{width:33px;height:33px}.logo{font-size:17px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(24px,3.3vw,34px);letter-spacing:-.03em;line-height:1.25;margin-bottom:7px}h2{font-size:20px;line-height:1.4;letter-spacing:-.02em}
+nav{gap:20px}a{text-decoration:none;color:var(--accent)}a:hover{text-decoration:underline}
+p,small,.muted{color:var(--muted)}small,.legend{font-size:13px}
+button,select{appearance:none;color:inherit;cursor:pointer;background:var(--card);font:inherit;border:1px solid var(--line);border-radius:9px;padding:6px 12px;min-height:36px}
+button:hover,select:hover{background:var(--soft)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button[aria-pressed=true]{color:var(--accent);background:var(--soft);border-color:transparent;font-weight:600}
+main{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+section{min-width:0;padding:24px;border:1px solid var(--line);background:var(--card);border-radius:18px;scroll-margin-top:12px}
+.summary{display:flex;flex-wrap:wrap;gap:6px 28px;padding:14px 0 0}
+.summary b{font-weight:650;font-size:18px;padding-right:4px;color:var(--ok)}.summary span{display:flex;align-items:center;gap:3px}
+.switch{gap:3px;border:1px solid var(--line);border-radius:10px;padding:3px}
+.switch button{padding:4px 12px;min-height:30px;border:0;border-radius:7px;font-size:13px}
+.notice{border-radius:10px;background:var(--hint);color:var(--hintink);padding:10px 14px;margin:16px 0;line-height:1.55}
+.legend{gap:20px;margin-top:10px}.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--el);margin-right:7px}
+.legend span+span::before{background:var(--gp)}
+.graph{display:grid;gap:14px;padding:18px 0 12px}
+.row{display:grid;align-items:center;grid-template-columns:128px minmax(0,1fr) 145px;gap:14px}
+.row:nth-child(5){padding-top:16px;border-top:1px dashed var(--line)}
+.row small,.amount{white-space:nowrap}
+.bars{display:grid;gap:5px}.lane{height:11px;border-radius:4px;background:var(--bg)}
+.lane b{display:block;height:100%;background:var(--el);border-radius:4px}.lane+b{margin:0}.lane:last-child b{background:var(--gp)}
+.amount{text-align:right;font-size:14px}.amount b{color:var(--ok);font-size:17px}
+.details{margin-top:10px}.details summary{cursor:pointer;color:var(--accent);width:max-content}
+.details p{margin:9px 0}
+table{width:100%;border-collapse:collapse}td,th{font-size:13px;text-align:right;padding:6px;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}
+#sceneTitle{font-size:16px;font-weight:600}
+.pick{margin:18px 0;gap:7px}.pick button{padding:5px 12px;min-height:32px}
+.paging{gap:7px;min-width:0}.paging button{font-size:18px;line-height:1;min-width:38px}
+select{appearance:auto;max-width:min(300px,52vw);padding:5px 28px 5px 10px;font-size:14px;font-weight:500}
+#pos{font-size:13px;color:var(--muted);min-width:53px;text-align:center}
+.meta{margin-top:12px;font-size:13px;color:var(--muted)}
+#viewport{overflow:auto;background:var(--bg);border-radius:12px;border:1px solid var(--line);margin-top:12px;max-height:84vh}
+#frame{width:100%;position:relative;overflow:hidden;--cut:50%;background:#f9f9fa;line-height:0}
+#frame img{display:block;user-select:none;width:100%}
+#native{position:absolute;left:0;top:0;clip-path:inset(0 0 0 var(--cut))}
+#thumb,#split{position:absolute;top:0;height:100%}
+#thumb{width:2px;background:#4465bc;left:var(--cut);transform:translateX(-50%);box-shadow:0 0 0 1px #ffffff5c;pointer-events:none}
+#thumb:after{content:"‹ ›";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:#fff;box-shadow:0 1px 7px #0003;color:#354a81;border:1px solid #b7c2df;border-radius:99px;padding:4px 8px;line-height:22px;font-size:16px;font-weight:bold;white-space:nowrap}
+#split{inset:0;width:100%;margin:0;appearance:none;cursor:ew-resize;background:transparent;opacity:0}
+#split::-webkit-slider-thumb{appearance:none;width:2px;background:none}
+#frame:has(input:focus-visible){outline:3px solid #4465bc;outline-offset:-3px}
+#frame.single :is(#thumb,#split){display:none}
+#frame.original{width:var(--source-width)}
+.tips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:9px}
+#l,#r{color:var(--fg);font-weight:600}
+footer{padding-top:18px;color:var(--muted);font-size:13px}
+@media(max-width:720px){
+body{padding:16px 12px 32px;font-size:13px}header{margin-bottom:19px}nav{gap:12px}main{gap:14px}section{padding:14px;border-radius:14px}
+.summary{gap:6px 15px}.summary b{font-size:16px}h2{font-size:18px}.row{grid-template-columns:minmax(0,1fr) auto;gap:4px 9px}.bars{grid-column:1/-1;grid-row:2}.amount{grid-column:2;grid-row:1}
+#tools{align-items:flex-start}.meta{gap:6px}#pos{min-width:38px}.paging{gap:4px}.paging button{padding:5px;min-width:30px}.pick{margin:12px 0;gap:5px}.pick button{padding:5px 8px;font-size:12px}.switch button{padding:5px 9px;font-size:12px}.switch{gap:1px}
+td,th{padding:6px 2px;font-size:11px}.notice{padding:10px;margin:12px 0}.graph{gap:10px}.legend,small{font-size:12px}.lane{height:8px}
+}
+@media(max-width:520px){
+  #sceneTitle{font-size:14px;text-wrap:balance}
+  #tools .paging{width:100%;display:grid;grid-template-columns:32px minmax(0,1fr) 32px max-content}
+  select{width:100%;min-width:0;max-width:none;padding:5px 4px;font-size:13px;text-overflow:ellipsis}
+  #pos{text-align:right;font-variant-numeric:tabular-nums}
+  #modes{width:100%}#modes button{flex:1}
+  #score{font-size:12px}#zoom{font-size:12px;padding:5px 8px}
+  .tips{gap:4px}#size{order:3;flex-basis:100%;text-align:center;font-variant-numeric:tabular-nums}
+}
+</style>
+</head>
+<body>
+<header><div class="logo"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjU0IDEyNTQiIHJvbGU9ImltZyIgYXJpYS1sYWJlbD0iQ2FsYSI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImlzbGFuZCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSIwIiB5MT0iNzM1IiB4Mj0iMCIgeTI9IjQ4NSI+CiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiM1OWJkZDkiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzOGQyYmYiLz4KICAgIDwvbGluZWFyR3JhZGllbnQ+CiAgICA8Y2xpcFBhdGggaWQ9ImNvYXN0Ij4KICAgICAgPHBhdGggZD0iTTEzMi43MTIgNzc3LjU3NAogICAgICAgIEMxMjAuNjY2IDc0Mi41OTAgMTI4IDcyMyAxNTggNzAyCiAgICAgICAgQzI0OSA2MzggMzU4IDU2MiA0NTkgNTQ0CiAgICAgICAgQzUwNSA1MzUuOCA1NDQgNTM3IDU4MSA1NTMKICAgICAgICBDNjkzIDYwMS40IDc4MyA2NjggODk1IDY3NgogICAgICAgIEM5NzkgNjgyIDEwNDMgNjgyIDEwOTAgNjkyCiAgICAgICAgQzExMjMgNjk5IDExNDUuMTg1IDcyOC45MDggMTEzMi4yMDcgNzY4Ljg1MgogICAgICAgIEE1MjcgNTI3IDAgMCAxIDEzMi43MTIgNzc3LjU3NCBaIi8+CiAgICA8L2NsaXBQYXRoPgogIDwvZGVmcz4KICA8c3R5bGU+I3RyYW5zcGFyZW50OnRhcmdldCB7IGRpc3BsYXk6IG5vbmU7IH08L3N0eWxlPgogIDxyZWN0IGlkPSJ0cmFuc3BhcmVudCIgd2lkdGg9IjEyNTQiIGhlaWdodD0iMTI1NCIgZmlsbD0id2hpdGUiLz4KICA8cGF0aCBmaWxsPSJ1cmwoI2lzbGFuZCkiIGQ9Ik00NTYgNTU1IFE0NzcgNDA1IDU5OCAyODQgUTQ3MiAyNTEgMzUzIDMyMSBDMzkwIDIwOCA1NDIgMTQxIDYyOCAyNDAgQzY3MyAxMjcgODIzIDY5IDkwMSAxODUgUTc2MiAxNjUgNjM2IDI3MyBDNzU2IDI2MyA5MDYgMzIyIDg3MCA0MzYgUTc1OSAzMjkgNjM1IDI5NSBRNTQ2IDQxMCA1NDEgNTU1WiIvPgogIDxnIGNsaXAtcGF0aD0idXJsKCNjb2FzdCkiPgogICAgPHJlY3QgeD0iMTAwIiB5PSI1MDAiIHdpZHRoPSIxMDYwIiBoZWlnaHQ9IjYzNSIgZmlsbD0idXJsKCNpc2xhbmQpIi8+CiAgICA8IS0tIFNob3JlbGluZSBtaWRwb2ludCBhdCB4PTYzMSBkaXZpZGVzIHZpc2libGUgaGVpZ2h0IGluIHRoZSBnb2xkZW4gcmF0aW8uIC0tPgogICAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAtMTAuMjI3NikiPgogICAgICA8cGF0aCBmaWxsPSIjYWZmMmQyIiBkPSJNNjAgODAzIFEzODUgNjkyIDU3NiA3MzYgUTgxMyA3NzAgMTIwMCA2ODcgVjEyMDAgSDYwWiIvPgogICAgICA8cGF0aCBmaWxsPSIjNWFkOWU2IiBkPSJNNjAgODMzIFEzOTEgNzIwIDU3NiA3NjYgUTgxMyA3OTggMTIwMCA3MTAgVjEyMDAgSDYwWiIvPgogICAgICA8cGF0aCBmaWxsPSIjODdkZmYzIiBkPSJNNjAgOTEzIFEzODUgODA0IDU3NiA4NTAgUTgxMSA4OTIgMTIwMCA3NjQgVjEyMDAgSDYwWiIvPgogICAgICA8cGF0aCBmaWxsPSIjYWJlN2ZiIiBkPSJNNjAgMTAxMSBRMzgyIDg5NSA1NzYgOTQyIFE4MTAgOTk4IDEyMDAgODI3IFYxMjAwIEg2MFoiLz4KICAgIDwvZz4KICA8L2c+Cjwvc3ZnPgo=" alt="">Cala <small>桌面端验收</small></div><nav><a href="#memory">内存</a><a href="#ui">界面</a><a href="#scope">范围</a></nav></header>
+<main>
+<div>
+<h1>GPUI 与 main 的桌面对照</h1>
+<p>main · 17b5fe62　/　GPUI · 384a2298　/　2026-12-29</p>
+<div class="summary"><span><b>105 / 105</b> 整窗画面</span><span><b>82 / 82</b> 累计交互</span><span><b>2.01%</b> 差异像素中位数</span></div>
+</div>
+<section id="memory">
+<div class="flex"><h2>内存实测</h2>
+<div class="switch" id="benchButtons" role="group" aria-label="测试场景"><button aria-pressed="true">转发</button><button aria-pressed="false">120 条会话</button><button aria-pressed="false">120 轮对话</button></div>
+<div class="switch" id="scopeButtons" role="group" aria-label="统计范围"><button aria-pressed="true">仅客户端</button><button aria-pressed="false">含 Core</button></div></div>
+<p id="benchContext" style="margin-top:14px"></p>
+<p class="notice">转发试验中两端均报告前台可见。另两组历史采样时本机锁屏，GPUI 窗口不可见、Electron 页面报告可见，无法外推前台占用。</p>
+<div class="legend"><span>Electron</span><span>GPUI</span><small>三轮中位数 · MiB</small></div>
+<div class="graph" id="graph" aria-live="polite"></div>
+<details class="details"><summary>查看波动与测量条件</summary>
+<table><thead><tr><th>最小值至最大值</th><th>Electron</th><th>GPUI</th></tr></thead><tbody id="range"></tbody></table>
+<p>Apple M4 · 32 GiB · macOS 27.2.1 · Release。采样为各客户端进程的当前物理内存占用之和。Electron 计主进程、渲染、GPU 与工具进程，GPUI 计一个进程。含 Core 时先将同一次读数相加再取中位数。</p>
+<p>长对话的独立隐藏测试直接运行两端，不使用 Playwright。停留在第 120 轮，隐藏 5 秒。两个系统窗口都不可见、均无焦点，Electron 页面无焦点但仍报告可见。</p>
+<p>另一次短测在同一进程里搜索并打开 8 个不同会话，共三遍。GPUI 每遍关闭后的稳定值依次为 70.0、70.1、70.2 MiB。此项使用稍早的 81adde3f 构建，一次短测无法判断长期泄漏。</p>
+</details>
+</section>
+<section id="ui">
+<div class="flex"><h2>整窗对照</h2><div id="sceneTitle" aria-live="polite"></div></div>
+<div class="pick" id="groups" role="group" aria-label="画面分类"></div>
+<div class="flex" id="tools">
+<div class="paging"><button id="prev" aria-label="上一张">‹</button><select id="scenes" aria-label="选择画面"></select><button id="next" aria-label="下一张">›</button><span id="pos"></span></div>
+<div class="switch" id="modes" role="group" aria-label="对照方式"><button aria-pressed="true">拖动对照</button><button aria-pressed="false">Electron</button><button aria-pressed="false">GPUI</button></div>
+</div>
+<div class="flex meta"><span id="score"></span><button id="zoom" aria-pressed="false">原寸查看</button></div>
+<div id="viewport"><figure id="frame">
+<img id="electron" draggable="false" alt=""><img id="native" draggable="false" alt="">
+<div id="thumb"></div><input id="split" type="range" min="0" max="100" value="50" step="0.1" aria-label="分隔线位置，左侧 Electron，右侧 GPUI">
+</figure></div>
+<div class="tips"><small id="l">左 · Electron</small><small id="size"></small><small id="r">右 · GPUI</small></div>
+<details class="details"><summary>画面怎么算通过</summary>
+<p>统一到 sRGB，把 2× 截图逐个 2 × 2 像素块取平均。整窗计分，保留文字、阴影、滚动条、临时时间和路径。边缘 F1 至少 90 分，差异像素占比不超过 5%。两个指标同时达标才算通过。</p>
+<p>相邻像素任意颜色通道相差至少 28 记为边缘，允许前后各偏移 2 个逻辑像素。两张图同一位置的任意通道相差超过 16 记为差异像素。指标只描述该帧，不代表动效和每个控件完全一致。</p>
+</details>
+</section>
+<section id="scope">
+<h2>本轮验收范围</h2>
+<p style="margin-top:8px">本轮补齐指定回复分叉和跨会话转发，新增 17 组整窗画面和 9 组原生交互。其余 88 组沿用历史对照，各组附版本号。使用隔离的真实 Core，Agent 事件来自仓库测试提供方。</p>
+<p style="margin-top:8px">分叉首次打开分别继承 1 轮和 2 轮。转发覆盖整条与选区、原文回跳、附件、仅引用新建、草稿和队列重启。安装包重开后复用 Core。</p>
+<p style="margin-top:8px">长会话仍需前台内存和滚动验证。飞书只测到授权前，未接入真实账号或进行双机联测。流式回复采用 400 毫秒渐显，短文本额外柔化，复杂 Markdown 的效果与 Chromium 略有不同。</p>
+</section>
+</main>
+<footer>feat/gpui · macOS arm64 · 仅桌面端</footer>
+<script>
+const scenes=[{"name":"forward-dialog","group":"转发消息","caption":"转发到已有会话","size":[1440,868],"edge":97.85,"changed":1.1,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-edit","group":"转发消息","caption":"编辑要转发的原文","size":[1440,868],"edge":96.17,"changed":1.33,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-filter","group":"转发消息","caption":"限定目标项目","size":[1440,868],"edge":97.61,"changed":1.23,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-search","group":"转发消息","caption":"筛出两条会话并填写附言","size":[1440,868],"edge":97.78,"changed":1.31,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-receipt","group":"转发消息","caption":"直发回执与前往入口","size":[1440,868],"edge":95.8,"changed":2.57,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-sent","group":"转发消息","caption":"目标会话中的引用和正文","size":[1440,868],"edge":98.07,"changed":2.0,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-source","group":"转发消息","caption":"点击引用返回原会话","size":[1440,868],"edge":95.87,"changed":1.68,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-create","group":"转发消息","caption":"携带引用新建话题","size":[1440,868],"edge":95.11,"changed":0.77,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-back","group":"转发消息","caption":"返回选择器并保留修改","size":[1440,868],"edge":97.93,"changed":1.15,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-many","group":"转发消息","caption":"131 个转发目标","size":[1440,868],"edge":98.14,"changed":1.19,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-matches","group":"转发消息","caption":"从中筛出 10 个目标","size":[1440,868],"edge":96.21,"changed":1.42,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-draft-receipt","group":"引用草稿","caption":"放入草稿后的回执","size":[1440,868],"edge":97.11,"changed":1.81,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-draft","group":"引用草稿","caption":"保留原有文字并追加引用","size":[1440,868],"edge":97.33,"changed":2.32,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-restored","group":"引用草稿","caption":"重新打开后还原引用草稿","size":[1440,868],"edge":97.27,"changed":2.32,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"forward-draft-sent","group":"引用草稿","caption":"发送已恢复的草稿","size":[1440,868],"edge":93.9,"changed":2.4,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"fork-turn-before","group":"指定回复分叉","caption":"从早期回复分叉","size":[1440,868],"edge":96.71,"changed":1.92,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"fork-turn-dialog","group":"指定回复分叉","caption":"预览分叉来源和截止回复","size":[1440,868],"edge":94.17,"changed":0.59,"reference":"17b5fe62d16ca488167e7cd81404d8054b285b71"},{"name":"heading-counts","group":"话题标题与计数","caption":"全部项目计数","size":[1440,868],"edge":95.72,"changed":3.09,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-project","group":"话题标题与计数","caption":"单个项目的操作分隔线","size":[1440,868],"edge":97.86,"changed":1.84,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-compact","group":"话题标题与计数","caption":"窄栏的计数与标题","size":[1100,840],"edge":97.74,"changed":2.27,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-mark","group":"话题标题与计数","caption":"选中完整标题","size":[1440,868],"edge":97.6,"changed":2.72,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-fold","group":"话题标题与计数","caption":"标题单击后收起","size":[1440,868],"edge":97.53,"changed":2.59,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-long","group":"话题标题与计数","caption":"超长标题与省略号","size":[1440,868],"edge":96.75,"changed":2.7,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"heading-partial","group":"话题标题与计数","caption":"复制前选中标题片段","size":[1440,868],"edge":96.91,"changed":2.71,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-menu","group":"话题操作","caption":"话题菜单","size":[1440,868],"edge":97.07,"changed":2.87,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-rename","group":"话题操作","caption":"重命名话题","size":[1440,868],"edge":97.46,"changed":1.16,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-context","group":"话题操作","caption":"右键打开菜单","size":[1440,868],"edge":97.18,"changed":2.85,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-done-menu","group":"话题操作","caption":"已完成话题的操作","size":[1440,868],"edge":97.23,"changed":2.86,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-undo","group":"话题操作","caption":"归档后的原位撤销","size":[1440,868],"edge":96.83,"changed":2.42,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"card-undo-last","group":"话题操作","caption":"连续归档后恢复第一项","size":[1440,868],"edge":96.41,"changed":2.47,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"fullscreen","group":"工作区","caption":"全屏工作区","size":[1440,868],"edge":97.49,"changed":2.13,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"session","group":"工作区","caption":"侧边会话","size":[1440,868],"edge":97.24,"changed":1.72,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-menu","group":"工作区","caption":"工具菜单","size":[1440,868],"edge":93.65,"changed":2.54,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-hidden","group":"工作区","caption":"收起目录","size":[1440,868],"edge":97.42,"changed":1.73,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-collapsed","group":"工作区","caption":"收起会话栏","size":[1440,868],"edge":96.77,"changed":1.22,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-small","group":"工作区","caption":"窄窗口","size":[1170,840],"edge":97.39,"changed":2.13,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-document","group":"工作区","caption":"打开文档","size":[1440,868],"edge":97.9,"changed":2.12,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"long","group":"工作区","caption":"120 轮长会话","size":[1440,868],"edge":95.36,"changed":2.57,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"fullscreen-search-all","group":"话题搜索","caption":"三条会话也显示搜索和状态计数","size":[1440,868],"edge":97.87,"changed":2.34,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-search-attention","group":"话题搜索","caption":"只看待处理","size":[1440,868],"edge":97.65,"changed":2.03,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-search-working","group":"话题搜索","caption":"搜索后打开工作中的会话","size":[1440,868],"edge":97.8,"changed":1.91,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-search-empty","group":"话题搜索","caption":"在匹配结果中筛选已完成","size":[1440,868],"edge":97.69,"changed":1.8,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-search-done","group":"话题搜索","caption":"Esc 清空关键词，保留已完成筛选","size":[1440,868],"edge":97.95,"changed":1.89,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"fullscreen-search-cleared","group":"话题搜索","caption":"清除搜索，回到会话树","size":[1440,868],"edge":97.92,"changed":2.38,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"delete-tree-empty","group":"话题搜索","caption":"删除后在空话题新建会话","size":[1440,868],"edge":96.1,"changed":1.4,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"rail-directory","group":"话题搜索","caption":"全屏展开 120 条会话","size":[1440,868],"edge":97.63,"changed":3.3,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"rail-filtered","group":"话题搜索","caption":"大话题中筛出 10 条会话","size":[1440,868],"edge":98.16,"changed":2.87,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-board","group":"会话目录","caption":"包含 120 条会话的话题卡片","size":[1440,868],"edge":93.63,"changed":2.82,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-scroll","group":"会话目录","caption":"长列表滚动到末端","size":[1440,868],"edge":94.26,"changed":2.6,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory","group":"会话目录","caption":"目录中的四类计数","size":[1440,868],"edge":98.77,"changed":1.05,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-done","group":"会话目录","caption":"按已完成筛选","size":[1440,868],"edge":99.33,"changed":0.65,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-match","group":"会话目录","caption":"关键词匹配 10 条会话","size":[1440,868],"edge":99.44,"changed":0.91,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-next","group":"会话目录","caption":"键盘向下移动一项","size":[1440,868],"edge":99.44,"changed":0.91,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-empty","group":"会话目录","caption":"匹配项里没有待处理会话","size":[1440,868],"edge":99.13,"changed":0.61,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-done-empty","group":"会话目录","caption":"关键词匹配但无已完成会话","size":[1440,868],"edge":99.08,"changed":0.61,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-working","group":"会话目录","caption":"只看工作中的匹配项","size":[1440,868],"edge":99.43,"changed":0.92,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-result","group":"会话目录","caption":"向上循环并打开第 119 条","size":[1440,868],"edge":91.78,"changed":2.66,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"directory-started","group":"会话目录","caption":"第 119 条会话执行完成","size":[1440,868],"edge":91.12,"changed":2.97,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"delete-tree","group":"会话操作","caption":"级联删除预览","size":[1440,868],"edge":96.29,"changed":1.4,"reference":"f45f5c9d9850528f9e3914746f236b56439fcd11"},{"name":"approval","group":"会话操作","caption":"审批请求","size":[1440,868],"edge":97.32,"changed":2.28,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"approval-result","group":"会话操作","caption":"审批结果","size":[1440,868],"edge":95.33,"changed":1.39,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"request","group":"会话操作","caption":"提问卡片","size":[1440,868],"edge":96.35,"changed":2.64,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"request-text","group":"会话操作","caption":"输入回答","size":[1440,868],"edge":96.1,"changed":2.06,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"request-result","group":"会话操作","caption":"提交回答","size":[1440,868],"edge":96.41,"changed":1.69,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"history-no-results","group":"会话操作","caption":"搜索无匹配","size":[1440,868],"edge":98.18,"changed":2.72,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"history-reply","group":"会话操作","caption":"查看历史消息","size":[1440,868],"edge":97.12,"changed":3.83,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"history-copy","group":"会话操作","caption":"从回复新开","size":[1440,868],"edge":94.79,"changed":3.28,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"trash-restore","group":"会话操作","caption":"回收站恢复","size":[1440,868],"edge":98.67,"changed":1.95,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"agents-parent","group":"子 Agent","caption":"自动化卡片","size":[1440,868],"edge":97.59,"changed":2.44,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"agents-inline","group":"子 Agent","caption":"行内详情","size":[1440,868],"edge":96.09,"changed":3.04,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"agents-detail","group":"子 Agent","caption":"侧栏详情","size":[1440,868],"edge":96.73,"changed":2.63,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"agents-restored","group":"子 Agent","caption":"关闭详情","size":[1440,868],"edge":97.59,"changed":2.44,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"session-interval","group":"定时任务","caption":"会话 · 间隔","size":[1440,868],"edge":95.97,"changed":2.49,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"session-cron-error","group":"定时任务","caption":"会话 · 错误提示","size":[1440,868],"edge":95.98,"changed":2.46,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"session-cron","group":"定时任务","caption":"会话 · Cron","size":[1440,868],"edge":95.84,"changed":2.46,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"session-removed","group":"定时任务","caption":"会话 · 移除","size":[1440,868],"edge":95.39,"changed":2.25,"reference":"a9fae052456bddd574473f1e281d6d3dccb0bc7c"},{"name":"bot-interval","group":"定时任务","caption":"Bot · 间隔","size":[1440,868],"edge":97.6,"changed":1.3,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"bot-cron-error","group":"定时任务","caption":"Bot · 错误提示","size":[1440,868],"edge":97.51,"changed":1.29,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"bot-cron","group":"定时任务","caption":"Bot · Cron","size":[1440,868],"edge":97.55,"changed":1.31,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"bot-removed","group":"定时任务","caption":"Bot · 移除","size":[1440,868],"edge":96.25,"changed":1.06,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"session-config","group":"模型与权限","caption":"模型选择","size":[1440,868],"edge":98.0,"changed":2.01,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-effort","group":"模型与权限","caption":"推理强度","size":[1440,868],"edge":97.76,"changed":2.06,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-ask","group":"模型与权限","caption":"请求审批","size":[1440,868],"edge":97.8,"changed":1.99,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-auto","group":"模型与权限","caption":"自动切换账号","size":[1440,868],"edge":97.52,"changed":2.02,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-accounts","group":"模型与权限","caption":"选择账号","size":[1440,868],"edge":96.53,"changed":2.01,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-applied","group":"模型与权限","caption":"应用模型","size":[1440,868],"edge":96.42,"changed":2.2,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"config-small","group":"模型与权限","caption":"关闭选择器","size":[1440,868],"edge":96.02,"changed":1.89,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"context-window-auto","group":"上下文窗口","caption":"自动","size":[1440,868],"edge":98.05,"changed":2.02,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"context-window-menu","group":"上下文窗口","caption":"预设列表","size":[1440,868],"edge":97.27,"changed":2.09,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"context-window-1m","group":"上下文窗口","caption":"选择 1M","size":[1440,868],"edge":98.18,"changed":2.01,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"context-window-input","group":"上下文窗口","caption":"编辑自定义值","size":[1440,868],"edge":96.84,"changed":2.17,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"context-window-custom","group":"上下文窗口","caption":"保存 333.5k","size":[1440,868],"edge":95.75,"changed":2.2,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-board","group":"雷达","caption":"问题面板","size":[1440,868],"edge":95.54,"changed":0.89,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-add","group":"雷达","caption":"添加来源","size":[1440,868],"edge":99.42,"changed":0.52,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-feishu","group":"雷达","caption":"飞书","size":[1440,868],"edge":99.71,"changed":0.64,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-imap","group":"雷达","caption":"邮箱","size":[1440,868],"edge":98.83,"changed":1.28,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-push","group":"雷达","caption":"推送","size":[1440,868],"edge":99.24,"changed":0.53,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-typed","group":"雷达","caption":"填写目标","size":[1440,868],"edge":99.42,"changed":0.52,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-one","group":"雷达","caption":"已添加来源","size":[1440,868],"edge":98.57,"changed":1.23,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-sources-one","group":"雷达","caption":"来源列表","size":[1440,868],"edge":96.65,"changed":0.85,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"radar-source-off","group":"雷达","caption":"暂停来源","size":[1440,868],"edge":92.3,"changed":0.9,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"feishu-empty","group":"飞书连接","caption":"未关联账号","size":[1440,868],"edge":95.54,"changed":1.61,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"feishu-brands","group":"飞书连接","caption":"选择品牌","size":[1440,868],"edge":97.46,"changed":1.25,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"feishu-existing","group":"飞书连接","caption":"关联机器人","size":[1440,868],"edge":98.09,"changed":1.84,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"},{"name":"feishu-return","group":"飞书连接","caption":"取消关联","size":[1440,868],"edge":96.57,"changed":1.55,"reference":"2cc57c42be6343a2ad899b6485f198cf730c62df"}];
+const runs=[[[[[875878448,24560240],[870193176,24838768],[879777792,22020720]],[[177161464,24068720],[177685728,24838768],[177521912,22692464]]],[[[953014344,24560240],[911251504,24838768],[950442080,22020720]],[[188155176,24085104],[188761360,24838768],[188532008,22692464]]],[[[921704520,24560240],[917313608,24838768],[944478304,22020720]],[[188171560,24085104],[188761360,24838768],[189662504,22692464]]],[[[853448776,24560240],[854644808,24838768],[879810656,22020720]],[[185697528,24052336],[186107104,22643312],[186942712,22004336]]]],[[[[761436256,24396400],[743167952,24691312],[765253632,23167600]],[[69321928,23675504],[69715120,24707696],[69829832,23151216]]],[[[819402896,24560240],[778409936,24707696],[787453976,23167600]],[[72500424,23724656],[72205488,24724080],[72680648,23167600]]],[[[718952568,24511088],[714119144,24707696],[708319256,23167600]],[[66749640,23724656],[66487472,24724080],[66897096,23167600]]],[[[761944208,24511088],[777934872,24707696],[753522760,23167600]],[[66766024,23724656],[66536624,24724080],[66897096,23167600]]]],[[[[656103424,21660296],[671897600,21971592],[650139576,21463688]],[[68420784,22545032],[69207240,21463688],[68814024,21463688]]],[[[763615256,21856904],[783243288,21971592],[763041792,21463688]],[[78775496,22561416],[79021256,21463688],[78922952,21463688]]],[[[794040440,21807752],[801970296,21971592],[792123440,21463688]],[[75252936,22561416],[75449544,21463688],[75515080,21463688]]],[[[795613328,21660296],[794728592,21447304],[751392816,21463688]],[[74515656,22561416],[74728648,21463688],[74777800,21463688]]],[[[684267352,22364808],[643405680,22364808],[656185200,22135432]],[[73794760,22332040],[73401520,22413960],[73696456,22086280]]]]];
+const versions=[
+  'GPUI 384a2298 与 main 17b5fe62。打开 131 个转发目标，每步停留 2.1 秒。列表展开时，GPUI 的内存中位数低约 80%。',
+  'GPUI 5eed851a 与 main f45f5c9d。在同一话题打开全屏工作区与文件树，从 120 条会话中筛出 10 条，再返回看板。每步停留 2.1 秒。',
+  'GPUI ff8bdf67 与 main a9fae052。同一会话连续追加 120 轮回复，向上、向下各滚动 75 次。另测了双方系统窗口均隐藏的状态。'
+];
+let benchmark=0,includeCore=false;
+const assets={};
+const $=id=>document.getElementById(id);
+const labels=[['原会话','131 个转发目标','筛出 10 个','关闭转发'],['项目看板','展开全屏工作区','筛出 10 条','返回看板'],['看板','长会话打开','双向滚动后','返回看板 3 秒','独立隐藏 5 秒']];
+const source=k=>assets[k] || 'screens/'+k+'.webp';
+function press(id,i){
+  [...$(id).children].forEach((button,j)=>button.setAttribute('aria-pressed',String(j===i)));
+}
+function choose(id,action){
+  [...$(id).children].forEach((button,i)=>{
+    button.onclick=()=>{press(id,i);action(i)};
+  });
+}
+function memory(){
+  const core=includeCore,formats=labels[benchmark],readings=runs[benchmark];
+  $('benchContext').textContent=versions[benchmark];
+  const points=readings.map(entry=>entry.map(set=>set.map(([app,server])=>(app+(core?server:0))/1048576).sort((a,b)=>a-b)));
+  const max=Math.ceil(Math.max(...points.flat().map(v=>v[1]))/100)*100;
+  $('graph').replaceChildren();$('range').replaceChildren();
+  points.forEach(([e,g],i)=>{
+    const row=document.createElement('div');
+    row.className='row';
+    const fmt=n=>n.toFixed(1);
+    const lane=v=>'<div class="lane"><b style="width:'+v[1]*100/max+'%"></b></div>';
+    row.innerHTML='<span>'+formats[i]+'</span><div class="bars" aria-hidden="true">'+lane(e)+lane(g)+'</div><div class="amount">'+fmt(e[1])+' <span class="muted"> / </span> <b>'+fmt(g[1])+'</b></div>';
+    row.setAttribute('aria-label',formats[i]+'，Electron '+fmt(e[1])+'，GPUI '+fmt(g[1])+' MiB');
+    $('graph').append(row);
+    const line=document.createElement('tr');
+    [formats[i],...[e,g].map(a=>fmt(a[0])+'–'+fmt(a[2]))].forEach(v=>{ const td=document.createElement('td');td.textContent=v;line.append(td) });
+    $('range').append(line);
+  });
+}
+choose('benchButtons',i=>{benchmark=i;memory()});
+choose('scopeButtons',i=>{includeCore=Boolean(i);memory()});
+memory();
+const groups=[...new Set(scenes.map(s=>s.group))];
+let current=-1;
+const select=$('scenes'), frame=$('frame'), slider=$('split');
+function show(index){
+  current=(index+scenes.length)%scenes.length;
+  const item=scenes[current],groupIndex=groups.indexOf(item.group);
+  press('groups',groupIndex);
+  select.replaceChildren();
+  scenes.forEach((s,i)=>{if(s.group===item.group) select.add(new Option(s.caption,String(i),false,i===current))});
+  $('sceneTitle').textContent=item.group+' · '+item.caption;
+  $('pos').textContent=(current+1)+' / '+scenes.length;
+  $('score').textContent='边缘 F1 '+item.edge.toFixed(2)+'　差异像素 '+item.changed.toFixed(2)+'%';
+  $('size').textContent=item.size.join(' × ')+' · '+(item.name==='long'?'Release':'Debug')+' · '+item.reference.slice(0,8);
+  frame.style.setProperty('--source-width',item.size[0]+'px');
+  frame.style.aspectRatio=item.size.join(' / ');
+  for(const app of ['electron','native']){
+    $(app).src=source(app+'-'+item.name);
+    $(app).alt=(app==='native'?'GPUI':'Electron')+' · '+item.caption;
+  }
+  $('viewport').scrollTo(0,0);
+}
+groups.forEach(g=>{
+  const button=document.createElement('button');
+  button.textContent=g;
+  button.onclick=()=>show(scenes.findIndex(item=>item.group===g));
+  $('groups').append(button);
+});
+select.onchange=()=>show(Number(select.value));
+$('prev').onclick=()=>show(current-1);
+$('next').onclick=()=>show(current+1);
+function move(v){frame.style.setProperty('--cut',v+'%')}
+slider.oninput=()=>move(slider.value);
+choose('modes',i=>{
+  frame.classList.toggle('single',i!==0);
+  move(i===0?slider.value:i===1?100:0);
+  $('l').textContent=i===2?'':i===1?'Electron':'左 · Electron';
+  $('r').textContent=i===1?'':i===2?'GPUI':'右 · GPUI';
+});
+$('zoom').onclick=()=>{
+  const original=frame.classList.toggle('original');
+  $('zoom').setAttribute('aria-pressed',String(original));
+  $('zoom').textContent=original?'适应宽度':'原寸查看';
+  $('viewport').scrollLeft=original?($('viewport').scrollWidth-$('viewport').clientWidth)/2:0;
+};
+const wanted=scenes.findIndex(s=>s.name===location.hash.slice(1));
+show(wanted<0?0:wanted);
+if(wanted>=0)$('ui').scrollIntoView();
+</script>
+</body>
+</html>

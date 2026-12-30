@@ -7,13 +7,11 @@ const enterEasing='cubic-bezier(.2,.8,.2,1)';
 const exitEasing='cubic-bezier(.4,0,.8,.2)';
 
 export function sessionMotion(update:()=>void, kind:'open'|'close'){
-  const layer=document.querySelector<Scope>('.session-layer');
-  const scope=layer ?? document.querySelector<Scope>('.workspace-body');
-  // The desktop layer slides live. Only mobile navigation uses snapshots.
-  const snapshot=!layer && scope?.startViewTransition;
+  const scope=document.querySelector<Scope>('.workspace-body');
+  const snapshot=scope?.startViewTransition;
   const commit=()=>flushSync(update);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const selector=layer ? '.topic-fullscreen-shell[data-fullscreen], .session-page' : ':scope > .session-page';
+  const selector=':scope > .session-page';
   const panel=scope?.querySelector<HTMLElement>(selector);
   const closing=kind==='close';
   const start=closing && panel && cancelActive && !snapshot && !reduced

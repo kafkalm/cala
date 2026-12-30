@@ -1,6 +1,6 @@
 # 海浪配对单帧实验
 
-运行 `node scripts/optical-pair/build.cjs`，打开 `.cala/optical/pairing.html`。页面与桌面端共用绘制和编码代码，与 iOS 相机共用[单帧解码器](../../desktop/src/shared/pairing/scan.ts)。这是一个离线光学实验，测试数字与 Cala Core 隔离，无需网络，不会发出邀请或添加设备。请勿使用有效的配对码。
+运行 `node scripts/optical-pair/build.cjs`，打开 `.cala/optical/pairing.html`。页面用[参考绘制器](render.ts)产生测试帧。[GPUI](../../crates/cala-desktop/src/settings/access/wave.rs) 用 Rust 绘制同一编码。实验与 iOS 相机共用[单帧解码器](../../desktop/src/shared/pairing/scan.ts)。这是一个离线光学实验，测试数字与 Cala Core 隔离，无需网络，不会发出邀请或添加设备。请勿使用有效的配对码。
 
 - 点「换一组」或输入 8 位数字，暂停动画后点「读当前帧」。解码器只读粒子区域的像素。
 - 拍摄屏幕，换一组数字后用「读文件」选取刚拍的照片，结果应当是换码前的数字。视频文件只读取首个可用帧。

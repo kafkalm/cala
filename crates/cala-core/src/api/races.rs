@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    task::repository::Repository as Tasks,
+    task::{references, repository::Repository as Tasks},
     topic::{repository::Repository as Topics, NewTopic},
 };
 use anyhow::{ensure, Context};
@@ -49,6 +49,31 @@ struct Contestant {
     agent: AgentChoice,
     worker: Option<AgentChoice>,
 }
+
+impl Race {
+    fn validate_prompts(&self, input: &NewTopic) -> Result<()> {
+        // A quote can supply the shared goal. Per-contestant instructions
+        // are still reserved for forks.
+        let needs_prompt = input.references.is_empty()
+            && input
+                .prompt
+                .as_deref()
+                .unwrap_or(&input.title)
+                .trim()
+                .is_empty();
+        for entry in &self.contestants {
+            ensure!(
+                entry.prompt.is_none() || self.fork_from.is_some(),
+                "Invalid race configuration"
+            );
+            if needs_prompt {
+                required(entry.prompt.as_deref().unwrap_or_default())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 pub(super) enum Existing {
@@ -57,8 +82,11 @@ pub(super) enum Existing {
 }
 #[derive(Deserialize)]
 pub(super) struct Configured {
+    #[serde(default)]
     prompt: String,
     race: Race,
+    #[serde(default)]
+    references: Vec<references::MessageReference>,
     #[serde(default)]
     attachments: Vec<crate::attachments::Attachment>,
 }
@@ -83,8 +111,10 @@ pub(super) async fn start_existing(
             ))
         }
     };
+    references::validate(&body.references)?;
     crate::attachments::attach(&app.data, &mut body.prompt, &body.attachments)?;
-    let input = topic_input(&app, &id, body.prompt)?;
+    let mut input = topic_input(&app, &id, body.prompt)?;
+    input.references = body.references;
     start(
         &app,
         Some(&id),
@@ -128,10 +158,6 @@ pub(super) async fn start(
         || worker != race.commander.is_some()
         || worker && (existing.is_none() || race.fork_from.is_some())
         || race.fork_at.is_some() && race.fork_from.is_none()
-        || race
-            .contestants
-            .iter()
-            .any(|c| c.prompt.is_some() && race.fork_from.is_none())
         || race.contestants.iter().any(|c| c.worker.is_some() != team)
     {
         return Err(ApiError(
@@ -139,11 +165,8 @@ pub(super) async fn start(
             "Invalid race configuration".into(),
         ));
     }
-    let shared = input.prompt.as_deref().unwrap_or(&input.title);
+    race.validate_prompts(&input)?;
     for c in &race.contestants {
-        if shared.trim().is_empty() {
-            required(c.prompt.as_deref().unwrap_or_default())?;
-        }
         tasks::validate_choice(app, &c.agent).await?;
         if let Some(w) = &c.worker {
             tasks::validate_choice(app, w).await?
@@ -247,7 +270,7 @@ pub(super) async fn start(
             if let Some(point) = &fork {
                 point.save(&tx, &task, &forks.base)?;
             }
-            let work = Tasks::claim_on(&tx, &task, None, false)?;
+            let work = claim_contestant(&tx, &task, &input.references)?;
             jobs.push((task, work));
         }
         tx.execute(
@@ -287,6 +310,15 @@ pub(super) async fn start(
         }
     }
     Ok(Json(response))
+}
+
+fn claim_contestant(
+    tx: &rusqlite::Transaction<'_>,
+    task: &str,
+    refs: &[references::MessageReference],
+) -> Result<crate::task::handoff::Work> {
+    Tasks::save_initial_references(tx, task, refs)?;
+    Tasks::claim_on_with_references(tx, task, None, false, refs)
 }
 
 pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<()> {
@@ -871,4 +903,74 @@ fn instructions(shared: &str, branch: Option<&str>) -> String {
         Some(part) => format!("{part}\n\n{shared}"),
         None => shared.to_owned(),
     }
+}
+
+#[test]
+fn forwarded_contestants_keep_snapshots_separate_from_visible_instructions() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = crate::sqlite::Db::open(&dir.path().join("db"), dir.path())?;
+    let topic = db.topics().topic("inspiration", "退款核对")?;
+    let source = db
+        .tasks()
+        .task(&topic.id, "来源", "检查流水", "ask_for_approval")?;
+    let body: Configured = serde_json::from_value(json!({
+        "references": [
+            {"source_task_id":source.id, "source_event_id":42, "source_title":"来源",
+             "source_topic_id":topic.id, "source_role":"assistant", "excerpt":true,
+             "text":"第一笔退款\n流水已核对"},
+            {"source_task_id":"remote-task", "source_host_id":"remote", "text":"第二笔退款"}
+        ],
+        "race":{"kind":"individual","fork_from":source.id,"contestants":[
+            {"agent":{"agent":"codex"}},
+            {"agent":{"agent":"codex"},"prompt":"核对重复入账"}
+        ]}
+    }))?;
+    let mut input = NewTopic {
+        prompt: Some(body.prompt),
+        references: body.references,
+        ..Default::default()
+    };
+    let mut race = body.race;
+    race.validate_prompts(&input)?;
+    let mut conn = db.0.lock().unwrap();
+    let tx = conn.transaction()?;
+    let default = ("codex".to_owned(), None);
+    for (i, entry) in race.contestants.iter().enumerate() {
+        let text = instructions(input.prompt.as_deref().unwrap(), entry.prompt.as_deref());
+        let title = entry_label(i);
+        let task = entry
+            .agent
+            .spec(&default, &topic.id, &title, &text, None)?
+            .insert(&tx)?;
+        let (_, agent, _, _) = claim_contestant(&tx, &task, &input.references)?;
+        assert_eq!(agent.matches("<quoted_message").count(), 2);
+        assert!(agent.contains("第一笔退款\n流水已核对"));
+        assert!(agent.contains("第二笔退款"));
+        assert!(agent.contains(&format!("cala task read {} --before 43", source.id)));
+        assert!(!agent.contains("remote-task"));
+        if i == 0 {
+            assert!(!agent.contains("核对重复入账"));
+        } else {
+            assert!(agent.ends_with("\n\n核对重复入账"));
+        }
+        let (stored, event): (String, String) = tx.query_row(
+            "SELECT t.initial_references,e.payload FROM tasks t JOIN events e ON e.task_id=t.id
+             WHERE t.id=? AND e.kind='started'",
+            [&task],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let event: Value = serde_json::from_str(&event)?;
+        assert_eq!(event["prompt"], entry.prompt.as_deref().unwrap_or_default());
+        assert_eq!(event["references"], json!(input.references));
+        assert_eq!(serde_json::from_str::<Value>(&stored)?, event["references"]);
+    }
+    race.fork_from = None;
+    assert!(race.validate_prompts(&input).is_err());
+    race.contestants[1].prompt = None;
+    race.validate_prompts(&input)?;
+    input.references.clear();
+    assert!(race.validate_prompts(&input).is_err());
+    input.prompt = Some("共同目标".into());
+    race.validate_prompts(&input)?;
+    Ok(())
 }

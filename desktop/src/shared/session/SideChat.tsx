@@ -1,90 +1,19 @@
 import { matches } from '../shortcuts';
-import {useLayoutEffect,useRef,useSyncExternalStore,useMemo} from 'react';
+import {useEffect,useLayoutEffect,useRef,useSyncExternalStore,useMemo} from 'react';
 import {Tabs} from '@base-ui/react/tabs';
 import {ArrowUp,GitBranch,LoaderCircle,MessageSquare,Square,X} from 'lucide-react';
 import {uiText} from '../../i18n';
-import {newId} from '../../ui/newId';
-import {workspaceError} from '../../api/workspace';
+import {sideConversation} from './sideConversation';
 import type {WorkspaceApi} from '../../api/workspace';
 import {SessionTranscript,type ContentProps} from './SessionContent';
 import type {ChatEntry} from './transcript';
 
-type Answer={running:true}|{text:string}|{error:string};
-type SideTurn={agent?:string;question:string;sentAt:string;answer?:string;answeredAt?:string};
-
-type Conversation={turns:SideTurn[];draft:string;error:string;request?:string};
-
-function conversation(key:string){
-  const draftKey=key+'.draft';
-  let state:Conversation={turns:[],draft:'',error:''};
-  try{
-    const saved=localStorage.getItem(key);
-    if(saved)state.turns=JSON.parse(saved);
-    state.draft=localStorage.getItem(draftKey)??'';
-  }catch{}
-  const listeners=new Set<()=>void>();
-  function release(){
-    if(!listeners.size&&!state.request)chats.delete(key);
-  }
-  const store={
-    snapshot:()=>state,
-    subscribe:(listener:()=>void)=>{
-      chats.set(key,store);
-      listeners.add(listener);
-      return ()=>{listeners.delete(listener);release()};
-    },
-    update(change:Partial<Conversation>){
-      state={...state,...change};
-      const {turns,draft,request}=state;
-      // If the app quits during a request, recover the question as editable text.
-      const text=request?restore(turns.at(-1)!.question,draft):draft;
-      try{
-        if(change.turns&&!request)localStorage.setItem(key,JSON.stringify(turns));
-        if(text)localStorage.setItem(draftKey,text);
-        else localStorage.removeItem(draftKey);
-      }catch{}
-      listeners.forEach(listener=>listener());
-      release();
-    },
-  };
-  return store;
-}
-function restore(question:string,draft:string){return [question,draft].filter(Boolean).join('\n\n')}
-const chats=new Map<string,ReturnType<typeof conversation>>();
-
 export function useSideChat(api:WorkspaceApi,id:string,key:string,agent:string){
-  const chat=useMemo(()=>chats.get(key)??conversation(key),[key]);
-  const {turns,draft,error,request}=useSyncExternalStore(chat.subscribe,chat.snapshot);
-  function stop(message=''){
-    const current=chat.snapshot();
-    chat.update({turns:current.turns.slice(0,-1),request:undefined,error:message,
-      draft:restore(current.turns.at(-1)!.question,current.draft)});
-  }
-  async function ask(prompt:string,fromMain=false){
-    if(!prompt.trim()||chat.snapshot().request)return;
-    const request=newId(),params={id,request};
-    const question={agent,question:prompt,sentAt:new Date().toISOString()};
-    chat.update({request,turns:[...turns,question],error:'',draft:fromMain?draft:''});
-    try{
-      const history=turns.map(t=>[t.question,t.answer]);
-      await api('sideAsk',{...params,prompt,history});
-      while(chat.snapshot().request===request){
-        const response=await api<Answer>('sideStatus',params);
-        if(chat.snapshot().request!==request)return;
-        if('error' in response)throw Error(response.error);
-        if('text' in response){
-          chat.update({request:undefined,turns:[...turns,{...question,answer:response.text,answeredAt:new Date().toISOString()}]});
-          return;
-        }
-        await new Promise(resolve=>setTimeout(resolve,600));
-      }
-    }catch(e){
-      if(chat.snapshot().request===request)stop(workspaceError(e));
-    }finally{
-      void api('sideStop',params).catch(()=>{});
-    }
-  }
-  return {turns,draft,setDraft:(draft:string)=>chat.update({draft}),error,ask,pending:!!request,stop};
+  const chat=useMemo(()=>sideConversation(api,id,key),[api,id,key]);
+  const {turns:completed,draft,error,request}=useSyncExternalStore(chat.subscribe,chat.snapshot);
+  const turns=useMemo(()=>request?[...completed,request]:completed,[completed,request]);
+  const ask=(prompt:string,fromMain=false)=>chat.ask(prompt,agent,fromMain);
+  return {turns,draft,setDraft:chat.setDraft,error,ask,pending:!!request,stop:chat.stop,refresh:chat.refresh};
 }
 
 export function ChatSwitch({side,select,close}:{side:boolean;select:(side:boolean)=>void;close:()=>void}){
@@ -103,7 +32,18 @@ type Props=ContentProps&{multiline?:boolean;
   chat:ReturnType<typeof useSideChat>;agent:string;visible:boolean;inTool?:boolean;
 };
 export function SideChat({multiline,chat,agent,visible,inTool,...props}:Props){
-  const {turns,pending,draft,setDraft,ask,stop,error}=chat;
+  const {turns,pending,draft,setDraft,ask,stop,error,refresh}=chat;
+  useEffect(()=>{
+    if(!visible)return;
+    const read=()=>{if(!document.hidden)void refresh()};
+    read();
+    document.addEventListener('visibilitychange',read);
+    window.addEventListener('online',read);
+    return ()=>{
+      document.removeEventListener('visibilitychange',read);
+      window.removeEventListener('online',read);
+    };
+  },[visible,refresh]);
   const field=useRef<HTMLTextAreaElement>(null),scroll=useRef<HTMLDivElement>(null);
   const stick=useRef(true);
   const lastComposition=useRef(-Infinity);
@@ -114,10 +54,10 @@ export function SideChat({multiline,chat,agent,visible,inTool,...props}:Props){
     const node=scroll.current;
     if(node&&visible&&(pending||stick.current))node.scrollTop=node.scrollHeight;
   },[turns,visible]);
-  const entries:ChatEntry[]=turns.flatMap(({agent,question,sentAt,answer,answeredAt},i)=>{
-    const row:ChatEntry={id:'q'+i,kind:'user',text:question,sentAt};
-    return answer?[row,{id:'a'+i,kind:'assistant',agent,text:answer,sentAt:answeredAt}]:[row];
-  });
+  const entries=useMemo(()=>turns.flatMap<ChatEntry>(({id,agent,question,sent_at,answer,answered_at},i)=>{
+    const row:ChatEntry={id:'q'+(id??i),kind:'user',text:question,sentAt:sent_at};
+    return answer?[row,{id:'a'+(id??i),kind:'assistant',agent:agent||undefined,text:answer,sentAt:answered_at}]:[row];
+  }),[turns]);
   function submit(){
     if(!pending){
       stick.current=true;

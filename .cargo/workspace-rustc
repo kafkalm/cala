@@ -1,1 +1,7 @@
-/usr/bin/env
+#!/bin/sh
+# macOS clears DYLD_* before a system shell starts. rust-objcopy needs
+# libLLVM from the selected toolchain while stripping debug symbols.
+if [ "$(uname -s)" = Darwin ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="$(rustc --print sysroot)/lib"
+fi
+exec "$@"

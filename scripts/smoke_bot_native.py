@@ -92,8 +92,9 @@ class Model(http.server.BaseHTTPRequestHandler):
             self.server.rejected.append(str(body))
             self.send_error(400, 'Compaction unavailable')
             return
-        # Some clients separately request titles and summaries.
-        action, text = None, 'Title'
+        # The attention review runs separately from ordinary turns and titles.
+        review = 'Classify a finished Cala task turn' in str(body)
+        action, text = None, '{"state":"clear"}' if review else 'Title'
         if body.get('tools') and 'Cala Skill (' in str(body):
             action = self.model_request(body)
             text = 'FRONTEND_OK'

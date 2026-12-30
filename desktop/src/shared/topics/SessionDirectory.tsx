@@ -24,10 +24,10 @@ export function SessionDirectory(props:Props){
       <List size={15}/>{uiText('allSessions')} <span>{props.tasks.length}</span><ChevronRight size={15}/>
     </button>
     {open&&<Modal className="session-directory" finalFocus={trigger} aria-label={props.title} onClose={()=>setOpen(false)}>
-      <SessionResults {...props} close={()=>setOpen(false)} select={(task,event)=>{
+      <SessionResults {...props} close={()=>setOpen(false)} select={task=>{
         const openSession=sessionState(task)==='attention'?props.onAttention:props.onTask;
         setOpen(false);
-        openSession(task,trigger.current!,event);
+        openSession(task,trigger.current!);
       }}/>
     </Modal>}
   </>;
@@ -82,7 +82,7 @@ export function SessionFilters({ className, rows, filter, onChange }: {
   );
 }
 
-function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask,event?:React.MouseEvent)=>void}){
+function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title'|'topic'|'tasks'|'races'>&{close:()=>void;select:(task:ExecutionTask)=>void}){
   const [query,setQuery]=useState(''),[filter,setFilter]=useState<SessionFilter>('all'),[selected,setSelected]=useState('');
   const input=useRef<HTMLInputElement>(null),list=useRef<HTMLDivElement>(null),id=useId();
   const locale=currentLocale();
@@ -136,7 +136,7 @@ function SessionResults({title,topic,tasks,races,close,select}:Pick<Props,'title
           return <button key={task.id} id={id+'-'+index} role="option" aria-selected={index===active}
             data-state={state} data-status={status} style={{transform:'translateY('+start+'px)'}}
             title={[name,context,agent.title,label].filter(Boolean).join(' · ')}
-            tabIndex={-1} onClick={e=>select(task,e)}>
+            tabIndex={-1} onClick={()=>select(task)}>
             <Icon size={15}/><span><strong>{name}</strong>{context&&<small>{context}</small>}</span>
             <span>{state==='attention'?label:agent.name}</span>
           </button>;

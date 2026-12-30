@@ -658,24 +658,53 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
                 if let Some(days) = get("days") {
                     draft["days"] = json!(weekdays(days)?)
                 }
-                if let Some(task) = get("session") {
-                    draft["task"] = task.into()
-                } else if args.get_flag("independent")
-                    || args.get_flag("global")
-                    || get("project").is_some()
-                {
-                    draft["task"] = Value::Null;
-                } else if create && ctx["role"] != "bot" {
-                    draft["task"] = ctx["task_id"].clone()
+                for (flag, field) in [
+                    ("execution", "execution"),
+                    ("topic", "topic"),
+                    ("target-topic", "target_topic"),
+                    ("target-session", "target_task"),
+                    ("session", "task"),
+                    ("project", "project"),
+                    ("agent", "agent"),
+                    ("provider", "provider_id"),
+                    ("model", "model"),
+                ] {
+                    if let Some(value) = get(flag) {
+                        draft[field] = value.into();
+                    }
                 }
+                let mode = get("execution").is_some()
+                    || get("topic").is_some()
+                    || get("target-topic").is_some()
+                    || get("target-session").is_some();
+                if get("project").is_some() && mode {
+                    draft["owner"] = "project".into();
+                }
+                let independent = args.get_flag("independent") || args.get_flag("global");
                 if args.get_flag("global") {
-                    draft["project"] = Value::Null
-                } else if let Some(project) = get("project").or_else(|| {
-                    ctx["project_id"]
-                        .as_str()
-                        .filter(|_| create && get("session").is_none())
-                }) {
-                    draft["project"] = project.into()
+                    draft["project"] = Value::Null;
+                } else if create
+                    && get("session").is_none()
+                    && get("project").is_none()
+                    && get("topic").is_none()
+                {
+                    if let Some(project) = ctx["project_id"].as_str() {
+                        draft["project"] = project.into();
+                    }
+                }
+                if independent
+                    || (create
+                        && !mode
+                        && get("session").is_none()
+                        && get("project").is_none()
+                        && (ctx["task_id"].is_null() || ctx["role"] == "bot"))
+                {
+                    // Preserve terminal and explicit independent Bot jobs without
+                    // turning a project-scoped Core plan into a Bot job.
+                    path = "/v1/bot/schedules".into();
+                    draft["task"] = Value::Null;
+                } else if create && !mode && get("session").is_none() && get("project").is_none() {
+                    draft["task"] = ctx["task_id"].clone();
                 }
                 if create {
                     if let Some(space) = ctx["space_id"].as_str() {
@@ -685,11 +714,23 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
             }
             body = Some(draft);
         }
-        "schedule list" | "schedule runs" | "bot schedules" | "bot runs" => {
+        "schedule list" | "schedule runs" | "schedule history" | "bot schedules" | "bot runs" => {
+            if matches!(name, "schedule history" | "schedule list") {
+                param("project", get("project"));
+            }
+            if matches!(name, "schedule runs" | "schedule history") {
+                param("state", get("state"));
+                for key in ["from", "to"] {
+                    param(key, number(key).map(|v| v.to_string()).as_deref());
+                }
+            }
             if name == "schedule list" {
                 param("topic", get("topic"));
                 let current = ctx["task_id"].as_str().filter(|_| {
-                    ctx["role"] != "bot" && !args.get_flag("all") && get("topic").is_none()
+                    ctx["role"] != "bot"
+                        && !args.get_flag("all")
+                        && get("topic").is_none()
+                        && get("project").is_none()
                 });
                 param("task", get("session").or(current));
             }

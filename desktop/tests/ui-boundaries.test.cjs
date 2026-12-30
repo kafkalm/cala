@@ -9,41 +9,38 @@ const postcss = require('postcss');
 const root = path.resolve(__dirname, '..');
 const src = path.join(root, 'src');
 
-test('desktop and iOS each build a single UI without importing pages through shared code', async () => {
+test('the iOS bundle uses only shared and iOS assets and shared code does not import pages', async () => {
   assert.equal(existsSync(path.join(src, 'App.tsx')), false);
   assert.equal(existsSync(path.join(src, 'mobile')), false);
-  for (const ui of ['desktop', 'ios']) {
-    const directory = 'src/' + ui + '/';
-    const { inputs } = (await build({
-      absWorkingDir: root,
-      entryPoints: [directory + 'App.tsx'],
-      bundle: true,
-      write: false,
-      metafile: true,
-      packages: 'external',
-      ...assetBuild,
-    })).metafile;
-    assert.ok(inputs[directory + 'App.tsx']);
-    assert.ok(inputs['../assets/shared/bot/puffin.inline.svg']);
-    assert.ok(inputs['../assets/shared/bot/puffin.svg']);
-    assert.ok(inputs['../assets/shared/agents/openai.inline.svg']);
-    for (const [file, module] of Object.entries(inputs)) {
-      if (file.startsWith('../assets/')) {
-        assert.ok(file.startsWith('../assets/shared/') || file.startsWith('../assets/' + ui + '/'), ui + ' bundles ' + file);
-      }
-      if (ui === 'ios') {
-        for (const item of module.imports) assert.doesNotMatch(item.path, /^@xterm\//, file);
-      }
-      if (file.startsWith(directory)) continue;
-      assert.doesNotMatch(file, /^src\/(desktop|ios|mobile)\//, ui + ' bundles ' + file);
-      for (const item of module.imports) {
-        assert.ok(!item.path.startsWith(directory), file + ' imports ' + item.path);
-      }
+  assert.equal(existsSync(path.join(src, 'desktop')), false);
+  const directory = 'src/ios/';
+  const { inputs } = (await build({
+    absWorkingDir: root,
+    entryPoints: [directory + 'App.tsx'],
+    bundle: true,
+    write: false,
+    metafile: true,
+    packages: 'external',
+    ...assetBuild,
+  })).metafile;
+  assert.ok(inputs[directory + 'App.tsx']);
+  assert.ok(inputs['../assets/shared/bot/puffin.inline.svg']);
+  assert.ok(inputs['../assets/shared/bot/puffin.svg']);
+  assert.ok(inputs['../assets/shared/agents/openai.inline.svg']);
+  for (const [file, module] of Object.entries(inputs)) {
+    if (file.startsWith('../assets/')) {
+      assert.ok(file.startsWith('../assets/shared/') || file.startsWith('../assets/ios/'), 'iOS bundles ' + file);
+    }
+    for (const item of module.imports) assert.doesNotMatch(item.path, /^@xterm\//, file);
+    if (file.startsWith(directory)) continue;
+    assert.doesNotMatch(file, /^src\/(desktop|ios|mobile)\//, 'iOS bundles ' + file);
+    for (const item of module.imports) {
+      assert.ok(!item.path.startsWith(directory), file + ' imports ' + item.path);
     }
   }
 });
 
-test('shared controls and desktop pages do not switch UI by platform or screen width', () => {
+test('shared controls and iOS pages do not switch UI by platform or screen width', () => {
   for (const file of readdirSync(src, { recursive: true })) {
     const [folder] = file.split(path.sep);
     if (['api', 'i18n'].includes(folder)) continue;
@@ -58,9 +55,8 @@ test('shared controls and desktop pages do not switch UI by platform or screen w
       );
       continue;
     }
-    assert.doesNotMatch(source, /\.ios-app\b|--ios-/, file);
+    assert.doesNotMatch(source, /\.(ios|desktop)-app\b|--ios-/, file);
     if (file.endsWith('.css')) {
-      if (folder !== 'desktop') assert.doesNotMatch(source, /\.desktop-app\b/, file);
       postcss.parse(source, { from: file }).walkAtRules('media', (rule) => {
         assert.doesNotMatch(rule.params, /\bwidth\b/, file + ' ' + rule.params);
       });

@@ -1,9 +1,7 @@
-import {presets,type TerminalTheme} from './shared/session/terminalThemes';
 import { useEffect, useLayoutEffect, useState } from 'react';
 
 type Scheme = 'light' | 'dark';
 const storageKey = 'cala.workspace.theme';
-const terminalKey = 'cala.workspace.terminalTheme';
 const fontSizeKey = 'cala.workspace.chatFontSize';
 export const chatFontSizes = ['13', '14', '15', '16', '17', '18', '20'] as const;
 type ChatFontSize = typeof chatFontSizes[number];
@@ -15,13 +13,6 @@ function savedChatFontSize() {
   } catch { return undefined; }
 }
 
-function savedTerminalTheme(): TerminalTheme {
-  try {
-    const name = localStorage.getItem(terminalKey);
-    if (name && Object.hasOwn(presets,name)) return name as TerminalTheme;
-  } catch { /* Storage may be unavailable. */ }
-  return 'auto';
-}
 const system = window.matchMedia('(prefers-color-scheme: dark)');
 
 function savedScheme(): Scheme | null {
@@ -34,7 +25,6 @@ function savedScheme(): Scheme | null {
 
 export function useTheme() {
   const [chatFontSize, setSize] = useState(savedChatFontSize);
-  const [terminalTheme, setTerminal] = useState(savedTerminalTheme);
   const [override, setOverride] = useState(savedScheme);
   const [systemDark, setSystemDark] = useState(system.matches);
   const darkMode = override ? override === 'dark' : systemDark;
@@ -43,7 +33,6 @@ export function useTheme() {
     const syncSystem = () => setSystemDark(system.matches);
     const syncStorage = (event: StorageEvent) => {
       if (!event.key || event.key === fontSizeKey) setSize(savedChatFontSize());
-      if (!event.key || event.key === terminalKey) setTerminal(savedTerminalTheme());
       if (!event.key || event.key === storageKey) setOverride(savedScheme());
     };
     system.addEventListener('change', syncSystem);
@@ -66,17 +55,10 @@ export function useTheme() {
       else localStorage.removeItem(storageKey);
     } catch { /* The current tab can still switch themes. */ }
   }
-  function setTerminalTheme(name: TerminalTheme) {
-    setTerminal(name);
-    try {
-      if (name === 'auto') localStorage.removeItem(terminalKey);
-      else localStorage.setItem(terminalKey, name);
-    } catch { /* Keep the selection in this window. */ }
-  }
   function setChatFontSize(size: ChatFontSize) {
     setSize(size);
     try { localStorage.setItem(fontSizeKey, size); } catch { /* Keep the selection in this window. */ }
   }
   const toggleTheme = () => setTheme(darkMode ? 'light' : 'dark');
-  return {chatFontSize, setChatFontSize, terminalTheme, setTerminalTheme, darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
+  return {chatFontSize, setChatFontSize, darkMode, toggleTheme, themeMode: override ?? 'system' as const, setTheme};
 }
