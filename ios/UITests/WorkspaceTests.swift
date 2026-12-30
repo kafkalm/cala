@@ -305,8 +305,8 @@ final class WorkspaceTests: XCTestCase {
         capture("Usage panel")
         refresh.tap()
         statistics.tap()
-        let back = buttons["返回看板"].firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        let closeStatistics = buttons["关闭"].firstMatch
+        XCTAssertTrue(closeStatistics.waitForExistence(timeout: 5))
         XCTAssertTrue(app.webViews.staticTexts["缓存命中率"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.webViews.staticTexts["预估费用"].firstMatch.exists)
         XCTAssertFalse(buttons["明细"].firstMatch.exists)
@@ -315,7 +315,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertTrue(model.waitForExistence(timeout: 5))
         model.tap()
         capture("Token distribution by model")
-        back.tap()
+        closeStatistics.tap()
         XCTAssertTrue(usage.waitForExistence(timeout: 5))
         bot.tap()
         XCTAssertTrue(app.textViews["发消息给 Cala Bot…"].firstMatch.waitForExistence(timeout: 5))

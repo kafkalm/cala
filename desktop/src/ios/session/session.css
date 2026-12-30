@@ -95,7 +95,7 @@
 .mobile-session-heading .session-meta {justify-self:end;max-width:66cqi;margin-right:8px}
 .mobile-session-heading .session-meta :is(.session-status,.topic-git) {font-size:var(--type-meta);padding:4px 6px}
 .ios-app .session-page .session-scroll {scrollbar-gutter:auto}
-.ios-app .session-page .session-transcript {gap:12px;width:100%;max-width:44rem;padding:12px 4px}
+.ios-app .session-page .session-transcript {--message-gap:12px;gap:var(--message-gap);width:100%;max-width:44rem;padding:12px 4px}
 .ios-app .session-page :is(.chat-user,.chat-approval) {
   border:1px solid var(--edge);border-radius:14px;background:var(--glass-panel);box-shadow:0 4px 12px var(--inset-shadow);
 }
@@ -248,6 +248,12 @@
     grid-template-rows:calc(100% - var(--bottom-edge) + var(--fold-start)) calc(var(--fold-end) - var(--fold-start)) minmax(0,1fr) auto;
   }
   .session-reading {grid-row:1}
+  /* Anchor requests to the chat grid below the hinge. */
+  .session-reading > .session-scroll > .session-transcript {
+    position:static;
+    /* Keep the paging marker inside the scroller without adding a message gap. */
+    > .session-history-sentinel {position:static;flex:none;margin-bottom:calc(-1px - var(--message-gap))}
+  }
   .session-requests:has(.session-request) {
     position:absolute;grid-row:3/4;inset:0;overflow-y:auto;overscroll-behavior:contain;
     display:flex;flex-direction:column;gap:12px;padding:12px;
