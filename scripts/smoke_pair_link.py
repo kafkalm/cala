@@ -32,33 +32,40 @@ def exercise(tmp, stack):
         assert core.request(path)['link'] == row['link']
         return row['link']
 
+    def decode(link):
+        return json.loads(base64.b64decode(link.split('#')[1]))
+
+    def assert_rejected(core, link):
+        code = decode(link)['qr_payload']['code']
+        core.request('/v1/pairing/claim', {'code':code, 'device_name':'Test phone'}, expected=401)
+
     # Unreachable Pair and explicitly disabled Pair both allow a local invite.
     reverse = link(client)
     client.request(path, method='DELETE')
-    client.request(path+'/claim', {'code':reverse}, expected=401)
+    assert_rejected(client, reverse)
     first = link(host)
-    invitation = json.loads(base64.b64decode(first.split('#')[1]))
+    invitation = decode(first)
     assert set(invitation) == {'qr_payload', 'expires_at', 'name'}
     assert invitation['qr_payload']['remote_url'] is None
     assert 'relay' not in invitation['qr_payload']
     assert 'owner' not in invitation and host.token not in str(invitation)
-    client.request(path+'/claim', {'code':first}, expected=400)
+    assert_rejected(client, first)
     client.request('/v1/peers/code/preview', {'code':'cala://pair#bad'}, expected=400)
 
     changed = link(host, True)
-    host.request(path+'/claim', {'code':first}, expected=401)
+    assert_rejected(host, first)
     preview = client.request('/v1/peers/code/preview', {'code':changed})
     assert preview['mesh'] and 'link' not in preview and 'code' not in preview
     client.request('/v1/peers/code', {'code':changed, 'expected_host':preview['host_id'], 'mesh':False}, expected=409)
     peer = client.request('/v1/peers/code', {'code':changed, 'expected_host':preview['host_id'], 'mesh':True})
     assert peer['reverse_connected']
     assert host.request(path)['state'] == 'paired' and not host.request(path)['link']
-    host.request(path+'/claim', {'code':changed}, expected=401)
+    assert_rejected(host, changed)
 
     expired = link(host)
     with sqlite3.connect(tmp/'host'/'cala.sqlite') as db:
         db.execute('UPDATE pairing_invites SET expires_at=unixepoch()-1')
-    host.request(path+'/claim', {'code':expired}, expected=401)
+    assert_rejected(host, expired)
     host.stop()
     config.write_text('CALA_PAIR_URL=\nCALA_REMOTE_URL=https://mini.example.com/\n')
     host.start()
