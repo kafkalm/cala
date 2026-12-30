@@ -775,10 +775,10 @@ static void print_page(GtkPrintOperation *job,GtkPrintContext *ctx,gint number,g
     g_object_unref(page);
 }
 
-void *cala_pdf_new(void *parent,const unsigned char *bytes,size_t length,double scale) {
+void *cala_pdf_new(void *parent,const char *path,double scale) {
     if(!init_display()) return NULL;
-    g_autoptr(GBytes) owned=g_bytes_new(bytes,length);
-    PopplerDocument *pdf=poppler_document_new_from_bytes(owned,NULL,NULL);
+    g_autofree char *uri=g_filename_to_uri(path,NULL,NULL);
+    PopplerDocument *pdf=uri ? poppler_document_new_from_file(uri,NULL,NULL) : NULL;
     if(!pdf) return NULL;
     int count=poppler_document_get_n_pages(pdf);
     if(!count){g_object_unref(pdf);return NULL;}

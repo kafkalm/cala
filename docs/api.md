@@ -488,7 +488,7 @@ Task sessions receive these preview MCP tools scoped to their own Task. Session 
 
 `open_file` returns `status: "preview_requested"` and emits `file.opened` with the Task ID, relative path and MIME type. This confirms the request only. The active workspace snapshot carries the latest live request for each Task as `file_request: { id, path }`. Desktop uses its first snapshot as a baseline and applies later requests to the matching Session without changing the selected Session.
 
-Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. A missing workspace file returns HTTP 404 and Desktop skips the preview. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP, up to 16 MiB per file. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
+Fetch the bytes with authenticated `GET /file?path=<encoded-relative-path>` under the same Task. A missing workspace file returns HTTP 404 and Desktop skips the preview. Resolve Markdown image paths relative to the document's directory. Supported formats are Markdown, UTF-8 text (including source files), PDF, PNG, JPEG, GIF and WebP. The single-response route supports up to 16 MiB. For larger previews, add `&stat=true` to obtain `{path, size, mime}`, then use `&offset=<byte>&length=<bytes>` to read up to 1 MiB at a time. Each request uses the same Task and reply access checks. Paths returned by another executor belong to that machine. Worktree Tasks resolve paths relative to the actual checkout and project subdirectory.
 
 ### Interactive session replies
 

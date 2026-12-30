@@ -527,7 +527,7 @@ impl Diagram {
 mod preview;
 mod selection;
 pub(crate) struct Photo {
-    pub source: Arc<Image>,
+    pub source: PhotoSource,
     pub frame: Arc<RenderImage>,
     natural: (f32, f32),
     diagram: Option<Box<Diagram>>,
@@ -696,6 +696,58 @@ impl Zoom {
         cx.notify();
     }
 }
+#[derive(Clone)]
+pub(crate) enum PhotoSource {
+    Memory(Arc<Image>),
+    File(Arc<asset::File>, ImageFormat),
+}
+impl PhotoSource {
+    pub fn load(&self) -> std::io::Result<Arc<Image>> {
+        match self {
+            Self::Memory(image) => Ok(image.clone()),
+            Self::File(file, format) => {
+                Ok(Arc::new(Image::from_bytes(*format, fs::read(file.path())?)))
+            }
+        }
+    }
+    fn raster(&self, limit: (u32, u32)) -> anyhow::Result<(Arc<RenderImage>, (f32, f32))> {
+        let format = match self {
+            Self::Memory(image) => image.format,
+            Self::File(_, format) => *format,
+        };
+        let kind = match format {
+            ImageFormat::Png => image::ImageFormat::Png,
+            ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+            ImageFormat::Gif => image::ImageFormat::Gif,
+            ImageFormat::Webp => image::ImageFormat::WebP,
+            _ => anyhow::bail!("Unsupported image format"),
+        };
+        match self {
+            Self::Memory(image) => preview::raster(kind, &image.bytes, limit),
+            Self::File(file, _) => preview::from_reader(
+                kind,
+                std::io::BufReader::new(fs::File::open(file.path())?),
+                limit,
+            ),
+        }
+    }
+    fn copy(&self, cx: &mut Cx) {
+        let source = self.clone();
+        let read = cx.background_spawn(async move { source.load() });
+        cx.spawn(async move |weak, cx| {
+            let result = read.await;
+            let _ = weak.update(cx, |a, cx| match result {
+                Ok(image) => cx.write_to_clipboard(ClipboardItem::new_image(&image)),
+                Err(e) => {
+                    a.error = e.to_string();
+                    cx.notify()
+                }
+            });
+        })
+        .detach()
+    }
+}
+
 impl Photo {
     pub(super) fn fit(&self, max_w: f32, max_h: f32) -> (f32, f32) {
         let (w, h) = self.natural;
@@ -707,7 +759,7 @@ impl Photo {
         let frame = source.to_image_data(svg)?;
         let size = frame.size(0);
         Ok(Self {
-            source: Arc::new(source),
+            source: PhotoSource::Memory(Arc::new(source)),
             frame,
             natural: (size.width.0 as f32, size.height.0 as f32),
             diagram: None,
@@ -721,14 +773,47 @@ impl Photo {
         svg: SvgRenderer,
         limit: (u32, u32),
     ) -> anyhow::Result<Self> {
-        let kind = match format {
-            ImageFormat::Png => image::ImageFormat::Png,
-            ImageFormat::Jpeg => image::ImageFormat::Jpeg,
-            _ => return Self::decode(format, bytes, svg),
-        };
-        let (frame, natural) = preview::raster(kind, &bytes, limit)?;
+        if !matches!(format, ImageFormat::Png | ImageFormat::Jpeg) {
+            return Self::decode(format, bytes, svg);
+        }
+        Self::thumbnail(
+            PhotoSource::Memory(Arc::new(Image::from_bytes(format, bytes))),
+            limit,
+        )
+    }
+    pub(super) fn from_file(
+        file: asset::Asset,
+        path: &str,
+        svg: SvgRenderer,
+        limit: (u32, u32),
+    ) -> anyhow::Result<Self> {
+        let format = document::raster(path, &file.mime, &file.bytes(0, 12)?)
+            .ok_or_else(|| anyhow::anyhow!("Unsupported or damaged image"))?;
+        match format {
+            ImageFormat::Png | ImageFormat::Jpeg => {
+                Self::thumbnail(PhotoSource::File(Arc::new(file.file()?), format), limit)
+            }
+            ImageFormat::Gif | ImageFormat::Webp if limit != (u32::MAX, u32::MAX) => {
+                // Keep animation when it fits. A larger animation shows its
+                // first frame in chat and plays in the original viewer.
+                let photo =
+                    Self::thumbnail(PhotoSource::File(Arc::new(file.file()?), format), limit)?;
+                if photo.needs_original() {
+                    return Ok(photo);
+                }
+                let source = photo.source.load()?;
+                Ok(Self {
+                    frame: source.to_image_data(svg)?,
+                    ..photo
+                })
+            }
+            _ => Self::decode(format, file.bytes(0, file.size)?, svg),
+        }
+    }
+    fn thumbnail(source: PhotoSource, limit: (u32, u32)) -> anyhow::Result<Self> {
+        let (frame, natural) = source.raster(limit)?;
         Ok(Self {
-            source: Arc::new(Image::from_bytes(format, bytes)),
+            source,
             frame,
             natural,
             diagram: None,
@@ -774,7 +859,10 @@ impl Photo {
         };
         let frame = diagram.raster(&renderer, (width * 2.).min(1500.))?;
         Ok(Self {
-            source: Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec())),
+            source: PhotoSource::Memory(Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                bytes.to_vec(),
+            ))),
             frame,
             natural: diagram.size,
             diagram: Some(Box::new(diagram)),
@@ -797,7 +885,7 @@ pub(super) fn inline_photo(
     uri: &str,
     svg: SvgRenderer,
     limit: (u32, u32),
-    file: impl FnOnce() -> anyhow::Result<(String, Vec<u8>)>,
+    file: impl FnOnce() -> anyhow::Result<asset::Asset>,
 ) -> anyhow::Result<Photo> {
     use base64::Engine;
     let (mime, bytes) = if let Some(data) = uri.strip_prefix("data:image/") {
@@ -825,9 +913,10 @@ pub(super) fn inline_photo(
             response.bytes()?.to_vec(),
         )
     } else {
-        file()?
+        return Photo::from_file(file()?, uri, svg, limit);
     };
-    let format = document::raster(uri, &mime, &bytes).ok_or_else(|| anyhow::anyhow!("image"))?;
+    let format = document::raster(uri, &mime, &bytes)
+        .ok_or_else(|| anyhow::anyhow!("Unsupported or damaged image"))?;
     Photo::inline(format, bytes, svg, limit)
 }
 
@@ -924,7 +1013,7 @@ struct Media {
     limit: (u32, u32),
     height: f32,
     width: f32,
-    failed: bool,
+    error: Option<String>,
     source: Embed,
     task: String,
     event: i64,
@@ -938,12 +1027,7 @@ impl Media {
         self.limit = limit;
         let Some(photo) = &self.image else { return };
         let source = photo.read(cx).source.clone();
-        let kind = match source.format {
-            ImageFormat::Png => image::ImageFormat::Png,
-            ImageFormat::Jpeg => image::ImageFormat::Jpeg,
-            _ => return,
-        };
-        let work = cx.background_spawn(async move { preview::raster(kind, &source.bytes, limit) });
+        let work = cx.background_spawn(async move { source.raster(limit) });
         cx.spawn(async move |weak, cx| {
             if let Ok((frame, _)) = work.await {
                 let _ = weak.update(cx, |m, cx| {
@@ -1007,11 +1091,12 @@ impl Media {
                 Embed::Image(uri) => {
                     let photo = inline_photo(&uri, svg, limit, || {
                         let path = checkout.resolve(&core, task, &markdown_source(&uri));
-                        core.content(&file_route(
+                        asset::Asset::fetch(
+                            &core,
                             task,
                             &path,
                             (!uri.contains("/attachments/")).then_some(event),
-                        ))
+                        )
                     })?;
                     return Ok(Loaded::Image(photo));
                 }
@@ -1040,7 +1125,7 @@ impl Media {
         }
     }
     fn fetch(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.failed = false;
+        self.error = None;
         self.height = 0.;
         self.surface = None;
         let (dark, font) = (self.dark, self.font);
@@ -1056,7 +1141,7 @@ impl Media {
                             m.image = Some(p.view(cx));
                             m.source = Embed::Pending;
                         }
-                        Err(_) => m.failed = true,
+                        Err(e) => m.error = Some(e.to_string()),
                     }
                     m.refresh(cx);
                 });
@@ -1079,10 +1164,10 @@ impl Media {
                             surface.command(7, &page, "");
                             m.surface = Some(Rc::new(surface));
                         } else {
-                            m.failed = true
+                            m.error = Some(tr("unableToRender"))
                         }
                     }
-                    Err(_) => m.failed = true,
+                    Err(e) => m.error = Some(e.to_string()),
                 }
                 m.refresh(cx);
                 m.surface.is_some()
@@ -1147,7 +1232,7 @@ impl Media {
                             }
                             ready = true;
                         } else if title == "failed" || !info.s("error").is_empty() || tick > 28 {
-                            m.failed = true;
+                            m.error = Some(tr("unableToRender"));
                             m.surface = None;
                             m.refresh(cx);
                             return false;
@@ -1242,7 +1327,7 @@ impl Cala {
                 task: ch.id.clone(),
                 event,
                 source,
-                failed: false,
+                error: None,
                 surface: None,
                 image: None,
                 height: 0.,
@@ -1329,10 +1414,17 @@ impl Cala {
             );
         }
         if let Some(msg) = generated {
-            return self.generation(ch, msg, width, m.failed.then(|| media.clone()), w, cx);
+            return self.generation(
+                ch,
+                msg,
+                width,
+                m.error.is_some().then(|| media.clone()),
+                w,
+                cx,
+            );
         }
         if let Embed::Diagram(ref code) = m.source {
-            if m.failed {
+            if m.error.is_some() {
                 let text = format!("~~~mermaid\n{code}\n~~~");
                 let view = self.markdown(TextView::markdown("source", text), event, width, cx);
                 return area.child(view.code_block_actions(conversation::code_bar(
@@ -1347,28 +1439,55 @@ impl Cala {
                 .justify_center()
                 .child(label(tr("rendering"), 11., c.sub));
         }
-        if m.failed {
-            return area.child(
-                row()
-                    .gap(px(8.))
-                    .child(label(
-                        format!(
-                            "{} · {}",
-                            first(&block.title, &tr("preview")),
-                            tr("unableToRender")
-                        ),
+        if let Some(error) = &m.error {
+            let mut actions = row().gap(px(8.)).child(button(
+                ("retry-embed", block.span.start),
+                tr("retry"),
+                false,
+                c,
+                cx,
+                move |_, w, cx| media.update(cx, |m, cx| m.fetch(w, cx)),
+            ));
+            if let Embed::Image(uri) = &m.source
+                && !uri.starts_with("data:")
+            {
+                let uri = uri.clone();
+                let task = m.task.clone();
+                let checkout = m.checkout.clone();
+                let event = m.event;
+                actions = actions.child(button(
+                    ("open-original", block.span.start),
+                    tr("toolsOpenFile"),
+                    false,
+                    c,
+                    cx,
+                    move |a, w, cx| {
+                        if uri.starts_with("http://") || uri.starts_with("https://") {
+                            cx.open_url(&uri);
+                            return;
+                        }
+                        a.open_original(
+                            task.clone(),
+                            markdown_source(&uri),
+                            Some(event),
+                            Some(checkout.clone()),
+                            w,
+                            cx,
+                        )
+                    },
+                ));
+            }
+            return area
+                .gap(px(6.))
+                .child(
+                    label(
+                        format!("{} · {}", first(&block.title, &tr("preview")), error),
                         12.,
                         c.red,
-                    ))
-                    .child(button(
-                        ("retry-embed", block.span.start),
-                        tr("retry"),
-                        false,
-                        c,
-                        cx,
-                        move |_, w, cx| media.update(cx, |m, cx| m.fetch(w, cx)),
-                    )),
-            );
+                    )
+                    .whitespace_normal(),
+                )
+                .child(actions);
         }
         if let Some(surface) = m.surface.clone() {
             let visible = self.inline_web_visible(ch, w);
@@ -1636,18 +1755,28 @@ impl Cala {
             let id = image.entity_id();
             let source = photo.source.clone();
             let renderer = cx.svg_renderer();
-            let read = cx.background_spawn(async move { preview::original(&source, renderer) });
-            cx.spawn(async move |weak, cx| {
-                if let Ok(frame) = read.await {
-                    let _ = weak.update(cx, |a, cx| {
-                        if let Some(z) = a.popup.image.as_mut()
-                            && z.source.entity_id() == id
-                        {
-                            z.set_detail(frame, cx);
-                            cx.notify()
-                        }
-                    });
+            let read = cx.background_spawn(async move {
+                match &source {
+                    PhotoSource::Memory(image) => preview::original(image, renderer),
+                    PhotoSource::File(_, ImageFormat::Gif | ImageFormat::Webp) => {
+                        source.load()?.to_image_data(renderer)
+                    }
+                    PhotoSource::File(..) => source.raster((u32::MAX, u32::MAX)).map(|v| v.0),
                 }
+            });
+            cx.spawn(async move |weak, cx| {
+                let result = read.await;
+                let _ = weak.update(cx, |a, cx| {
+                    if let Some(z) = a.popup.image.as_mut()
+                        && z.source.entity_id() == id
+                    {
+                        match result {
+                            Ok(frame) => z.set_detail(frame, cx),
+                            Err(e) => a.error = e.to_string(),
+                        }
+                        cx.notify()
+                    }
+                });
             })
             .detach();
         }
@@ -1853,7 +1982,7 @@ impl Cala {
     }
     pub(crate) fn copy_photo(&self, cx: &mut Cx) {
         if let Some(z) = &self.popup.image {
-            cx.write_to_clipboard(ClipboardItem::new_image(&z.source.read(cx).source))
+            z.source.read(cx).source.clone().copy(cx)
         }
     }
 }
@@ -2101,7 +2230,11 @@ impl Cala {
             return;
         };
         let item = match value {
-            Selection::Image(image) => ClipboardItem::new_image(&image.read(cx).source),
+            Selection::Image(image) => {
+                image.read(cx).source.clone().copy(cx);
+                cx.notify();
+                return;
+            }
             Selection::Text(text) => ClipboardItem::new_string(text),
         };
         cx.write_to_clipboard(item);
@@ -2458,11 +2591,12 @@ mod tests {
         assert_eq!(photo.frame.size(0).width.0, 100);
         assert_eq!(photo.frame.as_bytes(0).unwrap().len(), 100 * 50 * 4);
         assert_eq!(&photo.frame.as_bytes(0).unwrap()[..4], &[230, 40, 128, 192]);
-        assert_eq!(photo.source.bytes(), bytes);
-        let original = super::preview::original(&photo.source, svg.clone()).unwrap();
+        let source = photo.source.load().unwrap();
+        assert_eq!(source.bytes(), bytes);
+        let original = super::preview::original(&source, svg.clone()).unwrap();
         assert_eq!(
             original.as_bytes(0),
-            photo.source.to_image_data(svg.clone()).unwrap().as_bytes(0)
+            source.to_image_data(svg.clone()).unwrap().as_bytes(0)
         );
         assert_eq!(original.size(0).width.0, 500);
         let small =

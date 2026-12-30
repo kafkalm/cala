@@ -307,9 +307,9 @@ void cala_surface_still(void *handle,void *context,CalaStillReady ready){
     }
 }
 
-void *cala_pdf_new(void *parent,const unsigned char *bytes,size_t length,double scale){
+void *cala_pdf_new(void *parent,const char *path,double scale){
     (void)scale;
-    PDFDocument *document=[[PDFDocument alloc] initWithData:[NSData dataWithBytes:bytes length:length]];
+    PDFDocument *document=[[PDFDocument alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:path]]];
     if(!document)return NULL;
     PDFView *view=[[CalaPDFView alloc] initWithFrame:NSMakeRect(0,0,620,800)];
     view.displayMode=kPDFDisplaySinglePageContinuous;

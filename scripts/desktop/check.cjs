@@ -31,7 +31,7 @@ const tests={
   side:'',
   related:'fork cutoff split filePending',
   race:'checks routing adopt pending twenty reverse keyboard sheet recall',
-  story:'docLinks context compactError photos chart wide pdfclose paths html review shift lookup artwork manual flow flowError conflict artifacts log plan detail browser process code selection blocks paragraphs image diagram',
+  story:'docLinks context compactError largeText photos chart wide pdfclose paths html review shift lookup artwork manual flow flowError conflict artifacts log plan detail browser process code selection blocks paragraphs image diagram',
   visual:'',
   tools:'fileDrop filePreferences fileActions fileTransfer folderSearch resize syntax hunks diffSelection limit reader files web terminal completion references failedLinks split scrollback reflow close narrow',
   terminal:'images folder',

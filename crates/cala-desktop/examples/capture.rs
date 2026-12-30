@@ -658,8 +658,7 @@ fn main() -> std::io::Result<()> {
                         );
                         use image::{ImageEncoder,codecs::png::{PngEncoder,CompressionType,FilterType}};
                         let output=std::io::BufWriter::new(std::fs::File::create(&step).unwrap());
-                        let (compression,filter)=if cfg!(debug_assertions){(CompressionType::Uncompressed,FilterType::NoFilter)}else{(CompressionType::Fast,FilterType::Up)};
-                        PngEncoder::new_with_quality(output,compression,filter)
+                        PngEncoder::new_with_quality(output,CompressionType::Fast,FilterType::Up)
                             .write_image(img.as_raw(),img.width(),img.height(),image::ExtendedColorType::Rgba8).unwrap();
                     }
                     true

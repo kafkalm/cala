@@ -2,19 +2,27 @@
 //! directly into the preview, without allocating the full raster per file.
 use super::*;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
-use std::io::Cursor;
+use std::io::{BufRead, Cursor, Seek};
 
 pub(super) fn raster(
     kind: image::ImageFormat,
     bytes: &[u8],
     limit: (u32, u32),
 ) -> anyhow::Result<(Arc<RenderImage>, (f32, f32))> {
+    from_reader(kind, Cursor::new(bytes), limit)
+}
+pub(super) fn from_reader(
+    kind: image::ImageFormat,
+    mut input: impl BufRead + Seek,
+    limit: (u32, u32),
+) -> anyhow::Result<(Arc<RenderImage>, (f32, f32))> {
     let (bgra, natural) = if kind == image::ImageFormat::Png
-        && let Some(preview) = png_rows(bytes, limit)?
+        && let Some(preview) = read_png(&mut input, limit)?
     {
         preview
     } else {
-        let mut decoder = ImageReader::with_format(Cursor::new(bytes), kind).into_decoder()?;
+        input.rewind()?;
+        let mut decoder = ImageReader::with_format(input, kind).into_decoder()?;
         let orientation = decoder.orientation()?;
         let mut image = DynamicImage::from_decoder(decoder)?;
         image.apply_orientation(orientation);
@@ -47,7 +55,13 @@ pub(super) fn png_rows(
     bytes: &[u8],
     (mw, mh): (u32, u32),
 ) -> anyhow::Result<Option<(RgbaImage, (u32, u32))>> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    read_png(Cursor::new(bytes), (mw, mh))
+}
+fn read_png(
+    input: impl BufRead + Seek,
+    (mw, mh): (u32, u32),
+) -> anyhow::Result<Option<(RgbaImage, (u32, u32))>> {
+    let mut decoder = png::Decoder::new(input);
     decoder.set_transformations(
         png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
     );
@@ -209,7 +223,7 @@ impl Taps {
 }
 
 fn mip_preview(
-    reader: &mut png::Reader<Cursor<&[u8]>>,
+    reader: &mut png::Reader<impl BufRead + Seek>,
     w: u32,
     h: u32,
     lod: f32,

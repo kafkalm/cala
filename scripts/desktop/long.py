@@ -131,20 +131,29 @@ def transcript(prompt, thread, turn, complete, event):
         event('thread/tokenUsage/updated', {'threadId':thread,'turnId':turn,'tokenUsage':{'last':{'totalTokens':5700,'outputTokens':100},'total':{'totalTokens':8500,'outputTokens':430},'modelContextWindow':8192}})
         complete(turn,text='已核对本月订单。')
         return True
+    if prompt=='fixture-large-text':
+        from pathlib import Path
+        Path('records.txt').write_text('核对金额 123 元。\n'*910000,encoding='utf-8')
+        complete(turn,text='[查看记录](records.txt)')
+        return True
     if prompt=='核对 8 张大图':
         from pathlib import Path
-        import struct, zlib
+        import os, struct, zlib
         # Equal-sized lossless charts. Fine checks in the centre make a
         # full-resolution lightbox distinguishable from a scaled-up preview.
         def chunk(kind,data):
             return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
         def write(index):
             name=f'chart-{index}.png'
+            # The last image mimics a large uncompressed screenshot linked
+            # from outside the checkout in the assistant's reply.
+            if index==8:
+                name=str(Path(os.environ['CALA_DATA_DIR'])/name)
             w,h=3000,2000
             ink=bytes((16*index,88+index*8,172))
             light=bytes((245,248,252))
             header=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))
-            encode=zlib.compressobj(2)
+            encode=zlib.compressobj(0 if index==8 else 2)
             parts=[]
             for y in range(h):
                 if 400<=y<1600:
@@ -440,7 +449,7 @@ def review_pdf():
     for page in (1,2):
         contents=f'BT /F1 20 Tf 72 770 Td (Checkout audit - Page {page}) Tj ET\n'
         objects.append(f'<< /Length {len(contents)} >>\nstream\n{contents}endstream')
-    pdf='%PDF-1.4\n'
+    pdf='%PDF-1.4\n' + ('%' + 'x'*1022 + '\n') * (17*1024)
     table='xref\n0 8\n0000000000 65535 f \n'
     for n,obj in enumerate(objects,1):
         table+=f'{len(pdf):010d} 00000 n \n'

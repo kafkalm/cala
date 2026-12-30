@@ -147,6 +147,7 @@ impl Cala {
             };
             let result = cx
                 .background_spawn(async move {
+                    let photo = photo.map(|p| p.load()).transpose()?;
                     fs::write(path, photo.as_ref().map_or(bytes.as_slice(), |p| p.bytes()))
                 })
                 .await;

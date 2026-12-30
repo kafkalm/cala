@@ -55,7 +55,7 @@ pub(super) fn controls() -> [&'static str; 6] {
 use std::{ffi::c_void, ptr::NonNull};
 
 #[cfg(any(target_os = "macos", cala_gtk))]
-pub struct Pdf(NonNull<c_void>);
+pub struct Pdf(NonNull<c_void>, #[allow(dead_code)] asset::File);
 
 impl Pdf {
     pub(crate) fn panel(self: Rc<Self>, visible: bool) -> Div {
@@ -78,7 +78,7 @@ impl crate::surface::Backing for Pdf {
 }
 #[cfg(any(target_os = "macos", cala_gtk))]
 unsafe extern "C" {
-    fn cala_pdf_new(parent: *mut c_void, bytes: *const u8, len: usize, scale: f64) -> *mut c_void;
+    fn cala_pdf_new(parent: *mut c_void, path: *const std::ffi::c_char, scale: f64) -> *mut c_void;
     fn cala_pdf_release(view: *mut c_void);
     fn cala_pdf_action(view: *mut c_void, action: i32);
     fn cala_pdf_status(view: *mut c_void, key: i32) -> usize;
@@ -86,12 +86,11 @@ unsafe extern "C" {
 }
 #[cfg(any(target_os = "macos", cala_gtk))]
 impl Pdf {
-    pub fn new(w: &Window, data: &[u8]) -> Option<Rc<Self>> {
+    pub fn new(w: &Window, file: asset::File) -> Option<Rc<Self>> {
         let parent = crate::browser::native_parent(w)?;
-        NonNull::new(unsafe {
-            cala_pdf_new(parent, data.as_ptr(), data.len(), w.scale_factor() as f64)
-        })
-        .map(|ptr| Rc::new(Self(ptr)))
+        let path = std::ffi::CString::new(file.path().as_os_str().as_encoded_bytes()).ok()?;
+        NonNull::new(unsafe { cala_pdf_new(parent, path.as_ptr(), w.scale_factor() as f64) })
+            .map(|ptr| Rc::new(Self(ptr, file)))
     }
     pub fn frame(&self, b: Bounds<Pixels>) {
         let num = |p: Pixels| f32::from(p) as f64;
@@ -122,7 +121,7 @@ impl Drop for Pdf {
 pub enum Pdf {}
 #[cfg(not(any(target_os = "macos", cala_gtk)))]
 impl Pdf {
-    pub fn new(_: &Window, _: &[u8]) -> Option<Rc<Self>> {
+    pub fn new(_: &Window, _: asset::File) -> Option<Rc<Self>> {
         None
     }
     pub fn frame(&self, _: Bounds<Pixels>) {}

@@ -58,7 +58,7 @@ impl Document {
                     let uri = uri.clone();
                     cx.background_spawn(async move {
                         rich::inline_photo(&uri, svg, (bound, 8192), || {
-                            core.content(&rich::file_route(&task, &uri, event))
+                            asset::Asset::fetch(&core, &task, &uri, event)
                         })
                     })
                     .await

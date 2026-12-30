@@ -94,10 +94,47 @@ enum Origin {
     Picture,
 }
 
-pub(super) struct Content {
-    photo: Option<rich::Photo>,
-    bytes: Vec<u8>,
-    download: bool,
+pub(super) enum Content {
+    Image(rich::Photo),
+    Pdf(asset::File),
+    Download(asset::File),
+    Text(Vec<u8>, Option<Page>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Page {
+    index: u64,
+    count: u64,
+}
+
+// Adjacent pages use the same cut. Prefer a line break in the preceding
+// KiB, falling back to a UTF-8 boundary even on a single very long line.
+fn text_page(file: &asset::Asset, index: u64) -> anyhow::Result<Content> {
+    const PAGE: u64 = 256 * 1024;
+    const OVERLAP: u64 = 1024;
+    let count = file.size.div_ceil(PAGE);
+    let index = index.min(count - 1);
+    let start = (index * PAGE).saturating_sub(OVERLAP);
+    let end = ((index + 1) * PAGE).min(file.size);
+    let mut bytes = file.bytes(start, end - start)?;
+    fn cut(slice: &[u8]) -> usize {
+        if let Some(i) = slice.iter().rposition(|&b| b == b'\n') {
+            return i + 1;
+        }
+        let last = slice.iter().rposition(|b| b & 0xc0 != 0x80).unwrap_or(0);
+        match std::str::from_utf8(&slice[last..]) {
+            Err(e) if e.error_len().is_none() => last + e.valid_up_to(),
+            _ => slice.len(),
+        }
+    }
+    if index + 1 < count {
+        let last = bytes.len() - OVERLAP as usize;
+        bytes.truncate(last + cut(&bytes[last..]));
+    }
+    if index > 0 {
+        bytes.drain(..cut(&bytes[..OVERLAP as usize]));
+    }
+    Ok(Content::Text(bytes, Some(Page { index, count })))
 }
 
 fn downloads() -> std::io::Result<PathBuf> {
@@ -108,8 +145,11 @@ fn downloads() -> std::io::Result<PathBuf> {
 
 // The Electron client hands octet streams to the download manager. Use
 // only the basename and reserve a new name even for simultaneous clicks.
-fn save_download(folder: &Path, path: &str, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
+fn save_download(
+    folder: &Path,
+    path: &str,
+    mut input: impl std::io::Read,
+) -> std::io::Result<PathBuf> {
     let file = Path::new(path.rsplit('\\').next().unwrap_or(path));
     let stem = file
         .file_stem()
@@ -129,7 +169,7 @@ fn save_download(folder: &Path, path: &str, bytes: &[u8]) -> std::io::Result<()>
         let target = folder.join(name);
         match fs::File::create_new(&target) {
             Ok(mut out) => {
-                let result = out.write_all(bytes);
+                let result = std::io::copy(&mut input, &mut out).map(|_| target.clone());
                 if result.is_err() {
                     let _ = fs::remove_file(target);
                 }
@@ -151,32 +191,43 @@ impl Content {
         local: bool,
         svg: SvgRenderer,
     ) -> anyhow::Result<Self> {
-        let (typ, bytes) = if local {
-            (String::new(), fs::read(path)?)
+        Self::read_page(core, task, path, event, local, svg, 0)
+    }
+    fn read_page(
+        core: &Core,
+        task: &str,
+        path: &str,
+        event: Option<i64>,
+        local: bool,
+        svg: SvgRenderer,
+        index: u64,
+    ) -> anyhow::Result<Self> {
+        let file = if local {
+            asset::Asset::local(path)?
         } else {
-            core.content(&rich::file_route(task, path, event))?
+            asset::Asset::fetch(core, task, path, event)?
         };
-        if typ == "application/octet-stream" {
-            return Ok(Self {
-                photo: None,
-                bytes,
-                download: true,
-            });
+        if file.mime == "application/pdf" || local && file.bytes(0, 5)? == b"%PDF-" {
+            return Ok(Self::Pdf(file.file()?));
         }
-        if let Some(format) = raster(path, &typ, &bytes)
-            .filter(|format| *format != ImageFormat::Svg || typ.starts_with("image/"))
+        if file.mime == "application/octet-stream" {
+            return Ok(Self::Download(file.file()?));
+        }
+        if picture(path) || file.mime.starts_with("image/") {
+            return rich::Photo::from_file(file, path, svg, (u32::MAX, u32::MAX)).map(Self::Image);
+        }
+        // The editor saves a complete file with an optimistic content check.
+        // Larger files use read-only pages and never send a partial edit.
+        if file.size > 16 * 1024 * 1024 {
+            return text_page(&file, index);
+        }
+        let bytes = file.bytes(0, file.size)?;
+        if let Some(format) = raster(path, &file.mime, &bytes)
+            .filter(|format| *format != ImageFormat::Svg || file.mime.starts_with("image/"))
         {
-            Ok(Self {
-                photo: Some(rich::Photo::decode(format, bytes, svg)?),
-                bytes: Vec::new(),
-                download: false,
-            })
+            Ok(Self::Image(rich::Photo::decode(format, bytes, svg)?))
         } else {
-            Ok(Self {
-                photo: None,
-                bytes,
-                download: false,
-            })
+            Ok(Self::Text(bytes, None))
         }
     }
 }
@@ -191,6 +242,7 @@ pub(crate) struct Document {
     origin: Origin,
     scope: Option<String>,
     pdf: Option<std::rc::Rc<pdf::Pdf>>,
+    page: Option<Page>,
     binary: bool,
     pdf_controls: bool,
     loading: bool,
@@ -263,6 +315,7 @@ impl Document {
             origin,
             scope,
             pdf: None,
+            page: None,
             binary: false,
             pdf_controls: false,
             loading: false,
@@ -334,7 +387,7 @@ impl Document {
         let file_scroll = list.map_or(0, |s| {
             f32::from(s.scroll_px_offset_for_scrollbar().y) as i32
         });
-        let mut values = json!({"notes":self.review.count(),"note_items":self.review.notes.len(),"note_editor":self.review.editor.is_some(),"file_menu":self.review.selected.is_some(),"find_file":self.find.open,"file_hits":matches,"file_hit":match_ix,"file_scroll":file_scroll,"inline_file":matches!(self.origin,Origin::Embedded(_)),"editable":self.writable&&self.editor.is_some(),
+        let mut values = json!({"notes":self.review.count(),"note_items":self.review.notes.len(),"note_editor":self.review.editor.is_some(),"file_menu":self.review.selected.is_some(),"find_file":self.find.open,"file_hits":matches,"file_hit":match_ix,"file_scroll":file_scroll,"inline_file":matches!(self.origin,Origin::Embedded(_)),"editable":self.writable&&self.page.is_none()&&self.editor.is_some(),
             "file_bytes":self.original.len(),"document_diff":self.mode==Mode::Diff,"diff_scope":self.scope,"diff_hunks":self.patch.count(),"diff_current":self.patch.active(),"diff_folded":self.patch.folded,"diff_selection":self.patch_view.selected().len(),"diff_bytes":self.patch.text.len(),"diff_y":self.patch_view.y(),"diff_scrolled":self.patch_view.y()>0,"diff_bottom":self.patch_view.at_bottom(),"diff_all":!self.patch.text.is_empty() && self.patch_view.selected()==(0..self.patch.text.len()),"diff_added":self.patch.additions,"diff_removed":self.patch.removals,"binary":self.binary,
             "pdf_controls":self.pdf_controls,"pdf_pages":self.pdf.as_ref().map(|p|p.status(0)),
             "pdf_page":self.pdf.as_ref().map(|p|p.status(1)),
@@ -356,6 +409,7 @@ impl Document {
                 s.row_bounds(row).map(|b| (b.center().y-s.input_bounds().center().y).abs()<=b.size.height)
             }),
             "selection":self.editor.as_ref().map(|e|e.read(cx).selected_range().len())});
+        values["file_part"] = self.page.map(|p| p.index + 1).into();
         if let Some(list) = list {
             let (photos, diagrams, failed) = self.pictures.count();
             values["doc_diagrams"] = diagrams.into();
@@ -408,7 +462,7 @@ impl Document {
         )
     }
     fn source_mode(&self) -> Mode {
-        if self.writable {
+        if self.writable && self.page.is_none() {
             Mode::Edit
         } else {
             Mode::Source
@@ -526,7 +580,7 @@ impl Document {
             editor
         });
         cx.observe(&editor, |_, _, cx| cx.notify()).detach();
-        if self.writable {
+        if self.writable && self.page.is_none() {
             cx.subscribe_in(&editor, w, |d, input, event, w, cx| {
                 if d.editor.as_ref() != Some(input) {
                     return;
@@ -560,6 +614,9 @@ impl Document {
         self.read_file(false, w, cx)
     }
     fn read_file(&mut self, background: bool, w: &mut Window, cx: &mut DocCx) {
+        self.read_page(self.page.map_or(0, |p| p.index), background, w, cx)
+    }
+    fn read_page(&mut self, index: u64, background: bool, w: &mut Window, cx: &mut DocCx) {
         if self.saving || self.dirty || self.loading {
             return;
         }
@@ -580,8 +637,9 @@ impl Document {
         let event = self.event;
         let local = self.origin == Origin::Local;
         let svg = cx.svg_renderer();
-        let read = cx
-            .background_spawn(async move { Content::read(&core, &task, &path, event, local, svg) });
+        let read = cx.background_spawn(async move {
+            Content::read_page(&core, &task, &path, event, local, svg, index)
+        });
         cx.spawn_in(w, async move |weak, cx| {
             let result = read.await;
             let _ = weak.update_in(cx, |d, w, cx| {
@@ -602,16 +660,11 @@ impl Document {
         })
         .detach()
     }
-    fn present(
-        &mut self,
-        Content { photo, bytes, .. }: Content,
-        background: bool,
-        w: &mut Window,
-        cx: &mut DocCx,
-    ) {
+    fn present(&mut self, content: Content, background: bool, w: &mut Window, cx: &mut DocCx) {
         if background
             && self.editor.is_some()
-            && photo.is_none()
+            && let Content::Text(bytes, page) = &content
+            && *page == self.page
             && bytes == self.original.as_bytes()
         {
             if self.mode == Mode::Diff {
@@ -623,16 +676,40 @@ impl Document {
         if self.origin != Origin::Local {
             self.origin = Origin::Workspace
         }
-        self.image = photo.map(|p| p.view(cx));
+        self.image = None;
         self.pdf = None;
         self.binary = false;
-        if self.image.is_some() {
-            self.editor = None
-        } else if bytes.starts_with(b"%PDF-") {
-            self.editor = None;
-            self.pdf = pdf::Pdf::new(w, &bytes);
-            self.binary = self.pdf.is_none();
-        } else if let Ok(text) = String::from_utf8(bytes)
+        let paged = self.page.take().is_some();
+        let bytes = match content {
+            Content::Image(photo) => {
+                self.editor = None;
+                self.image = Some(photo.view(cx));
+                return;
+            }
+            Content::Pdf(file) => {
+                self.editor = None;
+                self.pdf = pdf::Pdf::new(w, file);
+                if self.pdf.is_none() {
+                    self.error = "Unable to open PDF".into();
+                }
+                return;
+            }
+            Content::Download(_) => {
+                self.editor = None;
+                self.binary = true;
+                return;
+            }
+            Content::Text(bytes, page) => {
+                self.page = page;
+                if page.is_some() {
+                    self.mode = Mode::Source;
+                } else if paged {
+                    self.mode = self.source_mode();
+                }
+                bytes
+            }
+        };
+        if let Ok(text) = String::from_utf8(bytes)
             && !text.contains('\0')
         {
             let previous = self.editor.as_ref().filter(|_| background).map(|e| {
@@ -869,7 +946,7 @@ impl Document {
         let Some(field) = self.editor.as_ref() else {
             return;
         };
-        if !self.writable {
+        if !self.writable || self.page.is_some() {
             return;
         }
         self.closing |= close;
@@ -938,6 +1015,43 @@ impl gpui_component::input::LineDecorationProvider for TargetLines {
             .filter(|row| self.0.contains(row))
             .map(|row| gpui_component::input::LineDecoration::new(row).with_background(marker))
             .collect()
+    }
+}
+impl Cala {
+    pub(crate) fn open_original(
+        &self,
+        task: String,
+        path: String,
+        event: Option<i64>,
+        checkout: Option<links::Checkout>,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        self.job(
+            w,
+            cx,
+            move |core| {
+                let path =
+                    checkout.map_or_else(|| path.clone(), |c| c.resolve(&core, &task, &path));
+                let source = asset::Asset::fetch(&core, &task, &path, event)?;
+                if let Some(file) = source.local_path() {
+                    return Ok((file.to_owned(), true));
+                }
+                let file = source.file()?;
+                Ok((
+                    save_download(&downloads()?, &path, fs::File::open(file.path())?)?,
+                    false,
+                ))
+            },
+            |a, result, _, cx| match result {
+                Ok((path, true)) => cx.open_with_system(&path),
+                Ok((path, false)) => cx.reveal_path(&path),
+                Err(e) => {
+                    a.error = e.to_string();
+                    cx.notify()
+                }
+            },
+        )
     }
 }
 impl Cala {
@@ -1268,16 +1382,17 @@ impl Cala {
         w: &mut Window,
         cx: &mut Cx,
     ) {
-        if let Ok(Content {
-            download: true,
-            bytes,
-            ..
-        }) = result
-        {
+        if let Ok(Content::Download(file)) = result {
             self.job(
                 w,
                 cx,
-                move |_| Ok(save_download(&downloads()?, &link.path, &bytes)?),
+                move |_| {
+                    Ok(save_download(
+                        &downloads()?,
+                        &link.path,
+                        fs::File::open(file.path())?,
+                    )?)
+                },
                 |a, result, _, cx| {
                     if let Err(err) = result {
                         a.error = err.to_string();
@@ -1369,19 +1484,23 @@ impl Document {
         let core = self.core.clone();
         let local = self.origin == Origin::Local;
         let path = self.path.clone();
-        let route = rich::file_route(&self.task, &path, self.event);
+        let task = self.task.clone();
+        let event = self.event;
         cx.spawn_in(w, async move |weak, cx| {
             let result = async {
                 let Some(target) = dialog.await?? else {
                     return Ok::<_, anyhow::Error>(false);
                 };
                 cx.background_spawn(async move {
-                    let bytes = if local {
-                        fs::read(path)?
+                    let source = if local {
+                        asset::Asset::local(&path)?
                     } else {
-                        core.content(&route)?.1
-                    };
-                    fs::write(target, bytes)?;
+                        asset::Asset::fetch(&core, &task, &path, event)?
+                    }
+                    .file()?;
+                    if source.path() != target {
+                        fs::copy(source.path(), target)?;
+                    }
                     Ok::<_, anyhow::Error>(true)
                 })
                 .await
@@ -1509,7 +1628,32 @@ impl Document {
             .border_b_1()
             .border_color(c.seam)
             .flex_none();
-        if self.editor.is_some() {
+        if let Some(page) = self.page {
+            let names = pdf::controls();
+            for (i, symbol) in ["chevron-left", "chevron-right"].into_iter().enumerate() {
+                let target = if i == 0 {
+                    page.index.checked_sub(1)
+                } else {
+                    (page.index + 1 < page.count).then_some(page.index + 1)
+                };
+                if i == 1 {
+                    addr = addr.child(
+                        label(format!("{} / {}", page.index + 1, page.count), 12., c.sub)
+                            .font_features(tabular_numbers()),
+                    );
+                }
+                addr = addr.child(
+                    tool_sized(("text-page", i), symbol, 15., c, cx, move |d, w, cx| {
+                        if let Some(n) = target {
+                            d.read_page(n, false, w, cx)
+                        }
+                    })
+                    .tool_label(names[i + 2])
+                    .when(target.is_none(), |v| v.opacity(0.35)),
+                );
+            }
+            out = out.child(addr);
+        } else if self.editor.is_some() {
             let mut modes = row()
                 .flex_none()
                 .when(!narrow, |v| v.ml(px(4.)))
@@ -1654,11 +1798,11 @@ impl Document {
                         .role(gpui::Role::Alert),
                 );
             }
-            if self.find.open {
-                out = out.child(self.find_bar(c, w, cx))
-            }
         } else {
             out = out.child(addr)
+        }
+        if self.editor.is_some() && self.find.open {
+            out = out.child(self.find_bar(c, w, cx))
         }
         out
     }
@@ -1710,6 +1854,31 @@ impl Render for Document {
                     .p(px(8.))
                     .gap(px(4.))
                     .child(label(self.error.clone(), 12., c.red).flex_1())
+                    .when(self.editor.is_none() && self.scope.is_none(), |v| {
+                        v.child(button(
+                            "open-original",
+                            tr("toolsOpenFile"),
+                            false,
+                            c,
+                            cx,
+                            |d, w, cx| {
+                                if d.origin == Origin::Local {
+                                    cx.open_with_system(Path::new(&d.path));
+                                    return;
+                                }
+                                let _ = d.parent.update(cx, |a, cx| {
+                                    a.open_original(
+                                        d.task.clone(),
+                                        d.path.clone(),
+                                        d.event,
+                                        None,
+                                        w,
+                                        cx,
+                                    )
+                                });
+                            },
+                        ))
+                    })
                     .when(self.error != tr("fileConflict"), |v| {
                         v.child(button("retry", tr("retry"), false, c, cx, |d, w, cx| {
                             if d.dirty {
@@ -2210,11 +2379,34 @@ fn metadata(
 mod tests {
     use super::Patch;
     #[test]
+    fn text_pages_join_exactly_across_lines_and_utf8_characters() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_str().unwrap();
+        for data in ["段落與金額🦀\r\n".repeat(44000), "字🦀".repeat(120000)] {
+            std::fs::write(path, &data).unwrap();
+            let source = crate::asset::Asset::local(path).unwrap();
+            let mut full = String::new();
+            for i in 0.. {
+                let super::Content::Text(bytes, Some(page)) = super::text_page(&source, i).unwrap()
+                else {
+                    unreachable!()
+                };
+                assert_eq!(page.index, i);
+                full.push_str(std::str::from_utf8(&bytes).unwrap());
+                if i + 1 == page.count {
+                    break;
+                }
+            }
+            assert_eq!(full, data);
+        }
+    }
+
+    #[test]
     fn concurrent_downloads_keep_both_files_and_drop_directory_prefixes() {
         let root = std::env::temp_dir().join(format!("cala-downloads-{}", uuid::Uuid::new_v4()));
         std::thread::scope(|scope| {
-            scope.spawn(|| super::save_download(&root, "report/raw.bin", b"one").unwrap());
-            scope.spawn(|| super::save_download(&root, r"reports\raw.bin", b"two").unwrap());
+            scope.spawn(|| super::save_download(&root, "report/raw.bin", &b"one"[..]).unwrap());
+            scope.spawn(|| super::save_download(&root, r"reports\raw.bin", &b"two"[..]).unwrap());
         });
         let mut outputs =
             ["raw.bin", "raw (1).bin"].map(|name| std::fs::read(root.join(name)).unwrap());

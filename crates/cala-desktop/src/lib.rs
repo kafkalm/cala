@@ -18,6 +18,7 @@ mod context_meter;
 mod conversation;
 mod delivery;
 mod directory;
+mod asset;
 mod document;
 mod emoji;
 mod execution;

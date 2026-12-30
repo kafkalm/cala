@@ -9,26 +9,23 @@ pub struct FileInput {
     pub path: String,
 }
 
-pub(crate) async fn read_preview(file: &Path) -> Result<Vec<u8>> {
-    let file = tokio::fs::File::open(file).await?;
-    let meta = file.metadata().await?;
-    ensure!(
-        meta.is_file() && meta.len() <= 16 * 1024 * 1024,
-        "Expected a regular file up to 16 MiB"
-    );
-    use tokio::io::AsyncReadExt;
-    let mut bytes = Vec::new();
-    file.take(16 * 1024 * 1024 + 1)
-        .read_to_end(&mut bytes)
-        .await?;
-    ensure!(
-        bytes.len() <= 16 * 1024 * 1024,
-        "File exceeds preview limit"
-    );
-    Ok(bytes)
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    Whole,
+    Info,
+    Part { offset: u64, length: u64 },
 }
 
-pub(crate) async fn preview_content(file: &Path) -> Result<(Vec<u8>, &'static str)> {
+pub(crate) async fn preview_content(
+    file: &Path,
+    read: Read,
+    check_image: bool,
+) -> Result<(Vec<u8>, &'static str)> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    let mut input = tokio::fs::File::open(file).await?;
+    let meta = input.metadata().await?;
+    ensure!(meta.is_file(), "Expected a regular file");
+    let size = meta.len();
     let kind = crate::attachments::mime(file).unwrap_or_else(|| {
         match file
             .extension()
@@ -42,13 +39,70 @@ pub(crate) async fn preview_content(file: &Path) -> Result<(Vec<u8>, &'static st
             _ => "text/plain; charset=utf-8",
         }
     });
-    let bytes = read_preview(file).await?;
-    if kind.starts_with("text/plain")
-        && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err())
-    {
-        return Ok((bytes, "application/octet-stream"));
+    // Always validate a reply image against the start of the same open file,
+    // including when the client requests a later range.
+    let mut head = Vec::new();
+    if check_image || matches!(read, Read::Info) {
+        (&mut input).take(4096).read_to_end(&mut head).await?;
+        if check_image {
+            let valid = match kind {
+                "image/png" => head.starts_with(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg" => head.starts_with(b"\xff\xd8\xff"),
+                "image/gif" => head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a"),
+                "image/webp" => head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP"),
+                _ => false,
+            };
+            ensure!(valid, "Invalid image header");
+        }
     }
-    Ok((bytes, kind))
+    let mime = |bytes: &[u8], partial: bool| {
+        if kind.starts_with("text/plain")
+            && (bytes.contains(&0)
+                || std::str::from_utf8(bytes).is_err_and(|e| !partial || e.error_len().is_some()))
+        {
+            "application/octet-stream"
+        } else {
+            kind
+        }
+    };
+    let (offset, length) = match read {
+        Read::Info => {
+            let typ = if head.starts_with(b"%PDF-") {
+                "application/pdf"
+            } else {
+                mime(&head, size > head.len() as u64)
+            };
+            return Ok((
+                serde_json::to_vec(&json!({"path":file, "size":size,"mime":typ}))?,
+                "application/json",
+            ));
+        }
+        Read::Part { offset, length } => {
+            ensure!(
+                offset <= size && length <= 1024 * 1024,
+                "Invalid file range"
+            );
+            (offset, length)
+        }
+        Read::Whole => {
+            ensure!(
+                size <= 16 * 1024 * 1024,
+                "Use ranged reads for files over 16 MiB"
+            );
+            (0, size)
+        }
+    };
+    if !head.is_empty() || offset != 0 {
+        input.seek(std::io::SeekFrom::Start(offset)).await?;
+    }
+    let mut bytes = Vec::new();
+    input.take(length).read_to_end(&mut bytes).await?;
+    let typ = if matches!(read, Read::Whole) {
+        mime(&bytes, false)
+    } else {
+        kind
+    };
+    Ok((bytes, typ))
 }
 
 pub(crate) type Checkout = (PathBuf, PathBuf, Option<tokio::sync::OwnedMutexGuard<u64>>);
@@ -134,13 +188,14 @@ impl App {
         Ok((tokio::fs::canonicalize(cwd).await?, project.into(), guard))
     }
     pub async fn preview_file(&self, task: &str, path: &str) -> Result<(Vec<u8>, &'static str)> {
-        self.read_session_file(task, path, false).await
+        self.read_session_file(task, path, false, Read::Whole).await
     }
     pub(crate) async fn read_session_file(
         &self,
         task: &str,
         path: &str,
         existing_only: bool,
+        read: Read,
     ) -> Result<(Vec<u8>, &'static str)> {
         let (root, _, _guard) = self
             .session_directory(task, existing_only)
@@ -153,10 +208,14 @@ impl App {
             file.starts_with(&root),
             "File is outside the Task workspace"
         );
-        preview_content(&file).await
+        preview_content(&file, read, false).await
     }
     pub async fn open_file(&self, task: &str, input: FileInput) -> Result<Value> {
-        let (_, mime) = self.preview_file(task, &input.path).await?;
+        let (info, _) = self
+            .read_session_file(task, &input.path, false, Read::Info)
+            .await?;
+        let info: Value = serde_json::from_slice(&info)?;
+        let mime = &info["mime"];
         let mut result = json!({"task_id":task,"path":input.path,"mime_type":mime});
         self.db.tasks().event(task, "file.opened", &result)?;
         result["status"] = json!("preview_requested");

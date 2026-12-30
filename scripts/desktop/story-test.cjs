@@ -32,6 +32,8 @@ const stories={
   compactError:['fail compact', `wait=720 click=1297,818 until=ctx_allowed:true,ctx_used:5700,ctx_matches:20 wait=490
     click=1272,767 wait=150 until=ctx_compact:failed,ctx_allowed:true wait=380 context-failed
     click=1272,767 until=ctx_compact:running wait=690 until=ctx_compact:failed,ctx_allowed:true expect=ctx_used:5700 key=escape wait=260 expect=context:false`],
+  largeText:['fixture-large-text', `click=1011,455 until=loaded:true,file_part:1,editable:false wait=460 text-start
+    tap=下一页 until=file_part:2,editable:false wait=380 text-next tap=上一页 until=file_part:1,editable:false`],
   photos:['核对 8 张大图', `wait=1200 wait=1100 wait=850 photo-strip click=1132,572 wait=470
     expect=lightbox:true until=photo_width:3000 wait=280 photo-light key== key== key== key== wait=460 expect=zoom:200 photo-zoomed
     ${process.env.CALA_TEST_SCROLLBARS==='Always'?`drag=708,847,1180,847 wait=270 drag=1298,453,1298,790 wait=340 expect=photo_corner:true

@@ -672,17 +672,15 @@ impl Cala {
     ) {
         let Some(ch) = self.chat.as_ref() else { return };
         let target = ch.input.entity_id();
-        let route = rich::file_route(&ch.id, &path, event);
+        let task = ch.id.clone();
         let renderer = cx.svg_renderer();
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
         self.job(
             w,
             cx,
             move |api| {
-                let (kind, bytes) = api.content(&route)?;
-                let format = document::raster(&path, &kind, &bytes)
-                    .ok_or_else(|| anyhow::anyhow!("image"))?;
-                rich::Photo::decode(format, bytes, renderer)
+                let file = asset::Asset::fetch(&api, &task, &path, event)?;
+                rich::Photo::from_file(file, &path, renderer, (u32::MAX, u32::MAX))
             },
             move |app, result, w, cx| {
                 if app.panel.is_some()

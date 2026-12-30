@@ -35,6 +35,7 @@ iana-time-zone = "0.1"
 base64 = "0.22"
 async-channel = "2"
 dirs = "6"
+tempfile = "3"
 tokio-tungstenite = { version = "0.29", features = ["native-tls"] }
 tokio = { version = "1", features = ["sync","rt-multi-thread","net","macros","time"] }
 futures-util = { version = "0.3", features = ["sink"] }
