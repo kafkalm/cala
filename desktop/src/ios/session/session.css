@@ -473,8 +473,7 @@
   background: color-mix(in srgb, var(--ios-blue) 12%, transparent);
 }
 .ios-app .project-editor.forward-dialog .forward-target-check,
-.ios-app .project-editor.forward-dialog .forward-new-session,
-.ios-app .project-editor.forward-dialog .forward-quote-edit {
+.ios-app .project-editor.forward-dialog .forward-new-session {
   color: var(--ios-blue);
 }
 .ios-app .project-editor.forward-dialog footer.forward-footer {

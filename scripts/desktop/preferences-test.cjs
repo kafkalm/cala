@@ -174,7 +174,7 @@ async function composition(c){
   const tail=async()=>await c.api('events?task_id='+task.id+'&tail=true');
   const {next_cursor}=await tail();
   const steps=[ready,...session.split(' '),
-    'wait=800','native=activate','wait=370','click=1403,87','wait=600','click=755,767','key=escape'];
+    'wait=800','native=activate','wait=370','tap=展开会话','until=session_full:true','wait=600','click=755,767'];
   const rounds=Number(process.env.CALA_IME_ROUNDS||100);
   let expected;
   const check=text=>steps.push('expect=draft:'+Array.from(text).length,'expect-input='+text);

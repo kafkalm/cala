@@ -1440,8 +1440,6 @@
   "openSourceSession": "원본 세션 열기",
   "expandQuote": "인용 펼치기",
   "collapseQuote": "인용 접기",
-  "trimQuote": "편집",
-  "doneEditing": "완료",
   "sameTopic": "같은 Topic",
   "recentSessions": "최근 세션",
   "searchSessionsOrTopics": "세션 또는 Topic 검색…",

@@ -168,6 +168,10 @@ fn quit(cx: &mut App) {
 fn main_window(cx: &App) -> Option<WindowHandle<Root>> {
     cx.windows().into_iter().find_map(|w| w.downcast::<Root>())
 }
+fn background_test() -> bool {
+    cfg!(target_os = "macos") && std::env::var("CALA_TEST_BACKGROUND").as_deref() == Ok("1")
+}
+
 fn prepare(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1440.), px(868.)), cx);
     WindowOptions {
@@ -198,13 +202,19 @@ fn open(
             return;
         }
     };
-    let options = prepare(cx);
+    let mut options = prepare(cx);
+    if background_test() {
+        options.show = false;
+        options.focus = false;
+    }
     let handle = cx.open_window(options, move |w, cx| {
         let view = cx.new(|cx| Cala::new(prefs, w, cx));
         view.update(cx, |a, cx| a.native_command(command, w, cx));
         cx.new(|cx| Root::new(view, w, cx))
     });
-    cx.activate(true);
+    if !background_test() {
+        cx.activate(true);
+    }
     cx.spawn(async move |cx| {
         let window = handle.await.expect("open Cala");
         cx.update(|cx| ready(window, cx));
@@ -213,17 +223,16 @@ fn open(
 }
 fn invoke(command: Command, cx: &mut App) {
     if let Some(win) = main_window(cx) {
-        if !matches!(
-            command,
-            Command::Minimize | Command::Zoom | Command::FullScreen
-        ) {
+        let raise = !background_test()
+            && !matches!(
+                command,
+                Command::Minimize | Command::Zoom | Command::FullScreen
+            );
+        if raise {
             cx.activate(true)
         }
         let _ = win.update(cx, |root, w, cx| {
-            if !matches!(
-                command,
-                Command::Minimize | Command::Zoom | Command::FullScreen
-            ) {
+            if raise {
                 w.activate_window()
             }
             if let Ok(view) = root.view().clone().downcast::<Cala>() {
@@ -250,6 +259,12 @@ pub(crate) fn run(ready: impl FnOnce(WindowHandle<Root>, &mut App) + 'static) {
     };
     #[cfg(not(cala_gtk))]
     let platform = gpui_platform::application();
+    // On macOS the accessory policy keeps isolated tests out of the Dock.
+    let platform = if background_test() {
+        platform.with_windowing(WindowingRequest::Headless)
+    } else {
+        platform
+    };
     let app = platform.with_assets(Assets);
     app.on_reopen(|cx| invoke(Command::Raise, cx));
     app.run(move |cx| {

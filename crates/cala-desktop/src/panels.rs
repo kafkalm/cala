@@ -258,13 +258,24 @@ impl Cala {
                 modal(shade).child(self.project_history_dialog(w.viewport_size(), cx))
             }
             Panel::SessionDelete => modal(shade).child(self.session_delete_dialog(cx)),
-            Panel::Forward => modal(shade).children(self.forward_dialog(w, cx)),
+            Panel::Forward => modal(shade).children(
+                self.forward_dialog(w, cx)
+                    .map(|dialog| Entrance::SessionDialog.reveal(dialog, cx)),
+            ),
             Panel::Form if self.form.kind.picker_only() => {
                 shade.when_some(self.picker_layer(w, cx), |v, layer| v.child(layer))
             }
-            Panel::Form => modal(shade)
-                .child(self.form_view(w, cx))
-                .when_some(self.picker_layer(w, cx), |v, layer| v.child(layer)),
+            Panel::Form => {
+                let dialog = self.form_view(w, cx);
+                let dialog = if self.form.kind == forms::Kind::Task {
+                    Entrance::SessionDialog.reveal(dialog, cx)
+                } else {
+                    dialog.into_any_element()
+                };
+                modal(shade)
+                    .child(dialog)
+                    .when_some(self.picker_layer(w, cx), |v, layer| v.child(layer))
+            }
             Panel::Lightbox => shade
                 .when_some(self.popup.frost.clone(), |v, image| {
                     v.child(

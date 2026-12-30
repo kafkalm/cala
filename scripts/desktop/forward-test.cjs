@@ -9,7 +9,6 @@ const {native} = require('./native.cjs');
 const zh = require('../../desktop/src/i18n/locales/zh-CN.json');
 
 const original = '退款金额已核对';
-const edited = '退款金额已核对，请比对支付流水。';
 const prior = '保留原来的退款记录。';
 const note = '请检查是否重复入账。';
 const revised = '请按订单号汇总退款记录。';
@@ -83,8 +82,7 @@ async function draft(c, f) {
   const intact = 'draft_quotes:1,draft:' + merged.length + ',sent_quotes:0,turns:1';
   await native(c, [...start, ...open(target), 'text=' + prior, 'until=draft:' + prior.length,
     'key=escape', 'until=session:false', ...chooser(f), ...shot('dialog'),
-    tap('trimQuote'), 'until=forward_editing:true', 'key=cmd-a', 'text=' + edited, ...shot('edit'),
-    tap('doneEditing'), 'until=forward_editing:false', tap('project'), 'until=forward_filter:true',
+    tap('project'), 'until=forward_filter:true',
     ...shot('filter'), 'key=home', ...Array(f.projectIndex).fill('key=down'), 'key=enter',
     'until=forward_filter:false,forward_count:' + f.scoped, 'text=' + query,
     'until=forward_count:2,forward_target:' + f.same.id,
@@ -94,7 +92,7 @@ async function draft(c, f) {
   ]);
   const saved = prefs(c);
   assert.equal(saved.drafts[target.id], merged);
-  checkQuote(f, saved.draft_references[target.id], edited);
+  checkQuote(f, saved.draft_references[target.id], original);
   // Do not let native() replace desktop.json on the second launch.
   await native(c, ['until=connected:true', ...(saved.project ? [] : ['tap=Checkout']),
     'until=scoped:true', ...open(target), 'expect=' + intact, ...shot('restored'),
@@ -102,7 +100,7 @@ async function draft(c, f) {
     'until=answered_turn:true,status:completed', ...shot('draft-sent'),
   ], null, null);
   assert.equal(prefs(c).draft_references[target.id], undefined);
-  await checkSent(c, f, target, merged, edited);
+  await checkSent(c, f, target, merged, original);
 }
 
 async function send(c, f) {
@@ -363,10 +361,6 @@ async function reference(c, f, mode) {
     }
     if (mode === 'draft') {
       await capture('dialog');
-      await click('.forward-quote-edit');
-      await one('.forward-quote-editor').fill(edited);
-      await capture('edit');
-      await click('.forward-quote-edit');
       await click('.forward-project-filter .agent-picker-trigger');
       const checkout = page.locator('.choice-menu-label').filter({hasText:/^Checkout$/});
       await checkout.waitFor();
@@ -389,7 +383,7 @@ async function reference(c, f, mode) {
           await task(f.cross);
         }
         await one('.session-compose .draft-reference-snippet').waitFor();
-        assert.equal(await one('.session-compose .draft-reference-snippet').innerText(), edited);
+        assert.equal(await one('.session-compose .draft-reference-snippet').innerText(), original);
         assert.equal(await composer.inputValue(), merged);
         await capture(name);
       }
@@ -403,7 +397,7 @@ async function reference(c, f, mode) {
     const target = isDraft ? f.cross : f.same;
     await one('.sent-reference-source').waitFor();
     await c.until(async () => (await c.api('tasks/' + target.id)).status === 'completed');
-    await checkSent(c, f, target, isDraft ? merged : note, isDraft ? edited : original);
+    await checkSent(c, f, target, isDraft ? merged : note, original);
     await capture(isDraft ? 'draft-sent' : 'sent');
     if (!isDraft) {
       await click('.sent-reference-source');

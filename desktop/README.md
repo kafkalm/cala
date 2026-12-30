@@ -29,6 +29,8 @@ iOS 的 WKWebView 从 App 包内加载页面。Swift 负责配对凭据、网络
 | `./scripts/cala-dev restart` | 先构建桌面和 Core，成功后立即重启两者，Core 自动恢复运行中的会话 |
 | `./scripts/cala-dev status` | 只读查看当前工作区的 GPUI 和 Core 进程号 |
 
+日常目录 `~/.cala` 默认以 release 构建桌面和 Core，隔离目录默认使用 debug。需要调试时运行 `PROFILE=debug ./scripts/cala-dev restart`，再运行 `./scripts/cala-dev restart` 切回日常版本。`start` 会复用已运行的实例。
+
 启动器保留终端的工具路径，补齐 Homebrew、用户工具和 Cargo 目录。从 Cala 会话里重启时，独立进程直接接手，无需等待会话空闲。恢复后先查看 `status` 和数据目录（默认 `~/.cala`）的 `dev.log`、`core.log`，避免重复重启。若出现 `Could not start Agent process`，核对 Agent 及其运行时的安装路径。
 
 其他工作树用独立目录和端口测试。运行 `python3 scripts/smoke_dev.py` 会自动创建临时实例，验证重复启动、运行中重启和会话延续，并清理测试进程。

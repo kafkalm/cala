@@ -4,6 +4,11 @@ resolver = "2"
 [profile.dev]
 debug = 0
 
+# The development app reads the Metal scene for modal backdrops. Optimize
+# the renderer's per-pixel BGRA conversion even in debug builds.
+[profile.dev.package.gpui_platform_apple]
+opt-level = 2
+
 [package]
 name = "cala-desktop"
 version = "0.1.0"

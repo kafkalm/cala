@@ -2,117 +2,52 @@ use super::*;
 use gpui_component::Sizable;
 
 impl Cala {
-    fn edit_quote(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.busy {
-            return;
-        }
-        let Some(d) = self.popup.forward.as_mut() else {
-            return;
-        };
-        self.completions.clear();
-        d.editing = !d.editing;
-        if d.editing {
-            d.quote.update(cx, |s, cx| s.focus(w, cx))
-        } else {
-            d.search.update(cx, |s, cx| s.focus(w, cx))
-        }
-    }
-
-    fn forward_quote(&self, d: &Dialog, w: &Window, cx: &Cx) -> Div {
+    fn forward_quote(&self, d: &Dialog) -> Div {
         let c = self.colors;
         let title = first(d.reference.s("source_title"), &tr("chatSession")).to_owned();
-        let edit = tr(if d.editing {
-            "doneEditing"
-        } else {
-            "trimQuote"
-        });
         let header = row()
-            .h(px(22.))
             .gap(px(5.))
-            .child(icon("forward", 13., c.sub))
+            .child(icon("forward", 13., c.accent))
             .child(
                 label(tr("quotedFrom").replace("{title}", &title), ty::META, c.sub)
                     .flex_1()
                     .font_weight(FontWeight::MEDIUM),
-            )
-            .child(
-                action("edit-quote", cx, Self::edit_quote)
-                    .aria_label(edit.clone())
-                    .h(px(22.))
-                    .px(px(7.))
-                    .gap(px(4.))
-                    .rounded(px(6.))
-                    .flex_none()
-                    .hover(move |s| s.bg(c.selected))
-                    .when(!d.editing, |v| v.child(icon("pencil", 12., c.accent)))
-                    .child(label(edit, ty::CONTROL_VALUE, c.accent)),
             );
-        let mut card = col()
+        // Only shape a two-line preview. The draft keeps the original reference.
+        let preview: String = d
+            .reference
+            .s("text")
+            .trim_start()
+            .chars()
+            .take(512)
+            .collect();
+        let text = preview
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        col()
             .flex_none()
-            .relative()
             .gap(px(4.))
             .rounded(px(10.))
-            .border_1()
-            .border_color(c.seam)
-            .bg(c.card.blend(c.selected.opacity(0.55)))
-            .py(px(10.))
-            .pl(px(13.))
-            .pr(px(12.))
+            .bg(c.accent.opacity(0.11))
+            .p(px(10.))
+            .child(header)
             .child(
                 div()
-                    .absolute()
-                    .left_0()
-                    .top(px(9.))
-                    .bottom(px(9.))
-                    .rounded_r(px(3.))
-                    .w(px(3.))
-                    .bg(c.info),
-            )
-            .child(header);
-        if d.editing {
-            let focused = d.quote.focus_handle(cx).is_focused(w);
-            card = card.child(
-                col()
-                    .id("forward-editor")
-                    .mb(px(6.))
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(if focused { c.focus() } else { c.seam })
-                    .bg(c.card)
-                    .px(px(5.))
-                    .py(px(5.))
-                    .textarea(&d.quote, |v| {
-                        v.xsmall()
-                            .aria_label(tr("quotedReferences"))
-                            .appearance(false)
-                            .bordered(false)
-                            .disabled(self.busy)
-                            .typography(ty::DETAIL_TEXT)
-                            .min_h(px(74.))
-                            .max_h(px(160.))
-                    }),
-            );
-        } else {
-            let text = d
-                .quote
-                .read(cx)
-                .value()
-                .lines()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
-            card = card.child(
-                div()
                     .typography(ty::DETAIL_TEXT)
-                    .text_color(c.sub)
+                    .text_color(c.text)
+                    .when(cfg!(target_os = "macos") && contains_han(&text), |v| {
+                        v.font_family(cjk_family())
+                    })
                     .line_clamp(2)
+                    .text_ellipsis()
                     .overflow_hidden()
                     .child(text),
-            );
-        }
-        card
+            )
     }
+
     fn forward_search(&self, d: &Dialog, w: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let focus = d.search.focus_handle(cx).is_focused(w);
@@ -324,7 +259,7 @@ impl Cala {
     fn forward_buttons(&self, d: &Dialog, cx: &Cx) -> Div {
         let c = self.colors;
         let target = d.targets.selected();
-        let draft = target.is_some() && !self.busy && d.ready(cx);
+        let draft = target.is_some() && !self.busy && d.ready();
         let send = draft && !target.is_some_and(|s| s.offline);
         let text = tr(if self.busy {
             "sending"
@@ -408,10 +343,10 @@ impl Cala {
             .px(px(10.))
             .border_t_1()
             .border_color(c.seam)
-            .when(!self.busy && d.ready(cx), |v| {
+            .when(!self.busy && d.ready(), |v| {
                 v.hover(move |s| s.bg(c.selected).rounded(px(8.)))
             })
-            .when(self.busy || !d.ready(cx), |v| {
+            .when(self.busy || !d.ready(), |v| {
                 v.tab_stop(false).opacity(0.45).cursor_default()
             })
             .child(icon("plus", 15., c.accent))
@@ -420,7 +355,7 @@ impl Cala {
             .gap(px(10.))
             .px(px(20.))
             .pb(px(10.))
-            .child(self.forward_quote(d, w, cx))
+            .child(self.forward_quote(d))
             .child(self.forward_search(d, w, cx))
             .child(self.forward_list(d, cx))
             .child(create);

@@ -8,7 +8,6 @@ import {
   CornerDownLeft,
   Forward,
   MessageCircleQuestion,
-  Pencil,
   Plus,
   Search,
   ShieldCheck,
@@ -103,8 +102,6 @@ export function ForwardDialog({
 }: ForwardDialogProps) {
   const [sendMode] = useSendMode();
   const queue = useSessionQueue();
-  const [quoteText, setQuoteText] = useState(reference.text);
-  const [editingQuote, setEditingQuote] = useState(false);
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('ALL');
   const [prompt, setPrompt] = useState(initialPrompt);
@@ -113,7 +110,6 @@ export function ForwardDialog({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const quoteEditorRef = useRef<HTMLTextAreaElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -189,15 +185,6 @@ export function ForwardDialog({
     overscan: 6,
   });
 
-  const editedReference = useMemo<MessageReference>(
-    () => ({
-      ...reference,
-      text: quoteText.trim(),
-      excerpt: reference.excerpt || quoteText.trim() !== reference.text.trim(),
-    }),
-    [reference, quoteText],
-  );
-
   // Scope composer completion API to the selected target's execution host.
   const targetApi = useCallback<WorkspaceApi>(
     (op, args) => {
@@ -225,10 +212,10 @@ export function ForwardDialog({
     !busy &&
     Boolean(selected) &&
     !selected?.offline &&
-    Boolean(editedReference.text) &&
+    Boolean(reference.text) &&
     !files.some(needsFile);
 
-  const canDraft = !busy && Boolean(selected) && Boolean(editedReference.text) && !files.some(needsFile);
+  const canDraft = !busy && Boolean(selected) && Boolean(reference.text) && !files.some(needsFile);
 
   function moveSelection(delta: number) {
     if (!filtered.ordered.length) return;
@@ -245,7 +232,7 @@ export function ForwardDialog({
   function handleSaveDraft() {
     if (!selected || !canDraft) return;
     const { refsOverflow } = appendSessionDraft(selected.hostId, selected.rawId, {
-      reference: editedReference,
+      reference,
       prompt,
     });
     if (refsOverflow) {
@@ -287,7 +274,7 @@ export function ForwardDialog({
       setUploading(sendFiles.some((item) => Boolean(item.file)));
       const uploaded = sendFiles.length ? await uploadAttachments(api, selected.hostId, sendFiles) : [];
       setUploading(false);
-      const references = [editedReference];
+      const references = [reference];
       let mode: ForwardReceipt['mode'] = 'sent';
       const enqueue = () => {
         mode = 'queued';
@@ -458,38 +445,12 @@ export function ForwardDialog({
         </header>
 
         <div className="forward-body">
-          <div className="forward-quote-box" data-editing={editingQuote || undefined}>
-            <div className="forward-quote-meta">
-              <span className="forward-quote-src">
-                <Forward size={13} aria-hidden="true" />
-                <span>{uiText('quotedFrom', { title: reference.source_title || uiText('chatSession') })}</span>
-              </span>
-              <button
-                type="button"
-                className="forward-quote-edit"
-                disabled={busy}
-                onClick={() => {
-                  const next = !editingQuote;
-                  setEditingQuote(next);
-                  if (next) requestAnimationFrame(() => quoteEditorRef.current?.focus({ preventScroll: true }));
-                }}
-              >
-                {!editingQuote && <Pencil size={12} aria-hidden="true" />}
-                <span>{uiText(editingQuote ? 'doneEditing' : 'trimQuote')}</span>
-              </button>
+          <div className="forward-quote-box">
+            <div className="forward-quote-src">
+              <Forward size={13} aria-hidden="true" />
+              <span>{uiText('quotedFrom', { title: reference.source_title || uiText('chatSession') })}</span>
             </div>
-            {editingQuote ? (
-              <textarea
-                ref={quoteEditorRef}
-                className="forward-quote-editor"
-                rows={4}
-                aria-label={uiText('quotedReferences')}
-                value={quoteText}
-                onChange={(e) => setQuoteText(e.target.value)}
-              />
-            ) : (
-              <div className="forward-quote-text">{quoteText.replace(/\s*\n+\s*/g, ' ')}</div>
-            )}
+            <div className="forward-quote-text">{reference.text.replace(/\s*\n+\s*/g, ' ')}</div>
           </div>
 
           <div className="forward-search-row">
@@ -567,8 +528,8 @@ export function ForwardDialog({
           <button
             type="button"
             className="forward-new-session"
-            disabled={busy || !editedReference.text}
-            onClick={() => onCreateNew({ reference: editedReference, prompt, files })}
+            disabled={busy || !reference.text}
+            onClick={() => onCreateNew({ reference, prompt, files })}
           >
             <Plus size={15} aria-hidden="true" />
             <span>{uiText('newSessionOrTopic')}</span>

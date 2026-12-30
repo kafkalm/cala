@@ -10,8 +10,9 @@ const root = path.dirname(__dirname);
 const data = path.resolve(process.env.CALA_DATA_DIR || path.join(homedir(), '.cala'));
 const daily = data === path.join(homedir(), '.cala');
 const url = process.env.CALA_URL || 'http://127.0.0.1:4318';
-const core = path.join(root, 'target/debug/cala-core');
-const client = path.join(root, 'target/debug/cala-desktop');
+const profile = process.env.PROFILE || (daily ? 'release' : 'debug');
+const binary = (profile, name) => path.join(root, 'target', profile, name);
+const client = binary(profile, 'cala-desktop');
 // Distinguish development windows sharing a checkout but using different Core data.
 const args = daily ? [] : ['--dev-data-dir=' + data];
 const log = path.join(data, 'dev.log');
@@ -21,20 +22,29 @@ function instances() {
   const owner = existsSync(lock) ? spawnSync('/usr/sbin/lsof', ['-t', lock], {encoding:'utf8'}).stdout.trim() : '';
   const processes = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], {encoding:'utf8'})
     .split('\n').map(line => line.trim().match(/^(\d+) (.+)$/)).filter(Boolean);
-  const command = [client, ...args].join(' ');
-  const windows = processes.filter(([, , cmd]) => cmd === command)
+  // A restart can switch profiles. Match both, scoped to this checkout and data directory.
+  const profiles = ['debug', 'release'];
+  const commands = profiles.map(p => [binary(p, 'cala-desktop'), ...args].join(' '));
+  const windows = processes.filter(([, , cmd]) => commands.includes(cmd))
     .map(([, pid]) => Number(pid));
   const host = processes.find(([, pid]) => pid === owner)?.[2];
-  if (owner && host !== core) {
-    const location = host?.endsWith('/target/debug/cala-core') ? path.resolve(host, '../../..') : 'its checkout';
+  const running = profiles.find(p => host === binary(p, 'cala-core'));
+  if (owner && !running) {
+    const location = host?.match(/\/target\/(debug|release)\/cala-core$/) ? path.resolve(host, '../../..') : 'its checkout';
     throw Error('Another Core owns ' + data + '. Run scripts/cala-dev from ' + location);
   }
-  return {windows, owner: Number(owner)};
+  return {windows, owner: Number(owner), running};
 }
 
 function alive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (err) { if (err.code === 'ESRCH') return false; throw err; }
+}
+
+async function coreReady() {
+  // Core takes host.lock before it binds the HTTP listener.
+  const response = await fetch(new URL('/health', url), {signal: AbortSignal.timeout(1000)}).catch(() => null);
+  return response?.ok || response?.status === 401;
 }
 
 async function stop(pid) {
@@ -58,11 +68,11 @@ async function main() {
   }
   process.env.PATH = devPath(process.env.PATH).split(':')
     .filter(dir => dir !== process.env.CALA_CLI_DIR).join(':');
-  const {windows, owner} = instances();
-  console.log(root, 'GPUI:', windows.join(',') || '-', 'Core:', owner || '-');
+  const {windows, owner, running} = instances();
+  console.log(root, 'GPUI:', windows.join(',') || '-', 'Core:', owner || '-', running || '');
   if (mode === 'status' || (mode === 'start' && windows.length && owner)) return;
   if (process.argv[3] !== '--built') {
-    execFileSync('bash', ['scripts/desktop/dev.sh', 'build'], {cwd:root, stdio:'inherit', env:{...process.env, PROFILE:'debug'}});
+    execFileSync('bash', ['scripts/desktop/dev.sh', 'build'], {cwd:root, stdio:'inherit', env:{...process.env, PROFILE:profile}});
     if (process.env.CALA_ROLE) {
       // Restarting our own host ends this turn. Hand off before sending SIGTERM.
       const env = {...process.env};
@@ -87,7 +97,7 @@ async function main() {
   for (let attempt = 0; attempt < 50; attempt++) {
     await delay(200);
     const current = instances();
-    if (current.windows.length && current.owner) {
+    if (current.windows.length && current.owner && await coreReady()) {
       console.log('Ready:', url, 'GPUI:', current.windows.join(','), 'Core:', current.owner);
       return;
     }

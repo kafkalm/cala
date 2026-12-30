@@ -20,8 +20,6 @@ pub(super) struct Dialog {
     source: String,
     event: i64,
     reference: Value,
-    quote: Entity<TextareaState>,
-    editing: bool,
     pub(super) search: Entity<InputState>,
     pub(super) project: String,
     targets: targets::Targets,
@@ -55,26 +53,18 @@ impl Dialog {
     }
 
     fn draft(&self, uploads: &[Value], cx: &App) -> Draft {
-        let mut reference = self.reference.clone();
-        let text = self.quote.read(cx).value();
-        if text.trim() != reference.s("text").trim() {
-            reference["excerpt"] = json!(true);
-        }
-        reference["text"] = json!(text.trim());
         Draft {
-            reference,
+            reference: self.reference.clone(),
             prompt: self.note.read(cx).value().to_string(),
             files: self.files.paths().to_vec(),
             uploads: uploads.to_vec(),
         }
     }
-    fn ready(&self, cx: &App) -> bool {
-        !self.quote.read(cx).value().trim().is_empty() && self.files.missing().is_empty()
+    fn ready(&self) -> bool {
+        !self.reference.s("text").trim().is_empty() && self.files.missing().is_empty()
     }
     fn composing(&self, cx: &App) -> bool {
-        self.search.read(cx).is_composing()
-            || self.note.read(cx).is_composing()
-            || self.quote.read(cx).is_composing()
+        self.search.read(cx).is_composing() || self.note.read(cx).is_composing()
     }
 }
 
@@ -88,11 +78,6 @@ impl Cala {
         cx: &mut Cx,
     ) {
         let search = ui::form::entry("", &tr("searchSessionsOrTopics"), false, w, cx);
-        let quote = cx.new(|cx| {
-            TextareaState::new(w, cx)
-                .auto_grow(4, 9)
-                .default_value(draft.reference.s("text").to_owned())
-        });
         let note = cx.new(|cx| {
             TextareaState::new(w, cx)
                 .auto_grow(2, 6)
@@ -110,33 +95,23 @@ impl Cala {
             },
             |a, _, w, cx| a.submit_forward(false, w, cx),
         );
-        for input in [&note, &quote] {
-            cx.subscribe_in(input, w, |a, input, event, w, cx| {
-                if !matches!(event, InputEvent::Change) || a.panel != Some(Panel::Forward) {
-                    return;
-                }
-                let Some(d) = a.popup.forward.as_ref() else {
-                    return;
-                };
-                if *input == d.note {
-                    a.composer_changed(w, cx);
-                } else if *input != d.quote {
-                    return;
-                }
-                // A late receipt only owns the exact submission, never new edits.
+        cx.subscribe_in(&note, w, |a, input, event, w, cx| {
+            if matches!(event, InputEvent::Change)
+                && a.panel == Some(Panel::Forward)
+                && a.popup.forward.as_ref().is_some_and(|d| *input == d.note)
+            {
+                a.composer_changed(w, cx);
                 a.outbox.forward_key = None;
                 a.error.clear();
                 cx.notify();
-            })
-            .detach();
-        }
+            }
+        })
+        .detach();
         self.completions.clear();
         self.popup.forward = Some(Box::new(Dialog {
             source,
             event,
             reference: draft.reference,
-            quote,
-            editing: false,
             search: search.clone(),
             project: String::new(),
             targets: Default::default(),
@@ -152,7 +127,7 @@ impl Cala {
 
     fn create_from_forward(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(d) = &self.popup.forward else { return };
-        if self.busy || !d.ready(cx) || d.composing(cx) {
+        if self.busy || !d.ready() || d.composing(cx) {
             return;
         }
         let project = self
@@ -191,7 +166,7 @@ impl Cala {
         if self.panel != Some(Panel::Forward)
             || self.busy
             || (!save && target.offline)
-            || !d.ready(cx)
+            || !d.ready()
             || d.composing(cx)
         {
             return;
@@ -360,7 +335,6 @@ pub(super) fn state(a: &Cala, state: &mut Value, cx: &App) {
         state["forward_count"] = json!(d.targets.count());
         state["forward_visible"] = json!(d.targets.selected_visible());
         state["forward_target"] = json!(d.targets.selected().map(|item| &item.id));
-        state["forward_editing"] = json!(d.editing);
         state["forward_note"] = json!(d.note.read(cx).value().chars().count());
         state["forward_files"] = json!(d.files.paths().len() + d.target_uploads().len());
         state["forward_filter"] = json!(a.popup.project_picker.is_some());

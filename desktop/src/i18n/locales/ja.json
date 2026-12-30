@@ -1440,8 +1440,6 @@
   "openSourceSession": "元のセッションを開く",
   "expandQuote": "引用を展開",
   "collapseQuote": "引用を折りたたむ",
-  "trimQuote": "編集",
-  "doneEditing": "完了",
   "sameTopic": "同じ Topic",
   "recentSessions": "最近のセッション",
   "searchSessionsOrTopics": "セッションまたは Topic を検索…",

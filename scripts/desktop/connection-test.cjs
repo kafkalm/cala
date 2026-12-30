@@ -11,6 +11,7 @@ const {electron}=require('./electron.cjs');
 async function offline(c){
   const picker=['picker','electron-picker'].includes(process.argv[2]);
   let fault=picker?'picker':'spaces',blocked=0,hold;
+  let failStartup;
   const failed=new Set();
   const proxy=http.createServer((req,res)=>{
     const target=new URL(req.url,c.env.CALA_URL);
@@ -28,6 +29,10 @@ async function offline(c){
       if((fault==='spaces'&&spaces)||(fault==='board'&&snapshot)){
         response.resume();
         blocked++;
+        if(fault==='spaces' && process.argv[2]!=='electron'){
+          failStartup=()=>res.destroy();
+          return;
+        }
         return response.on('end',()=>res.destroy());
       }
       if(fault==='slow'&&spaces){hold=send;return}
@@ -130,6 +135,7 @@ async function offline(c){
     }else{
       const visited=[];
       const steps=[
+        'button=前往或开始会话… expect=connecting:true,connected:false,sync_error:false window=state workspace-start probe=offline',
         'until=sync_error:true,connected:false wait=450 connection-failed tap=错误详情 wait=430 expect=connection_details:true connection-detail tap=错误详情 wait=230',
         'probe=delay tap=重新连接 move=4,2 wait=620 expect=connecting:true,connected:false connection-retrying probe=resume',
         'until=connected:true,sync_error:false wait=750 wait=1300 connection-restored click=65,354 wait=380 click=1150,302 wait=750 click=1130,755 text=断线草稿 wait=600 expect=draft:4 probe=lose',
@@ -138,8 +144,15 @@ async function offline(c){
         'probe=block wait=350 text=保留 until=draft_unsaved:true,draft:6 wait=320 draft-failed',
         'probe=unblock wait=350 tap=重试 until=draft_unsaved:false,draft:6 probe=check'
       ];
-      await native(context,steps.join(' ').split(' '),async (step,pid)=>{
+      await native(context,steps.join(' ').split(' '),async (step,pid,windowState)=>{
         visited.push(step);
+        if(step==='offline'){
+          if(process.platform==='darwin' && context.env.CALA_TEST_BACKGROUND!=='0'){
+            assert.deepEqual(windowState,{active:false,visible:false});
+          }
+          await c.until(()=>!!failStartup);
+          failStartup();
+        }
         if(step==='delay')fault='slow';
         if(step==='resume'){fault='';assert.ok(hold);hold()}
         if(step==='lose')fault='board';
@@ -152,7 +165,7 @@ async function offline(c){
           assert.ok(Object.values(prefs.drafts).includes('断线草稿保留'));
         }
       });
-      assert.deepEqual(visited,['delay','resume','lose','recover','block','unblock','check']);
+      assert.deepEqual(visited,['offline','delay','resume','lose','recover','block','unblock','check']);
     }
     assert.ok(blocked>=2);
     console.log('Startup interruption, delayed retry and snapshot recovery verified.');

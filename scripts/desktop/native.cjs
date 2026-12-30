@@ -13,6 +13,10 @@ function displaySteps(env) {
 async function native({dir,env,out,root,captureBinary,timeout=120000},steps,onProbe,preferences={},onTrace){
   const file=path.join(env.CALA_DATA_DIR,'desktop.json');
   if(preferences)fs.writeFileSync(file,JSON.stringify({installed:!process.env.SETUP,theme:process.env.THEME||'light',locale:'zh-CN',...preferences}));
+  if(process.platform==='darwin' && env.CALA_TEST_BACKGROUND!=='0' && !steps.includes('interactive=1')){
+    env={...env,CALA_TEST_BACKGROUND:'1'};
+    steps=steps.filter(step=>step!=='native=activate');
+  }
   const args=steps.map(s=>s.includes('=')?s:path.join(out,'native-'+s+'.png'));
   args.unshift(...displaySteps(env));
   if(process.env.CALA_TEST_AX==='1'&&process.platform==='darwin')args.unshift('native=accessibility');

@@ -1266,7 +1266,7 @@ impl Cala {
         let Size { width, height: cap } = bounds;
         let mut area = col().w_full().flex_none();
         if block.source == Embed::Pending {
-            return area.child(label(tr("rendering"), ty::CONTROL, c.sub));
+            return media_placeholder(width, false, block.span.start, c);
         }
 
         let Some(core) = self.core.clone() else {
@@ -1435,10 +1435,7 @@ impl Cala {
                     true,
                 )));
             }
-            return area
-                .h(px(64.))
-                .justify_center()
-                .child(label(tr("rendering"), ty::META, c.sub));
+            return media_placeholder(width, false, block.span.start, c);
         }
         if let Some(error) = &m.error {
             let mut actions = row().gap(px(8.)).child(button(
@@ -1490,13 +1487,16 @@ impl Cala {
                 )
                 .child(actions);
         }
+        if matches!(m.source, Embed::Image(_)) {
+            return media_placeholder(width, true, block.span.start, c);
+        }
         if let Some(surface) = m.surface.clone() {
             let visible = self.inline_web_visible(ch, w);
             area = area
                 .h(px(if m.height == 0. { 156. } else { m.height }))
                 .child(surface.panel(visible, true).size_full());
         } else {
-            area = area.child(label(tr("rendering"), ty::CONTROL, c.sub))
+            area = area.child(media_placeholder(width, false, block.span.start, c))
         }
         area
     }
@@ -1552,22 +1552,9 @@ impl Cala {
         if m.generated && (m.status != "completed" || m.path.is_empty() && m.text.is_empty()) {
             return self.generation(ch, m, width, None, w, cx);
         }
-        if m.status == "running" {
-            return col().child(label(tr("rendering"), ty::CONTROL, c.sub));
-        }
         if m.status == "failed" {
             return col().child(label(tr("imageUnavailable"), ty::CONTROL, c.red));
         }
-        let uri = if m.role == transcript::Role::User {
-            m.attachments[n].as_str()
-        } else {
-            m.path.as_str()
-        };
-        let name = if m.heading.is_empty() {
-            uri.rsplit('/').next().unwrap_or("").to_owned()
-        } else {
-            m.heading.clone()
-        };
         let (limit, cap) = if m.role == transcript::Role::User {
             if m.attachments
                 .iter()
@@ -1582,6 +1569,20 @@ impl Cala {
         } else {
             (width, 440.)
         };
+        let width = width.min(limit);
+        if m.status == "running" {
+            return media_placeholder(width, true, n, c);
+        }
+        let uri = if m.role == transcript::Role::User {
+            m.attachments[n].as_str()
+        } else {
+            m.path.as_str()
+        };
+        let name = if m.heading.is_empty() {
+            uri.rsplit('/').next().unwrap_or("").to_owned()
+        } else {
+            m.heading.clone()
+        };
         self.embedded(
             ch,
             m,
@@ -1590,7 +1591,7 @@ impl Cala {
                 source: Embed::Image(uri.into()),
                 title: name,
             },
-            size(width.min(limit), cap),
+            size(width, cap),
             w,
             cx,
         )
@@ -1978,6 +1979,29 @@ impl Cala {
             z.source.read(cx).source.clone().copy(cx)
         }
     }
+}
+
+fn media_placeholder(width: f32, photo: bool, index: usize, c: Colors) -> Div {
+    let (width, height) = if photo {
+        frame_size(width)
+    } else {
+        (width, 64.)
+    };
+    col()
+        .flex_none()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(8.))
+        .bg(c.weak)
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .id(("loading-media", index))
+                .role(gpui::Role::ProgressIndicator)
+                .aria_label(tr("loading"))
+                .child(icon("loader-circle", 18., c.muted)),
+        )
 }
 
 fn frame_size(width: f32) -> (f32, f32) {

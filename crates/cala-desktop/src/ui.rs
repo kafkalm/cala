@@ -535,6 +535,7 @@ pub fn row_leading(w: &Window, height: f32, index: usize) -> Pixels {
 // the visible page, so data updates don't restart an entrance.
 pub(crate) enum Entrance<'a> {
     Search,
+    SessionDialog,
     Tools,
     Bot,
     Side,
@@ -553,6 +554,7 @@ impl Entrance<'_> {
         }
         let (id, ms, opacity, dx, dy): (ElementId, _, _, _, _) = match self {
             Self::Search => ("search-in".into(), 220, 0., 0., -6.),
+            Self::SessionDialog => ("session-dialog-in".into(), 180, 0.35, 0., 8.),
             Self::Tools => ("tools-in".into(), 180, 0.45, 0., -4.),
             Self::Bot => ("bot-in".into(), 210, 0.25, 0., 5.),
             Self::Side => ("side-in".into(), 180, 0., 8., 0.),

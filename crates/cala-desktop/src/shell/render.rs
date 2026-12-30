@@ -262,7 +262,7 @@ impl Render for Cala {
             }))
             .on_key_up(cx.listener(|a, e: &KeyUpEvent, _, cx| a.voice_up(&e.keystroke.key, cx)))
             .on_key_down(cx.listener(Self::shortcuts));
-        if !self.sync.connected {
+        if !self.sync.connected && !self.sync.error.is_empty() {
             return screen
                 .justify_center()
                 .bg(self.connection_backdrop())
@@ -278,7 +278,10 @@ impl Render for Cala {
                 .capture_any_mouse_down(cx.listener(|a, _, _, _| a.moved_workspace()));
             let dock = self.bot_space(w);
             let full_bot = self.full_bot();
-            let body = if self.global_tools {
+            // Keep the workspace frame in place until the first real board arrives.
+            let body = if !self.sync.connected {
+                div().size_full()
+            } else if self.global_tools {
                 row()
                     .flex_1()
                     .h_full()
@@ -357,6 +360,9 @@ impl Render for Cala {
                 .child(content)
                 .children(self.project_peek(w, cx))
                 .children(self.brief_panel());
+            if !self.sync.connected {
+                return screen.child(div().absolute().inset_0().occlude());
+            }
         }
         if let Some(link) = self.link_preview(w, cx) {
             screen = screen.child(link)

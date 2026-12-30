@@ -60,22 +60,8 @@ impl Cala {
         let text = tint(0x252b3d, 0xedf0f8);
         let muted = tint(0x71788c, 0xa0abc2);
         let busy = self.sync.loading;
-        let mut symbol = icon(
-            if busy { "refresh-cw" } else { "unplug" },
-            26.,
-            tint(0x6679bc, 0xb2c0f5),
-        );
-        if busy {
-            symbol = symbol.with_timed_transformation(
-                TimedTransformation::rotation(Duration::from_secs(2), Transformation::default())
-                    .with_max_fps(30.),
-            )
-        }
-        let title = tr(if busy {
-            "connectingToWorkspace"
-        } else {
-            "workspaceUnavailable"
-        });
+        let symbol = icon("unplug", 26., tint(0x6679bc, 0xb2c0f5));
+        let title = tr("workspaceUnavailable");
         let mut panel = col()
             .id("connection")
             .w(px(420.))
@@ -119,9 +105,8 @@ impl Cala {
                     .whitespace_normal()
                     .text_center()
                     .flex_none(),
-            );
-        if !busy {
-            panel = panel.child(
+            )
+            .child(
                 label(
                     tr("connectionRetryHint"),
                     ty::WORKSPACE_HINT,
@@ -131,69 +116,66 @@ impl Cala {
                 .mb(px(24.))
                 .flex_none()
                 .whitespace_normal(),
+            );
+        let button = tr(if busy { "connecting" } else { "reconnect" });
+        let white = Hsla::from(rgb(0xffffff));
+        let details = tr("errorDetails");
+        panel = panel
+            .child(
+                action("retry", cx, Self::connect)
+                    .role(gpui::Role::Button)
+                    .aria_label(button.clone())
+                    .h(px(38.))
+                    .px(px(20.))
+                    .rounded(px(10.))
+                    .gap(px(8.))
+                    .flex_none()
+                    .bg(rgb(0x5869c5))
+                    .shadow_sm()
+                    .when(busy, |v| v.tab_stop(false).opacity(0.6).cursor_default())
+                    .when(!busy, |v| v.hover(|h| h.bg(rgb(0x4b5db8))))
+                    .child(icon("refresh-cw", 15., white))
+                    .child(label(button, ty::BODY, white)),
             )
-        }
-        if !self.sync.error.is_empty() {
-            let button = tr(if busy { "connecting" } else { "reconnect" });
-            let white = Hsla::from(rgb(0xffffff));
-            let details = tr("errorDetails");
-            panel = panel
-                .child(
-                    action("retry", cx, Self::connect)
-                        .role(gpui::Role::Button)
-                        .aria_label(button.clone())
-                        .h(px(38.))
-                        .px(px(20.))
-                        .rounded(px(10.))
-                        .gap(px(8.))
-                        .flex_none()
-                        .bg(rgb(0x5869c5))
-                        .shadow_sm()
-                        .when(busy, |v| v.tab_stop(false).opacity(0.6).cursor_default())
-                        .when(!busy, |v| v.hover(|h| h.bg(rgb(0x4b5db8))))
-                        .child(icon("refresh-cw", 15., white))
-                        .child(label(button, ty::BODY, white)),
-                )
-                .child(
-                    action("details", cx, |a, _, _| a.sync.details = !a.sync.details)
-                        .role(gpui::Role::Button)
-                        .aria_label(details.clone())
-                        .aria_expanded(self.sync.details)
-                        .h(px(25.))
-                        .flex_none()
-                        .px(px(4.))
-                        .mt(px(24.))
-                        .gap(px(4.))
-                        .child(label(
-                            if self.sync.details { "▼" } else { "▶" },
-                            ty::SMALL_SYMBOL,
-                            muted,
-                        ))
-                        .child(label(details, ty::META, muted)),
-                );
-            if self.sync.details {
-                panel = panel.child(
-                    div()
-                        .id("error-text")
-                        .flex_none()
-                        .w_full()
-                        .max_h(px(160.))
-                        .overflow_y_scroll()
-                        .mt(px(12.))
-                        .rounded(px(8.))
-                        .bg(rgba(0x78839a0d))
-                        .p(px(12.))
-                        .text_color(muted)
-                        .font_family(MONO)
-                        .typography(ty::NOTE)
-                        .child(
-                            Label::new(self.sync.error.clone())
-                                .text_color(muted)
-                                .typography(ty::SMALL_NOTE)
-                                .selectable(true),
-                        ),
-                )
-            }
+            .child(
+                action("details", cx, |a, _, _| a.sync.details = !a.sync.details)
+                    .role(gpui::Role::Button)
+                    .aria_label(details.clone())
+                    .aria_expanded(self.sync.details)
+                    .h(px(25.))
+                    .flex_none()
+                    .px(px(4.))
+                    .mt(px(24.))
+                    .gap(px(4.))
+                    .child(label(
+                        if self.sync.details { "▼" } else { "▶" },
+                        ty::SMALL_SYMBOL,
+                        muted,
+                    ))
+                    .child(label(details, ty::META, muted)),
+            );
+        if self.sync.details {
+            panel = panel.child(
+                div()
+                    .id("error-text")
+                    .flex_none()
+                    .w_full()
+                    .max_h(px(160.))
+                    .overflow_y_scroll()
+                    .mt(px(12.))
+                    .rounded(px(8.))
+                    .bg(rgba(0x78839a0d))
+                    .p(px(12.))
+                    .text_color(muted)
+                    .font_family(MONO)
+                    .typography(ty::NOTE)
+                    .child(
+                        Label::new(self.sync.error.clone())
+                            .text_color(muted)
+                            .typography(ty::SMALL_NOTE)
+                            .selectable(true),
+                    ),
+            )
         }
         panel
     }
