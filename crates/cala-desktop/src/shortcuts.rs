@@ -358,9 +358,13 @@ impl Cala {
             return false;
         } else if pressed("find") && self.bot_has_focus(w, cx) {
             self.bot_search(w, cx)
-        } else if pressed("find") && self.chat.is_some() && self.panel.is_none() {
+        } else if pressed("find")
+            && !self.global_tools
+            && self.chat.is_some()
+            && self.panel.is_none()
+        {
             self.toggle_find(true, w, cx)
-        } else if pressed("save") && self.chat.is_some() {
+        } else if pressed("save") && !self.global_tools && self.chat.is_some() {
             self.save_file(w, cx)
         } else if pressed("bot") {
             self.bot_shortcut(w, cx)

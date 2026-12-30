@@ -301,6 +301,10 @@ impl Cala {
     pub(crate) fn toolbar(&self, _: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let count = self.board.activity.count;
+        let mut tools_hint = tr("toolsWorkspace");
+        if self.global_shortcuts() && !self.prefs.binding("tools").is_empty() {
+            tools_hint.push_str(&format!(" ({})", self.prefs.hint("tools")));
+        }
         row()
             .w_full()
             .flex_none()
@@ -395,18 +399,20 @@ impl Cala {
                     "tools",
                     "panels-top-left@1.75",
                     19.,
-                    if self.page == Page::Tools {
+                    if self.global_tools {
                         Colors { sub: c.info, ..c }
                     } else {
                         c
                     },
                     cx,
-                    Self::toggle_tools,
+                    Self::toggle_global_tools,
                 )
-                .tool_label(tr("toolsWorkspace"))
+                .tool_label(tools_hint)
+                .aria_label(tr("toolsWorkspace"))
+                .aria_expanded(self.global_tools)
                 .size(px(36.))
                 .rounded(px(10.))
-                .when(self.page == Page::Tools, |v| {
+                .when(self.global_tools, |v| {
                     v.bg(c.card.blend(c.info.opacity(0.1)))
                         .border_1()
                         .border_color(c.info.opacity(0.3))

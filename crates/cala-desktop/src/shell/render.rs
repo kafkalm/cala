@@ -125,7 +125,9 @@ impl Render for Cala {
         if let Some(ch) = &mut self.chat {
             ch.sync_parent(&self.board, comparing)
         }
-        self.sync_session_rail(w, cx);
+        if !self.global_tools {
+            self.sync_session_rail(w, cx);
+        }
         self.update_surfaces(cx);
         let owner = cx.weak_entity();
         let mut screen = row()
@@ -180,6 +182,9 @@ impl Render for Cala {
                     w.prevent_default();
                     cx.stop_propagation();
                     cx.notify();
+                    return;
+                }
+                if a.global_tools && a.panel.is_none() {
                     return;
                 }
                 if (a.bot || a.schedule_open()) && a.bot_choice_key(k, w, cx) {
@@ -287,7 +292,12 @@ impl Render for Cala {
                 .capture_any_mouse_down(cx.listener(|a, _, _, _| a.moved_workspace()));
             let dock = self.bot_space(w);
             let full_bot = self.full_bot();
-            let body = if full_bot {
+            let body = if self.global_tools {
+                row()
+                    .flex_1()
+                    .h_full()
+                    .child(Entrance::Tools.reveal(self.tools_view(w, cx), cx))
+            } else if full_bot {
                 self.bot_view(w, cx)
             } else {
                 match self.page {
@@ -326,10 +336,10 @@ impl Render for Cala {
                 })
                 .when(dock > 0., |v| v.mr_0().rounded_r_none().border_r_0())
                 .child(body);
-            if self.chat.is_some() && !full_bot {
+            if self.chat.is_some() && !full_bot && !self.global_tools {
                 stage = stage.child(self.chat_layer.clone())
             }
-            if !full_bot {
+            if !full_bot && !self.global_tools {
                 if self.session_rail_width() > 0. {
                     stage = stage.child(self.session_rail(w, cx))
                 }

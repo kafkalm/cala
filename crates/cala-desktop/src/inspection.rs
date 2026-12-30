@@ -67,7 +67,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
     let a = view.read(cx);
     let t = a.desk();
     let mut state = json!({"connected":a.sync.connected,"connecting":!a.sync.connected&&a.sync.loading,
-        "sync_error":!a.sync.error.is_empty(),"connection_details":a.sync.details,"tools":a.tools_visible(),"tabs":t.tabs.len(),"files":t.files,
+        "sync_error":!a.sync.error.is_empty(),"connection_details":a.sync.details,"tools":a.tools_visible(),"global_tools":a.global_tools,"tabs":t.tabs.len(),"files":t.files,
         "context":a.panel==Some(Panel::Context),"discard":matches!(a.panel,Some(Panel::Discard(_))),
         "error":!a.error.is_empty(),"busy":a.busy,"session":a.chat.is_some(),"bot":a.bot});
     state["chat_percent"] = json!((t.chat_share.unwrap_or(0.5) * 100.).round() as u32);

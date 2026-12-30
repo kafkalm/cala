@@ -170,6 +170,7 @@ impl Cala {
             assistant: Default::default(),
             planner: Default::default(),
             preferences: Default::default(),
+            global_tools: false,
             tools: Default::default(),
             parked_terminals: HashMap::new(),
             unsaved: HashMap::new(),

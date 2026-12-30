@@ -210,7 +210,7 @@ impl Cala {
         }
     }
     pub(crate) fn full_bot(&self) -> bool {
-        self.bot && !self.assistant.nav.side
+        self.bot && !self.assistant.nav.side && !self.global_tools
     }
     pub(crate) fn bot_space(&self, w: &Window) -> f32 {
         if self.bot && self.assistant.nav.side && !self.tools_visible() {
@@ -258,7 +258,7 @@ impl Cala {
             self.assistant.draft = Some(input)
         }
     }
-    fn focus_bot(&self, w: &mut Window, cx: &mut Cx) {
+    pub(super) fn focus_bot(&self, w: &mut Window, cx: &mut Cx) {
         if let Some(input) = &self.assistant.draft {
             input.update(cx, |s, cx| s.focus(w, cx))
         }
@@ -306,6 +306,7 @@ impl Cala {
             self.close_bot(w, cx);
             return;
         }
+        self.global_tools = false;
         self.dismiss(w, cx);
         if !self.bot {
             self.bot = true;
@@ -424,13 +425,14 @@ impl Cala {
                 tr("botUnread").replace("{count}", &n.to_string())
             )
         };
+        let visible = self.bot && !self.global_tools;
         action("bot", cx, Self::toggle_bot)
             .aria_label(if n > 0 {
                 hint.clone()
             } else {
                 "Cala Bot".into()
             })
-            .aria_expanded(self.bot)
+            .aria_expanded(visible)
             .relative()
             .size(px(36.))
             .flex_none()
@@ -439,7 +441,7 @@ impl Cala {
             .hover(move |s| s.bg(c.selected))
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx))
             .when_else(
-                self.bot,
+                visible,
                 |v| {
                     v.border_1()
                         .border_color(c.accent.opacity(0.55))

@@ -783,6 +783,7 @@ impl Cala {
         if !w.is_window_active()
             || !w.is_visible()
             || self.full_bot()
+            || self.global_tools
             || self.session_motion.as_ref().is_some_and(|m| m.closing())
         {
             return;

@@ -266,6 +266,20 @@ async function split(ctx){
     'key=cmd-w','wait=400','expect=term_pane:2,panes:2,term_height:656','term-neighbor','key=cmd-w','wait=330','expect=panes:1','key=cmd-w',...empty]);
 }
 async function close(ctx){
+  // The title-bar button always opens the same global desk, even above a
+  // session. The keyboard shortcut still toggles the foreground desk.
+  await native(ctx,[
+    'wait=600','wait=1950','click=65,354','wait=360','click=1150,302','wait=720',
+    'expect=session_full:false,tools:false','tap=工具|top','until=global_tools:true,term_ready:true,term_cwd:home,files:false',
+    'key=cmd-t','until=tabs:2,term_ready:true,term_cwd:home','wait=380','global-session',
+    'tap=收起工具区','until=global_tools:false,session_full:false,tools:false,tabs:0',
+    'tap=展开会话','until=session_full:true,rail_width:240,tools:true,files:true','wait=650',
+    'click=1286,205','until=tabs:1,tab:file','wait=420',
+    'tap=工具|top','until=global_tools:true,tabs:2,tab:terminal,files:false','wait=380','global-full',
+    'key=cmd-shift-b','until=global_tools:false,session_full:true,rail_width:240,tab:file,tabs:1,files:true',
+    'tap=工具|top','until=global_tools:true,tabs:2','tap=工具|top','until=global_tools:false,tab:file',
+    'key=cmd-shift-b','until=global_tools:false,tools:false,tabs:1'
+  ]);
   await native(ctx,[
     'wait=740','wait=2150','tap=工具|top','until=term_ready:true,tools:true,tabs:1','global-tools',
     'tap=新建工具标签','wait=330','global-add','tap=浏览器','wait=380','global-two','expect=tabs:2,tab:browser',

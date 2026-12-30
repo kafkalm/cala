@@ -233,7 +233,6 @@ impl Cala {
             Page::Stats => self.start_stats(w, cx),
             Page::Archive => self.open_archive(w, cx),
             Page::Radar => self.open_project_radar(&project, w, cx),
-            Page::Tools => self.open_tools(w, cx),
             Page::Setup(_) => self.setup_data(w, cx),
         }
     }
@@ -272,10 +271,6 @@ impl Cala {
             Page::Settings(active) => self.settings_view(active, w, cx),
             Page::Archive => self.archive_view(cx),
             Page::Stats => self.stats_view(w, cx),
-            Page::Tools => row()
-                .flex_1()
-                .h_full()
-                .child(Entrance::Tools.reveal(self.tools_view(w, cx), cx)),
             Page::Radar => self.radar_view(w, cx),
             Page::Schedules => self.planner_view(w, cx),
             _ => self.board_view(w, cx),

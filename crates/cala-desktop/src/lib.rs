@@ -153,6 +153,7 @@ struct Cala {
     assistant: bot::Assistant,
     planner: planner::Planner,
     preferences: settings::Settings,
+    global_tools: bool,
     tools: tools::Tools,
     parked_terminals: HashMap<String, tools::ParkedTerminals>,
     unsaved: HashMap<(String, String), Entity<document::Document>>,

@@ -189,15 +189,21 @@ impl Cala {
             self.select_tool(active, w, cx);
         }
     }
+    // The toolbar opens a workspace above the current page. Session shortcuts
+    // still target the local tabs when the conversation is in front.
+    pub(super) fn global_shortcuts(&self) -> bool {
+        self.global_tools || self.full_bot() || self.chat.is_none()
+    }
+    fn tool_chat(&self) -> Option<&session::Chat> {
+        self.chat.as_ref().filter(|_| !self.global_tools)
+    }
     pub(crate) fn desk(&self) -> &Tools {
-        self.chat
-            .as_ref()
-            .map(|ch| &ch.tools)
-            .unwrap_or(&self.tools)
+        self.tool_chat().map(|ch| &ch.tools).unwrap_or(&self.tools)
     }
     pub(crate) fn desk_mut(&mut self) -> &mut Tools {
         self.chat
             .as_mut()
+            .filter(|_| !self.global_tools)
             .map(|ch| &mut ch.tools)
             .unwrap_or(&mut self.tools)
     }
@@ -223,7 +229,7 @@ impl Cala {
         })
     }
     pub(crate) fn poll_tools(&mut self, w: &mut Window, cx: &mut Cx) {
-        if !self.tools_visible() || self.full_bot() || self.comparing() {
+        if !self.tools_visible() || self.full_bot() || (!self.global_tools && self.comparing()) {
             return;
         }
         if std::mem::take(&mut self.desk_mut().stale) {
@@ -242,22 +248,19 @@ impl Cala {
         self.poll_tools(w, cx)
     }
     pub(crate) fn tools_visible(&self) -> bool {
-        self.page == Page::Tools
+        self.global_tools
             || self
                 .chat
                 .as_ref()
                 .is_some_and(|ch| ch.full && ch.show_tools)
     }
     pub(crate) fn update_surfaces(&self, cx: &App) {
-        if self.full_bot()
-            || self.page != Page::Tools
-            || self.panel.is_some()
-            || self.resize.is_some()
-        {
+        if !self.global_tools || self.panel.is_some() || self.resize.is_some() {
             self.tools.hide(cx)
         }
         if let Some(ch) = &self.chat
-            && (self.full_bot()
+            && (self.global_tools
+                || self.full_bot()
                 || !self.tools_visible()
                 || self.panel.is_some()
                 || self.comparing()
@@ -266,7 +269,26 @@ impl Cala {
             ch.tools.hide(cx)
         }
     }
+    pub(super) fn toggle_global_tools(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.global_tools {
+            self.hide_tools(w, cx);
+            return;
+        }
+        self.dismiss(w, cx);
+        self.desk_mut().opening = None;
+        self.global_tools = true;
+        if self.tools.tabs.is_empty() {
+            self.add_terminal(w, cx)
+        } else {
+            self.focus_tool(w, cx)
+        }
+        cx.notify()
+    }
     pub(crate) fn reveal_tools(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.global_shortcuts() {
+            self.global_tools = true;
+            return;
+        }
         if self
             .split
             .as_ref()
@@ -275,7 +297,6 @@ impl Cala {
             self.release_child(cx)
         }
         self.dismiss(w, cx);
-        self.leave_full_bot(w, cx);
         if self.chat.as_ref().is_some_and(|ch| !ch.show_tools) {
             self.resize_session(w, cx);
         }
@@ -293,22 +314,30 @@ impl Cala {
             } else {
                 self.sync_change_scope(w, cx)
             }
-        } else if self.page != Page::Tools {
-            self.change_page(Page::Tools, w, cx);
         }
         cx.notify()
     }
     pub(crate) fn hide_tools(&mut self, w: &mut Window, cx: &mut Cx) {
         self.desk_mut().opening = None;
-        self.resize_session(w, cx);
         self.desk().hide(cx);
+        if self.global_tools {
+            self.global_tools = false;
+            if self.full_bot() {
+                self.focus_bot(w, cx)
+            } else if let Some(ch) = &self.chat {
+                ch.input.update(cx, |s, cx| s.focus(w, cx))
+            } else {
+                self.focus.focus(w, cx)
+            }
+            cx.notify();
+            return;
+        }
+        self.resize_session(w, cx);
         if let Some(ch) = self.chat.as_mut() {
             ch.show_tools = false;
             ch.list.remeasure();
             ch.input.update(cx, |s, cx| s.focus(w, cx));
             self.restore_bot_after_tools(w, cx);
-        } else {
-            self.go(Page::Board, w, cx)
         }
         cx.notify()
     }
@@ -338,6 +367,9 @@ impl Cala {
         }
     }
     pub(crate) fn toggle_tools(&mut self, w: &mut Window, cx: &mut Cx) {
+        if self.global_shortcuts() {
+            return self.toggle_global_tools(w, cx);
+        }
         let open = self.tools_visible();
         if self.chat.as_ref().is_some_and(|ch| ch.full) {
             self.desk_mut().dismissed = open;
@@ -351,16 +383,7 @@ impl Cala {
             return;
         }
         self.reveal_tools(w, cx);
-        if self.chat.is_none() && self.tools.tabs.is_empty() {
-            self.add_terminal(w, cx)
-        } else {
-            self.focus_tool(w, cx)
-        }
-    }
-    pub(crate) fn open_tools(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.tools.tabs.is_empty() {
-            self.add_terminal(w, cx)
-        }
+        self.focus_tool(w, cx)
     }
     pub(crate) fn focus_tool(&mut self, w: &mut Window, cx: &mut Cx) {
         match self.desk().selected() {
@@ -440,11 +463,14 @@ impl Cala {
         match closed {
             Tab::File(doc) => self.forget_document(&doc, cx),
             Tab::Terminal(n, _) => {
-                let task = self.chat.as_ref().map_or("", |ch| ch.id.as_str());
+                let task = self.tool_chat().map_or("", |ch| ch.id.as_str());
                 self.prefs.pane_layouts.remove(&format!("{task}/{n}"));
                 self.prefs.save()
             }
             _ => (),
+        }
+        if self.global_tools && self.tools.tabs.is_empty() {
+            self.tools = Tools::default();
         }
         self.focus_after_close(w, cx);
         if closed_side {
@@ -473,7 +499,7 @@ impl Cala {
         }
     }
     pub(crate) fn toggle_terminal(&mut self, w: &mut Window, cx: &mut Cx) {
-        if self.tools_visible() && self.desk().terminal().is_some() {
+        if !self.full_bot() && self.tools_visible() && self.desk().terminal().is_some() {
             self.hide_tools(w, cx);
             return;
         }
@@ -502,11 +528,7 @@ impl Cala {
             return;
         };
         self.reveal_tools(w, cx);
-        let task = self
-            .chat
-            .as_ref()
-            .map(|ch| ch.id.clone())
-            .unwrap_or_default();
+        let task = self.tool_chat().map(|ch| ch.id.clone()).unwrap_or_default();
         let number = self.desk().next_terminal + 1;
         let parent = cx.weak_entity();
         let layout = self
@@ -521,11 +543,7 @@ impl Cala {
     }
     pub(crate) fn add_browser(&mut self, url: &str, w: &mut Window, cx: &mut Cx) {
         self.reveal_tools(w, cx);
-        let task = self
-            .chat
-            .as_ref()
-            .map(|ch| ch.id.clone())
-            .unwrap_or_default();
+        let task = self.tool_chat().map(|ch| ch.id.clone()).unwrap_or_default();
         let mut page = Browser::new(task, w, cx);
         if page.task.is_empty() {
             self.tools.next_browser += 1;
@@ -540,7 +558,7 @@ impl Cala {
     pub(crate) fn tool_menu(&self, cx: &Cx) -> Div {
         let c = self.colors;
         let mut menu = col().gap(px(2.));
-        if let Some(ch) = &self.chat
+        if let Some(ch) = self.tool_chat()
             && ch.full
         {
             let open = ch.show_tools;
@@ -577,7 +595,7 @@ impl Cala {
             ("terminal", "terminal", "newTerminal"),
             (
                 "globe",
-                if self.chat.is_some() {
+                if self.tool_chat().is_some() {
                     "newBrowserTab"
                 } else {
                     "toolsBrowser"
@@ -590,7 +608,7 @@ impl Cala {
         .into_iter()
         .enumerate()
         {
-            if i > 1 && self.chat.is_none() {
+            if i > 1 && self.tool_chat().is_none() {
                 continue;
             }
             menu = menu.child(
@@ -863,7 +881,7 @@ impl Cala {
     pub(crate) fn tools_view(&self, w: &mut Window, cx: &mut Cx) -> Div {
         let c = self.colors;
         let t = self.desk();
-        let global = self.chat.is_none() || self.split.is_some();
+        let global = self.global_tools || self.split.is_some();
         let wheel = t.scroll.clone();
         let mut tabs = row()
             .id("tab-row")

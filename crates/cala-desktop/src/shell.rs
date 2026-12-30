@@ -13,7 +13,6 @@ pub(crate) enum Page {
     Settings(usize),
     Stats,
     Archive,
-    Tools,
     Radar,
     Schedules,
     Setup(usize),
@@ -79,6 +78,7 @@ impl Cala {
     // Tools and sessions bring their own content and focus, but leaving a
     // settings page must still release its device and any page-local queries.
     pub(crate) fn change_page(&mut self, page: Page, w: &mut Window, cx: &mut Cx) {
+        self.global_tools = false;
         if matches!(self.page, Page::Setup(_) | Page::Settings(2..=4)) {
             self.leave_host(w, cx)
         }
@@ -121,7 +121,7 @@ impl Cala {
         self.popup.expanded_reference = None;
         self.change_page(page, w, cx);
         self.panel = None;
-        if self.full_bot() || matches!(page, Page::Setup(_) | Page::Tools) {
+        if self.full_bot() || matches!(page, Page::Setup(_)) {
             self.close_bot(w, cx)
         } else if self.bot {
             self.load_bot_agent(w, cx)
@@ -248,6 +248,8 @@ impl Cala {
             self.complete_form(w, cx)
         } else if self.panel.is_some() {
             self.dismiss(w, cx)
+        } else if self.global_tools {
+            self.hide_tools(w, cx)
         } else if self.bot_has_focus(w, cx) {
             self.bot_back(w, cx)
         } else if self.has_pending_removal() {
