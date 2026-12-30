@@ -65,9 +65,9 @@ const stories={
   // The stable macOS gutter is 11px wider on each side with a mouse.
   // Hit the interior of each link with either scrollbar preference.
   html:['预览文档',`html-links click=1012,454 ${documentStage} wait=730 until=web_title:ReviewOne,tab:browser,page:sample.html html-view web=1/1/0
-    click=470,414 wait=570 until=tab:file,loaded:true,tabs:2 html-source web=1/0/0
-    click=428,414 wait=540 until=tab:file,loaded:true,tabs:3,image:false html-image
-    click=385,414 wait=610 until=tab:file,loaded:true,tabs:4,file_bytes:6 html-note
+    chat-click=205,414 wait=570 until=tab:file,loaded:true,tabs:2 html-source web=1/0/0
+    chat-click=163,414 wait=540 until=tab:file,loaded:true,tabs:3,image:false html-image
+    chat-click=120,414 wait=610 until=tab:file,loaded:true,tabs:4,file_bytes:6 html-note
     click=620,762 key=cmd-a text=更新文档 key=enter wait=1240 until=file_bytes:15,status:completed,dirty:false html-updated
     scroll=4,870,129 wait=310 html-strip click=777,129 wait=740 until=web_title:ReviewTwo,tab:browser,page:sample.html html-refresh
     tap=新建工具标签 until=tool_menu:true wait=590 web=1/0/0 html-actions key=escape wait=390 web=1/1/0

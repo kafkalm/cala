@@ -7,6 +7,7 @@ pub(crate) struct SyncState {
     pub(crate) loading: bool,
     pub(crate) error: String,
     pub(crate) details: bool,
+    pub(super) preview: startup::Preview,
     focused_project: Option<(String, String)>,
     last_dispatch: Option<std::time::Instant>,
 }
@@ -54,17 +55,19 @@ impl SyncState {
 enum Update {
     Unchanged,
     Progress(Value),
-    Snapshot(Box<Board>),
+    Snapshot(Box<Board>, Vec<u8>),
 }
 
 impl Update {
-    fn decode(mut body: Value) -> Self {
+    fn decode(mut body: Value, space: &Value) -> Self {
         if body.yes("unchanged") {
             Self::Unchanged
         } else if !body["progress"].is_null() {
             Self::Progress(body["progress"].take())
         } else {
-            Self::Snapshot(Box::new(Board::index(body)))
+            let board = Box::new(Board::index(body));
+            let preview = startup::headings(space, &board);
+            Self::Snapshot(board, preview)
         }
     }
 }
@@ -99,23 +102,35 @@ impl Cala {
         self.error.clear();
         let exited = tr("coreExited");
         let timeout = tr("coreTimeout");
+        let space = self.prefs.space.clone();
+        let local_project = owner(&self.prefs.project).is_empty();
         let task = cx.background_spawn(async move {
             let core = Core::connect(&exited, &timeout)?;
-            let spaces = core.spaces()?;
-            Ok::<_, anyhow::Error>((core, spaces))
+            let mut spaces = core.get("spaces")?;
+            // A saved remote selection needs its route before we can validate it.
+            let local = local_project && spaces.items().iter().any(|s| s.s("id") == space);
+            if !local {
+                spaces = core.complete_spaces(spaces)?;
+            }
+            Ok::<_, anyhow::Error>((core, spaces, local))
         });
         cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |app, w, cx| {
                 match result {
-                    Ok((core, spaces)) => {
+                    Ok((core, spaces, local)) => {
                         app.spaces = spaces;
                         if app.space().is_null() {
-                            app.prefs.space = app.spaces[0].s("id").into()
+                            app.prefs.space = app.spaces[0].s("id").into();
+                            app.board = Board::default();
+                            app.reindex_from(None);
                         }
                         core.set_receipt_message(tr("operationUnknown"));
                         app.core = Some(core);
                         app.poll_board(true, w, cx);
+                        if local {
+                            app.start_local_workspace(w, cx);
+                        }
                         app.load("agents", "agents", w, cx);
                         app.page_data(w, cx);
                         app.update_quota(false, w, cx);
@@ -162,12 +177,16 @@ impl Cala {
             return;
         }
         let mut route = snapshot_route(&self.prefs.space, &self.board.data, force);
+        if !self.sync.connected {
+            route += "&initial=true";
+        }
         self.sync.append_git_focus(
             &mut route,
             &self.prefs.space,
             &self.prefs.project,
             w.is_window_active(),
         );
+        let space = self.space().clone();
         let reconnect = self.sync.connected && !self.sync.error.is_empty();
         self.sync.loading = true;
         self.latest_job(
@@ -180,7 +199,7 @@ impl Cala {
                 if reconnect {
                     core.refresh_routes();
                 }
-                core.get(&route).map(Update::decode)
+                core.get(&route).map(|body| Update::decode(body, &space))
             },
             move |app, result, w, cx| {
                 app.sync.loading = false;
@@ -200,7 +219,7 @@ impl Cala {
                             return;
                         }
                     }
-                    Ok(Update::Snapshot(mut board)) => {
+                    Ok(Update::Snapshot(mut board, preview)) => {
                         let retained = retain::unavailable(&mut board.data, &app.board.data);
                         if app.board.data == board.data {
                             return;
@@ -210,6 +229,10 @@ impl Cala {
                         }
                         let previous = std::mem::replace(&mut app.board, *board);
                         app.sync.connected = true;
+                        let initial = app.board.data.yes("initial");
+                        if !initial {
+                            app.remember_board(preview, cx);
+                        }
                         if let Some(command) = app.deferred_command.take() {
                             app.native_command(command, w, cx)
                         }
@@ -235,6 +258,10 @@ impl Cala {
                             app.refresh_meter(w, cx)
                         }
                         app.predict(w, cx);
+                        if initial {
+                            // Navigation and history reads are live while metrics load.
+                            app.poll_board(true, w, cx);
+                        }
                     }
                     // Keep transport details on the connection screen. The
                     // inline notice sits over the retained workspace.
@@ -301,14 +328,14 @@ mod tests {
     #[test]
     fn progress_is_not_a_failed_snapshot() {
         assert!(matches!(
-            Update::decode(json!({"unchanged":true})),
+            Update::decode(json!({"unchanged":true}), &json!({})),
             Update::Unchanged
         ));
         assert!(
-            matches!(Update::decode(json!({"progress":{"ticks":9}})), Update::Progress(v) if v["ticks"] == 9)
+            matches!(Update::decode(json!({"progress":{"ticks":9}}), &json!({})), Update::Progress(v) if v["ticks"] == 9)
         );
         assert!(
-            matches!(Update::decode(json!({"revision":"v2"})), Update::Snapshot(b) if b.data["revision"]=="v2")
+            matches!(Update::decode(json!({"revision":"v2"}), &json!({})), Update::Snapshot(b, _) if b.data["revision"]=="v2")
         );
     }
 }

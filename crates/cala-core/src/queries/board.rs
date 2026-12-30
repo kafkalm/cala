@@ -18,6 +18,7 @@ pub(crate) enum BoardView {
     All,
     Active,
     Cards,
+    Initial,
 }
 
 impl BoardView {
@@ -190,7 +191,7 @@ impl Db {
             "requests": []
         });
         board["tasks"] = Value::Array(tasks);
-        super::cards::project(&tx, cache, &mut board, checkpoints)?;
+        super::cards::project(&tx, Some(cache), &mut board, checkpoints)?;
         // Validate after the read. A write that changes any other field, even
         // during projection, falls back to a new consistent full snapshot.
         if self
@@ -229,7 +230,65 @@ impl Db {
     }
 
     pub(crate) fn board(&self, space: Option<&str>, view: BoardView) -> Result<Value> {
+        if view == BoardView::Initial {
+            // Don't queue behind a full board report. Use the interactive
+            // reader for the short read and leave the metrics cache intact.
+            return self.read_session(|c, _| {
+                let (mut board, checkpoints) =
+                    self.board_rows(c, space, BoardView::Cards, None, None)?;
+                super::cards::project(c, None, &mut board, checkpoints)?;
+                Ok(board)
+            });
+        }
         self.filtered_board(space, view, None, None)
+    }
+
+    fn board_rows(
+        &self,
+        c: &Connection,
+        space: Option<&str>,
+        view: BoardView,
+        project: Option<&str>,
+        topic: Option<&str>,
+    ) -> Result<(Value, Vec<Option<String>>)> {
+        let active = view != BoardView::All;
+        let filtered = project.is_some() || topic.is_some();
+        if let Some(id) = project {
+            c.query_row("SELECT 1 FROM projects WHERE id=?", [id], |_| Ok(()))?;
+        }
+        let projects = if filtered {
+            Vec::new()
+        } else {
+            projects(c, space)?
+        };
+        let mut topics = topics(c, space, active, project, topic)?;
+        if topic.is_some() && topics.is_empty() {
+            return Err(rusqlite::Error::QueryReturnedNoRows.into());
+        }
+        // Reuse the same set of visible IDs throughout the projection. In particular
+        // archived sessions, candidates and sources never enter a workspace read.
+        let ids = serde_json::to_string(&topics.iter().map(|t| &t["id"]).collect::<Vec<_>>())?;
+        let (mut tasks, checkpoints) =
+            Repository::for_topics(c, &ids, view.project_prompts(&mut topics))?;
+        if active && !filtered {
+            let files = self.2.file_requests.lock().unwrap();
+            if !files.is_empty() {
+                for task in &mut tasks {
+                    if let Some(request) = files.get(task["id"].as_str().unwrap()) {
+                        task["file_request"] = request.clone();
+                    }
+                }
+            }
+        }
+        let requests = Repository::board_requests(c, space, active, filtered.then_some(&ids))?;
+        let mut board = json!({});
+        board["projects"] = Value::Array(projects);
+        board["topics"] = Value::Array(topics);
+        board["tasks"] = Value::Array(tasks);
+        board["requests"] = Value::Array(requests);
+        crate::api::races::summaries(c, &ids, &mut board)?;
+        crate::topic::sources::summaries(c, &ids, &mut board)?;
+        Ok((board, checkpoints))
     }
 
     // Keep the same metrics, race entries and pending requests as the board,
@@ -271,43 +330,8 @@ impl Db {
         };
         let tx = c.unchecked_transaction()?;
         let c = &*tx;
-        let filtered = project.is_some() || topic.is_some();
-        if let Some(id) = project {
-            c.query_row("SELECT 1 FROM projects WHERE id=?", [id], |_| Ok(()))?;
-        }
-        let projects = if filtered {
-            Vec::new()
-        } else {
-            projects(c, space)?
-        };
-        let mut topics = topics(c, space, active, project, topic)?;
-        if topic.is_some() && topics.is_empty() {
-            return Err(rusqlite::Error::QueryReturnedNoRows.into());
-        }
-        // Reuse the same set of visible IDs throughout the projection. In particular
-        // archived sessions, candidates and sources never enter a workspace read.
-        let ids = serde_json::to_string(&topics.iter().map(|t| &t["id"]).collect::<Vec<_>>())?;
-        let (mut tasks, checkpoints) =
-            Repository::for_topics(c, &ids, view.project_prompts(&mut topics))?;
-        if active && !filtered {
-            let files = self.2.file_requests.lock().unwrap();
-            if !files.is_empty() {
-                for task in &mut tasks {
-                    if let Some(request) = files.get(task["id"].as_str().unwrap()) {
-                        task["file_request"] = request.clone();
-                    }
-                }
-            }
-        }
-        let requests = Repository::board_requests(c, space, active, filtered.then_some(&ids))?;
-        let mut board = json!({});
-        board["projects"] = Value::Array(projects);
-        board["topics"] = Value::Array(topics);
-        board["tasks"] = Value::Array(tasks);
-        board["requests"] = Value::Array(requests);
-        crate::api::races::summaries(c, &ids, &mut board)?;
-        crate::topic::sources::summaries(c, &ids, &mut board)?;
-        super::cards::project(c, cache, &mut board, checkpoints)?;
+        let (mut board, checkpoints) = self.board_rows(c, space, view, project, topic)?;
+        super::cards::project(c, Some(cache), &mut board, checkpoints)?;
         if let Some(revision) = revision {
             let ticking: Vec<_> = board["topics"]
                 .as_array()
@@ -551,5 +575,31 @@ fn live_progress_filters_unchanged_topics_and_rejects_any_structural_change() ->
     let settled = full()?;
     assert!(settled["revision"].is_string());
     assert_eq!(settled["topics"].as_array().unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn initial_board_is_actionable_before_metrics_and_does_not_advance_the_cursor() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Db::open(&dir.path().join("db"), dir.path())?;
+    let topic = db.topics().topic("inspiration", "Real topic")?;
+    let task = db
+        .tasks()
+        .task(&topic.id, "Real task", "question", "ask_for_approval")?;
+    db.tasks().claim(&task.id, None, false)?;
+    let initial = db.board(Some("personal"), BoardView::Initial)?;
+    let full = db.board(Some("personal"), BoardView::Cards)?;
+    assert_eq!(initial["projects"], full["projects"]);
+    assert_eq!(initial["requests"], full["requests"]);
+    assert_eq!(initial["topics"][0]["id"], topic.id);
+    assert_eq!(initial["tasks"][0]["id"], task.id);
+    for key in ["session", "status", "topic_id", "title", "preview"] {
+        assert_eq!(initial["tasks"][0][key], full["tasks"][0][key]);
+    }
+    for key in ["revision", "progress_key"] {
+        assert!(initial.get(key).is_none());
+    }
+    assert!(initial["tasks"][0].get("usage").is_none());
+    assert!(full["tasks"][0].get("usage").is_some());
     Ok(())
 }

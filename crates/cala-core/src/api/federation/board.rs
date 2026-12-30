@@ -33,6 +33,8 @@ pub(in crate::api) struct Refresh {
     #[serde(default)]
     cards: bool,
     #[serde(default)]
+    initial: bool,
+    #[serde(default)]
     local: bool,
     revision: Option<String>,
     progress_key: Option<String>,
@@ -80,7 +82,18 @@ pub(in crate::api) async fn snapshot(
         .and_then(|key| key.split_once('.'))
         .map(|(_, local)| local.to_owned());
     let deferred = local_revision.is_some();
-    let view = if refresh.cards {
+    // A local startup can display the complete set of actionable rows before
+    // calculating usage and elapsed time. Federated snapshots retain their
+    // normal host/permission and offline semantics.
+    let initial = refresh.cards
+        && refresh.initial
+        && refresh.revision.is_none()
+        && refresh.progress_key.is_none()
+        && app.peers.all().is_empty()
+        && app.peers.mesh.lock().unwrap().routes.is_empty();
+    let view = if initial {
+        BoardView::Initial
+    } else if refresh.cards {
         BoardView::Cards
     } else {
         BoardView::Active
@@ -123,6 +136,9 @@ pub(in crate::api) async fn snapshot(
         }
     }
     let mut result = merge_snapshot(hosts, &space);
+    if initial {
+        result["initial"] = Value::Bool(true);
+    }
     if let Some(key) = revision {
         result["revision"] = Value::String(key);
     }

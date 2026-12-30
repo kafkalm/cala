@@ -353,7 +353,6 @@ impl Cala {
         ch.tools.default_explorer = enabled;
         if enabled && !ch.tools.dismissed && !ch.show_tools {
             ch.show_tools = true;
-            ch.list.remeasure();
             if ch.tools.explorer.is_none() {
                 self.restore_tools(w, cx)
             } else {
@@ -362,7 +361,6 @@ impl Cala {
             cx.notify();
         } else if !enabled && was_auto && ch.show_tools && ch.tools.tabs.is_empty() {
             ch.show_tools = false;
-            ch.list.remeasure();
             cx.notify()
         }
     }

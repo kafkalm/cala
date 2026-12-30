@@ -7,7 +7,9 @@ withCore(async ctx=>{
   const chart=path.join(ctx.out,'chart');
   await native(ctx,[
     'wait=600','wait=1550','click=65,354','wait=320','click=1150,302','wait=520','wait=350',
-    'text=切换网络，看看任务怎么发送','key=enter','until=turns:2,status:completed','wait=1120','web=1/1/1',
+    'text=切换网络，看看任务怎么发送','key=enter','until=turns:2,status:completed',
+    // A mounted fragment may be hidden while it measures, never visible before it's ready.
+    ...Array(12).fill(['web=inline','wait=40']).flat(),'wait=640','web=1/1/1',
     // The scrollbar reduces the width after first paint. Verify the responsive
     // iframe has reflowed before comparing the final visible viewport.
     ...(process.env.CALA_TEST_SCROLLBARS==='Always'?['native=surface:size:chat,217']:[]),

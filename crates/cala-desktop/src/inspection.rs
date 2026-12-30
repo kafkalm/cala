@@ -87,6 +87,7 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
     if let Some(list) = a.rail.list(cx) {
         state["rail_list_left"] = json!(f32::from(list.viewport_bounds().origin.x));
     }
+    state["board_initial"] = json!(a.board.data.yes("initial"));
     state["tool_menu"] = json!(matches!(a.panel, Some(Panel::NewTool)));
     state["explorer_preferred"] = json!(a.prefs.topic_explorer_open.unwrap_or(true));
     state["explorer_width"] = json!(t.width.map(|v| v as u32));

@@ -117,7 +117,10 @@ impl Core {
     /// The board is federated by Core. Only the Space catalog needs a
     /// per-executor read. Preserve local names when two computers share an ID.
     pub(crate) fn spaces(&self) -> Result<Value> {
-        let mut spaces = self.get("spaces")?;
+        self.complete_spaces(self.get("spaces")?)
+    }
+
+    pub(crate) fn complete_spaces(&self, mut spaces: Value) -> Result<Value> {
         let Ok(directory) = self.directory() else {
             return Ok(spaces);
         };

@@ -197,6 +197,7 @@ impl Cala {
         application::menus(&this.prefs, cx);
         this.sync_dock();
         this.sync_bindings(cx);
+        this.restore_board();
         this.connect(w, cx);
         Self::start_polling(w, cx);
         this

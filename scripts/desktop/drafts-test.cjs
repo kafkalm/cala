@@ -28,7 +28,8 @@ async function storage(c, project) {
   const data = c.env.CALA_DATA_DIR;
   const initial = {project, drafts:{keep:'原草稿'}, telemetry:[true,false,true]};
   let checked = false;
-  await native(c, [...openTopic, 'text=新草稿', 'wait=500', 'mark=writer', exits[0]], () => {
+  // Keep the owner alive while the second process tries to take its lock.
+  await native(c, [...openTopic, 'text=新草稿', 'wait=500', 'probe=writer', exits[0]], () => {
     const exe = path.join(c.root, 'target', process.env.PROFILE || 'debug', 'examples/capture');
     const second = spawnSync(exe, ['wait=100'], {cwd:c.dir, env:c.env, encoding:'utf8', timeout:5000});
     assert.equal(second.status, 1);

@@ -88,9 +88,12 @@ impl Cala {
     pub(crate) fn project(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         self.prefs.project = id.into();
         self.update_quota(false, w, cx);
-        self.prefs.save();
+        // Closing an open session also persists the selected project.
+        if self.chat.is_none() {
+            self.prefs.save_in_background(cx);
+        }
         self.go(Page::Board, w, cx);
-        self.reindex();
+        self.filter_project();
     }
     // Tools and sessions bring their own content and focus, but leaving a
     // settings page must still release its device and any page-local queries.

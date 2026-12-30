@@ -801,9 +801,9 @@ impl Cala {
         self.navigation.hover = None;
         if matches!(self.page, Page::Archive | Page::Stats) {
             self.prefs.project = id.into();
-            self.prefs.save();
+            self.prefs.save_in_background(cx);
             self.go(self.page, w, cx);
-            self.reindex()
+            self.filter_project()
         } else {
             self.project(id, w, cx)
         }

@@ -38,11 +38,15 @@ struct Connection {
     directory_expiry: Mutex<Option<std::time::Instant>>,
 }
 impl Core {
-    pub fn connect(exited: &str, timeout: &str) -> Result<Self> {
-        let base = env::var("CALA_URL")
+    pub(crate) fn endpoint() -> String {
+        env::var("CALA_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:4318".into())
             .trim_end_matches('/')
-            .to_string();
+            .to_string()
+    }
+
+    pub fn connect(exited: &str, timeout: &str) -> Result<Self> {
+        let base = Self::endpoint();
         let url = Url::parse(&base)?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         let mut builder = Client::builder()

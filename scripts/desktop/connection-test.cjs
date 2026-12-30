@@ -5,9 +5,42 @@ const path=require("node:path");
 const http=require('node:http');
 const assert=require('node:assert/strict');
 const {once}=require('node:events');
-const {withCore}=require('./core.cjs');
+const {withCore,through}=require('./core.cjs');
 const {native}=require('./native.cjs');
 const {electron}=require('./electron.cjs');
+// Hold the actual responses until the preceding stage has painted.
+async function startup(c){
+  const directory=Promise.withResolvers(), board=Promise.withResolvers(), spaces=Promise.withResolvers();
+  const details=Promise.withResolvers();
+  let reopen=false;
+  try{
+    await through(c,async req=>{
+      const url=new URL(req.url,c.env.CALA_URL);
+      if(url.pathname==='/v1/workspace/v2')await directory.promise;
+      if(url.pathname==='/v1/spaces' && reopen)await spaces.promise;
+      if(url.pathname==='/v1/workspace/spaces/personal/snapshot')
+        await (url.searchParams.has('initial')?board:details).promise;
+      return false;
+    },async ctx=>{
+      await native(ctx,[
+        'button=Checkout','expect=connected:false,done_cards:0','startup-projects','probe=board',
+        'until=connected:true,board_initial:true,done_cards:2','startup-interactive',
+        'tap=Checkout','until=scoped:true','tap=核对退款金额~·~已完成','until=session:true,status:completed',
+        'expect=board_initial:true','probe=details',
+        'until=board_initial:false,session:true','startup-live','probe=directory'
+      ],step=>{
+        if(step==='board')board.resolve();
+        if(step==='details')details.resolve();
+        if(step==='directory')directory.resolve();
+      });
+      reopen=true;
+      await native(ctx,[
+        'button=Checkout','expect=connected:false,done_cards:2','startup-preview','probe=spaces',
+        'until=connected:true,done_cards:2','tap=Checkout','until=scoped:true','tap=核对退款金额~·~已完成','until=session:true'
+      ],()=>spaces.resolve());
+    });
+  }finally{directory.resolve();board.resolve();details.resolve();spaces.resolve()}
+}
 async function offline(c){
   const picker=['picker','electron-picker'].includes(process.argv[2]);
   let fault=picker?'picker':'spaces',blocked=0,hold;
@@ -171,4 +204,4 @@ async function offline(c){
     console.log('Startup interruption, delayed retry and snapshot recovery verified.');
   }finally{proxy.close();proxy.closeAllConnections()}
 }
-withCore(offline).catch(e=>{console.error(e);process.exitCode=1});
+withCore(process.argv[2]==='startup'?startup:offline).catch(e=>{console.error(e);process.exitCode=1});

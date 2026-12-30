@@ -230,6 +230,12 @@ impl Layout {
 }
 
 impl Cala {
+    // A project filter changes lane membership, but not the session stacks.
+    pub(crate) fn filter_project(&mut self) {
+        self.board_layout
+            .update(&self.board, None, &self.prefs.project, &self.receipts);
+    }
+
     pub(crate) fn reindex(&mut self) {
         self.reindex_from(None);
     }

@@ -1032,7 +1032,6 @@ impl Cala {
                             r.comparing = false
                         }
                     }
-                    ch.list.remeasure();
                 },
             )
             .tool_label(tr(if full { "chatCollapse" } else { "chatExpand" }))

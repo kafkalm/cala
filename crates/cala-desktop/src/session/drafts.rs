@@ -26,7 +26,8 @@ impl Cala {
 
     pub(crate) fn flush_draft_save(&mut self, cx: &mut Cx) {
         if self.chat.as_ref().is_some_and(|ch| ch.draft_save.is_some()) {
-            self.save_draft(cx)
+            self.collect_draft(cx);
+            self.prefs.save_in_background(cx);
         }
     }
 
@@ -95,7 +96,7 @@ impl Cala {
     pub(crate) fn save_session_state(&mut self, cx: &mut Cx) {
         if self.chat.is_some() {
             self.collect_session(cx);
-            self.persist_drafts(cx);
+            self.prefs.save_in_background(cx);
         }
     }
 

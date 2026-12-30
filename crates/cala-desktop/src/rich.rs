@@ -449,7 +449,20 @@ addEventListener("message",e=>{{
  document.documentElement.style.fontSize=e.data.size;
 }});
 addEventListener("error",()=>parent.postMessage({{failed:true}},"*"));
-addEventListener("DOMContentLoaded",()=>new ResizeObserver(()=>parent.postMessage({{height:Math.ceil(document.body.getBoundingClientRect().height)}},"*")).observe(document.body));
+addEventListener("load",async()=>{{
+ await document.fonts.ready;
+ let timer, last=0;
+ function measure(){{
+  const height=Math.ceil(document.body.getBoundingClientRect().height);
+  if(height>0 && height!==last)parent.postMessage({{height:last=height}},"*");
+ }}
+ function resize(){{
+  clearTimeout(timer);
+  timer=setTimeout(measure,32);
+ }}
+ new ResizeObserver(resize).observe(document.body);
+ resize();
+}});
 </script>{source}"#,
         include_str!("../../../desktop/src/shared/session/visualization.css")
     );
@@ -1170,7 +1183,11 @@ impl Media {
                     }
                     Err(e) => m.error = Some(e.to_string()),
                 }
-                m.refresh(cx);
+                // The placeholder stays mounted until WebKit has measured the
+                // fragment. Creating its native surface does not change the row.
+                if m.surface.is_none() || !cfg!(target_os = "macos") {
+                    m.refresh(cx);
+                }
                 m.surface.is_some()
             }) else {
                 return;
@@ -1178,39 +1195,49 @@ impl Media {
             if !poll {
                 return;
             }
-            let mut tick = 0;
             let mut ready = false;
             loop {
                 // Once laid out, wake only for a native ResizeObserver report
                 // or a wheel event on the child surface. Dropping it closes rx.
-                if ready && let Some(rx) = &events {
-                    match rx.recv().await {
-                        Err(_) => break,
-                        Ok(FrameEvent::Scroll { position, lines }) => {
-                            if cx
-                                .update(|w, cx| {
-                                    w.dispatch_event(
-                                        PlatformInput::Scroll(ScrollEvent {
-                                            position,
-                                            delta: ScrollDelta::Lines(point(0., lines)),
-                                            ..Default::default()
-                                        }),
-                                        cx,
-                                    )
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                            continue;
-                        }
-                        Ok(FrameEvent::Title) => {}
-                    }
+                let Some(rx) = &events else { break };
+                let event = if ready {
+                    rx.recv().await
                 } else {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(if tick < 8 { 120 } else { 600 }))
-                        .await;
-                    tick += 1;
+                    use futures_util::future::{Either, select};
+                    let timeout = cx.background_executor().timer(Duration::from_secs(14));
+                    match select(std::pin::pin!(rx.recv()), std::pin::pin!(timeout)).await {
+                        Either::Left((event, _)) => event,
+                        Either::Right(_) => {
+                            let _ = weak.update(cx, |m, cx| {
+                                m.error = Some(tr("unableToRender"));
+                                m.surface = None;
+                                m.refresh(cx);
+                            });
+                            break;
+                        }
+                    }
+                };
+                match event {
+                    Err(_) => break,
+                    Ok(FrameEvent::Scroll { position, lines }) => {
+                        if cx
+                            .update(|w, cx| {
+                                w.dispatch_event(
+                                    PlatformInput::Scroll(ScrollEvent {
+                                        position,
+                                        delta: ScrollDelta::Lines(point(0., lines)),
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                )
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    Ok(FrameEvent::Title) => {}
                 }
                 if weak
                     .update(cx, |m, cx| {
@@ -1232,7 +1259,7 @@ impl Media {
                                 m.refresh(cx)
                             }
                             ready = true;
-                        } else if title == "failed" || !info.s("error").is_empty() || tick > 28 {
+                        } else if title == "failed" || !info.s("error").is_empty() {
                             m.error = Some(tr("unableToRender"));
                             m.surface = None;
                             m.refresh(cx);
@@ -1490,15 +1517,16 @@ impl Cala {
         if matches!(m.source, Embed::Image(_)) {
             return media_placeholder(width, true, block.span.start, c);
         }
-        if let Some(surface) = m.surface.clone() {
+        if let Some(surface) = m.surface.clone()
+            && (m.height > 0. || !cfg!(target_os = "macos"))
+        {
             let visible = self.inline_web_visible(ch, w);
-            area = area
+            return area
                 .h(px(if m.height == 0. { 156. } else { m.height }))
                 .child(surface.panel(visible, true).size_full());
-        } else {
-            area = area.child(media_placeholder(width, false, block.span.start, c))
         }
-        area
+        let placeholder = media_placeholder(width, false, block.span.start, c);
+        area.child(placeholder.when(interactive, |v| v.h(px(156.))))
     }
     pub(crate) fn file_thumbnail(
         &self,

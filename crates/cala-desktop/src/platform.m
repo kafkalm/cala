@@ -163,6 +163,14 @@ static char titleObservation;
     self.failure = @"";
 }
 - (void)webView:(WKWebView *)view didFinishNavigation:(WKNavigation *)n {
+    // Local HTML tabs are mounted at their final viewport while loading.
+    // Fade in the first document only. Reloads keep the previous page visible.
+    if (view.alphaValue == 0) {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion?0:0.12;
+            view.animator.alphaValue=1;
+        } completionHandler:nil];
+    }
     if (self.diagram) {
         if (@available(macOS 11.0, *)) {
             [view callAsyncJavaScript:@"return await window.rendered" arguments:@{} inFrame:nil
@@ -479,7 +487,10 @@ void cala_web_command(void *handle, int cmd, const char *str, const char *path) 
         if(data) [view loadData:data MIMEType:@"application/pdf" characterEncodingName:@"" baseURL:[NSURL URLWithString:@"about:blank"]];
         break;
     }
-    case 10: [view loadHTMLString:text baseURL:nil];break;
+    case 10:
+        if (!view.URL) view.alphaValue=0;
+        [view loadHTMLString:text baseURL:nil];
+        break;
     case 11: [view evaluateJavaScript:text completionHandler:nil];break;
     case 9: view.diagram=YES; view.embedded=YES;[view loadHTMLString:text baseURL:nil];break;
     case 7: view.embedded=YES;[view loadHTMLString:text baseURL:nil];break;

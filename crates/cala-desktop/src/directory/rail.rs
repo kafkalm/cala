@@ -313,12 +313,7 @@ impl Cala {
             self.rail.width = openness * SessionRail::preferred_width(self.prefs.topic_rail_width);
         }
         if previous != self.rail.width {
-            if let Some(ch) = self.main_chat() {
-                ch.list.remeasure()
-            }
-            if let Some(ch) = self.child_chat() {
-                ch.list.remeasure()
-            }
+            // GPUI's list invalidates measurements when its actual width changes.
             self.chat_layer.update(cx, |_, cx| cx.notify());
         }
         if !full {

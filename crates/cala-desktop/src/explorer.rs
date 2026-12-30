@@ -265,13 +265,9 @@ impl Cala {
                     }
                     folders.insert(path, page["entries"].items().to_vec());
                 }
-                let changes = api
-                    .get(&resource("tasks", &id, "changes?scope=both"))
-                    .unwrap_or_else(|e| json!({"error":e.to_string()}));
-                Ok((root, folders, changes))
+                Ok((root, folders))
             },
             move |a, r, w, cx| {
-                let current = a.chat.as_ref().is_some_and(|ch| ch.id == task);
                 let Some(tree) = a
                     .original_tree(&task, entity)
                     .filter(|t| t.generation == generation)
@@ -280,31 +276,51 @@ impl Cala {
                 };
                 tree.busy = false;
                 match r {
-                    Ok((root, folders, changes)) => {
+                    Ok((root, folders)) => {
                         tree.root = root;
                         tree.folders = folders;
-                        let scope_was_uncommitted = tree.changes.uncommitted;
-                        tree.statuses.clear();
-                        for file in changes["entries"].items() {
-                            let mut path = file.s("path");
-                            if let Some(code) = file.s("status").chars().next() {
-                                tree.statuses.insert(path.into(), code);
-                            }
-                            while let Some((dir, _)) = path.rsplit_once('/') {
-                                tree.statuses.insert(dir.into(), 'M');
-                                path = dir;
-                            }
-                        }
-                        tree.changes.install(changes);
-                        let scope_changed = scope_was_uncommitted != tree.changes.uncommitted;
                         tree.flatten();
                         tree.reveal_row();
                         if tree.searching {
-                            a.search_tree(task, w, cx)
+                            a.search_tree(task.clone(), w, cx)
                         }
-                        if scope_changed && current {
-                            a.sync_change_scope(w, cx)
-                        }
+                        // A slow Git scan must not delay browsing the files.
+                        let route = resource("tasks", &task, "changes?scope=both");
+                        a.job(
+                            w,
+                            cx,
+                            move |api| api.get(&route),
+                            move |a, result, w, cx| {
+                                let current = a.chat.as_ref().is_some_and(|ch| ch.id == task);
+                                let Some(tree) = a
+                                    .original_tree(&task, entity)
+                                    .filter(|t| t.generation == generation)
+                                else {
+                                    return;
+                                };
+                                let changes =
+                                    result.unwrap_or_else(|e| json!({"error":e.to_string()}));
+                                let scope_was_uncommitted = tree.changes.uncommitted;
+                                tree.statuses.clear();
+                                for file in changes["entries"].items() {
+                                    let mut path = file.s("path");
+                                    if let Some(code) = file.s("status").chars().next() {
+                                        tree.statuses.insert(path.into(), code);
+                                    }
+                                    while let Some((dir, _)) = path.rsplit_once('/') {
+                                        tree.statuses.insert(dir.into(), 'M');
+                                        path = dir;
+                                    }
+                                }
+                                tree.changes.install(changes);
+                                let scope_changed =
+                                    scope_was_uncommitted != tree.changes.uncommitted;
+                                if scope_changed && current {
+                                    a.sync_change_scope(w, cx)
+                                }
+                                cx.notify()
+                            },
+                        );
                     }
                     Err(e) => tree.error = e.to_string(),
                 }

@@ -554,7 +554,7 @@ impl Cala {
             - if narrow { scrollbar_gutter(cx) } else { 0. };
         let fade = (165. / lane_height.max(165.)).min(1.);
         let grid = row()
-            .id("lanes")
+            .id(SharedString::from(format!("lanes-{pid}")))
             .overflow_x_scroll()
             .track_scroll(&self.board_layout.horizontal)
             .when(narrow, |v| v.pb(px(scrollbar_gutter(cx))))

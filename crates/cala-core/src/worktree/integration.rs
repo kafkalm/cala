@@ -266,6 +266,11 @@ impl App {
 
     fn project_board(self: &Arc<Self>, space: Option<&str>, view: BoardView) -> Result<Value> {
         let mut board = self.db.board(space, view)?;
+        if view == BoardView::Initial {
+            // No timeline yet. Do not evict cached Git observations.
+            self.extensions.project(self, &mut board)?;
+            return Ok(board);
+        }
         let mut rows = board["topics"].take();
         let tasks = board["tasks"].as_array().unwrap();
         let isolated: std::collections::HashSet<_> = tasks

@@ -215,7 +215,7 @@ impl CardCache {
 
 pub(super) fn project(
     c: &Connection,
-    cache: &mut CardCache,
+    cache: Option<&mut CardCache>,
     board: &mut Value,
     checkpoints: Vec<Option<String>>,
 ) -> Result<()> {
@@ -245,7 +245,17 @@ pub(super) fn project(
     }
     let mut groups: HashMap<String, Group> = HashMap::new();
     let tasks = board["tasks"].as_array_mut().unwrap();
-    let children = cache.codex.totals(c, tasks)?;
+    // The interactive first read needs previews and saved completion times
+    // for stable row heights and ordering. Replay exact parallel intervals
+    // and read subagent usage only on the subsequent metrics pass.
+    let initial = cache.is_none();
+    let mut scratch = CardCache::default();
+    let cache = cache.unwrap_or(&mut scratch);
+    let children = if initial {
+        HashMap::new()
+    } else {
+        cache.codex.totals(c, tasks)?
+    };
     let cold = tasks.len().saturating_sub(MAX_CARDS);
     for t in tasks.iter() {
         let topic = t["topic_id"].as_str().unwrap();
@@ -255,7 +265,7 @@ pub(super) fn project(
         let id = t["id"].as_str().unwrap();
         let group = groups.get_mut(t["topic_id"].as_str().unwrap()).unwrap();
         let done = terminal(&t["status"]);
-        let parallel = group.sessions > 1;
+        let parallel = !initial && group.sessions > 1;
         // Retain live cards too so long single-agent turns only read new samples.
         // A new parallel task needs the previous intervals, not scalar durations.
         let cached = cache
@@ -268,7 +278,7 @@ pub(super) fn project(
         };
         // Only a terminal checkpoint is guaranteed current. A cached session
         // may have run again since the last board read.
-        if from_cache || !done || card.cursor == 0 {
+        if !initial && (from_cache || !done || card.cursor == 0) {
             let mut rows = query.query(params![id, card.cursor])?;
             while let Some(r) = rows.next()? {
                 let data = serde_json::from_str(r.get_ref(2)?.as_str()?)?;
@@ -290,7 +300,7 @@ pub(super) fn project(
                 value["event_id"] = json!(state.preview_id);
                 value
             });
-            if !done || i >= cold {
+            if !initial && (!done || i >= cold) {
                 if cache.previews.len() >= MAX_CARDS {
                     cache.previews.pop_front();
                 }
@@ -316,24 +326,30 @@ pub(super) fn project(
         }
         group.open |= !done;
         group.time.merge(&card.timeline);
-        let mut tokens = card.usage.summary();
-        if let Some(extra) = children.get(id) {
-            tokens.add(*extra);
-        }
-        group.tokens.add(tokens);
-        let mut timing = card.timeline.view(now, done);
-        if !done {
-            if let Some(at) = card.timeline.end {
-                timing["last_response_at"] = json!(at);
+        if initial {
+            if done {
+                t["timing"] = json!({"finished_at":card.timeline.end});
             }
+        } else {
+            let mut tokens = card.usage.summary();
+            if let Some(extra) = children.get(id) {
+                tokens.add(*extra);
+            }
+            group.tokens.add(tokens);
+            let mut timing = card.timeline.view(now, done);
+            if !done {
+                if let Some(at) = card.timeline.end {
+                    timing["last_response_at"] = json!(at);
+                }
+            }
+            // Streaming a large Done column through the LRU would displace the
+            // very same entries the next snapshot is about to read.
+            if !done || (parallel && i >= cold) {
+                cache.keep(id, card);
+            }
+            t["timing"] = timing;
+            t["usage"] = json!(tokens);
         }
-        // Streaming a large Done column through the LRU would displace the
-        // very same entries the next snapshot is about to read.
-        if !done || (parallel && i >= cold) {
-            cache.keep(id, card);
-        }
-        t["timing"] = timing;
-        t["usage"] = json!(tokens);
         t["attention"] = json!(a);
         if let Some(preview) = preview {
             t["preview"] = preview;
@@ -343,8 +359,14 @@ pub(super) fn project(
         let g = groups
             .remove(topic["id"].as_str().unwrap())
             .unwrap_or_default();
-        topic["timing"] = g.time.view(now, !g.open);
-        topic["usage"] = json!(g.tokens);
+        if initial {
+            if !g.open {
+                topic["timing"] = json!({"finished_at":g.time.end});
+            }
+        } else {
+            topic["timing"] = g.time.view(now, !g.open);
+            topic["usage"] = json!(g.tokens);
+        }
         topic["attention"] = json!(g.attention);
         topic["device"] = device.clone();
     }

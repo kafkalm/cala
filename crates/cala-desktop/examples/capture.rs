@@ -69,6 +69,13 @@ fn main() -> std::io::Result<()> {
                     continue
                 }
                 if let Some(name)=step.strip_prefix("interactive="){prefix=Some(name.to_owned());continue}
+                if let Some(pos)=step.strip_prefix("chat-click=") {
+                    let state=handle.read_with(cx,cala_desktop::workspace_state).unwrap();
+                    let left=state["session_left"].as_f64().expect("visible conversation");
+                    let (x,y)=pos.split_once(',').unwrap();
+                    commands.push_front(format!("click={},{y}",left+x.parse::<f64>().unwrap()));
+                    continue
+                }
 
                 #[cfg(target_os="macos")]
                 if let Some(arg)=step.strip_prefix("tap=").or_else(||step.strip_prefix("hover_button=")).or_else(||step.strip_prefix("right_button=")).or_else(||step.strip_prefix("button=")).or_else(||step.strip_prefix("drag_button=")){
@@ -276,6 +283,10 @@ fn main() -> std::io::Result<()> {
                     }).unwrap();
                     let actual=format!("{}/{}/{}",count>>16,(count>>8)&255,count&255);
                     println!("web total/visible/ready {actual}");
+                    if want=="inline" {
+                        if (count>>8)&255 != count&255 {println!("ASSERT FAILED unready inline web view");break}
+                        continue
+                    }
                     if want!="inspect"&&actual!=want{println!("ASSERT FAILED web {want}");break}
                     continue
                 }

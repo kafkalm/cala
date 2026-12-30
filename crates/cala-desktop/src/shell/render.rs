@@ -279,7 +279,7 @@ impl Render for Cala {
             let dock = self.bot_space(w);
             let full_bot = self.full_bot();
             // Keep the workspace frame in place until the first real board arrives.
-            let body = if !self.sync.connected {
+            let body = if !self.sync.connected && self.board.data.is_null() {
                 div().size_full()
             } else if self.global_tools {
                 row()

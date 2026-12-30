@@ -1,7 +1,11 @@
 //! One process owns a data directory. Save small, frequently edited state together.
 use super::*;
 use sha2::{Digest, Sha256};
-use std::{io, path::Path};
+use std::{
+    io,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 pub(super) fn lock(dir: &Path) -> io::Result<fs::File> {
     fs::create_dir_all(dir)?;
@@ -20,9 +24,9 @@ pub(super) fn lock(dir: &Path) -> io::Result<fs::File> {
     Ok(file)
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
+fn write_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_file_name(format!("desktop-{}.tmp", std::process::id()));
-    fs::write(&tmp, serde_json::to_vec(value)?)?;
+    fs::write(&tmp, bytes)?;
     fs::rename(tmp, path)
 }
 
@@ -35,6 +39,10 @@ pub(super) fn history_path(dir: &Path, id: &str) -> std::path::PathBuf {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct Preferences {
+    #[serde(skip)]
+    revision: u64,
+    #[serde(skip)]
+    written: Arc<Mutex<u64>>,
     pub(crate) installed: bool,
     pub(crate) speech: voice::Choice,
     pub(crate) bot_dictation: bool,
@@ -163,14 +171,52 @@ impl Preferences {
         self.save_to(&data_dir())
     }
 
+    // Each snapshot includes all earlier edits. Background saves can finish
+    // out of order, including after a synchronous send or quit.
+    fn snapshot(&mut self) -> impl FnOnce(&Path) -> io::Result<()> + Send + use<> {
+        self.revision += 1;
+        let revision = self.revision;
+        let written = self.written.clone();
+        let bytes = serde_json::to_vec(self);
+        move |dir| {
+            let mut latest = written.lock().unwrap();
+            if revision <= *latest {
+                return Ok(());
+            }
+            *latest = revision;
+            write_bytes(&dir.join("desktop.json"), &bytes?)
+        }
+    }
+
+    pub(crate) fn save_in_background(&mut self, cx: &mut Cx) {
+        // Legacy histories must be migrated before replacing desktop.json.
+        if !self.side_history.is_empty() {
+            self.save();
+            return;
+        }
+        let write = self.snapshot();
+        let revision = self.revision;
+        let task = cx.background_spawn(async move { write(&data_dir()) });
+        cx.spawn(async move |weak, cx| {
+            let result = task.await;
+            let _ = weak.update(cx, |app, cx| {
+                if app.prefs.revision == revision && app.outbox.draft_unsaved != result.is_err() {
+                    app.outbox.draft_unsaved = result.is_err();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn save_to(&mut self, dir: &Path) -> io::Result<()> {
         if !self.side_history.is_empty() {
             fs::create_dir_all(dir.join("desktop-side"))?;
             for (id, turns) in &self.side_history {
-                write_json(&history_path(dir, id), turns)?;
+                write_bytes(&history_path(dir, id), &serde_json::to_vec(turns)?)?;
             }
         }
-        write_json(&dir.join("desktop.json"), self)?;
+        self.snapshot()(dir)?;
         self.side_history.clear();
         Ok(())
     }
@@ -180,6 +226,26 @@ impl Preferences {
 mod tests {
     use super::{Preferences, fs, history_path, io, lock};
     use serde_json::{Value, json};
+
+    #[test]
+    fn delayed_draft_cannot_overwrite_a_newer_save() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let mut prefs = Preferences::default();
+        prefs.set_draft("a".into(), "old".into());
+        let old = prefs.snapshot();
+        prefs.set_draft("a".into(), "new".into());
+        let new = prefs.snapshot();
+        new(&dir).unwrap();
+        old(&dir).unwrap();
+        assert_eq!(Preferences::load(&dir).unwrap().drafts["a"], "new");
+        let late = prefs.snapshot();
+        prefs.set_draft("a".into(), String::new());
+        prefs.save_to(&dir).unwrap();
+        late(&dir).unwrap();
+        assert!(Preferences::load(&dir).unwrap().drafts.is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn writer_owns_only_one_directory_and_survives_file_replacement() {
