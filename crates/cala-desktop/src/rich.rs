@@ -287,20 +287,41 @@ pub(crate) fn chat_breaks(text: &str) -> String {
     out
 }
 
+// A replacement may still have the previous document to show. Only a new,
+// empty document needs space reserved until its first parse completes.
+fn measure_prose(ch: &session::Chat, field: &TextViewState) {
+    if field.is_parsing() && field.rendered_text().source().is_empty() {
+        ch.parsing_row.set(true);
+    }
+}
+
 pub(crate) fn search_view(
     key: String,
     text: &str,
-    search: Option<&session::Chat>,
+    chat: Option<&session::Chat>,
+    search: bool,
     w: &mut Window,
     cx: &mut Cx,
 ) -> TextView {
     let source = cached_source(&key, text, chat_breaks, w, cx);
-    let query = search.map(|ch| (ch.find.term.as_str(), Some(ch)));
-    if let Some(field) = find_field(&key, &source, query, w, cx) {
-        TextView::new(&field).on_link_hover(links::on_hover(cx.weak_entity(), field.downgrade()))
-    } else {
-        TextView::markdown(key, source)
+    let query = chat
+        .filter(|_| search)
+        .map(|ch| (ch.find.term.as_str(), Some(ch)));
+    let field = find_field(&key, &source, query, w, cx);
+    let interactive = field.is_some();
+    let field = field.unwrap_or_else(|| {
+        let field = w.use_keyed_state(format!("prose-{key}"), cx, |_, cx| {
+            TextViewState::markdown(&source, cx)
+        });
+        field.update(cx, |s, cx| s.set_text(&source, cx));
+        field
+    });
+    if let Some(ch) = chat {
+        measure_prose(ch, field.read(cx));
     }
+    TextView::new(&field).when(interactive, |view| {
+        view.on_link_hover(links::on_hover(cx.weak_entity(), field.downgrade()))
+    })
 }
 
 pub(crate) fn cached_source(
@@ -1667,10 +1688,10 @@ impl Cala {
                 && !text.starts_with("```")
                 && !text.starts_with("~~~");
             let (view, soft) = if live {
-                reveal::stream(key, &linked, font, w, cx)
+                reveal::stream(ch, key, &linked, font, w, cx)
             } else {
                 (
-                    search_view(key, &linked, search, w, cx)
+                    search_view(key, &linked, Some(ch), search.is_some(), w, cx)
                         .motion(gpui_base::text::TextViewMotion::default()),
                     None,
                 )
@@ -1753,7 +1774,8 @@ impl Cala {
                 let view = search_view(
                     format!("markdown-{}-{}", m.event, block.span.start),
                     inner,
-                    search,
+                    Some(ch),
+                    search.is_some(),
                     w,
                     cx,
                 );

@@ -9,7 +9,9 @@ pub(crate) struct Pending {
     paths: Vec<PathBuf>,
     // Prefix of item.uploads represented as IDs in the composer.
     existing: usize,
-    pub(crate) edited: bool,
+    edited: bool,
+    #[serde(default)]
+    cleared: bool,
     files_edited: bool,
     #[serde(default)]
     references_edited: bool,
@@ -38,44 +40,56 @@ pub(crate) fn read_unknown<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Pending {
-    pub(super) fn prepare(
-        mut item: Queued,
-        paths: Vec<PathBuf>,
-        mode: Delivery,
-        forwarded: bool,
-        core: &Core,
-    ) -> anyhow::Result<(Self, bool)> {
-        let existing = item.uploads.len();
-        item.uploads
-            .extend(attachment::upload(core, &owner(&item.task), &paths)?);
+    pub(super) fn new(item: Queued, paths: Vec<PathBuf>, forwarded: bool) -> Self {
+        Self {
+            existing: item.uploads.len(),
+            item,
+            paths,
+            forwarded,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn prepare(mut self, mode: Delivery, core: &Core) -> anyhow::Result<(Self, bool)> {
+        self.item.uploads.extend(attachment::upload(
+            core,
+            &owner(&self.item.task),
+            &self.paths,
+        )?);
         let mut queue = mode == Delivery::Queue;
-        let mut turn = None;
         if mode == Delivery::Steer {
             // A forward can become blocked by an approval during upload.
             // The metrics-only response omits the task's blocking status.
-            let mut route = resource("tasks", &item.task, "");
-            if !forwarded {
+            let mut route = resource("tasks", &self.item.task, "");
+            if !self.forwarded {
                 route.push_str("?metrics=true");
             }
             let current = core.get(&route)?;
             queue = Cala::scheduled_turn(&current)
-                || (forwarded && super::forwarding::must_queue(&current));
+                || (self.forwarded && super::forwarding::must_queue(&current));
             let id = current["session"].s("active_turn_id");
             if !queue && !id.is_empty() {
-                turn = Some(id.to_owned());
+                self.turn = Some(id.to_owned());
             }
         }
-        Ok((
-            Self {
-                item,
-                turn,
-                paths,
-                existing,
-                forwarded,
-                ..Default::default()
-            },
-            queue,
-        ))
+        Ok((self, queue))
+    }
+
+    pub(crate) fn note_text(&mut self, text: &str) {
+        if !self.forwarded {
+            let expected = if self.cleared { "" } else { &self.item.text };
+            self.edited |= text != expected;
+        }
+    }
+
+    // The pending operation owns the original until Core confirms it.
+    fn restore_text(&mut self, prefs: &mut Preferences) -> bool {
+        if !self.cleared || self.edited {
+            return false;
+        }
+        self.cleared = false;
+        prefs.set_draft(self.item.task.clone(), self.item.text.clone());
+        true
     }
 
     pub(crate) fn note_changes(
@@ -89,7 +103,7 @@ impl Pending {
             return;
         }
         self.references_edited |= self.item.references != references;
-        self.edited |= self.item.text != text;
+        self.note_text(text);
         self.files_edited |=
             self.paths != paths || self.item.uploads.get(..self.existing) != Some(uploads);
     }
@@ -138,6 +152,7 @@ impl Pending {
     fn refresh(&mut self, app: &Cala, cx: &App) {
         let id = &self.item.task;
         if let Some(chat) = app.entry(id) {
+            self.edited |= chat.input.read(cx).is_composing();
             self.note_changes(
                 &chat.input.read(cx).value(),
                 chat.files.paths(),
@@ -151,12 +166,16 @@ impl Pending {
 }
 
 impl Preferences {
-    // Older pending writes still have local paths. Resolve them before a
-    // composer checks for missing files or the user dismisses an unknown receipt.
-    pub(super) fn recover_pending_uploads(&mut self) {
+    // After an interrupted POST, make the original available while the
+    // receipt is unknown. Older saved operations may still have local paths.
+    pub(super) fn recover_pending_drafts(&mut self) {
         let mut pending = std::mem::take(&mut self.unknown);
-        for message in pending.values_mut().filter(|p| !p.paths.is_empty()) {
+        for message in pending
+            .values_mut()
+            .filter(|p| p.cleared || !p.paths.is_empty())
+        {
             message.refresh_saved(self);
+            message.restore_text(self);
             message.pin_uploads(self);
         }
         self.unknown = pending;
@@ -191,9 +210,18 @@ impl Cala {
         let key = send.id.clone();
         let turn = pending.turn.clone();
         let forwarded = pending.forwarded;
+        let clear = !forwarded && !pending.edited && !send.text.is_empty();
+        if clear {
+            pending.cleared = true;
+            self.prefs.drafts.remove(&id);
+        }
         self.prefs.unknown.insert(id.clone(), pending);
         if !self.persist_drafts(cx) {
-            self.prefs.unknown.remove(&id);
+            self.prefs
+                .unknown
+                .remove(&id)
+                .unwrap()
+                .restore_text(&mut self.prefs);
             self.outbox.sending.remove(&id);
             if forwarded {
                 self.forward_result(id, Err(tr("draftSaveFailed")), w, cx);
@@ -203,6 +231,9 @@ impl Cala {
         }
         if forwarded {
             self.outbox.forward_key = Some(key.clone());
+        } else if clear && let Some(chat) = self.chat_mut(&id) {
+            chat.input.update(cx, |s, cx| s.set_value("", w, cx));
+            cx.notify();
         }
         self.job(
             w,
@@ -251,7 +282,7 @@ impl Cala {
             if !pending.references_edited {
                 chat.references.clear();
             }
-            if !pending.edited {
+            if !pending.cleared && !pending.edited {
                 chat.input.update(cx, |s, cx| s.set_value("", w, cx));
             }
             if !pending.files_edited {
@@ -289,9 +320,20 @@ impl Cala {
             return;
         }
         let dialog = self.outbox.forward_key.as_deref() == Some(key);
+        let mut pending = self.prefs.unknown.remove(id).unwrap();
+        pending.refresh(self, cx);
+        if result.is_err()
+            && pending.restore_text(&mut self.prefs)
+            && let Some(chat) = self.chat_mut(id)
+        {
+            chat.input
+                .update(cx, |s, cx| s.set_value(pending.item.text.clone(), w, cx));
+        }
         if let Err(e) = &result
             && !api::is_rejected(e)
         {
+            self.prefs.unknown.insert(id.to_owned(), pending);
+            self.prefs.save_in_background(cx);
             if live && dialog {
                 self.forward_result(id.to_owned(), Err(tr("deliveryUnknown")), w, cx);
             } else if live {
@@ -303,8 +345,6 @@ impl Cala {
         if dialog {
             self.outbox.forward_key = None;
         }
-        let mut pending = self.prefs.unknown.remove(id).unwrap();
-        pending.refresh(self, cx);
         self.outbox.failed.remove(id);
         match result {
             Ok(v) => {
@@ -454,6 +494,36 @@ mod tests {
             .draft_uploads
             .insert(id, pending.item.uploads[..1].to_vec());
         (prefs, pending)
+    }
+
+    #[test]
+    fn interrupted_send_restores_only_an_untouched_composer() {
+        for draft in ["", "下一条", "原文"] {
+            let mut prefs = Preferences::default();
+            let id = "session";
+            let item = Queued {
+                task: id.into(),
+                text: "原文".into(),
+                ..Default::default()
+            };
+            let mut pending = Pending::new(item, vec![], false);
+            pending.note_text("原文"); // delayed notification, value unchanged
+            assert!(!pending.edited);
+            pending.cleared = true;
+            pending.note_text("");
+            assert!(!pending.edited);
+            prefs.set_draft(id.into(), draft.into());
+            prefs.unknown.insert(id.into(), pending);
+            let mut restored: Preferences = serde_json::from_value(json!(prefs)).unwrap();
+            restored.recover_queue();
+            assert_eq!(
+                restored.drafts[id],
+                if draft.is_empty() { "原文" } else { draft }
+            );
+            assert_eq!(restored.unknown[id].edited, !draft.is_empty());
+            restored.recover_queue();
+            assert_eq!(restored.unknown[id].edited, !draft.is_empty());
+        }
     }
 
     #[test]

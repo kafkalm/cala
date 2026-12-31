@@ -274,7 +274,37 @@ async function attachmentReceipt(ctx) {
   assert.equal(path.basename(path.dirname(stored)), upload.id);
   assert.equal(fs.readFileSync(stored, 'utf8'), original);
 }
-const cases={queue,steer,prediction,recall,streaming,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true),attachmentReceipt};
+
+// Keep the POST response in flight while the next draft is being typed.
+async function slowReceipt(ctx) {
+  const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const {id} = board.tasks.find(t => t.title === '核对退款金额');
+  const message = '核实到账时间';
+  const draft = '接着查下一笔';
+  let release, writes = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  await through(ctx, async (req, status) => {
+    if (req.method === 'POST' && req.url === '/v1/tasks/' + id + '/reply') {
+      writes++;
+      assert.ok(status >= 200 && status < 300);
+      assert.equal(snapshot(ctx).unknown[id].item.text, message);
+      await gate;
+    }
+    return false;
+  }, async c => {
+    try {
+      await native(c, [...startup, 'click=1150,302', 'until=task_id:' + id, 'wait=450',
+        'text=' + message, 'key=enter', 'until=unconfirmed:true,draft:0',
+        'text=' + draft, 'expect=unconfirmed:true,draft:' + draft.length, 'probe=release',
+        'until=unconfirmed:false,send_failed:false,draft:' + draft.length], release);
+    } finally {
+      release();
+    }
+  });
+  assert.equal(writes, 1);
+  assert.equal(snapshot(ctx).drafts[id], draft);
+}
+const cases={queue,steer,prediction,recall,streaming,slowReceipt,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true),attachmentReceipt};
 if(require.main===module)(async()=>{
   for(const [name,test]of Object.entries(cases)){
     if(process.argv.length>2&&!process.argv.includes(name))continue;

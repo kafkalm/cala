@@ -824,6 +824,7 @@ impl Cala {
                     format!("agent-{field}-{event}-{j}-{}-{part}-{pane}", turn.round),
                     text,
                     None,
+                    false,
                     w,
                     cx,
                 );

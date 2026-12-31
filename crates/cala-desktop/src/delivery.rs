@@ -65,7 +65,7 @@ fn busy(error: &str) -> bool {
 }
 impl Preferences {
     pub(crate) fn recover_queue(&mut self) {
-        self.recover_pending_uploads();
+        self.recover_pending_drafts();
         for item in &mut self.queue {
             if item.stage == Stage::Sending {
                 item.stage = Stage::Unconfirmed;
@@ -304,7 +304,7 @@ impl Cala {
             ..Default::default()
         };
         self.error.clear();
-        self.save_draft(cx);
+        self.collect_draft(cx);
         self.start_delivery(item, files, mode, false, w, cx);
     }
 
@@ -327,10 +327,23 @@ impl Cala {
         }
         self.outbox.sending.insert(id.clone());
         cx.notify();
+        // Plain replies need no background work before the durable outbox write.
+        let direct = files.is_empty() && mode != Delivery::Steer;
+        let pending = Pending::new(item, files, forwarded);
+        if direct {
+            return if mode == Delivery::Queue {
+                self.enqueue_message(pending, w, cx)
+            } else {
+                self.issue_message(pending, w, cx)
+            };
+        }
+        if !forwarded {
+            self.prefs.save_in_background(cx);
+        }
         self.job(
             w,
             cx,
-            move |api| Pending::prepare(item, files, mode, forwarded, &api),
+            move |api| pending.prepare(mode, &api),
             move |a, result, w, cx| match result {
                 Ok((pending, true)) => a.enqueue_message(pending, w, cx),
                 Ok((pending, false)) => a.issue_message(pending, w, cx),

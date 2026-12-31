@@ -1,5 +1,8 @@
 """Extra deterministic turns for the isolated Core protocol peer."""
 def transcript(prompt, thread, turn, complete, event):
+    if prompt == '分析所有明细':
+        complete(turn,text='\n\n'.join(f'**第 {i} 项**  商品单价、结算结果和退款金额一致，相关记录已核实。' for i in range(110)))
+        return True
     if prompt == '逐项复核退款日志':
         for i in range(112):
             event('item/completed', dict(threadId=thread, turnId=turn, item=dict(

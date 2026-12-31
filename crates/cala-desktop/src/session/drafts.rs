@@ -31,7 +31,7 @@ impl Cala {
         }
     }
 
-    fn collect_draft(&mut self, cx: &App) {
+    pub(crate) fn collect_draft(&mut self, cx: &App) {
         let Some(ch) = &mut self.chat else { return };
         ch.draft_save = None;
         let text = ch.input.read(cx).value();

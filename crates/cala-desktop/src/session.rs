@@ -137,6 +137,7 @@ pub struct Chat {
     pub input: Entity<TextareaState>,
     pub paths: Entity<links::Paths>,
     pub list: ListState,
+    pub(crate) parsing_row: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) messages: Entity<conversation::Messages>,
     pub transcript: Transcript,
     pub requests: Vec<requests::Request>,
@@ -552,7 +553,7 @@ impl Cala {
                     return;
                 }
                 if let Some(pending) = a.prefs.unknown.get_mut(&target) {
-                    pending.edited = true;
+                    pending.note_text(&s.read(cx).value());
                 }
                 a.composer_changed(w, cx);
                 a.schedule_draft_save(w, cx);
@@ -573,6 +574,10 @@ impl Cala {
         .detach();
         let list = ListState::new(0, ListAlignment::Top, px(440.));
         list.set_follow_mode(FollowMode::Tail);
+        let parsing_row = std::rc::Rc::new(std::cell::Cell::new(false));
+        let parsing = parsing_row.clone();
+        // GPUI checks readiness immediately after measuring each item.
+        list.set_item_measurement_readiness(move |_, _| !parsing.replace(false));
         Chat {
             pane: cx.focus_handle(),
             config: Default::default(),
@@ -587,6 +592,7 @@ impl Cala {
             search,
             messages: conversation::Messages::new(id, list.clone(), cx),
             list,
+            parsing_row,
             transcript: Default::default(),
             requests: Vec::new(),
             related: Default::default(),

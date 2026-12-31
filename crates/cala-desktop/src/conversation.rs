@@ -1276,7 +1276,14 @@ impl Cala {
             || text.contains(['*', '[', '`', '#', '~', '\n', '<', '_'])
             || text.contains("://")
         {
-            let view = rich::search_view(format!("question-{event}"), text, search, w, cx);
+            let view = rich::search_view(
+                format!("question-{event}"),
+                text,
+                row.map(|(ch, _)| ch),
+                search.is_some(),
+                w,
+                cx,
+            );
             bubble = bubble.child(self.markdown(view, m.source, available * 0.94 - 24., cx));
         } else {
             bubble = bubble.child(question_label(text.clone(), size, c, w))
@@ -1895,12 +1902,8 @@ impl Cala {
         } else {
             0.
         };
-        let side_gutter = if ch.full { 0. } else { scrollbar_gutter(cx) };
-        let scrollbar = if ch.list.max_offset_for_scrollbar().y > px(0.) {
-            side_gutter
-        } else {
-            0.
-        };
+        // Reserve the non-overlay scrollbar before measuring the first line.
+        let scrollbar = if ch.full { 0. } else { scrollbar_gutter(cx) };
         let width = (width - 2. * gutter - scrollbar).min(limit);
         let footer = self.session_tail(ch, w, cx).is_some();
         let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
@@ -1918,6 +1921,7 @@ impl Cala {
                 let Some(ch) = a.entry(&id) else {
                     return div().into_any_element();
                 };
+                ch.parsing_row.set(false);
                 let content = if i < ch.prefix() {
                     a.ancestry_row(ch, i, width, w, cx)
                         .id(("parent-message", i))
@@ -1938,6 +1942,15 @@ impl Cala {
                 } else {
                     div().into_any_element()
                 };
+                // An empty Markdown document would expose older turns, then
+                // push them offscreen. Leave only this row's space unpainted
+                // until its parser notifies the view. The height is provisional.
+                if ch.parsing_row.get() {
+                    return div()
+                        .w_full()
+                        .h(w.viewport_size().height)
+                        .into_any_element();
+                }
                 // Keep the viewport wide for wide-mode artifacts and wheel events.
                 // Ordinary text and prompts retain the centered reading measure.
                 if ch.full {
@@ -1996,14 +2009,6 @@ impl Cala {
                     });
                 }
                 layout(bounds, w, cx);
-                // An embedded page can make the transcript overflow after its
-                // first layout, even when the viewport width hasn't changed.
-                let gutter_changed = side_gutter > 0.
-                    && (state.max_offset_for_scrollbar().y > px(0.)) != (scrollbar > 0.);
-                if gutter_changed {
-                    let view = w.current_view();
-                    cx.defer(move |cx| cx.notify(view));
-                }
             })
             .vertical_scrollbar(track);
         let mut reading = row()

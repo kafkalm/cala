@@ -115,6 +115,22 @@ async function collapsed(ctx){
   }
 }
 
+// A background Markdown parse must not briefly show the preceding turn.
+async function firstPaint(ctx){
+  const {id}=await longSession(ctx,3);
+  await ctx.api('tasks/'+id+'/reply',{prompt:'分析所有明细',expected_idle:true});
+  await ctx.until(async()=> (await ctx.api('tasks/'+id)).status==='completed');
+  const frames=Array.from({length:24},(_,i)=>['spot=open'+i,'wait=16']).flat();
+  const samples=await native(ctx,['until=connected:true,done_cards:2','wait=550',
+    'click=65,354','wait=400','click=1150,302',...frames,'until=task_id:'+id,'wait=350','spot=done']);
+  const last=samples.done.visible;
+  assert.equal(last.length,1);
+  assert.ok(last[0][2]<0,'final reply must be taller than the viewport');
+  const visible=Object.values(samples).filter(s=>s!==samples.done && s.visible?.length);
+  assert.ok(visible.length,'no visible message sampled on opening');
+  for(const frame of visible)assert.deepEqual(frame.visible,last,'first visible rows moved');
+}
+
 async function streaming(ctx){
   const {id}=await longSession(ctx,3);
   const text=Array.from({length:45},(_,i)=>'流水 '+String(i).padStart(2,'0')+' 已核对，金额一致。').join('\n\n');
@@ -133,6 +149,7 @@ async function streaming(ctx){
 }
 
 withCore(async ctx=>{
+  if(process.argv[2]==='first')return firstPaint(ctx);
   if(process.argv[2]==='collapsed')return collapsed(ctx);
   if(process.argv[2]==='streaming')return streaming(ctx);
   if(process.argv[2]==='latest')return retry(ctx,false,true);

@@ -42,6 +42,7 @@ impl Tail {
 }
 
 pub(super) fn stream(
+    ch: &session::Chat,
     key: String,
     text: &str,
     font: f32,
@@ -64,6 +65,7 @@ pub(super) fn stream(
         state.update(cx, |s, cx| s.set_text(&source, cx));
         tail.update(cx, |t, _| t.change(source, now));
     }
+    measure_prose(ch, state.read(cx));
     let view =
         TextView::new(&state).on_link_hover(links::on_hover(cx.weak_entity(), state.downgrade()));
     if tail
