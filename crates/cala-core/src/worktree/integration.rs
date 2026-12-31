@@ -539,11 +539,22 @@ async fn inspect(
         {
             return Ok(json!({"state":"dirty"}));
         }
-        retained
-            .as_ref()
-            .and_then(|refs| refs.get(&reference))
-            .context("Missing retained branch")?
-            .to_owned()
+        let Some(oid) = retained.as_ref().and_then(|refs| refs.get(&reference)) else {
+            // Historical evidence is not a live ref. Do not keep polling a
+            // deliberately expired checkout or classify its old SHA again.
+            let key = super::tree_key(&t.tree);
+            let (head, at): (String, i64) =
+                db.0.lock()
+                    .unwrap()
+                    .query_row(
+                        "SELECT head,expired_at FROM expired_worktrees WHERE topic_id=? AND tree=?",
+                        rusqlite::params![t.id, key.to_str()],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .context("Missing retained branch")?;
+            return Ok(json!({"state":"merged","expired_oid":head,"expired_at":at}));
+        };
+        oid.to_owned()
     };
     if head == branch_base(db, repo, &t.id, Some(&reference)).await? {
         return Ok(Value::Null);
@@ -788,7 +799,7 @@ fn recent((at, ok): (Instant, bool)) -> bool {
 fn needs_remote(topic: &Topic, git: &Value, focused: bool) -> bool {
     match git["state"].as_str() {
         Some("pending" | "unpushed" | "committed") => true,
-        Some("merged") => focused || !topic.reviews.is_empty(),
+        Some("merged") => git["expired_at"].is_null() && (focused || !topic.reviews.is_empty()),
         _ => false,
     }
 }
@@ -1242,7 +1253,8 @@ mod tests {
             })?
             .id;
         let tree = root.join(&id);
-        let (_, initial) = super::super::prepare(&repo, &tree, false, None).await?;
+        let (_, initial) =
+            super::super::prepare(&Default::default(), &repo, &tree, false, None).await?;
         let topics = [Topic {
             id: id.clone(),
             tree: tree.clone(),

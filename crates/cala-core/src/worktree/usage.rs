@@ -180,6 +180,13 @@ pub(crate) struct DiskCache {
 }
 
 impl DiskCache {
+    pub(crate) fn invalidate_changes(&mut self, trees: &super::Worktrees) {
+        let changed = std::mem::take(&mut *trees.remeasure.lock().unwrap());
+        for path in changed {
+            self.trees.remove(&path);
+        }
+    }
+
     pub(crate) fn usage(
         &mut self,
         db: &Db,

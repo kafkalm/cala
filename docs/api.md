@@ -7,8 +7,9 @@ Host-only management routes return 403 for a valid paired device and 401 for mis
 | Method | Route | Body / response |
 | --- | --- | --- |
 | GET | `/health` | Host liveness |
-| GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean, cleanup_minutes:number}`. |
-| PATCH | `/v1/git/worktrees` | Send any subset of `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), `cleanup_minutes` (30, 120, 1440, 10080 or 0 for archive only). Returns the saved settings. |
+| GET | `/v1/git/worktrees` | Execution host settings `{root:string|null, default_root:string, fetch_before_create:boolean, merged_branch_expiry_days:number}`. |
+| PATCH | `/v1/git/worktrees` | Send any subset of `root` (absolute path or empty string to reset), `fetch_before_create` (boolean), `merged_branch_expiry_days` (3, 7, 14, 30 or 0 for never). Returns the saved settings. |
+| GET | `/v1/git/worktrees/expiry?days=7` | Preview local branches whose checkout has already been removed. Returns `{cleanup:[…]}` without changing the setting or deleting branches. |
 | GET | `/v1/git/worktrees/usage` | On-demand `{count,bytes,topics:[{id,title,project,status,count,bytes}],cleanup}` for managed checkouts on the execution host. Topics are sorted by bytes descending and include previous roots and race checkouts. Settings opens with `?cached=true` to reuse per-checkout measurements. Each checkout has a five-minute cooldown after a successful scan. macOS tracks changes via FSEvents and remeasures changed checkouts on the first request after cooldown. Other hosts reuse measurements for up to 15 minutes if Topic activity and root modification time are unchanged. Omit `cached` to force a refresh even during cooldown. While scanning, returns `{scanning:true,count,entries}` with completed checkouts and the running number of filesystem entries visited, including the current checkout. Continue with `?poll=true` until `bytes` is present. Unix counts allocated blocks once per hard-linked file. Does not follow symlinks or include the shared Git object database. |
 | GET | `/v1/git/versions` | Check the execution host’s Git package manager. Returns `supported`, current and optional target version, command and operation. |
 | POST | `/v1/git/update` | Update Git through its detected package manager, then recheck the version. The host tracks the job across page changes. |
@@ -129,11 +130,15 @@ Project 默认 Agent 为 `codex`。新 Topic 默认请求 Worktree，无需开�
 
 执行机缺少可用 Git 时，Project / Space / Inspiration 创建不受影响；尚未启动且没有现存 checkout 的 Task 直接在项目目录运行，并把 `task_execution.worktree` 持久化为 null。安装 Git 后，新任务自动初始化旧项目并使用 Worktree；原目录会话续聊、切换 Agent 或重启仍使用原目录，不迁移已有文件。已有 Worktree 会话缺少 Git 时提示安装，不自动切换目录。Git 检测不缓存；安装变更 PATH 后可能需要重启 Core。无 Git 时回收扫描跳过。
 
-执行机在启动、归档和修改清理时间后触发回收，平时每 5 分钟检查一次。归档后立即检查，`done` 的 Topic 默认保留 2 小时。显式保存的设置优先于旧环境变量 `CALA_WORKTREE_RETENTION_DAYS`。工作树所在磁盘可用空间低于 10 GiB 时，按最近活动时间从旧到新提前回收已闲置 15 分钟的目录。「仅归档时」不受低磁盘空间影响。排队、执行、待输入或审批、竞赛未决和终端占用均阻止回收。同一 Topic 只要还有未读的会话结果或 Cala Bot 关注通知，工作树及其缓存就会保留，即使已归档或磁盘空间不足。全部已读后，下一次检查按原策略判断。子会话、协作执行任务和未采用的竞赛结果不单独计为未读。
+执行机在启动、归档和修改清理时间后触发回收，平时每 5 分钟检查一次。Core 内部管理可恢复回收。归档后立即检查，`done` 的 Topic 通常保留 2 小时。工作树所在磁盘可用空间低于 10 GiB 时，按最近活动时间从旧到新提前回收已闲置 15 分钟的目录。排队、执行、待输入或审批、竞赛未决和终端占用均阻止回收。同一 Topic 只要还有未读的会话结果或 Cala Bot 关注通知，工作树及其缓存就会保留，即使已归档或磁盘空间不足。全部已读后，下一次检查按原策略判断。子会话、协作执行任务和未采用的竞赛结果不单独计为未读。
 
-执行机会按实际目录合并重复引用。已到期且仅被空闲 Agent 占用时，先请求进程提前检查，等进程退出再重查目录。终端、工作中的进程、挂起的切换或压缩、额度等待都会保留目录。主动文件访问、实时差异和终端退出会续期。归档后再次使用按普通保留期保护，仅归档模式下保护两小时。用量响应中的 `cleanup` 列出最近一轮检查的目录、Topic、原因与时间，不包含命令或聊天内容。
+执行机会按实际目录合并重复引用。已到期且仅被空闲 Agent 占用时，先请求进程提前检查，等进程退出再重查目录。终端、工作中的进程、挂起的切换或压缩、额度等待都会保留目录。主动文件访问、实时差异和终端退出会续期。归档后再次使用按普通保留期保护。用量响应中的 `cleanup` 列出最近一轮检查的目录、Topic、原因与时间，不包含命令或聊天内容。
 
-回收保留本地分支。未提交的改动通过 `refs/cala/snapshots/cala/<name>` 保存文件和暂存区，恢复时校验原分支，成功后移除快照引用。继续执行或访问工作区文件会按原路径恢复，查看会话历史不触发恢复。切换分支、detached HEAD、Git 锁或未结束的合并等情况跳过。Git 忽略的 Cargo 缓存目录和带有包管理器标记的 node_modules 允许重建，其他忽略文件保留在原目录。
+普通回收保留本地分支。未提交的改动通过 `refs/cala/snapshots/cala/<name>` 保存文件和暂存区，恢复时校验原分支，成功后移除快照引用。继续执行或访问工作区文件会按原路径恢复，查看会话历史不触发恢复。detached HEAD、Git 锁或未结束的合并等情况跳过。切换到其他本地分支后，只有工作区干净时才清理带工具标记且被 Git 忽略的 Cargo 缓存和 node_modules。不会移除换过分支的目录。
+
+原分支干净但含其他忽略文件时，先清理已识别缓存。只剩未知忽略项时，Core 可用该工作树私有的稀疏检出规则收起跟踪文件。忽略文件留在原处。首次主动访问会展开文件，历史探测返回 `checkout_absent`。用量中的 `cleanup[].reason` 以 `cache_removed`、`shrunk`、`cold`、`removed` 区分清缓存、本轮收起、已收起和移除。收起的目录仍计数。发生回收或恢复后，该目录下次扫描跳过五分钟冷却。
+
+`PATCH /v1/git/worktrees` 的 `merged_branch_expiry_days` 控制该执行机所有项目的[本地分支永久清理](design/proposals/session-reclamation/expiry.md)。新建数据库默认 7 天，已有数据库升级默认永不。目录已移除、Topic 和分支均已空闲满所选天数、没有快照或其他占用时，按远端默认分支核对当前提交。缩短期限会影响已存在的分支。归档和低磁盘空间不会缩短此期限。`GET /v1/git/worktrees/expiry?days=7` 的 `cleanup` 以 `would_expire` 标记预览命中，`GET /v1/git/worktrees/usage` 的 `cleanup` 以 `expired` 标记本轮已删除的分支。两者均返回 `branch`、`mode`、`reason`，确认合并时附 `oid`、`target`、`evidence`。续聊从最新远端默认分支重建。
 
 创建 Project 时在 Git 可用的前提下自动准备 Git：普通目录执行 `git init`，无提交的仓库按现有 `.gitignore` 纳入文件并创建首次基线提交（空目录允许空提交，作者为 Cala）。不覆盖源文件，不自动推送；已有提交的仓库不自动暂存或提交任何修改。仓库子目录复用所属仓库，不嵌套初始化。运行时同样准备 Git，以覆盖旧项目和非界面创建入口；同一仓库的并发初始化串行执行。
 

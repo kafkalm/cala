@@ -1,6 +1,37 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn only_new_hosts_enable_merged_branch_expiry_by_default() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("db");
+    let open = || Db::open(&path, dir.path());
+    let days = |db: &Db| {
+        db.0.lock().unwrap().query_row(
+            "SELECT merged_branch_expiry_days FROM worktree_settings",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    let db = open()?;
+    assert_eq!(days(&db)?, 7);
+    db.0.lock().unwrap().execute_batch(
+        "ALTER TABLE worktree_settings DROP COLUMN merged_branch_expiry_days;
+         ALTER TABLE worktree_settings ADD COLUMN cleanup_minutes INTEGER;
+         UPDATE worktree_settings SET cleanup_minutes=10080,root='/existing',fetch_before_create=1;",
+    )?;
+    drop(db);
+    let upgraded = open()?;
+    assert_eq!(days(&upgraded)?, 0);
+    assert_eq!(upgraded.0.lock().unwrap().execute(
+        "UPDATE worktree_settings SET merged_branch_expiry_days=14 WHERE root='/existing' AND fetch_before_create=1",
+        [],
+    )?, 1);
+    drop(upgraded);
+    assert_eq!(days(&open()?)?, 14);
+    Ok(())
+}
+
 impl Db {
     // Tests that emulate older schemas must also rewind the v13 ALTERs.
     pub(crate) fn rewind_bot_jobs(&self) -> Result<()> {

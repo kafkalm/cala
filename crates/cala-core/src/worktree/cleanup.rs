@@ -1,4 +1,4 @@
-use super::{branch, git, snapshot, Worktrees};
+use super::{branch, cold, git, snapshot, Worktrees};
 use crate::{sqlite::Db, App};
 use anyhow::Result;
 use rusqlite::OptionalExtension;
@@ -8,19 +8,18 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod expiry;
+mod landed;
+
 const MINUTE_MS: i64 = 60_000;
-#[cfg(test)]
 const DAY_MS: i64 = 1440 * MINUTE_MS;
 
-fn cutoff(now: i64, minutes: i64, archived: bool, low_space: bool) -> Option<i64> {
-    if archived {
-        return Some(now);
-    }
-    if minutes == 0 {
-        return None;
-    }
-    let keep = if low_space { 15 } else { minutes };
-    Some(now - keep * MINUTE_MS)
+// Recoverable cleanup has its own clock. An archive only covers the
+// checkout as it was at that point, not subsequent work.
+fn cutoff(now: i64, archive: Option<i64>, low_space: bool) -> i64 {
+    let minutes = if low_space { 15 } else { 120 };
+    let ordinary = now - minutes * MINUTE_MS;
+    archive.map_or(ordinary, |at| at.min(now).max(ordinary))
 }
 
 fn candidate(db: &Db, id: &str, cutoff: i64) -> Result<Option<String>> {
@@ -69,13 +68,16 @@ fn cache(path: &Path) -> bool {
 // Never descend into linked directories or remove a nested repository.
 // The package manager's marker identifies only this cache, not a volume
 // mounted inside it. Do this off the async executor.
-fn local_cache(root: &Path, path: &Path) -> std::io::Result<bool> {
+fn local_directories(root: &Path, mut dirs: Vec<PathBuf>) -> std::io::Result<bool> {
     #[cfg(unix)]
     let device = std::os::unix::fs::MetadataExt::dev(&root.metadata()?);
-    let mut dirs = vec![path.to_owned()];
     while let Some(dir) = dirs.pop() {
+        let meta = dir.symlink_metadata()?;
+        if !meta.is_dir() {
+            return Ok(false);
+        }
         #[cfg(unix)]
-        if std::os::unix::fs::MetadataExt::dev(&dir.symlink_metadata()?) != device {
+        if std::os::unix::fs::MetadataExt::dev(&meta) != device {
             return Ok(false);
         }
         for entry in std::fs::read_dir(dir)? {
@@ -126,14 +128,6 @@ async fn collect_due(
     tree: &Path,
     cutoff: i64,
 ) -> Result<&'static str> {
-    let policy = || {
-        db.0.lock()
-            .unwrap()
-            .query_row("SELECT cleanup_minutes FROM worktree_settings", [], |r| {
-                r.get::<_, Option<i64>>(0)
-            })
-    };
-    let initial_policy = policy()?;
     let Some(project) = candidate(db, id, cutoff)? else {
         return Ok("topic_protected");
     };
@@ -153,7 +147,7 @@ async fn collect_due(
     let occupants = worktrees.occupants(tree);
     if !occupants.is_empty() {
         drop(generation);
-        if candidate(db, id, cutoff)?.is_some() && policy()? == initial_policy {
+        if candidate(db, id, cutoff)?.is_some() {
             for pin in occupants {
                 pin.requested
                     .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -169,12 +163,22 @@ async fn collect_due(
     {
         return Ok("git_busy");
     }
-    super::checkout_dir(repo, tree).await?;
-    let name = branch(tree)?;
-    let reference = format!("refs/heads/{name}");
-    if git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await? != reference {
+    let location = super::locate(repo, tree).await?;
+    let gitdir = &location.gitdir;
+    if cold::saved_head(gitdir)?.is_some() {
+        return Ok("cold");
+    }
+    if !location.cwd.is_dir() {
         return Ok("git_busy");
     }
+    let name = branch(tree)?;
+    let reference = git(tree, &["rev-parse", "--symbolic-full-name", "HEAD"]).await?;
+    if !reference.starts_with("refs/heads/") {
+        return Ok("git_busy");
+    }
+    // Only the original branch can be reconstructed by prepare(). A local
+    // branch switch still allows pruning verified, ignored build caches.
+    let switched = reference != format!("refs/heads/{name}");
 
     let head = git(tree, &["rev-parse", "HEAD"]).await?;
     let snapshot_ref = snapshot::reference(&name);
@@ -186,7 +190,7 @@ async fn collect_due(
     if !previous.is_empty() {
         // Both exist after a failed removal or interrupted publication.
         // Only forget the redundant ref if all three trees still agree.
-        if !snapshot::matches(tree, &previous).await? {
+        if switched || !snapshot::matches(tree, &previous).await? {
             return Ok("git_busy");
         }
         git(repo, &["update-ref", "-d", &snapshot_ref, &previous]).await?;
@@ -208,7 +212,6 @@ async fn collect_due(
         return Ok("git_busy");
     }
 
-    let gitdir = PathBuf::from(git(tree, &["rev-parse", "--absolute-git-dir"]).await?);
     let locks = [
         "locked",
         "index.lock",
@@ -229,27 +232,25 @@ async fn collect_due(
         return Ok("git_busy");
     }
     // git status may suppress modified assume-unchanged and skip-worktree entries.
-    if git(tree, &["ls-files", "-v", "--stage"])
-        .await?
-        .lines()
-        .any(|line| {
-            line.starts_with("H 160000 ")
-                || line.starts_with('S')
-                || line.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-        })
-    {
+    let index = git(tree, &["ls-files", "-v", "--stage"]).await?;
+    if index.lines().any(|line| {
+        line.starts_with("H 160000 ")
+            || line.starts_with('S')
+            || line.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+    }) {
         return Ok("git_busy");
     }
     let before = status(tree).await?;
     let mut caches = Vec::new();
-    let mut keep = false;
+    let mut ignored = Vec::new();
     let mut dirty = false;
     for item in before.split_terminator('\0') {
         if let Some(file) = item.strip_prefix("!! ") {
             let path = tree.join(file.trim_end_matches('/'));
             if file.ends_with('/') && cache(&path) {
                 let root = tree.to_owned();
-                if !tokio::task::spawn_blocking(move || local_cache(&root, &path)).await??
+                if !tokio::task::spawn_blocking(move || local_directories(&root, vec![path]))
+                    .await??
                     || !git(tree, &["--literal-pathspecs", "ls-files", "--", file])
                         .await?
                         .is_empty()
@@ -258,7 +259,7 @@ async fn collect_due(
                 }
                 caches.push(file);
             } else {
-                keep = true;
+                ignored.push(file);
             }
         } else {
             // Local edits made in an editor don't update the Topic or Git reflog.
@@ -283,29 +284,33 @@ async fn collect_due(
     }
     let eligible = || -> Result<bool> {
         Ok(!locked()
-            && initial_policy == policy()?
             && candidate(db, id, cutoff)?.as_deref() == Some(project.as_str())
             && caches
                 .iter()
                 .all(|path| cache(&tree.join(path.trim_end_matches('/')))))
     };
-    if keep {
-        // Preserve unknown ignored files in place. Git also preserves any
-        // tracked files and nested repositories in a cache directory.
-        if !caches.is_empty()
-            && status(tree).await? == before
-            && git(tree, &["symbolic-ref", "HEAD"]).await? == reference
-            && git(tree, &["rev-parse", "HEAD"]).await? == head
-            && eligible()?
-        {
-            let mut args = vec!["--literal-pathspecs", "clean", "-fdX", "--"];
-            args.extend(caches);
-            git(tree, &args).await?;
-            return Ok("cache_removed");
-        }
-        return Ok("unknown_ignored");
+    if switched && (dirty || caches.is_empty()) {
+        return Ok("branch_changed");
     }
-    let saved = if dirty {
+    // A manual branch is never retired. An unknown ignored file must stay
+    // where it is. In either case prune verified caches first. Re-evaluate
+    // the remaining content on the next sweep with a fresh Git status.
+    let keep = switched || !ignored.is_empty();
+    if keep && caches.is_empty() {
+        if dirty || index.is_empty() || !cold::available(tree, gitdir).await? {
+            return Ok("unknown_ignored");
+        }
+        let root = tree.to_owned();
+        let dirs: Vec<_> = ignored
+            .iter()
+            .filter(|s| s.ends_with('/'))
+            .map(|s| tree.join(s.trim_end_matches('/')))
+            .collect();
+        if !tokio::task::spawn_blocking(move || local_directories(&root, dirs)).await?? {
+            return Ok("unknown_ignored");
+        }
+    }
+    let saved = if !keep && dirty {
         Some(snapshot::create(tree).await?)
     } else {
         None
@@ -322,6 +327,19 @@ async fn collect_due(
         || !eligible()?
     {
         return Ok("git_busy");
+    }
+    if keep {
+        if caches.is_empty() {
+            cold::shrink(tree, gitdir, &head).await?;
+            worktrees.disk_changed(tree);
+            *generation += 1;
+            return Ok("shrunk");
+        }
+        let mut args = vec!["--literal-pathspecs", "clean", "-fdX", "--"];
+        args.extend(caches);
+        git(tree, &args).await?;
+        worktrees.disk_changed(tree);
+        return Ok("cache_removed");
     }
     let path = tree.to_str().unwrap();
     if let Some(saved) = saved {
@@ -342,18 +360,19 @@ async fn collect_due(
     } else {
         git(repo, &["worktree", "remove", "--", path]).await?;
     }
+    worktrees.disk_changed(tree);
     *generation += 1;
     Ok("removed")
 }
 
-// A terminal or service can outlive Core. Its cwd only vetoes deletion,
-// never authorizes signalling a process. Sample once per eligible sweep.
+// A service can outlive Core or run a binary from target/ with its cwd
+// elsewhere. These paths only veto deletion.
 #[cfg(target_os = "macos")]
-async fn working_directories() -> Option<Vec<PathBuf>> {
+async fn process_paths() -> Option<Vec<PathBuf>> {
     use std::os::unix::ffi::OsStrExt;
     let uid = unsafe { libc::geteuid() }.to_string();
     let scan = tokio::process::Command::new("/usr/sbin/lsof")
-        .args(["-nP", "-a", "-u", &uid, "-d", "cwd", "-F0n"])
+        .args(["-nP", "-a", "-u", &uid, "-d", "cwd,txt", "-F0n"])
         .kill_on_drop(true)
         .output();
     let out = tokio::time::timeout(Duration::from_secs(3), scan)
@@ -370,14 +389,15 @@ async fn working_directories() -> Option<Vec<PathBuf>> {
 }
 
 #[cfg(target_os = "linux")]
-async fn working_directories() -> Option<Vec<PathBuf>> {
+async fn process_paths() -> Option<Vec<PathBuf>> {
     tokio::task::spawn_blocking(|| {
         Some(
             std::fs::read_dir("/proc")
                 .ok()?
                 .flatten()
                 .filter(|p| p.file_name().to_string_lossy().parse::<u32>().is_ok())
-                .filter_map(|p| std::fs::read_link(p.path().join("cwd")).ok())
+                .flat_map(|p| ["cwd", "exe"].map(|name| p.path().join(name)))
+                .filter_map(|path| std::fs::read_link(path).ok())
                 .collect(),
         )
     })
@@ -387,7 +407,7 @@ async fn working_directories() -> Option<Vec<PathBuf>> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-async fn working_directories() -> Option<Vec<PathBuf>> {
+async fn process_paths() -> Option<Vec<PathBuf>> {
     Some(Vec::new())
 }
 
@@ -445,31 +465,10 @@ async fn prune_snapshots(
     Ok(())
 }
 
-async fn sweep(
-    db: &Db,
-    worktrees: &Worktrees,
-    root: &Path,
-    now: i64,
-    default_minutes: i64,
-) -> Result<()> {
-    if !super::git_available().await? {
-        return Ok(());
-    }
-    let minutes = || {
-        db.0.lock().unwrap().query_row(
-            "SELECT coalesce(cleanup_minutes,?) FROM worktree_settings",
-            [default_minutes],
-            |r| r.get::<_, i64>(0),
-        )
-    };
-    let policy = minutes()?;
+fn unique_paths(mut paths: Vec<super::usage::Managed>) -> Vec<super::usage::Managed> {
     // A selected racer can also be the Topic's primary checkout. Conflicting
     // owners block removal, regardless of the order in which they were read.
     let mut owners = std::collections::HashMap::new();
-    let mut paths = super::usage::managed(db, root)?;
-    if let Err(e) = prune_snapshots(db, worktrees, &paths).await {
-        eprintln!("Snapshot cleanup: {e}")
-    }
     for tree in &paths {
         let slot = owners
             .entry(tree.path.clone())
@@ -480,66 +479,80 @@ async fn sweep(
     }
     paths.retain(|tree| owners.remove(&tree.path).flatten().as_ref() == Some(&tree.id));
     paths.sort_unstable_by_key(|tree| (tree.archived_at.is_none(), tree.activity));
+    paths
+}
+
+pub(crate) async fn preview_expiry(
+    db: &Db,
+    trees: &Worktrees,
+    root: &Path,
+    days: i64,
+) -> Result<Vec<serde_json::Value>> {
+    let mut decisions = Vec::new();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+    expiry::sweep(
+        db,
+        trees,
+        &unique_paths(super::usage::managed(db, root)?),
+        now,
+        Some(days),
+        &mut decisions,
+    )
+    .await?;
+    Ok(decisions)
+}
+
+async fn sweep(db: &Db, worktrees: &Worktrees, root: &Path, now: i64) -> Result<()> {
+    if !super::git_available().await? {
+        return Ok(());
+    }
+    let paths = super::usage::managed(db, root)?;
+    if let Err(e) = prune_snapshots(db, worktrees, &paths).await {
+        eprintln!("Snapshot cleanup: {e}")
+    }
+    let paths = unique_paths(paths);
     let mut decisions = vec![];
-    let dirs = tokio::sync::OnceCell::new();
-    for tree in paths {
+    let mut in_use = tokio::sync::OnceCell::new();
+    let mut rechecked = false;
+    let mut process_using = async |tree: &Path, archived: bool| {
+        let occupied = |paths: &Option<Vec<PathBuf>>| {
+            paths
+                .as_ref()
+                .is_none_or(|paths| paths.iter().any(|p| p.starts_with(tree)))
+        };
+        let paths = in_use.get_or_init(process_paths).await;
+        // Archiving can race a short-lived board Git read. Confirm an
+        // observed process once per pass before deferring for five minutes.
+        if archived && !rechecked && paths.is_some() && occupied(paths) {
+            rechecked = true;
+            in_use.take();
+            return occupied(in_use.get_or_init(process_paths).await);
+        }
+        occupied(paths)
+    };
+    for tree in &paths {
         let Some(activity) = tree.activity else {
             continue;
         };
-        let archived = tree.archived_at.is_some_and(|at| activity <= at);
-        let retention = if tree.archived_at.is_some() && policy == 0 {
-            120
-        } else {
-            policy
-        };
-        let Some(earliest) = cutoff(now, retention, archived, policy != 0) else {
-            continue;
-        };
-        if activity > earliest
+        let archive = tree.archived_at.filter(|at| activity <= *at);
+        if activity > cutoff(now, archive, true)
             || !tokio::fs::symlink_metadata(&tree.path)
                 .await
                 .is_ok_and(|m| m.is_dir())
         {
             continue;
         }
-        if minutes()? != policy {
-            // A settings update has already scheduled a new pass.
-            break;
-        }
-        let regular = cutoff(now, retention, archived, false).unwrap();
-        let limit = if activity <= regular {
-            regular
-        } else if fs2::available_space(&tree.path).is_ok_and(|free| free < 10 * 1024 * 1024 * 1024)
-        {
-            earliest
-        } else {
+        let low_space = (archive.is_some() || activity > cutoff(now, None, false))
+            && fs2::available_space(&tree.path).is_ok_and(|free| free < 10 * 1024 * 1024 * 1024);
+        let limit = cutoff(now, archive, low_space);
+        if activity > limit {
             continue;
-        };
-        // An archive authorizes removal of the state at that point, not
-        // newer edits. Let later work age normally, even in archive-only mode.
-        let limit = if let Some(at) = tree.archived_at.filter(|_| archived) {
-            let later = cutoff(
-                now,
-                retention,
-                false,
-                policy != 0
-                    && fs2::available_space(&tree.path)
-                        .is_ok_and(|free| free < 10 * 1024 * 1024 * 1024),
-            )
-            .unwrap();
-            limit.min(at.max(later))
-        } else {
-            limit
-        };
+        }
         let reason = if candidate(db, &tree.id, limit)?.is_none() {
             "topic_protected"
         } else if worktrees.gate(&tree.path).try_lock().is_err()
             || (worktrees.occupants(&tree.path).is_empty()
-                && dirs
-                    .get_or_init(working_directories)
-                    .await
-                    .as_ref()
-                    .is_none_or(|paths| paths.iter().any(|cwd| cwd.starts_with(&tree.path))))
+                && process_using(&tree.path, archive.is_some()).await)
         {
             "in_use"
         } else {
@@ -558,6 +571,7 @@ async fn sweep(
             "next_check":(reason!="removed").then_some(now+300_000)
         }));
     }
+    expiry::sweep(db, worktrees, &paths, now, None, &mut decisions).await?;
     *worktrees.last_cleanup.lock().unwrap() = decisions;
     Ok(())
 }
@@ -578,15 +592,7 @@ pub async fn run_cleanup(app: Arc<App>) {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
-        if let Err(e) = sweep(
-            &app.db,
-            &app.worktrees,
-            &app.data.join("worktrees"),
-            now,
-            app.default_cleanup_minutes,
-        )
-        .await
-        {
+        if let Err(e) = sweep(&app.db, &app.worktrees, &app.data.join("worktrees"), now).await {
             eprintln!("Worktree cleanup: {e}");
         }
         app.worktrees
@@ -613,17 +619,20 @@ mod tests {
     }
 
     #[test]
-    fn archive_only_and_disk_pressure_obey_the_same_policy() {
-        assert_eq!(cutoff(DAY_MS, 0, false, true), None);
-        assert_eq!(cutoff(DAY_MS, 0, true, false), Some(DAY_MS));
-        assert_eq!(
-            cutoff(DAY_MS, 120, false, false),
-            Some(DAY_MS - 120 * MINUTE_MS)
-        );
-        assert_eq!(
-            cutoff(DAY_MS, 120, false, true),
-            Some(DAY_MS - 15 * MINUTE_MS)
-        );
+    fn recoverable_cleanup_uses_internal_clock_and_protects_post_archive_edits() {
+        assert_eq!(cutoff(DAY_MS, None, false), DAY_MS - 120 * MINUTE_MS);
+        assert_eq!(cutoff(DAY_MS, None, true), DAY_MS - 15 * MINUTE_MS);
+        assert_eq!(cutoff(DAY_MS, Some(DAY_MS - 1), false), DAY_MS - 1);
+        assert_eq!(cutoff(DAY_MS, Some(1), false), DAY_MS - 120 * MINUTE_MS);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[tokio::test]
+    async fn active_executable_is_protected_even_with_another_cwd() -> Result<()> {
+        let paths = process_paths().await.expect("process paths");
+        assert!(paths.contains(&std::env::current_exe()?.canonicalize()?));
+        assert!(paths.contains(&std::env::current_dir()?.canonicalize()?));
+        Ok(())
     }
 
     #[test]
@@ -794,13 +803,45 @@ mod tests {
 
         git(&tree, &["switch", "-c", "manual"]).await?;
         trees.prepare(repo_s, &tree, false, None).await?;
+        let cache = tree.join("node_modules");
+        fs::create_dir(&cache)?;
+        fs::write(cache.join(".package-lock.json"), "{}")?;
+        fs::write(tree.join("private.txt"), "keep")?;
+        fs::write(tree.join("tracked"), "local changes")?;
+        assert_eq!(
+            collect_due(&db, &trees, &topic.id, &tree, later).await?,
+            "branch_changed"
+        );
+        assert!(cache.exists());
+        fs::write(tree.join("tracked"), "topic")?;
+        let terminal = trees.pin_terminal(&tree);
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
+        assert!(cache.exists());
+        drop(terminal);
+        assert_eq!(
+            collect_due(&db, &trees, &topic.id, &tree, later).await?,
+            "cache_removed"
+        );
+        assert!(!cache.exists());
+        assert_eq!(fs::read_to_string(tree.join("private.txt"))?, "keep");
+        fs::remove_file(tree.join("private.txt"))?;
+        // Even with only recognized caches left, never remove a switched tree.
+        fs::create_dir(&cache)?;
+        fs::write(cache.join(".package-lock.json"), "{}")?;
+        assert_eq!(
+            collect_due(&db, &trees, &topic.id, &tree, later).await?,
+            "cache_removed"
+        );
         assert_eq!(git(&tree, &["branch", "--show-current"]).await?, "manual");
+        assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
         git(&tree, &["switch", "--detach"]).await?;
         trees.prepare(repo_s, &tree, false, None).await?;
+        fs::create_dir(&cache)?;
+        fs::write(cache.join(".package-lock.json"), "{}")?;
         assert!(!collect(&db, &trees, &topic.id, &tree, later).await?);
+        assert!(cache.exists());
         git(&tree, &["switch", &branch(&tree)?]).await?;
-        sweep(&db, &trees, &dir.path().join("worktrees"), later, 120).await?;
+        sweep(&db, &trees, &dir.path().join("worktrees"), later).await?;
         assert!(!tree.exists());
         assert_eq!(git(&repo, &["rev-parse", &branch(&tree)?]).await?, tip);
         fs::write(repo.join("tracked"), "main ahead")?;
@@ -812,6 +853,93 @@ mod tests {
         assert!(!restored.retired().await?);
         assert_eq!(git(&tree, &["rev-parse", "HEAD"]).await?, tip);
         assert_eq!(fs::read_to_string(tree.join("tracked"))?, "topic");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn ignored_data_stays_in_place_while_clean_files_sleep() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let repo = dir.path().join("repo");
+        let project = repo.join("app");
+        fs::create_dir_all(&project)?;
+        fs::write(repo.join(".gitignore"), ".env\ndist/\n")?;
+        fs::write(project.join("source"), "original")?;
+        fs::write(project.join("中文"), "tracked")?;
+        let trees = Worktrees::default();
+        trees.ensure_project(&repo).await?;
+        let db = Db::open(&dir.path().join("db"), dir.path())?;
+        let p = db.projects().project("work", &project)?;
+        let topic = db.topics().topic(&p.id, "Clean")?;
+        let tree = db.topics().worktree(&topic.id, dir.path())?.unwrap();
+        let project = project.to_str().unwrap();
+        drop(trees.prepare(project, &tree, false, None).await?);
+        let task = db
+            .tasks()
+            .task(&topic.id, "T", "Work", "ask_for_approval")?;
+        db.tasks().claim(&task.id, None, false)?;
+        db.tasks()
+            .finish(&task.id, "completed", serde_json::json!({}))?;
+        read_result(&db, &task.id)?;
+        let later = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64 + DAY_MS;
+        let check = || collect_due(&db, &trees, &topic.id, &tree, later);
+        fs::write(tree.join(".env"), "private")?;
+        fs::create_dir_all(tree.join("dist/nested/.git"))?;
+        fs::write(tree.join("dist/report"), "retain")?;
+        assert_eq!(check().await?, "unknown_ignored");
+        fs::remove_dir(tree.join("dist/nested/.git"))?;
+        let gitdir = super::super::locate(&repo, &tree).await?.gitdir;
+        let spec = gitdir.join("info/sparse-checkout");
+        fs::create_dir_all(spec.parent().unwrap())?;
+        fs::write(&spec, "/*\n")?;
+        assert_eq!(check().await?, "unknown_ignored");
+        assert_eq!(fs::read_to_string(&spec)?, "/*\n");
+        fs::remove_file(&spec)?;
+        fs::write(tree.join("app/source"), "modified")?;
+        assert_eq!(check().await?, "unknown_ignored");
+        fs::write(tree.join("app/source"), "original")?;
+        let original = fs::read(gitdir.join("index"))?;
+        let mut disk = super::super::DiskCache::default();
+        let root = dir.path().join("worktrees");
+        let mut measure = |host: &Worktrees| -> Result<u64> {
+            disk.invalidate_changes(host);
+            Ok(disk.usage(&db, &root, true, |_, _| Ok(()))?.bytes)
+        };
+        let full = measure(&trees)?;
+        assert_eq!(check().await?, "shrunk");
+        assert_eq!(check().await?, "cold");
+        let smaller = measure(&trees)?;
+        assert!(smaller < full);
+        assert!(!tree.join("app").exists());
+        assert_eq!(fs::read_to_string(tree.join(".env"))?, "private");
+        assert_eq!(fs::read_to_string(tree.join("dist/report"))?, "retain");
+        assert_eq!(fs::read_to_string(repo.join("app/source"))?, "original");
+        let fresh = Worktrees::default();
+        assert!(fresh.existing_dir(project, &tree).await?.is_none());
+        assert!(!tree.join("app").exists());
+        let (cwd, guard) = fresh.preview_dir(project, &tree).await?;
+        assert_eq!(fs::read_to_string(cwd.join("source"))?, "original");
+        assert_eq!(fs::read_to_string(cwd.join("中文"))?, "tracked");
+        assert!(measure(&fresh)? > smaller);
+        assert!(!spec.exists());
+        drop(guard);
+        assert_eq!(check().await?, "shrunk");
+        // Simulate an interruption after unlinking files, before replacing
+        // the index. An external edit made during downtime must win.
+        fs::write(gitdir.join("index"), original)?;
+        fs::create_dir(&cwd)?;
+        fs::write(cwd.join("source"), "edited while idle")?;
+        drop(
+            fresh
+                .prepare_agent(project, &tree, false, None, true)
+                .await?,
+        );
+        assert_eq!(fs::read_to_string(cwd.join("source"))?, "edited while idle");
+        assert_eq!(fs::read_to_string(cwd.join("中文"))?, "tracked");
+        assert!(!spec.exists());
+        assert_eq!(
+            git(&tree, &["status", "--porcelain"]).await?,
+            " M app/source"
+        );
         Ok(())
     }
 
@@ -869,14 +997,14 @@ mod tests {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         // A completed but unread result protects edits and caches, including
         // when a user archives the Topic before reading it.
-        sweep(&db, &trees, &root, now + DAY_MS, 120).await?;
+        sweep(&db, &trees, &root, now + DAY_MS).await?;
         assert!(tree.join("node_modules/.package-lock.json").exists());
         db.topics().set_archived(&topic.id, true)?;
-        sweep(&db, &trees, &root, now + DAY_MS, 0).await?;
+        sweep(&db, &trees, &root, now + DAY_MS).await?;
         assert!(tree.join("node_modules/.package-lock.json").exists());
         read_result(&db, &task.id)?;
         db.topics().set_archived(&topic.id, false)?;
-        sweep(&db, &trees, &root, now + DAY_MS, 0).await?;
+        sweep(&db, &trees, &root, now + MINUTE_MS).await?;
         assert!(tree.exists());
         let mut cache = super::super::DiskCache::default();
         let measured = cache.usage(&db, &root, true, |_, _| Ok(()))?;
@@ -894,7 +1022,7 @@ mod tests {
             Ok(())
         })?;
         db.topics().set_archived(&topic.id, true)?;
-        sweep(&db, &trees, &root, now + 1000, 0).await?;
+        sweep(&db, &trees, &root, now + 1000).await?;
         assert!(!tree.exists());
         let empty = cache.usage(&db, &root, true, |_, _| Ok(()))?;
         assert_eq!((empty.count, empty.bytes), (0, 0));

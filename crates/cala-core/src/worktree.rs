@@ -1,6 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
@@ -8,10 +8,12 @@ use tokio::sync::Mutex as AsyncMutex;
 
 mod cleanup;
 mod clone;
+mod cold;
 mod integration;
 pub(crate) mod names;
 mod snapshot;
 mod usage;
+pub(crate) use cleanup::preview_expiry;
 pub use cleanup::run_cleanup;
 pub(crate) use clone::clone_project;
 pub(crate) use integration::branch_base;
@@ -24,6 +26,8 @@ pub struct Worktrees {
     cleanup_requested: Arc<tokio::sync::Notify>,
     agents: Mutex<HashMap<PathBuf, Vec<Weak<AgentUse>>>>,
     pub(crate) last_cleanup: Mutex<Vec<serde_json::Value>>,
+    // Never wait on a multi-minute disk scan while holding a checkout gate.
+    remeasure: Mutex<HashSet<PathBuf>>,
     pending_cleanup: tokio::sync::watch::Sender<usize>,
     gates: Mutex<HashMap<PathBuf, Weak<AsyncMutex<u64>>>>,
     terminals: Mutex<HashMap<PathBuf, Weak<()>>>,
@@ -56,6 +60,10 @@ fn tree_key(tree: &Path) -> PathBuf {
 }
 
 impl Worktrees {
+    fn disk_changed(&self, tree: &Path) {
+        self.remeasure.lock().unwrap().insert(tree_key(tree));
+    }
+
     fn pin_agent(&self, tree: &Path) -> Arc<AgentUse> {
         let pin = Arc::new(AgentUse {
             check: Default::default(),
@@ -94,8 +102,11 @@ impl Worktrees {
         if !tree.try_exists()? {
             return Ok(None);
         }
-        let cwd = checkout_dir(Path::new(project), tree).await?;
-        Ok(Some((cwd.into(), guard)))
+        let checkout = locate(Path::new(project), tree).await?;
+        if cold::saved_head(&checkout.gitdir)?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some((checkout.directory()?, guard)))
     }
 
     pub(crate) fn request_cleanup(&self) {
@@ -202,7 +213,7 @@ impl Worktrees {
                 .await
                 .context("No retained Task worktree branch to preview")?;
         }
-        let (cwd, _) = prepare(Path::new(project), tree, false, None).await?;
+        let (cwd, _) = prepare(self, Path::new(project), tree, false, None).await?;
         Ok((cwd.into(), guard))
     }
     #[cfg(test)]
@@ -241,7 +252,7 @@ impl Worktrees {
             .await
             .context("Retained worktree branch is missing")?;
         }
-        let (cwd, initial_head) = prepare(Path::new(project), tree, fetch, base).await?;
+        let (cwd, initial_head) = prepare(self, Path::new(project), tree, fetch, base).await?;
         let pin = self.pin_agent(tree);
         let opened = *generation;
         drop(generation);
@@ -276,7 +287,7 @@ impl Checkout {
         if *generation != self.opened {
             return Ok(true);
         }
-        checkout_dir(&self.project, &self.tree).await?;
+        locate(&self.project, &self.tree).await?.directory()?;
         Ok(false)
     }
 }
@@ -375,6 +386,7 @@ pub(crate) async fn fetched_base(project: &Path) -> Result<String> {
 }
 
 async fn prepare(
+    trees: &Worktrees,
     project: &Path,
     tree: &Path,
     fetch: bool,
@@ -423,10 +435,34 @@ async fn prepare(
             initial_head = Some(git(tree, &["rev-parse", "HEAD"]).await?);
         }
     }
-    Ok((checkout_dir(project, tree).await?, initial_head))
+    let checkout = locate(project, tree).await?;
+    if let Some(head) = cold::saved_head(&checkout.gitdir)? {
+        cold::restore(tree, &checkout.gitdir, &head).await?;
+        trees.disk_changed(tree);
+    }
+    Ok((
+        checkout.directory()?.to_string_lossy().into_owned(),
+        initial_head,
+    ))
 }
 
-async fn checkout_dir(project: &Path, tree: &Path) -> Result<String> {
+struct Location {
+    cwd: PathBuf,
+    gitdir: PathBuf,
+}
+
+impl Location {
+    // The project may be a subdirectory that only exists after restoration.
+    fn directory(self) -> Result<PathBuf> {
+        ensure!(
+            self.cwd.is_dir(),
+            "Project directory does not exist in the checked-out commit"
+        );
+        Ok(self.cwd)
+    }
+}
+
+async fn locate(project: &Path, tree: &Path) -> Result<Location> {
     let (checkout, source) = tokio::try_join!(
         git(
             tree,
@@ -434,6 +470,7 @@ async fn checkout_dir(project: &Path, tree: &Path) -> Result<String> {
                 "rev-parse",
                 "--path-format=absolute",
                 "--git-common-dir",
+                "--absolute-git-dir",
                 "--show-toplevel",
             ]
         ),
@@ -447,7 +484,8 @@ async fn checkout_dir(project: &Path, tree: &Path) -> Result<String> {
             ]
         ),
     )?;
-    let (common, root) = checkout.split_once('\n').context("Missing worktree root")?;
+    let (common, rest) = checkout.split_once('\n').context("Missing Git directory")?;
+    let (gitdir, root) = rest.split_once('\n').context("Missing worktree root")?;
     let (origin, prefix) = source.split_once('\n').unwrap_or((&source, ""));
     ensure!(
         Path::new(root).canonicalize()? == tree.canonicalize()?,
@@ -463,11 +501,10 @@ async fn checkout_dir(project: &Path, tree: &Path) -> Result<String> {
     if !prefix.is_empty() {
         cwd.push(prefix.trim_end_matches('/'));
     }
-    ensure!(
-        cwd.is_dir(),
-        "Project directory does not exist in the checked-out commit"
-    );
-    Ok(cwd.to_string_lossy().into_owned())
+    Ok(Location {
+        cwd,
+        gitdir: gitdir.into(),
+    })
 }
 
 #[cfg(test)]
@@ -493,21 +530,21 @@ mod tests {
         git(&remote, &["commit", "--allow-empty", "-m", "new"]).await?;
         let new = git(&remote, &["rev-parse", "HEAD"]).await?;
         let local = root.join("local");
-        prepare(&repo, &local, false, None).await?;
+        prepare(&trees, &repo, &local, false, None).await?;
         assert_eq!(git(&repo, &["rev-parse", "@{u}"]).await?, old);
         let fresh = root.join("fresh");
-        prepare(&repo, &fresh, true, None).await?;
+        prepare(&trees, &repo, &fresh, true, None).await?;
         assert_eq!(git(&fresh, &["rev-parse", "HEAD"]).await?, new);
         assert_eq!(git(&repo, &["rev-parse", "HEAD"]).await?, old);
         git(&repo, &["commit", "--allow-empty", "-m", "diverged"]).await?;
         assert_eq!(fetched_base(&repo).await?, "HEAD");
         git(&repo, &["remote", "set-url", "origin", "../missing"]).await?;
-        prepare(&repo, &local, true, None).await?;
-        assert!(prepare(&repo, &root.join("failed"), true, None)
+        prepare(&trees, &repo, &local, true, None).await?;
+        assert!(prepare(&trees, &repo, &root.join("failed"), true, None)
             .await
             .is_err());
         git(&repo, &["remote", "remove", "origin"]).await?;
-        prepare(&repo, &root.join("offline"), true, None).await?;
+        prepare(&trees, &repo, &root.join("offline"), true, None).await?;
         Ok(())
     }
 
@@ -588,7 +625,7 @@ mod tests {
             trees.ensure_project(dir).await?;
         }
         let project = repo.join("nested folder");
-        prepare(&project, &tree, false, None).await?;
+        prepare(&trees, &project, &tree, false, None).await?;
         let (cwd, guard) = trees.preview_dir(project.to_str().unwrap(), &tree).await?;
         assert_eq!(cwd, tree.join("nested folder"));
         drop(guard);
@@ -599,7 +636,7 @@ mod tests {
         git(&tree, &["switch", "-c", "fix/issue"]).await?;
         let (cwd, _guard) = trees.preview_dir(project.to_str().unwrap(), &tree).await?;
         assert_eq!(cwd, tree.join("nested folder"));
-        assert!(checkout_dir(&repo, &cwd).await.is_err());
+        assert!(locate(&repo, &cwd).await.is_err());
         Ok(())
     }
 

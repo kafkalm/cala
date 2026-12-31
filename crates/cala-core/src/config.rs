@@ -103,12 +103,6 @@ pub async fn load() -> Result<(Arc<App>, std::fs::File)> {
         radar_analyses: Default::default(),
         worktrees,
         disk_scan: Default::default(),
-        default_cleanup_minutes: std::env::var("CALA_WORKTREE_RETENTION_DAYS")
-            .ok()
-            .map(|days| days.parse::<std::num::NonZeroU32>())
-            .transpose()
-            .context("CALA_WORKTREE_RETENTION_DAYS must be a positive whole number")?
-            .map_or(120, |days| i64::from(days.get()) * 1440),
         slack: Default::default(),
         feishu: Default::default(),
     });

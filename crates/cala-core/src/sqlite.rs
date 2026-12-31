@@ -126,8 +126,15 @@ impl Db {
                  WHERE message_finished_at IS NOT NULL;",
             )?;
         }
-        if !tx.column_exists(None, "worktree_settings", "cleanup_minutes")? {
-            tx.execute_batch("ALTER TABLE worktree_settings ADD COLUMN cleanup_minutes INTEGER;")?;
+        if !tx.column_exists(None, "worktree_settings", "merged_branch_expiry_days")? {
+            // A recoverable cleanup preference never authorizes permanent deletion.
+            tx.execute_batch("ALTER TABLE worktree_settings ADD COLUMN merged_branch_expiry_days INTEGER NOT NULL DEFAULT 0")?;
+            if version == 0 {
+                tx.execute(
+                    "UPDATE worktree_settings SET merged_branch_expiry_days=7",
+                    [],
+                )?;
+            }
         }
         if version < 10 {
             tx.execute_batch(
@@ -143,6 +150,11 @@ impl Db {
         tx.execute_batch("CREATE TABLE IF NOT EXISTS card_extension_settings(
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, entries TEXT NOT NULL)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS topic_git_base (topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE, oid TEXT NOT NULL)")?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS expired_worktrees(
+                topic_id TEXT PRIMARY KEY REFERENCES topics(id) ON DELETE CASCADE,
+                tree TEXT NOT NULL, head TEXT NOT NULL, expired_at INTEGER NOT NULL)",
+        )?;
         // Independent of the main event stream. Older Cores can still open
         // the database and purging a task removes its side conversations.
         tx.execute_batch(

@@ -305,6 +305,8 @@ Setup 只配置本机。设置 → 设备 → [添加设备](proposals/device-ac
 
 [桌面端实测](references/worktrees-desktop.png) · 设置 → 设备 → Worktrees。仅桌面布局展示，选中执行机后可保存根目录、清空恢复默认或直接切换创建前 Fetch。移动布局保留开发工具，隐藏 Worktrees。截图使用隔离测试目录。
 
+2026-12-31 · [工作树设置实测](references/worktree-expiry.png)。回收时间只显示「永久删除已合并的本地分支」，沿用通用设置的选择器。可恢复的目录回收由 Core 管理。
+
 ## 2026-12-14 · 已配对设备邀请新设备
 
 [设计与实测图](proposals/remote-invite/README.md)。手机从设置直接邀请，电脑选中在线远端后邀请。2026-12-18 起，查看、切换和取消邀请的权限以[当前配对流程](../remote-pairing.md)为准。

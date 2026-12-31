@@ -172,7 +172,7 @@ def check(tmp, rounds):
         assert packed()==1
         print('PASS archived command round-trips, restores and continues on the original thread')
 
-        api('/v1/git/worktrees',dict(cleanup_minutes=0),method='PATCH')
+        api('/v1/git/worktrees',dict(merged_branch_expiry_days=0),method='PATCH')
         path = task('both disabled')
         tree = Path(api(path)['worktree'])
         archive(path)
@@ -185,21 +185,21 @@ def check(tmp, rounds):
         with subprocess.Popen(['sleep','20'], cwd=tree) as service:
             try:
                 host.start()
-                api('/v1/git/worktrees',dict(cleanup_minutes=0),method='PATCH')
+                api('/v1/git/worktrees',dict(merged_branch_expiry_days=0),method='PATCH')
                 assert cleanup_reason(tree) == 'in_use'
                 assert service.poll() is None and tree.exists()
             finally:
                 service.terminate()
-        api('/v1/git/worktrees',dict(cleanup_minutes=0),method='PATCH')
+        api('/v1/git/worktrees',dict(merged_branch_expiry_days=0),method='PATCH')
         eventually(lambda:not tree.exists())
         print('PASS restart protects a detached working directory until its process exits')
         assert not processes(path)
         api(path+'/files?path=')
         assert tree.exists() and not processes(path)
-        api('/v1/git/worktrees',dict(cleanup_minutes=0),method='PATCH')
+        api('/v1/git/worktrees',dict(merged_branch_expiry_days=0),method='PATCH')
         sleep(.5)
         assert tree.exists()
-        print('PASS archive-only and disabled idle exit, manual file reopen without Agent')
+        print('PASS disabled branch expiry and disabled idle exit, manual file reopen without Agent')
         host.stop()
         host.env['CALA_SESSION_IDLE_SECS']='600'
         host.start()

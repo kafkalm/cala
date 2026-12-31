@@ -82,7 +82,6 @@ pub struct App {
     bot_revision: watch::Sender<u64>,
     worktrees: worktree::Worktrees,
     compress_sessions: tokio::sync::Notify,
-    default_cleanup_minutes: i64,
     disk_scan: api::DiskScan,
 }
 fn main() -> Result<ExitCode> {

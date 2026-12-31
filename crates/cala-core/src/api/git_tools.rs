@@ -171,7 +171,7 @@ async fn run() -> Result<()> {
 pub(super) struct WorktreeChanges {
     root: Option<String>,
     fetch_before_create: Option<bool>,
-    cleanup_minutes: Option<i64>,
+    merged_branch_expiry_days: Option<i64>,
 }
 
 #[derive(Default, Deserialize)]
@@ -227,6 +227,7 @@ pub(super) async fn usage(
                 let updates = writer.clone();
                 let result = report(host.clone(), move |db| {
                     let mut cache = host.disk_scan.cache.lock().unwrap();
+                    cache.invalidate_changes(&host.worktrees);
                     cache.usage(db, &root, query.cached, |count, entries| {
                         ensure!(
                             !*host.shutdown.borrow() && !updates.is_closed(),
@@ -263,10 +264,41 @@ pub(super) async fn usage(
     })
 }
 
+fn validate_expiry(days: i64) -> Result<(), ApiError> {
+    if matches!(days, 0 | 3 | 7 | 14 | 30) {
+        Ok(())
+    } else {
+        Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Unsupported merged branch expiry".into(),
+        ))
+    }
+}
+
+#[derive(Deserialize)]
+pub(super) struct ExpiryQuery {
+    days: i64,
+}
+
+pub(super) async fn preview_expiry(
+    State(app): State<Arc<App>>,
+    Query(query): Query<ExpiryQuery>,
+) -> ApiResult {
+    validate_expiry(query.days)?;
+    let decisions = crate::worktree::preview_expiry(
+        &app.db,
+        &app.worktrees,
+        &app.data.join("worktrees"),
+        query.days,
+    )
+    .await?;
+    Ok(Json(json!({"cleanup":decisions})))
+}
+
 pub(super) async fn settings(State(app): State<Arc<App>>) -> ApiResult {
     let conn = app.db.0.lock().unwrap();
-    Ok(Json(conn.query_row("SELECT root,fetch_before_create,coalesce(cleanup_minutes,?) FROM worktree_settings", [app.default_cleanup_minutes], |row| {
-        Ok(json!({"root":row.get::<_,Option<String>>(0)?, "default_root":app.data.join("worktrees"), "fetch_before_create":row.get::<_,bool>(1)?, "cleanup_minutes":row.get::<_,i64>(2)?}))
+    Ok(Json(conn.query_row("SELECT root,fetch_before_create,merged_branch_expiry_days FROM worktree_settings", [], |row| {
+        Ok(json!({"root":row.get::<_,Option<String>>(0)?, "default_root":app.data.join("worktrees"), "fetch_before_create":row.get::<_,bool>(1)?, "merged_branch_expiry_days":row.get::<_,i64>(2)?}))
     }).map_err(anyhow::Error::from)?))
 }
 
@@ -274,13 +306,8 @@ pub(super) async fn save_settings(
     State(app): State<Arc<App>>,
     Json(body): Json<WorktreeChanges>,
 ) -> ApiResult {
-    if let Some(minutes) = body.cleanup_minutes {
-        if !matches!(minutes, 0 | 30 | 120 | 1440 | 10080) {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                "Unsupported worktree cleanup interval".into(),
-            ));
-        }
+    if let Some(days) = body.merged_branch_expiry_days {
+        validate_expiry(days)?;
     }
     let root = body.root.as_deref().map(str::trim);
     if let Some(dir) = root.filter(|s| !s.is_empty()) {
@@ -294,8 +321,8 @@ pub(super) async fn save_settings(
             .await
             .map_err(|err| ApiError(StatusCode::BAD_REQUEST, format!("{dir}: {err}")))?;
     }
-    app.db.0.lock().unwrap().execute("UPDATE worktree_settings SET root=CASE WHEN ?1 IS NULL THEN root ELSE NULLIF(?1,'') END, fetch_before_create=coalesce(?2,fetch_before_create), cleanup_minutes=coalesce(?3,cleanup_minutes)",rusqlite::params![root,body.fetch_before_create,body.cleanup_minutes]).map_err(anyhow::Error::from)?;
-    if body.cleanup_minutes.is_some() {
+    app.db.0.lock().unwrap().execute("UPDATE worktree_settings SET root=CASE WHEN ?1 IS NULL THEN root ELSE NULLIF(?1,'') END, fetch_before_create=coalesce(?2,fetch_before_create), merged_branch_expiry_days=coalesce(?3,merged_branch_expiry_days)",rusqlite::params![root,body.fetch_before_create,body.merged_branch_expiry_days]).map_err(anyhow::Error::from)?;
+    if body.merged_branch_expiry_days.is_some() {
         app.request_worktree_cleanup();
     }
     settings(State(app)).await
