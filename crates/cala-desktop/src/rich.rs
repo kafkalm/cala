@@ -2,10 +2,13 @@
 //! a clipped, isolated web surface with no application API bridge.
 use super::*;
 mod automation;
+mod media_cache;
 mod reveal;
+mod stream;
 use browser::{FrameEvent, Surface};
 use gpui_component::text::{RangeHighlight, TextView, TextViewState};
 use markdown::mdast::Node;
+pub(crate) use media_cache::MediaCache;
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(crate) fn file_route(task: &str, path: &str, event: Option<i64>) -> String {
@@ -21,17 +24,17 @@ pub(crate) fn file_route(task: &str, path: &str, event: Option<i64>) -> String {
 enum Embed {
     Automation(String),
     PartialCard,
-    Html(String),
+    Html { body: String, revision: u64 },
     Ref { path: String, wide: bool },
-    Diagram(String),
-    Image(Arc<str>),
+    Diagram { code: String, revision: u64 },
+    Image(Arc<str>, u64),
     Markdown(String),
     Table(PlainTable),
     Heading,
     Code(usize),
     Pending,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Block {
     span: Range<usize>,
     source: Embed,
@@ -110,7 +113,7 @@ fn image_nodes(node: &Node, shown: &mut HashSet<String>, blocks: &mut Vec<Block>
         shown.insert(markdown_source(&uri));
         blocks.push(Block {
             span: pos.start.offset..pos.end.offset,
-            source: Embed::Image(uri.into()),
+            source: Embed::Image(uri.as_str().into(), text_revision(&uri)),
             title,
         })
     }
@@ -152,24 +155,24 @@ pub(super) fn fence_body(raw: &str) -> Option<Range<usize>> {
 }
 
 fn special(text: &str) -> Vec<Block> {
-    if !(text.contains("](")
-        || text.contains('#')
-        || text.contains('|')
-        || text.contains("![")
-        || text.lines().any(|line| {
-            let line = line.trim_start();
-            let tail = line.trim_start_matches(['~', '`']);
-            line.len() - tail.len() >= 3
-        })
-        || text.contains('\u{e200}'))
+    parse_blocks(text, HashSet::new()).0
+}
+
+fn parse_blocks(text: &str, mut shown: HashSet<String>) -> (Vec<Block>, usize) {
+    // A short suffix can itself be a setext heading or indented code.
+    if !text.contains(['\n', '\r', '#', '|', '\u{e200}'])
+        && !text.contains("](")
+        && !text.starts_with("    ")
+        && !text.starts_with('\t')
+        && !text.trim_start().starts_with(['~', '`'])
     {
-        return vec![];
+        return (vec![], 0);
     }
     let Ok(Node::Root(root)) = markdown::to_mdast(text, &markdown::ParseOptions::gfm()) else {
-        return vec![];
+        return (vec![], 0);
     };
+    let resume = stream::boundary(text, &root.children);
     let mut blocks = vec![];
-    let mut shown = HashSet::new();
     for node in root.children {
         let Some(pos) = node.position() else { continue };
         let span = pos.start.offset..pos.end.offset;
@@ -191,9 +194,16 @@ fn special(text: &str) -> Vec<Block> {
                 let source = if fence_body(raw).is_none() {
                     Embed::Pending
                 } else if language == "mermaid" {
-                    Embed::Diagram(code.value)
+                    Embed::Diagram {
+                        revision: text_revision(&code.value),
+                        code: code.value,
+                    }
                 } else if language == "visualize" {
-                    Embed::Html(code.value)
+                    // Cache the HTML fingerprint with the parsed block.
+                    Embed::Html {
+                        revision: text_revision(&code.value),
+                        body: code.value,
+                    }
                 } else {
                     Embed::Markdown(code.value)
                 };
@@ -235,7 +245,7 @@ fn special(text: &str) -> Vec<Block> {
             _ => image_nodes(&node, &mut shown, &mut blocks),
         }
     }
-    blocks
+    (blocks, resume)
 }
 fn markdown_source(path: &str) -> String {
     links::file(path, "")
@@ -304,16 +314,27 @@ pub(crate) fn search_view(
     cx: &mut Cx,
 ) -> TextView {
     let source = cached_source(&key, text, chat_breaks, w, cx);
+    prose_view(key, &source, chat, search, w, cx)
+}
+
+fn prose_view(
+    key: String,
+    source: &SharedString,
+    chat: Option<&session::Chat>,
+    search: bool,
+    w: &mut Window,
+    cx: &mut Cx,
+) -> TextView {
     let query = chat
         .filter(|_| search)
         .map(|ch| (ch.find.term.as_str(), Some(ch)));
-    let field = find_field(&key, &source, query, w, cx);
+    let field = find_field(&key, source, query, w, cx);
     let interactive = field.is_some();
     let field = field.unwrap_or_else(|| {
         let field = w.use_keyed_state(format!("prose-{key}"), cx, |_, cx| {
-            TextViewState::markdown(&source, cx)
+            TextViewState::markdown(source, cx)
         });
-        field.update(cx, |s, cx| s.set_text(&source, cx));
+        field.update(cx, |s, cx| s.set_text(source, cx));
         field
     });
     if let Some(ch) = chat {
@@ -322,6 +343,13 @@ pub(crate) fn search_view(
     TextView::new(&field).when(interactive, |view| {
         view.on_link_hover(links::on_hover(cx.weak_entity(), field.downgrade()))
     })
+}
+
+fn text_revision(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut version = DefaultHasher::new();
+    text.hash(&mut version);
+    version.finish()
 }
 
 pub(crate) fn cached_source(
@@ -335,10 +363,8 @@ pub(crate) fn cached_source(
         return text.to_owned().into();
     }
     // Parse each visible revision once, including same-length replacements.
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut version = DefaultHasher::new();
-    text.hash(&mut version);
-    w.use_keyed_state(format!("breaks-{key}-{}", version.finish()), cx, |_, _| {
+    let version = text_revision(text);
+    w.use_keyed_state(format!("breaks-{key}-{version}"), cx, |_, _| {
         SharedString::from(prepare(text))
     })
     .read(cx)
@@ -357,10 +383,13 @@ pub(crate) fn find_field(
         if !links {
             return None;
         }
-        let field = w.use_keyed_state(format!("links-{key}"), cx, |_, cx| {
+        let field = w.use_keyed_state(format!("prose-{key}"), cx, |_, cx| {
             TextViewState::markdown(source, cx).hit_testable(true)
         });
-        field.update(cx, |s, cx| s.set_text(source, cx));
+        field.update(cx, |s, cx| {
+            s.set_hit_testable(true, cx);
+            s.set_text(source, cx);
+        });
         return Some(field);
     };
     let ordinal = chat.map(|ch| ch.find.local_hit());
@@ -1052,6 +1081,7 @@ struct Media {
     source: Embed,
     task: String,
     event: i64,
+    file_event: i64,
     dark: bool,
     font: u8,
     core: Core,
@@ -1095,12 +1125,13 @@ impl Media {
         let task = self.task.clone();
         cx.defer(move |cx| {
             let _ = parent.update(cx, |a, cx| {
-                if let Some(ch) = a.entry(&task)
-                    && let Some(i) = ch
-                        .transcript
-                        .rows
-                        .iter()
-                        .position(|row| row.contains(event))
+                let Some(ch) = a.entry(&task) else { return };
+                ch.media.trim(cx);
+                if let Some(i) = ch
+                    .transcript
+                    .rows
+                    .iter()
+                    .position(|row| row.contains(event))
                 {
                     ch.list
                         .remeasure_items(ch.prefix() + i..ch.prefix() + i + 1);
@@ -1117,13 +1148,13 @@ impl Media {
         let core = self.core.clone();
         let task = self.task.clone();
         let source = self.source.clone();
-        let (event, dark, size) = (self.event, self.dark, self.font);
+        let (event, dark, size) = (self.file_event, self.dark, self.font);
         let checkout = self.checkout.clone();
         let limit = self.limit;
         async move {
             let task = task.as_str();
             let html = match source {
-                Embed::Image(uri) => {
+                Embed::Image(uri, _) => {
                     let photo = inline_photo(&uri, svg, limit, || {
                         let path = checkout.resolve(&core, task, &markdown_source(&uri));
                         asset::Asset::fetch(
@@ -1143,10 +1174,10 @@ impl Media {
                     ))?
                     .1,
                 )?,
-                Embed::Html(html) => html,
+                Embed::Html { body, .. } => body,
                 Embed::Automation(_)
                 | Embed::PartialCard
-                | Embed::Diagram(_)
+                | Embed::Diagram { .. }
                 | Embed::Pending
                 | Embed::Markdown(_)
                 | Embed::Table(_)
@@ -1165,7 +1196,7 @@ impl Media {
         self.surface = None;
         let (dark, font) = (self.dark, self.font);
 
-        if let Embed::Diagram(code) = &self.source {
+        if let Embed::Diagram { code, .. } = &self.source {
             let code = code.clone();
             let width = self.width;
             self.diagram = Some(cx.spawn_in(w, async move |weak, cx| {
@@ -1309,7 +1340,6 @@ impl Cala {
         cx: &mut Cx,
     ) -> Div {
         let c = self.colors;
-        let event = message.source;
         let generated = message.generated.then_some(message);
         let Size { width, height: cap } = bounds;
         let mut area = col().w_full().flex_none();
@@ -1320,7 +1350,17 @@ impl Cala {
         let Some(core) = self.core.clone() else {
             return area;
         };
-        let interactive = matches!(block.source, Embed::Ref { .. } | Embed::Html(_));
+        // The first event locates this row even after the reply is finalized.
+        // The current source event still authorizes file reads for this block.
+        let event = message.receipt_event();
+        let (kind, revision) = match &block.source {
+            Embed::Html { revision, .. } => ("html", *revision),
+            Embed::Ref { path, .. } => ("ref", text_revision(path)),
+            Embed::Image(_, revision) => ("image", *revision),
+            Embed::Diagram { revision, .. } => ("diagram", *revision),
+            _ => unreachable!(),
+        };
+        let interactive = matches!(block.source, Embed::Html { .. } | Embed::Ref { .. });
         if !interactive {
             area = area.overflow_hidden();
         }
@@ -1343,9 +1383,9 @@ impl Cala {
         } else {
             width
         };
-        let dark = matches!(block.source, Embed::Diagram(_)) && c.dark;
+        let dark = matches!(block.source, Embed::Diagram { .. }) && c.dark;
         let key = format!(
-            "media-{}-{}-{event}-{dark}",
+            "media-{}-{}-{event}-{kind}-{revision}-{dark}",
             ch.input.entity_id(),
             block.span.start
         );
@@ -1355,15 +1395,15 @@ impl Cala {
             (width * scale).ceil().max(1.) as u32,
             (cap * scale).ceil() as u32,
         );
-        let media = w.use_keyed_state(key, cx, |w, cx| {
+        let create = |w: &mut Window, cx: &mut Context<Media>| {
             // Large data URIs should only be materialized on mount, never on
             // every scroll, hover or edit in the conversation.
             let source = if message.role == transcript::Role::Image {
                 let text = message.text.as_str();
                 if !text.is_empty() && !text.starts_with("http") && !text.starts_with("data:") {
-                    Embed::Image(format!("data:image/png;base64,{text}").into())
+                    Embed::Image(format!("data:image/png;base64,{text}").into(), revision)
                 } else {
-                    Embed::Image(first(&message.path, text).into())
+                    Embed::Image(first(&message.path, text).into(), revision)
                 }
             } else {
                 block.source.clone()
@@ -1375,6 +1415,7 @@ impl Cala {
                 checkout: ch.paths.read(cx).root.clone(),
                 task: ch.id.clone(),
                 event,
+                file_event: message.source,
                 source,
                 error: None,
                 surface: None,
@@ -1387,7 +1428,13 @@ impl Cala {
             };
             m.fetch(w, cx);
             m
-        });
+        };
+        // Native child views must disappear with their visible GPUI element.
+        let media = if interactive {
+            w.use_keyed_state(key, cx, create)
+        } else {
+            ch.media.image(key, w, cx, create)
+        };
         if interactive
             && (media.read(cx).dark != c.dark || media.read(cx).font != self.prefs.chat_size)
         {
@@ -1472,7 +1519,7 @@ impl Cala {
                 cx,
             );
         }
-        if let Embed::Diagram(ref code) = m.source {
+        if let Embed::Diagram { ref code, .. } = m.source {
             if m.error.is_some() {
                 let text = format!("~~~mermaid\n{code}\n~~~");
                 let view = self.markdown(TextView::markdown("source", text), event, width, cx);
@@ -1494,13 +1541,13 @@ impl Cala {
                 cx,
                 move |_, w, cx| media.update(cx, |m, cx| m.fetch(w, cx)),
             ));
-            if let Embed::Image(uri) = &m.source
+            if let Embed::Image(uri, _) = &m.source
                 && !uri.starts_with("data:")
             {
                 let uri = uri.clone();
                 let task = m.task.clone();
                 let checkout = m.checkout.clone();
-                let event = m.event;
+                let event = m.file_event;
                 actions = actions.child(button(
                     ("open-original", block.span.start),
                     tr("toolsOpenFile"),
@@ -1535,7 +1582,7 @@ impl Cala {
                 )
                 .child(actions);
         }
-        if matches!(m.source, Embed::Image(_)) {
+        if matches!(m.source, Embed::Image(..)) {
             return media_placeholder(width, true, block.span.start, c);
         }
         if let Some(surface) = m.surface.clone()
@@ -1637,7 +1684,14 @@ impl Cala {
             m,
             &Block {
                 span: n..n,
-                source: Embed::Image(uri.into()),
+                source: Embed::Image(
+                    uri.into(),
+                    if m.role == transcript::Role::User {
+                        text_revision(uri)
+                    } else {
+                        m.source as u64
+                    },
+                ),
                 title: name,
             },
             size(width, cap),
@@ -1661,25 +1715,23 @@ impl Cala {
         // Keep the larger gap between list items, not after the last one.
         let finish =
             |view: TextView, text: &str| view.when(ends_in_list(text), |v| v.mb(-marker_pad(font)));
-        let key = format!(
-            "rich-{}-{}-{}-{}",
-            ch.input.entity_id(),
-            m.event,
-            m.source,
-            m.text.len()
-        );
-        let blocks = w
-            .use_keyed_state(key, cx, |_, _| Rc::new(special(&m.text)))
-            .read(cx)
-            .clone();
+        let copy = m.copy_text(w, cx);
+        let document = stream::Document::load(ch, m, &copy, w, cx);
+        let parsed = document.read(cx);
+        let (blocks, resume, visible) = (parsed.blocks.clone(), parsed.resume, parsed.visible);
+        let pending = ch.parsing_row.get();
+        let row_id = m.receipt_event();
         let mut offset = 0;
         let prose = |out: Div, span: Range<usize>, w: &mut Window, cx: &mut Cx| {
-            let text = m.text[span.clone()].trim_matches('\n');
+            let start = span.end - m.text[span.clone()].trim_start_matches('\n').len();
+            let text = m.text[start..span.end].trim_end_matches('\n');
             if text.trim().is_empty() {
                 return out;
             }
-            let key = format!("message-{}-{}", m.event, span.start);
-            let linked = links::chat_text(ch, &key, m.source, text, w, cx);
+            let key = format!("message-{}-{row_id}-{}", ch.input.entity_id(), span.start);
+            let boundary = resume.saturating_sub(start);
+            let boundary = if boundary < text.len() { boundary } else { 0 };
+            let source = stream::prose(ch, &key, text, boundary, w, cx);
             let live = search.is_none()
                 && !ch.later
                 && ch.transcript.live_reply(m)
@@ -1688,10 +1740,10 @@ impl Cala {
                 && !text.starts_with("```")
                 && !text.starts_with("~~~");
             let (view, soft) = if live {
-                reveal::stream(ch, key, &linked, font, w, cx)
+                reveal::stream(ch, key, source, font, w, cx)
             } else {
                 (
-                    search_view(key, &linked, Some(ch), search.is_some(), w, cx)
+                    prose_view(key, &source, Some(ch), search.is_some(), w, cx)
                         .motion(gpui_base::text::TextViewMotion::default()),
                     None,
                 )
@@ -1772,7 +1824,7 @@ impl Cala {
                 );
             } else if let Embed::Markdown(inner) = &block.source {
                 let view = search_view(
-                    format!("markdown-{}-{}", m.event, block.span.start),
+                    format!("markdown-{row_id}-{}", block.span.start),
                     inner,
                     Some(ch),
                     search.is_some(),
@@ -1785,6 +1837,13 @@ impl Cala {
             }
         }
         let body = prose(out, offset..m.text.len(), w, cx);
+        // An asynchronously parsed new paragraph must not blank the already
+        // visible part of a reply (including an interactive chart above it).
+        if visible {
+            ch.parsing_row.set(pending);
+        } else if !ch.parsing_row.get() && !m.text.is_empty() {
+            document.update(cx, |doc, _| doc.visible = true);
+        }
         copyable_message(body, m.event as u64, m.copy_text(w, cx), cx)
     }
     pub(crate) fn zoom_image(
@@ -2694,10 +2753,10 @@ mod tests {
             special("~~~~visualize 网络\nexample\n~~~")[0].source,
             Embed::Pending
         );
-        assert_eq!(
-            special("~~~visualize 网络\nexample\n~~~~")[0].source,
-            Embed::Html("example".into())
-        );
+        assert!(matches!(
+            &special("~~~visualize 网络\nexample\n~~~~")[0].source,
+            Embed::Html { body, .. } if body == "example"
+        ));
         assert!(special("> ~~~visualize\n> sample\n> ~~~").is_empty());
     }
     #[test]

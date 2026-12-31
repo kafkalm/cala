@@ -730,48 +730,29 @@ fn insert_links<'a>(
 
 pub(crate) fn chat_text<'a>(
     ch: &session::Chat,
-    key: &str,
-    source: i64,
     text: &'a str,
     w: &mut Window,
     cx: &mut Cx,
 ) -> std::borrow::Cow<'a, str> {
-    use std::{borrow::Cow, rc::Rc};
+    use std::borrow::Cow;
     static BARE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new("(?i)makefile|dockerfile|readme|license").unwrap());
     if !text.contains(['.', '/', '\\']) && !BARE.is_match(text) {
         return Cow::Borrowed(text);
     }
-    let mut mounted = false;
-    let items = w
-        .use_keyed_state(
-            format!(
-                "paths-{}-{key}-{source}-{}",
-                ch.input.entity_id(),
-                text.len()
-            ),
-            cx,
-            |_, _| {
-                mounted = true;
-                Rc::new(anchors(text))
-            },
-        )
-        .read(cx)
-        .clone();
+    let items = anchors(text);
     if items.is_empty() {
         return Cow::Borrowed(text);
     }
-    if mounted
-        && ch.paths.update(cx, |index, _| {
-            let first = index.pending.is_empty();
-            for path in items.iter().filter_map(|item| item.path.as_ref()) {
-                if !index.known.contains(path) && !index.checking.contains(path) {
-                    index.pending.insert(path.clone());
-                }
+    if ch.paths.update(cx, |index, _| {
+        let first = index.pending.is_empty();
+        for path in items.iter().filter_map(|item| item.path.as_ref()) {
+            if !index.known.contains(path) && !index.checking.contains(path) {
+                index.pending.insert(path.clone());
             }
-            first && !index.pending.is_empty()
-        })
-    {
+        }
+        first && !index.pending.is_empty()
+    }) {
         let handle = ch.paths.downgrade();
         let url = resource("tasks", &ch.id, "files");
         cx.defer_in(w, move |a, w, cx| {

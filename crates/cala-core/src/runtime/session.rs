@@ -28,6 +28,7 @@ pub enum Action {
         prompt: String,
         references: Vec<crate::task::references::MessageReference>,
         expected: Option<String>,
+        operation: Option<String>,
     },
     Respond {
         request: String,
@@ -240,6 +241,14 @@ async fn serve(
             (cwd, None)
         }
         Some(tree) => {
+            app.worktrees
+                .reopen_expired(
+                    &app.db,
+                    &task_data.topic_id,
+                    std::path::Path::new(&cwd),
+                    tree,
+                )
+                .await?;
             let (fetch,base): (bool,Option<String>) = app.db.0.lock().unwrap().query_row(
                 "SELECT fetch_before_create,(SELECT oid FROM topic_git_base WHERE topic_id=?) FROM worktree_settings",
                 [&task_data.topic_id],
@@ -1112,6 +1121,7 @@ impl Session {
                 prompt,
                 references,
                 expected,
+                operation,
             } => {
                 let turn = self
                     .turn
@@ -1130,6 +1140,9 @@ impl Session {
                     .steer_turn(&self.app.data, &turn, &agent_prompt)
                     .await?;
                 let mut payload = json!({"turn_id":turn,"prompt":prompt});
+                if let Some(key) = operation {
+                    payload["operation_id"] = key.into();
+                }
                 if !references.is_empty() {
                     payload["references"] = serde_json::to_value(&references)?;
                 }

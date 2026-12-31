@@ -1308,7 +1308,8 @@ impl Cala {
         } else {
             20.
         };
-        let last = i + 1 == ch.prefix() + ch.transcript.rows.len() && ch.requests.is_empty();
+        let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
+        let last = i + 1 >= bottom && i + 1 == bottom + self.outbox.outgoing(&ch.id).count();
         let gap = if last && ch.later {
             ch.message_top(i + 1, self.comparing())
         } else if ch.full {
@@ -1340,7 +1341,7 @@ impl Cala {
         if m.role == Role::Image {
             return body
                 .pb(px(if last { gap } else { 22. }))
-                .child(self.message_picture(ch, m, i, available, w, cx));
+                .child(self.message_picture(ch, m, 0, available, w, cx));
         }
         let event = m.event;
         if m.role == Role::User {
@@ -1377,7 +1378,10 @@ impl Cala {
                 c
             };
             let mut bubble = self.question_bubble(m, Some((ch, i)), available, ink, w, cx);
-            bubble = self.selection_target(bubble, ch, i, event, w, cx);
+            let local = i >= bottom;
+            if !local {
+                bubble = self.selection_target(bubble, ch, i, event, w, cx);
+            }
             let mut pictures = row()
                 .flex_wrap()
                 .justify_end()
@@ -1437,12 +1441,14 @@ impl Cala {
                         ),
                 );
             }
-            return body.items_end().child(question_with_actions(
-                m,
-                bubble,
-                has_files,
-                self.chat_actions(ch, m, i, w, cx),
-            ));
+            let actions = if local {
+                self.outgoing_actions(ch, m, cx)
+            } else {
+                self.chat_actions(ch, m, i, w, cx)
+            };
+            return body
+                .items_end()
+                .child(question_with_actions(m, bubble, has_files, actions));
         }
         if matches!(m.role, Role::Tool | Role::Diff) {
             if i > ch.prefix() && ch.previous_message(i).is_some_and(Message::activity) {
@@ -1877,6 +1883,21 @@ impl Cala {
         }
     }
 
+    // Keep unconfirmed prompts outside the history reducer, page cursors and search.
+    pub(super) fn sync_message_tail(&self, ch: &Chat, footer: bool) -> usize {
+        let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
+        let outgoing = self.outbox.outgoing(&ch.id).count();
+        let count = outgoing + usize::from(footer && outgoing == 0);
+        if ch.list.item_count() != bottom + count {
+            let pinned = ch.list.is_following_tail();
+            ch.list.splice(bottom..ch.list.item_count(), count);
+            if pinned {
+                ch.list.scroll_to_end()
+            }
+        }
+        bottom
+    }
+
     fn messages(&self, ch: &Chat, track: &HistoryTrack, w: &mut Window, cx: &mut Cx) -> Div {
         let id = ch.id.clone();
         // A list's bounds still describe its previous frame during expand/collapse.
@@ -1905,16 +1926,7 @@ impl Cala {
         // Reserve the non-overlay scrollbar before measuring the first line.
         let scrollbar = if ch.full { 0. } else { scrollbar_gutter(cx) };
         let width = (width - 2. * gutter - scrollbar).min(limit);
-        let footer = self.session_tail(ch, w, cx).is_some();
-        let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
-        if ch.list.item_count() != bottom + usize::from(footer) {
-            let pinned = ch.list.is_following_tail();
-            ch.list
-                .splice(bottom..ch.list.item_count(), usize::from(footer));
-            if pinned {
-                ch.list.scroll_to_end()
-            }
-        }
+        let bottom = self.sync_message_tail(ch, self.session_tail(ch, w, cx).is_some());
         let feed = list(
             ch.list.clone(),
             cx.processor(move |a, i: usize, w, cx| {
@@ -1928,7 +1940,7 @@ impl Cala {
                         .into_any_element()
                 } else if let Some(m) = ch.transcript.rows.get(i - ch.prefix()) {
                     a.chat_message(ch, m, i, width, w, cx)
-                        .id(("message", m.event as usize))
+                        .id(("message", m.receipt_event() as usize))
                         .into_any_element()
                 } else if let Some((index, req)) = i
                     .checked_sub(ch.prefix() + ch.transcript.rows.len())
@@ -1936,6 +1948,10 @@ impl Cala {
                 {
                     a.request_row(index, req, width, w, cx)
                         .id(("request", index))
+                        .into_any_element()
+                } else if let Some(m) = a.outbox.outgoing(&id).nth(i - bottom) {
+                    a.chat_message(ch, m, i, width, w, cx)
+                        .id(("outgoing", m.event as usize))
                         .into_any_element()
                 } else if let Some(tail) = a.session_tail(ch, w, cx) {
                     tail.id("session-tail").into_any_element()

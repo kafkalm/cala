@@ -227,6 +227,7 @@ mod tests {
             Some("先修第 1 项"),
             false,
             std::slice::from_ref(&local_ref),
+            Some("local-reply"),
         )?;
         assert!(agent_prompt.contains(&format!("cala task read {} --before 8", source.id)));
         assert!(agent_prompt.contains("1. Token 刷新竞态"));
@@ -240,6 +241,7 @@ mod tests {
         )?;
         let parsed: Value = serde_json::from_str(&payload)?;
         assert_eq!(parsed["prompt"], "先修第 1 项");
+        assert_eq!(parsed["operation_id"], "local-reply");
         assert_eq!(parse_payload(&parsed), vec![local_ref]);
 
         // Verify handoff / side context includes quoted text.

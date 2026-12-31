@@ -197,6 +197,46 @@ pub(super) fn accepted(
 }
 
 impl Cala {
+    // Uploads and the active-turn lookup can take longer than the POST itself.
+    // The original draft was snapshotted before starting this job.
+    pub(super) fn clear_preparing_text(
+        &mut self,
+        pending: &mut Pending,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) {
+        if !pending.item.text.is_empty()
+            && let Some(chat) = self.chat_mut(&pending.item.task)
+        {
+            pending.cleared = true;
+            chat.input.update(cx, |s, cx| s.set_value("", w, cx));
+            self.prefs.drafts.remove(&pending.item.task);
+        }
+    }
+
+    pub(super) fn cancel_preparation(&mut self, mut pending: Pending, w: &mut Window, cx: &mut Cx) {
+        self.outbox.remove_prompt(&pending.item.id);
+        if pending.cleared {
+            pending.refresh(self, cx);
+            if pending.edited {
+                pending.item.stage = Stage::Paused;
+                self.prefs.queue.push(pending.item);
+            } else {
+                self.restore_pending_text(&mut pending, w, cx);
+            }
+            self.prefs.save_in_background(cx);
+        }
+    }
+
+    fn restore_pending_text(&mut self, pending: &mut Pending, w: &mut Window, cx: &mut Cx) {
+        if pending.restore_text(&mut self.prefs)
+            && let Some(chat) = self.chat_mut(&pending.item.task)
+        {
+            chat.input
+                .update(cx, |s, cx| s.set_value(pending.item.text.clone(), w, cx));
+        }
+    }
+
     pub(super) fn issue_message(&mut self, mut pending: Pending, w: &mut Window, cx: &mut Cx) {
         pending.refresh(self, cx);
         let id = pending.item.task.clone();
@@ -210,18 +250,20 @@ impl Cala {
         let key = send.id.clone();
         let turn = pending.turn.clone();
         let forwarded = pending.forwarded;
-        let clear = !forwarded && !pending.edited && !send.text.is_empty();
+        let clear = !forwarded && !pending.edited && !pending.cleared && !send.text.is_empty();
         if clear {
             pending.cleared = true;
             self.prefs.drafts.remove(&id);
         }
         self.prefs.unknown.insert(id.clone(), pending);
         if !self.persist_drafts(cx) {
-            self.prefs
-                .unknown
-                .remove(&id)
-                .unwrap()
-                .restore_text(&mut self.prefs);
+            let mut pending = self.prefs.unknown.remove(&id).unwrap();
+            self.outbox.remove_prompt(&key);
+            if clear {
+                pending.restore_text(&mut self.prefs);
+            } else {
+                self.cancel_preparation(pending, w, cx);
+            }
             self.outbox.sending.remove(&id);
             if forwarded {
                 self.forward_result(id, Err(tr("draftSaveFailed")), w, cx);
@@ -252,6 +294,9 @@ impl Cala {
 
     pub(super) fn enqueue_message(&mut self, mut pending: Pending, w: &mut Window, cx: &mut Cx) {
         let id = &pending.item.task;
+        if pending.item.restore_from.is_none() {
+            self.outbox.remove_prompt(&pending.item.id);
+        }
         self.outbox.sending.remove(id);
         self.prefs.queue.push(pending.item.clone());
         if !self.persist_drafts(cx) {
@@ -259,6 +304,7 @@ impl Cala {
             if pending.forwarded {
                 self.forward_result(id.clone(), Err(tr("draftSaveFailed")), w, cx);
             }
+            self.cancel_preparation(pending, w, cx);
             cx.notify();
             return;
         }
@@ -322,16 +368,13 @@ impl Cala {
         let dialog = self.outbox.forward_key.as_deref() == Some(key);
         let mut pending = self.prefs.unknown.remove(id).unwrap();
         pending.refresh(self, cx);
-        if result.is_err()
-            && pending.restore_text(&mut self.prefs)
-            && let Some(chat) = self.chat_mut(id)
-        {
-            chat.input
-                .update(cx, |s, cx| s.set_value(pending.item.text.clone(), w, cx));
+        if result.is_err() {
+            self.restore_pending_text(&mut pending, w, cx);
         }
         if let Err(e) = &result
             && !api::is_rejected(e)
         {
+            self.outbox.remove_prompt(key);
             self.prefs.unknown.insert(id.to_owned(), pending);
             self.prefs.save_in_background(cx);
             if live && dialog {
@@ -348,6 +391,8 @@ impl Cala {
         self.outbox.failed.remove(id);
         match result {
             Ok(v) => {
+                self.outbox
+                    .accepted_prompt(key, &v, self.entry(id).is_some());
                 self.clear_delivered(&pending, w, cx);
                 if dialog {
                     self.forward_result(id.to_owned(), Ok(crate::forward::Outcome::Sent), w, cx);
@@ -360,11 +405,18 @@ impl Cala {
             }
             Err(e) => {
                 let error = e.to_string();
+                self.outbox.remove_prompt(key);
                 if let Some(mode) = pending.retry_after_rejection(live, &error) {
                     pending.item.id = uuid::Uuid::new_v4().to_string();
                     if mode == Delivery::Reply {
                         pending.turn = None;
                         self.outbox.sending.insert(id.to_owned());
+                        if !pending.forwarded
+                            && let Some(ch) = self.entry(id)
+                        {
+                            let after = ch.transcript.last;
+                            self.outbox.show_prompt(&pending.item, &[], after);
+                        }
                         self.issue_message(pending, w, cx);
                     } else {
                         self.enqueue_message(pending, w, cx);
@@ -402,9 +454,14 @@ impl Cala {
         let Some(idx) = self.prefs.queue.iter().position(|m| m.id == key) else {
             return;
         };
+        if result.is_err() {
+            self.outbox.remove_prompt(key);
+        }
         match result {
             Ok(v) => {
                 let item = self.prefs.queue.remove(idx);
+                self.outbox
+                    .accepted_prompt(key, &v, self.entry(&item.task).is_some());
                 if live {
                     self.after_send(&item.task, &v, w, cx);
                 } else {

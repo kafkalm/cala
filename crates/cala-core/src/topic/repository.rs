@@ -202,7 +202,8 @@ impl Repository<'_> {
             )?;
         }
         Tasks::save_initial_references(tx, &task.id, &input.references)?;
-        let work = Tasks::claim_on_with_references(tx, &task.id, None, false, &input.references)?;
+        let work =
+            Tasks::claim_on_with_references(tx, &task.id, None, false, &input.references, None)?;
         task.status = "running".into();
         topic.entry_task_id = Some(task.id.clone());
         let mut response = serde_json::json!({"topic":topic,"task":task});

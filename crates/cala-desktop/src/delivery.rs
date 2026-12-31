@@ -4,6 +4,7 @@ use super::*;
 use session::active;
 
 mod forwarding;
+mod local;
 mod receipts;
 const MAX_REFERENCES: usize = 8;
 pub(crate) use receipts::{Pending, read_unknown};
@@ -30,6 +31,7 @@ pub(crate) struct Queued {
 }
 #[derive(Default)]
 pub(crate) struct Outbox {
+    local: Vec<local::LocalPrompt>,
     // Keep the dialog associated with a lost receipt until dismissed or retargeted.
     pub(crate) forward_key: Option<String>,
     pub sending: HashSet<String>,
@@ -181,6 +183,7 @@ impl Cala {
                             .iter_mut()
                             .filter(|it| it.task == key && it.stage == Stage::Waiting)
                         {
+                            a.outbox.remove_prompt(&it.id);
                             it.stage = Stage::Paused;
                             it.error = message.clone();
                         }
@@ -240,6 +243,12 @@ impl Cala {
             Delivery::Steer
         }
     }
+    fn waits_for_restore(&self, id: &str, task: &Value) -> bool {
+        self.outbox.restoring.contains_key(id)
+            && !active(task)
+            && self.prefs.queued(id).next().is_none()
+    }
+
     pub(crate) fn send_control(
         &self,
         ch: &session::Chat,
@@ -253,6 +262,9 @@ impl Cala {
         if side(&text, &ch.references).is_some() {
             return ("git-branch", "sideChat");
         }
+        if self.waits_for_restore(&ch.id, t) {
+            return ("arrow-up", "chatSend");
+        }
         match self.delivery(ch, t, &text) {
             Delivery::Queue => ("list-plus", "queue"),
             Delivery::Steer => ("corner-down-left", "steerAction"),
@@ -262,7 +274,8 @@ impl Cala {
     pub(crate) fn send_chat(&mut self, w: &mut Window, cx: &mut Cx) {
         let Some(ch) = self.chat.as_ref() else { return };
         let task = self.board.task(&ch.id);
-        if ch.config.saving
+        if self.core.is_none()
+            || ch.config.saving
             || self.outbox.sending.contains(&ch.id)
             || self.prefs.unknown.contains_key(&ch.id)
             || ch.input.read(cx).is_composing()
@@ -319,17 +332,26 @@ impl Cala {
     ) {
         let id = item.task.clone();
         let task = self.board.task(&id);
-        if self.outbox.restoring.contains_key(&id)
-            && !active(task)
-            && self.prefs.queued(&id).next().is_none()
-        {
+        if self.waits_for_restore(&id, task) {
             item.restore_from = Some(task.s("status").to_owned());
+        }
+        let preview = !forwarded
+            && (mode != Delivery::Queue || item.restore_from.is_some())
+            && !(item.uploads.is_empty()
+                && files.is_empty()
+                && between_turns(&item.text, &item.references));
+        if preview && let Some(ch) = self.chat.as_mut().filter(|ch| ch.id == id) {
+            let after = ch.transcript.last.max(task.n("completed_event"));
+            self.outbox.show_prompt(&item, &files, after);
+            ch.suggestion.clear();
+            ch.dismissed = true;
+            self.latest(w, cx);
         }
         self.outbox.sending.insert(id.clone());
         cx.notify();
         // Plain replies need no background work before the durable outbox write.
         let direct = files.is_empty() && mode != Delivery::Steer;
-        let pending = Pending::new(item, files, forwarded);
+        let mut pending = Pending::new(item, files, forwarded);
         if direct {
             return if mode == Delivery::Queue {
                 self.enqueue_message(pending, w, cx)
@@ -340,15 +362,20 @@ impl Cala {
         if !forwarded {
             self.prefs.save_in_background(cx);
         }
+        if preview {
+            self.clear_preparing_text(&mut pending, w, cx);
+        }
+        let prepare = pending.clone();
         self.job(
             w,
             cx,
-            move |api| pending.prepare(mode, &api),
+            move |api| prepare.prepare(mode, &api),
             move |a, result, w, cx| match result {
                 Ok((pending, true)) => a.enqueue_message(pending, w, cx),
                 Ok((pending, false)) => a.issue_message(pending, w, cx),
                 Err(e) => {
                     a.outbox.sending.remove(&id);
+                    a.cancel_preparation(pending, w, cx);
                     if forwarded {
                         a.forward_result(id, Err(e.to_string()), w, cx);
                     } else {
@@ -420,6 +447,7 @@ impl Cala {
                     let task_state = match result {
                         Ok(v) => v,
                         Err(e) => {
+                            a.outbox.remove_prompt(&id);
                             m.error = e.to_string();
                             cx.notify();
                             return;
@@ -429,7 +457,8 @@ impl Cala {
                         || (task_state.s("status") != "completed"
                             && m.restore_from.as_deref() != Some(task_state.s("status")))
                     {
-                        if !m.error.is_empty() {
+                        if a.outbox.has_prompt(&id) || !m.error.is_empty() {
+                            a.outbox.remove_prompt(&id);
                             m.error.clear();
                             cx.notify()
                         }
@@ -440,6 +469,7 @@ impl Cala {
                     let message = m.clone();
                     if !a.persist_drafts(cx) {
                         let item = a.prefs.queue.iter_mut().find(|m| m.id == id).unwrap();
+                        a.outbox.remove_prompt(&id);
                         item.stage = Stage::Paused;
                         item.error = tr("draftSaveFailed");
                         cx.notify();
@@ -480,6 +510,7 @@ impl Cala {
             return;
         }
         let m = self.prefs.queue.remove(i);
+        self.outbox.remove_prompt(&m.id);
         ch.references.extend(m.references);
         ch.uploads.extend(m.uploads);
         let text = ch.input.read(cx).value();
@@ -560,6 +591,11 @@ impl Cala {
             )
         }
         for item in self.prefs.queued(&ch.id) {
+            if self.outbox.has_prompt(&item.id)
+                || (item.restore_from.is_some() && item.stage == Stage::Sending)
+            {
+                continue;
+            }
             show = true;
             let key = item.id.clone();
             let sending = item.stage == Stage::Sending;

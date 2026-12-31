@@ -110,6 +110,7 @@ struct SkillCache {
 #[derive(Default)]
 pub struct Choices {
     token: Option<Token>,
+    anchor: Option<Subscription>,
     rows: Vec<Choice>,
     selected: usize,
     revision: u64,
@@ -148,6 +149,7 @@ impl Choices {
     }
     pub fn clear(&mut self) {
         self.token = None;
+        self.anchor = None;
         self.rows.clear();
         self.revision += 1;
         self.loading = false;
@@ -412,6 +414,16 @@ impl Cala {
         }
         let state = &mut self.completions;
         state.token = Some(token.clone());
+        // set_value (including send), selection changes and IME preedit notify
+        // the field without emitting Change. Only watch while a menu is open.
+        let end = token.end;
+        state.anchor = Some(cx.observe(&input, move |a, input, cx| {
+            let field = input.read(cx);
+            if field.cursor() != end || !field.selected_range().is_empty() || field.is_composing() {
+                a.completions.clear();
+                cx.notify();
+            }
+        }));
         state.selected = 0;
         state.scroll = ScrollHandle::new();
         if self.panel.is_none()
@@ -511,12 +523,13 @@ impl Cala {
             return;
         };
         let state = &mut self.completions;
+        let Some(choice) = state.rows.get(index).cloned() else {
+            return;
+        };
         let Some(token) = state.token.take() else {
             return;
         };
-        let Some(choice) = state.rows.get(index) else {
-            return;
-        };
+        state.clear();
         let text = input.read(cx).value();
         if !text.is_char_boundary(token.start) || !text.is_char_boundary(token.end) {
             return;

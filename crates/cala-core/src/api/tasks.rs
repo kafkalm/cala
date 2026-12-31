@@ -607,6 +607,7 @@ pub(super) async fn reply(
     if body.references.is_empty() {
         required(&body.prompt)?;
     }
+    let operation = operation.map(|axum::Extension(op)| op.0);
     let (task, start) = app.db.tasks().reply_target(&id)?;
     let start = || start.ok_or_else(|| ApiError(StatusCode::CONFLICT, "No session turn".into()));
     let prompt = body.prompt.trim();
@@ -630,6 +631,7 @@ pub(super) async fn reply(
                 prompt: body.prompt,
                 references: body.references,
                 expected: task.session.active_turn_id,
+                operation,
             },
         )
         .await?;
@@ -655,7 +657,7 @@ pub(super) async fn reply(
             let request = crate::task::repository::Continuation {
                 prompt: body.prompt,
                 references: body.references,
-                operation: operation.map(|axum::Extension(op)| op.0),
+                operation,
                 start: start()?,
                 thread: thread.clone(),
                 config: crate::task::config::Config::current(&task),
@@ -670,6 +672,7 @@ pub(super) async fn reply(
             id,
             Some(body.prompt),
             &body.references,
+            operation.as_deref(),
         )?))
     }
 }
@@ -686,6 +689,7 @@ pub(super) struct Steer {
 pub(super) async fn steer(
     State(app): State<Arc<App>>,
     TaskPath(id): TaskPath,
+    operation: Option<axum::Extension<super::receipts::OperationId>>,
     Json(mut body): Json<Steer>,
 ) -> ApiResult {
     crate::task::references::validate(&body.references)?;
@@ -708,6 +712,7 @@ pub(super) async fn steer(
                 prompt: body.prompt,
                 references: body.references,
                 expected: Some(body.expected_turn_id),
+                operation: operation.map(|axum::Extension(op)| op.0),
             },
         )
         .await?,

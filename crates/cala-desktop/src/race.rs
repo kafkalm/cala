@@ -1543,6 +1543,7 @@ impl Cala {
         };
         let width = f32::from(ch.list.viewport_bounds().size.width);
         let shared = t.s("fork_from").is_empty();
+        let bottom = self.sync_message_tail(ch, false);
         let feed = list(
             ch.list.clone(),
             cx.processor(move |a, n: usize, w, cx| {
@@ -1573,6 +1574,10 @@ impl Cala {
                         .child(label(tr("boardNeedsYou"), ty::ITEM, c.attention))
                         .into_any_element()
                     }
+                } else if let Some(m) = a.outbox.outgoing(&id).nth(n - bottom) {
+                    a.chat_message(ch, m, n, width, w, cx)
+                        .id(("outgoing", m.event as usize))
+                        .into_any_element()
                 } else {
                     div().into_any_element()
                 }

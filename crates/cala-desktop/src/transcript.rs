@@ -18,6 +18,26 @@ pub struct Frame {
     output: Option<Arc<[u8]>>,
 }
 impl EventPage {
+    pub(crate) fn includes_prompt(&self, key: &str, after: i64, message: &Message) -> bool {
+        self.events.iter().any(|frame| {
+            let event = &frame.event;
+            if !matches!(event.s("kind"), "started" | "message.steered") {
+                return false;
+            }
+            let payload = &event["payload"];
+            let operation = payload.s("operation_id");
+            if !operation.is_empty() {
+                return operation == key;
+            }
+            // Older peers omit the operation ID. Never match prior history.
+            let (text, files) = split_files(payload.s("prompt"));
+            event.n("id") > after
+                && text == message.text
+                && files.len() == message.attachments.len()
+                && payload["references"].items() == message.references
+        })
+    }
+
     pub(crate) fn changes_context(&self) -> bool {
         self.events.iter().any(|f| {
             matches!(
@@ -126,7 +146,10 @@ impl Message {
     pub(super) fn side(index: usize, role: Role, text: &str, time: &str) -> Self {
         // Local turns have no Core event ID. Keep their copy and rich text
         // controls separate from the main transcript in the same window.
-        let event = i64::MIN + index as i64;
+        Self::local(i64::MIN + index as i64, role, text, time)
+    }
+
+    pub(super) fn local(event: i64, role: Role, text: &str, time: &str) -> Self {
         Self {
             event,
             source: event,

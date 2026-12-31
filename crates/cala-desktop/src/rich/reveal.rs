@@ -44,13 +44,12 @@ impl Tail {
 pub(super) fn stream(
     ch: &session::Chat,
     key: String,
-    text: &str,
+    source: SharedString,
     font: f32,
     w: &mut Window,
     cx: &mut Cx,
 ) -> (TextView, Option<AnyElement>) {
-    let source = cached_source(&key, text, chat_breaks, w, cx);
-    let state = w.use_keyed_state(format!("live-{key}"), cx, |_, cx| {
+    let state = w.use_keyed_state(format!("prose-{key}"), cx, |_, cx| {
         TextViewState::markdown(&source, cx)
             .hit_testable(true)
             .motion(

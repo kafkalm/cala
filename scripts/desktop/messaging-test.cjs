@@ -35,6 +35,21 @@ async function steer(ctx){
   await done();
   assert(JSON.stringify(await events()).includes('Steered: 补充说明'));
 }
+async function completions(ctx) {
+  const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const {id} = board.tasks.find(t => t.title === '核对退款金额');
+  const message = '请看@missing-file-xyz';
+  await native(ctx, [...startup, 'click=1150,302', 'until=task_id:' + id + ',turns:1,restoring:false',
+    'text=@', 'until=completion:true', 'key=backspace', 'until=draft:0,completion:false',
+    'text=/', 'until=completion:true', 'key=left', 'until=draft:1,completion:false',
+    'key=cmd-a', 'text=/cle', 'until=completion:true', 'key=tab', 'until=draft:7,completion:false',
+    'key=cmd-a', 'text=@', 'until=completion:true', 'marked=zhong', 'expect-mark=5',
+    'until=completion:false', 'commit=中', 'until=draft:2,completion:true',
+    'key=cmd-a', 'until=completion:false', 'text=' + message, 'until=completion:true',
+    'tap=发送', 'until=draft:0,completion:false,turns:2', 'expect=session:true,send_failed:false']);
+  const {events} = await ctx.api('events?task_id=' + id + '&tail=true');
+  assert.equal(events.filter(e => e.payload?.prompt === message).length, 1);
+}
 async function prediction(ctx){
   const board=await ctx.api('workspace/spaces/personal/snapshot?cards=true');
   const id=board.tasks.find(t=>t.title==='核对退款金额').id;
@@ -54,6 +69,44 @@ const longNote='请逐个检查支付回调的重试和去重逻辑，确认每�
 const batch=n=>Array.from({length:n},(_,i)=>'单'+String(i+1).padStart(2,'0')+'，').join('');
 const summary=batch(72)+'已核对 72 笔。';
 const streamPrompt='逐笔核对回调';
+// The first click only changes state inside the sandboxed HTML. Recreating
+// the WebView on a text delta or the final receipt would collapse the chart.
+async function streamChart(ctx) {
+  await native(ctx, [...startup, 'click=1150,302', 'until=turns:1,restoring:false',
+    'text=分批解释退款分布', 'key=enter', 'until=turns:2', 'native=surface:size:chat,149',
+    'native=surface:34,16', 'native=surface:size:chat,443', 'mark=explain',
+    'until=status:completed', 'native=surface:size:chat,443', 'web=1/1/1',
+    'native=surface:34,16', 'stream-chart-collapse', 'native=surface:size:chat,149'], step => {
+      if (step === 'explain') fs.writeFileSync(path.join(ctx.env.CALA_DATA_DIR, step), '1');
+    });
+}
+// A placeholder can move earlier messages outside the virtual viewport.
+// Count real file requests across measurement, 12 deltas and the final receipt.
+async function streamImages(ctx) {
+  const file = path.join(ctx.env.CALA_DATA_DIR, 'uploaded.png');
+  fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  const counts = {uploaded: 0, generated: 0, inline: 0, detail: 0};
+  await through(ctx, (req, status) => {
+    const url = new URL(req.url, ctx.env.CALA_URL);
+    if (url.pathname.endsWith('/file')) {
+      const key = path.basename(url.searchParams.get('path') || '', '.png');
+      if (Object.hasOwn(counts, key)) {
+        assert.equal(status, 200);
+        counts[key]++;
+      }
+    }
+  }, async c => {
+    await native(c, [...startup, 'click=1150,302', 'until=turns:1,restoring:false',
+      'drop=1172,784,' + file, 'until=staged:1', 'text=分批解释退款截图', 'key=enter',
+      'until=turns:2,generated:1', 'mark=explain', 'until=status:completed',
+      'text=下一条', 'until=draft:3'], async step => {
+        if (step !== 'explain') return;
+        await ctx.until(() => Object.values(counts).every(n => n > 0));
+        fs.writeFileSync(path.join(ctx.env.CALA_DATA_DIR, step), '1');
+      });
+  });
+  assert.deepEqual(counts, {uploaded: 1, generated: 1, inline: 1, detail: 1});
+}
 async function streaming(ctx){
   const timing=process.env.CALA_TEST_STREAM_TIMING==='1';
   const samples=await native(ctx,[...startup,'click=1150,302','until=turns:1','wait=620','text='+streamPrompt,'key=enter',
@@ -124,7 +177,8 @@ async function recall(ctx){
     'text=草稿','click=1398,672','wait=480','move=5,3','expect=queue:1,draft:8','queue-restore',
     'key=cmd-a','text='+longNote,'key=enter','wait=710','expect=queue:2,draft:0','queue-long',
     'text=检查完成后汇总','key=enter','wait=670','expect=queue:3,draft:0','queue-full',
-    'scroll=-9,1000,689','wait=390','click=1380,716','wait=630','expect=queue:2,draft:7'
+    // The last recall button shifts by 15 px with a permanent scrollbar.
+    'scroll=-9,1000,689','wait=390','click=1388,716','wait=630','expect=queue:2,draft:7'
   ];
   await native(ctx,steps,null,{queue_default:true});
   const stored=snapshot(ctx);
@@ -275,6 +329,84 @@ async function attachmentReceipt(ctx) {
   assert.equal(fs.readFileSync(stored, 'utf8'), original);
 }
 
+// Steering needs a turn lookup. Input and the local row must not wait for it.
+async function slowSteer(ctx) {
+  const {id, events} = await exercising(ctx);
+  const route = '/v1/tasks/' + id;
+  let release, key, armed = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  await through(ctx, async req => {
+    if (armed && req.url === route + '?metrics=true') await gate;
+    if (req.url === route + '/steer') key = req.headers['idempotency-key'];
+    return false;
+  }, async c => {
+    try {
+      await native(c, [...startup, ...running, 'probe=arm', 'text=补充说明', 'key=enter',
+        'until=draft:0,outgoing_visible:1,unconfirmed:false', 'text=下一条', 'probe=send',
+        'until=outgoing:0,status:completed,draft:3,unconfirmed:false'], step => {
+          if (step === 'arm') armed = true;
+          if (step === 'send') {
+            assert.equal(key, undefined);
+            release();
+          }
+        });
+    } finally {
+      release();
+    }
+  });
+  assert.ok(key);
+  assert.equal(snapshot(ctx).drafts[id], '下一条');
+  assert.deepEqual((await events()).filter(e => e.kind === 'message.steered').map(e => e.payload.operation_id), [key]);
+}
+
+// Hold restoration, then hold the history feed after the receipt. The local
+// row must be visible across both waits, with a single write to Core.
+async function slowRestore(ctx) {
+  const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
+  const {id} = board.tasks.find(t => t.title === '核对退款金额');
+  const message = '请核对退款到账时间';
+  const draft = '下一条';
+  const route = '/v1/tasks/' + id;
+  let ready, showEvents, key;
+  const restore = new Promise(resolve => { ready = resolve; });
+  const events = new Promise(resolve => { showEvents = resolve; });
+  await through(ctx, async (req, status) => {
+    if (req.url === route + '/session/restore') await restore;
+    if (req.url === route + '/reply') {
+      assert.ok(!key, 'duplicate reply');
+      assert.equal(status, 200);
+      key = req.headers['idempotency-key'];
+    }
+    if (req.url.startsWith('/v1/events?task_id=' + id) && key) await events;
+    return false;
+  }, async c => {
+    try {
+      await native(c, [...startup, 'click=1150,302', 'until=restoring:true,turns:1',
+        'text=' + message, 'key=enter',
+        'until=outgoing_visible:1,draft:0,restoring:true,turns:1,queue:1',
+        'tap=撤回排队消息', 'until=queue:0,outgoing:0,draft:' + message.length,
+        'key=enter', 'until=outgoing_visible:1,draft:0,restoring:true,queue:1',
+        'local-prompt', 'text=' + draft, 'probe=ready',
+        'until=restoring:false,queue:0,outgoing_visible:1,draft:' + draft.length,
+        'probe=events', 'until=turns:2,outgoing:0,send_failed:false,draft:' + draft.length], step => {
+          if (step === 'ready') {
+            assert.equal(key, undefined);
+            assert.equal(snapshot(ctx).queue[0].text, message);
+            ready();
+          } else if (step === 'events') {
+            assert.ok(key);
+            showEvents();
+          }
+        });
+    } finally {
+      ready();
+      showEvents();
+    }
+  });
+  const history = await ctx.api('events?task_id=' + id + '&tail=true');
+  assert.deepEqual(history.events.filter(e => e.payload?.prompt === message).map(e => e.payload.operation_id), [key]);
+}
+
 // Keep the POST response in flight while the next draft is being typed.
 async function slowReceipt(ctx) {
   const board = await ctx.api('workspace/spaces/personal/snapshot?cards=true');
@@ -295,7 +427,7 @@ async function slowReceipt(ctx) {
     try {
       await native(c, [...startup, 'click=1150,302', 'until=task_id:' + id, 'wait=450',
         'text=' + message, 'key=enter', 'until=unconfirmed:true,draft:0',
-        'text=' + draft, 'expect=unconfirmed:true,draft:' + draft.length, 'probe=release',
+        'text=' + draft, 'until=unconfirmed:true,turns:2,outgoing:0,draft:' + draft.length, 'probe=release',
         'until=unconfirmed:false,send_failed:false,draft:' + draft.length], release);
     } finally {
       release();
@@ -304,11 +436,11 @@ async function slowReceipt(ctx) {
   assert.equal(writes, 1);
   assert.equal(snapshot(ctx).drafts[id], draft);
 }
-const cases={queue,steer,prediction,recall,streaming,slowReceipt,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true),attachmentReceipt};
+const cases={queue,steer,prediction,completions,recall,streaming,streamChart,streamImages,slowRestore,slowSteer,slowReceipt,receipt:c=>interrupted(c,false),steerReceipt:c=>interrupted(c,true),attachmentReceipt};
 if(require.main===module)(async()=>{
   for(const [name,test]of Object.entries(cases)){
     if(process.argv.length>2&&!process.argv.includes(name))continue;
-    if(name==='streaming')process.env.CALA_DESKTOP_BENCH='1';
+    if(name==='streaming'||name==='streamChart'||name==='streamImages')process.env.CALA_DESKTOP_BENCH='1';
     await withCore(test);console.log('PASS',name)
   }
 })().catch(e=>{console.error(e);process.exitCode=1});

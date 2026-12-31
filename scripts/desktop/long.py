@@ -171,7 +171,33 @@ def transcript(prompt, thread, turn, complete, event):
             return f'![报表 {index}]({name})'
         complete(turn,text='\n\n'.join(write(i) for i in range(1,9)))
         return True
-    if prompt in ('展开退款分布','生成宽图表'):
+    def explain(text):
+        import os, time
+        from pathlib import Path
+        def append(delta):
+            event('item/agentMessage/delta', dict(threadId=thread, turnId=turn, itemId='msg', delta=delta))
+        append(text)
+        for i in range(500):
+            if (Path(os.environ['CALA_DATA_DIR']) / 'explain').exists():
+                break
+            time.sleep(.05)
+        for n in range(1, 13):
+            delta = ('核对中' if n == 1 else '') + f'，第{n}笔'
+            append(delta)
+            text += delta
+            time.sleep(.23)
+        complete(turn, text=text)
+        return True
+    if prompt.startswith('分批解释退款截图'):
+        import os
+        from pathlib import Path
+        png = (Path(os.environ['CALA_DATA_DIR']) / 'uploaded.png').read_bytes()
+        for name in ['inline', 'generated', 'detail']:
+            Path(name + '.png').write_bytes(png)
+        event('item/completed', dict(threadId=thread, turnId=turn,
+              item=dict(id='pic', type='imageGeneration', status='completed', path='generated.png')))
+        return explain('![退款](inline.png)\n\n![明细](detail.png)\n\n')
+    if prompt in ('展开退款分布','生成宽图表','分批解释退款分布'):
         rows='\n'.join(f'{day}. 订单 {370+day} 号已核对。' for day in range(1,13))
         html='''<style>
 button{font:inherit;font-weight:500;padding:6px 12px;border-radius:8px;color:white;border:0;background:#1059a1}
@@ -186,6 +212,8 @@ i{display:block;height:16px;background:var(--blue);border-radius:4px}
 <div>待查<i style="width:32%"></i>4</div>
 </section>
 <section id="detail" hidden>''' + ''.join(f'<div>第 {day} 笔回单已到账</div>' for day in range(1,9)) + '</section>'
+        if prompt == '分批解释退款分布':
+            return explain('```visualize 退款分布\n' + html + '\n```\n\n')
         if prompt=='生成宽图表':
             from pathlib import Path
             import json

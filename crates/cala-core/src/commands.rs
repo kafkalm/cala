@@ -24,9 +24,10 @@ pub(crate) fn launch_with_references(
     id: String,
     prompt: Option<String>,
     references: &[crate::task::references::MessageReference],
+    operation: Option<&str>,
 ) -> CommandResult {
     launch_claim(app, id, |repo, id| {
-        repo.claim_with_references(id, prompt.as_deref(), false, references)
+        repo.claim_with_references(id, prompt.as_deref(), false, references, operation)
     })
 }
 pub(crate) fn launch_turn(

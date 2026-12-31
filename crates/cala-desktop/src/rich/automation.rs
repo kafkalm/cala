@@ -42,7 +42,7 @@ impl Message {
             let title = match block.source {
                 Embed::Automation(id) => self.automation_title(&id),
                 Embed::PartialCard => String::new(),
-                Embed::Html(_) | Embed::Ref { .. } if preview => block.title,
+                Embed::Html { .. } | Embed::Ref { .. } if preview => block.title,
                 _ => continue,
             };
             out.push_str(&self.text[start..block.span.start]);

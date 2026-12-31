@@ -318,7 +318,7 @@ fn claim_contestant(
     refs: &[references::MessageReference],
 ) -> Result<crate::task::handoff::Work> {
     Tasks::save_initial_references(tx, task, refs)?;
-    Tasks::claim_on_with_references(tx, task, None, false, refs)
+    Tasks::claim_on_with_references(tx, task, None, false, refs, None)
 }
 
 pub(crate) fn summaries(c: &Connection, ids: &str, board: &mut Value) -> Result<()> {

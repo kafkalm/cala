@@ -354,6 +354,7 @@ impl Repository<'_> {
             Some(&request.prompt),
             false,
             &request.references,
+            request.operation.as_deref(),
         )?;
         let start = tx.last_insert_rowid();
         let mut result = json!(Self::task_on(&tx, id)?);
@@ -377,7 +378,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<(String, String, String, Option<String>)> {
-        self.claim_with_references(id, reply, dispatch, &[])
+        self.claim_with_references(id, reply, dispatch, &[], None)
     }
     pub fn claim_with_references(
         &self,
@@ -385,10 +386,11 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
         references: &[super::references::MessageReference],
+        operation: Option<&str>,
     ) -> Result<(String, String, String, Option<String>)> {
         let mut c = self.0.lock().unwrap();
         let tx = c.transaction()?;
-        let work = Self::claim_on_with_references(&tx, id, reply, dispatch, references)?;
+        let work = Self::claim_on_with_references(&tx, id, reply, dispatch, references, operation)?;
         tx.commit()?;
         Ok(work)
     }
@@ -436,7 +438,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
     ) -> Result<super::handoff::Work> {
-        Self::claim_on_with_references(tx, id, reply, dispatch, &[])
+        Self::claim_on_with_references(tx, id, reply, dispatch, &[], None)
     }
     pub(crate) fn claim_on_with_references(
         tx: &rusqlite::Transaction<'_>,
@@ -444,6 +446,7 @@ impl Repository<'_> {
         reply: Option<&str>,
         dispatch: bool,
         references: &[super::references::MessageReference],
+        operation: Option<&str>,
     ) -> Result<super::handoff::Work> {
         Self::ensure_runnable(tx, id)?;
         super::compact::ensure_idle(tx, id)?;
@@ -496,6 +499,10 @@ impl Repository<'_> {
         )?;
         let user_prompt = reply.unwrap_or(&prompt);
         let mut started_payload = json!({"prompt":user_prompt,"resumed":provider.is_some()});
+        if let Some(key) = operation {
+            // A client can see this event before the HTTP receipt.
+            started_payload["operation_id"] = key.into();
+        }
         if let Some(input) = &first_reply {
             // Keep the displayed reply separate from the full input needed on restart.
             started_payload["input"] = json!(input);

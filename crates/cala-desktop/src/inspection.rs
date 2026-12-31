@@ -115,7 +115,22 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
         }
         state["questions"] = json!(ch.side_history.len());
         state["queue"] = json!(a.prefs.queued(&ch.id).count());
+        state["outgoing"] = json!(a.outbox.outgoing(&ch.id).count());
+        let bottom = ch.prefix() + ch.transcript.rows.len() + ch.requests.len();
+        state["outgoing_visible"] = json!(
+            a.outbox
+                .outgoing(&ch.id)
+                .enumerate()
+                .filter(|(i, _)| {
+                    ch.list.bounds_for_item(bottom + i).is_some_and(|b| {
+                        b.top() < ch.list.viewport_bounds().bottom()
+                            && b.bottom() > ch.list.viewport_bounds().top()
+                    })
+                })
+                .count()
+        );
         state["draft"] = json!(ch.input.read(cx).value().chars().count());
+        state["completion"] = json!(a.has_completion());
         state["prediction"] = json!(!ch.suggestion.is_empty() && !ch.dismissed);
         state["unconfirmed"] = json!(a.prefs.unknown.contains_key(&ch.id));
         state["draft_unsaved"] = json!(a.outbox.draft_unsaved);

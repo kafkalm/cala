@@ -123,6 +123,29 @@ pub(super) enum Latest {
     Loading,
     Retry,
 }
+// Requests, the local outbox and the footer follow the transcript in this
+// list. Replace slots only for structural edits. Streaming preserves GPUI's
+// last size hint, focus handle and the scroll offset within the active row.
+fn update_rows(list: &ListState, prefix: usize, before: usize, after: usize, changed: usize) {
+    if after < before {
+        // At turn completion tools may fold into the answer, moving later rows.
+        list.splice(prefix + changed..prefix + before, after - changed);
+        return;
+    }
+    if after > before {
+        list.splice(prefix + before..prefix + before, after - before);
+    }
+    // Appending a row also removes the previous last row's bottom padding.
+    let first = if after > before {
+        changed.min(before.saturating_sub(1))
+    } else {
+        changed
+    };
+    if first < before {
+        list.remeasure_items(prefix + first..prefix + before);
+    }
+}
+
 pub struct Chat {
     pub pane: FocusHandle,
     pub config: configuration::Configuration,
@@ -139,6 +162,7 @@ pub struct Chat {
     pub list: ListState,
     pub(crate) parsing_row: std::rc::Rc<std::cell::Cell<bool>>,
     pub(super) messages: Entity<conversation::Messages>,
+    pub(super) media: rich::MediaCache,
     pub transcript: Transcript,
     pub requests: Vec<requests::Request>,
     pub target_request: Option<String>,
@@ -591,6 +615,7 @@ impl Cala {
             paths: cx.new(|_| links::Paths::default()),
             search,
             messages: conversation::Messages::new(id, list.clone(), cx),
+            media: Default::default(),
             list,
             parsing_row,
             transcript: Default::default(),
@@ -656,6 +681,7 @@ impl Cala {
         // New completions open at the latest reply, even if the last visit
         // left a reading position in an older page.
         if !unread(self.board.task(id))
+            && self.outbox.outgoing(id).next().is_none()
             && let Some(&(event, offset)) = self.prefs.reading.get(id)
         {
             self.seek_history(event, offset, w, cx)
@@ -677,6 +703,7 @@ impl Cala {
         self.completions.clear();
         self.voice.clear();
         self.save_session_state(cx);
+        self.outbox.leave_transcript();
         self.drop_peers(cx);
         if let Some(chat) = self.chat.take() {
             self.retain_session_tools(chat, cx);
@@ -915,6 +942,7 @@ impl Cala {
                         .and_then(|i| chat.transcript.rows.get(i))
                         .map(|row| row.event);
                     let changed = chat.transcript.apply(&page);
+                    a.outbox.received_prompts(&id, &page, chat.transcript.last);
                     if !chat.later {
                         chat.follow_live(page.events.len(), w, cx);
                     }
@@ -950,18 +978,16 @@ impl Cala {
                         chat.list
                             .reset_with_uniform_height(n, message_height(&a.prefs));
                     } else if changed < previous || n != previous {
-                        chat.list.splice(
-                            changed + chat.prefix()..previous + chat.prefix(),
-                            n - changed,
-                        );
-                        // Splicing a streaming answer resets the reader to its first line.
-                        // The completion retains the original event even after folding tools.
+                        update_rows(&chat.list, chat.prefix(), previous, n, changed);
+                        // Folding tools can move a reply. Ordinary deltas keep
+                        // their existing anchor without a second scroll request.
                         if !pinned
                             && top.item_ix >= changed + chat.prefix()
                             && let Some(event) = reading
                             && let Some(index) = chat.transcript.rows[changed..]
                                 .iter()
                                 .position(|row| row.owns_event(event))
+                            && (n < previous || chat.prefix() + changed + index != top.item_ix)
                         {
                             chat.list.scroll_to(ListOffset {
                                 item_ix: chat.prefix() + changed + index,
@@ -1264,6 +1290,23 @@ mod tests {
             let opened = Open.sample(from, width, 0.5);
             assert_eq!(Close.sample(opened, width, 0.), opened);
             assert_eq!(Resize.sample(opened, target, 0.), opened);
+        }
+    }
+
+    #[test]
+    fn streaming_keeps_the_reading_offset_and_the_surrounding_slots() {
+        use gpui::{ListAlignment, ListOffset, ListState};
+        // One history loader, two messages, one pending request and the footer.
+        let list = ListState::new(5, ListAlignment::Top, px(200.));
+        list.scroll_to(ListOffset {
+            item_ix: 2,
+            offset_in_item: px(137.),
+        });
+        for (before, after, changed) in [(2, 2, 1), (2, 3, 2), (3, 3, 1), (3, 2, 2)] {
+            super::update_rows(&list, 1, before, after, changed);
+            assert_eq!(list.item_count(), after + 3);
+            assert_eq!(list.logical_scroll_top().item_ix, 2);
+            assert_eq!(list.logical_scroll_top().offset_in_item, px(137.));
         }
     }
 
