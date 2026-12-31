@@ -216,6 +216,28 @@ static void *mountView(NSView *container, NSView *view){
     return (__bridge_retained void *)view;
 }
 
+// WKWebView and PDFView are mounted outside GPUI's focus tree. Removing
+// a focused view without handing off first leaves the window as responder.
+static void returnFocus(NSView *parent, NSView *from) {
+    NSWindow *window=parent.window;
+    NSResponder *first=window.firstResponder;
+    if(first==parent)return;
+    if(first==window || ([first isKindOfClass:NSView.class] && [(NSView *)first isDescendantOf:from]))
+        [window makeFirstResponder:parent];
+}
+
+void cala_focus_parent(void *handle) {
+    NSView *parent=(__bridge NSView *)handle;
+    returnFocus(parent,parent);
+}
+
+static void unmountView(NSView *view) {
+    NSView *clip=view.superview;
+    returnFocus(clip.superview,view);
+    [clip removeFromSuperview];
+    [view removeFromSuperview];
+}
+
 @interface CalaPDFView : PDFView
 @property CGFloat fitScale;
 - (void)fitWidth;
@@ -329,8 +351,7 @@ void *cala_pdf_new(void *parent,const char *path,double scale){
 }
 void cala_pdf_release(void *handle){
     PDFView *view=(__bridge_transfer PDFView *)handle;
-    [view.superview removeFromSuperview];
-    [view removeFromSuperview];
+    unmountView(view);
 }
 void cala_pdf_action(void *handle,int action){
     PDFView *view=(__bridge PDFView *)handle;
@@ -439,8 +460,7 @@ void cala_web_release(void *handle) {
     [view stopLoading];
     view.navigationDelegate=nil;
     view.UIDelegate=nil;
-    [view.superview removeFromSuperview];
-    [view removeFromSuperview];
+    unmountView(view);
 }
 void cala_native_crop(void *handle, double x, double y, double width, double height,
                    double dx, double dy, double fullWidth, double fullHeight) {
@@ -448,9 +468,7 @@ void cala_native_crop(void *handle, double x, double y, double width, double hei
     NSView *clip=view.superview;
     NSView *parent=clip.superview;
     if (width<=0 || height<=0) {
-        if (!view.hidden && [view.window.firstResponder isKindOfClass:NSView.class] &&
-           [(NSView *)view.window.firstResponder isDescendantOf:view])
-            [view.window makeFirstResponder:parent];
+        if(!view.hidden)returnFocus(parent,view);
         view.hidden=YES;
         clip.hidden=YES;
         return;

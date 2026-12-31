@@ -234,6 +234,10 @@ impl Render for Cala {
                     |_, _, _| (),
                     move |_, _, w, _| {
                         w.on_mouse_event(move |e: &MouseDownEvent, phase, w, cx| {
+                            #[cfg(target_os = "macos")]
+                            if e.button == MouseButton::Left && phase == DispatchPhase::Capture {
+                                surface::focus_parent(w);
+                            }
                             if e.button != MouseButton::Right || phase != DispatchPhase::Bubble {
                                 return;
                             }

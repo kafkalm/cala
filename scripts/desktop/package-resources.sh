@@ -14,6 +14,9 @@ if [ "$(uname -s)" = Darwin ]; then
   apple=$(bash scripts/desktop/gpui-cargo.sh --apple-path)
   cp "$apple/LICENSE-APACHE" "$resources/gpui-platform-apple-LICENSE"
   cp scripts/desktop/macos-text.patch "$resources/"
+  macos=$(bash scripts/desktop/gpui-cargo.sh --macos-path)
+  cp "$macos/LICENSE-APACHE" "$resources/gpui-platform-macos-LICENSE"
+  cp scripts/desktop/macos-input.patch "$resources/"
 fi
 # Core's optional Task browser starts a separate Node script on demand.
 src=crates/cala-core/browser

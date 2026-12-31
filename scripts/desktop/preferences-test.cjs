@@ -175,6 +175,15 @@ async function composition(c){
   const {next_cursor}=await tail();
   const steps=[ready,...session.split(' '),
     'wait=800','native=activate','wait=370','tap=展开会话','until=session_full:true','wait=600','click=755,767'];
+  // Leave the NSWindow itself as first responder while a GPUI field is focused.
+  // The next key must restore the view and reach the right field exactly once.
+  if(process.platform==='darwin' && process.env.CALA_TEST_BACKGROUND!=='0'){
+    const resume=['native=unfocus-view','native=type-k','native=responder'];
+    steps.push('wait=180',...resume,'expect=draft:1','key=cmd-k','until=goto:true',
+      'wait=220',...resume,'expect-input=k','expect=draft:1','key=escape','until=goto:false',
+      'wait=250','native=click:755,767','wait=200',...resume,'expect=draft:2',
+      'key=cmd-a','key=backspace','expect=draft:0');
+  }
   const rounds=Number(process.env.CALA_IME_ROUNDS||100);
   let expected;
   const check=text=>steps.push('expect=draft:'+Array.from(text).length,'expect-input='+text);

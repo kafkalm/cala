@@ -40,6 +40,15 @@ const stories={
       drag=1000,847,350,847 wait=270 drag=1298,652,1298,135 wait=340 expect=photo_origin:true`:''}
     key=escape wait=360 ${wideStage} wait=740 wait=630 wait=480 photo-expanded scroll=26,730,452 wait=510 wait=570 photo-middle
     scroll=-60,730,452 wait=530 photo-tail`],
+  // The HTML button changes the chart height without closing WebKit. Check
+  // AppKit focus before typing so key-down recovery cannot mask a missed click.
+  chartInput:['展开退款分布', `native=surface:size:chat,149 expect=draft:0
+    native=surface:34,16 native=surface:size:chat,443 native=web-responder
+    native=click:1340,768 native=responder marked=zhong wait=150 expect-mark=5
+    ime-anchor=0,990,743,1020,794,28 commit=中 expect-input=中 expect=draft:1
+    native=surface:34,16 wait=590 wait=440 web=1/1/1 native=surface:size:chat,149 native=web-responder
+    native=click:1340,768 native=responder ${process.env.CALA_TEST_BACKGROUND==='0'?'commit=k':'native=type-k'}
+    expect-input=中k expect=draft:2`],
   chart:['展开退款分布', `wait=860 wait=910 wait=470 web=1/1/1 chart native=surface:size:chat,149
     native=surface:34,16 wait=450 wait=390 wait=620 web=1/1/1 native=surface:size:chat,443 chart-open
     click=32,28 wait=510 wait=430 web=1/1/1 native=surface:size:chat,443 chart-dark
@@ -52,8 +61,8 @@ const stories={
   wide:['生成宽图表', `wait=1180 wait=920 wait=460 web=1/1/1 viz-file
     ${wideStage} wait=650 wait=470 web=1/1/1 native=surface:size:1024,149 viz-wide
     native=surface:35,16 wait=460 wait=380 web=1/1/1 native=surface:size:1024,443 viz-wide-open`],
-  pdfclose:['整理附件',`click=1055,436 ${documentStage} wait=620 click=403,477 wait=710 until=tabs:2,pdf_pages:2,pdf_visible:true
-    native=surface:close wait=430 expect=tabs:1,pdf_visible:false`],
+  pdfclose:['整理附件',`click=1055,436 ${documentStage} until=tab:file,loaded:true wait=620 click=369,477 wait=710 until=tabs:2,pdf_pages:2,pdf_visible:true
+    native=surface:close wait=430 expect=tabs:1,pdf_visible:false native=responder`],
   docLinks:['fixture-doc-links',`click=1020,456 ${documentStage} until=tab:file,loaded:true,preview:true
     tap=折叠全部文件夹 until=tree_count:3 tap=文件选项 tap=定位当前文件 button=guide.md
     wait=420 link-guide click=767,390 until=tab:file,tabs:2,loaded:true,file_edit:true,cursor:3,selection:${Buffer.byteLength('  let count = 1;\n  println!("🦀");\n')}
@@ -155,7 +164,7 @@ const stories={
   image:['生成图标', `expect=failed_images:1,generated:0 gen-failed
     click=1338,581 until=generated:1,failed_images:1,working_cards:1 wait=390 wait=440 expect=working_cards:1 gen-retried
     right=1193,486 wait=220 gen-menu expect=copy_menu:image focus=save key=escape wait=140 expect=copy_menu: focus=back click=1193,486 wait=320 expect=lightbox:true gen-zoom right=721,451 wait=210 expect=copy_menu:image key=escape expect=lightbox:true key=escape expect=lightbox:false`],
-  diagram:['画出流程', 'wait=700 wait=1250 wait=610 mermaid click=1377,464 wait=480 expect=diagram:true,zoom:100 mermaid-modal click=784,35 wait=320 expect=zoom:125 mermaid-in key=- wait=320 expect=zoom:100 key== key== wait=260 expect=zoom:150 key=0 wait=220 expect=zoom:100 key=escape wait=300 expect=lightbox:false'],
+  diagram:['画出流程', 'button=放大图片~·~Mermaid mermaid tap=放大图片~·~Mermaid until=diagram:true,zoom:100 mermaid-modal click=784,35 wait=320 expect=zoom:125 mermaid-in key=- wait=320 expect=zoom:100 key== key== wait=260 expect=zoom:150 key=0 wait=220 expect=zoom:100 key=escape wait=300 expect=lightbox:false'],
 };
 async function run(which){
   process.env.CALA_DESKTOP_BENCH='1';

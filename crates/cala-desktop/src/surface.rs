@@ -17,6 +17,15 @@ pub(crate) struct Still(pub Rc<dyn Backing>);
 type PixelsReady = unsafe extern "C" fn(*mut c_void, *const u8, u32, u32);
 unsafe extern "C" {
     fn cala_surface_still(view: *mut c_void, context: *mut c_void, ready: PixelsReady);
+    #[cfg(target_os = "macos")]
+    fn cala_focus_parent(parent: *mut c_void);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn focus_parent(w: &Window) {
+    if let Some(parent) = browser::native_parent(w) {
+        unsafe { cala_focus_parent(parent) }
+    }
 }
 
 type Frame = Arc<RenderImage>;

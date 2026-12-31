@@ -1,0 +1,38 @@
+--- a/src/window/native_views.rs
++++ b/src/window/native_views.rs
+@@ -1140,22 +1140,23 @@
+             return None;
+         }
+         let mut lock = window_state.try_lock()?;
+-        if lock.native_views.views.is_empty() {
+-            return None;
+-        }
+-        // AppKit can move first responder without asking the window, such as when
+-        // the responder leaves the view hierarchy. The press belongs to the view
+-        // GPUI has focused, so first responder is returned to it before routing.
+-        if lock
+-            .native_views
+-            .focused
+-            .is_some_and(|id| lock.native_views.shown(id).is_some())
++        // AppKit can leave the window itself as first responder, even without
++        // attached native views. Reconcile before AppKit routes this very key.
++        let mut first_responder: *mut AnyObject = msg_send![window, firstResponder];
++        if first_responder == lock.native_window
++            || lock
++                .native_views
++                .focused
++                .is_some_and(|id| lock.native_views.shown(id).is_some())
+         {
+             drop(lock);
+             reconcile_first_responder(window_state);
+             lock = window_state.try_lock()?;
+-        }
+-        let first_responder: *mut AnyObject = msg_send![window, firstResponder];
++            first_responder = msg_send![window, firstResponder];
++        }
++        if lock.native_views.views.is_empty() {
++            return None;
++        }
+         lock.native_views.containing(first_responder)?;
+         let window_height = lock.content_size().height;
+         drop(lock);

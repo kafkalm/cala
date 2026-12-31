@@ -45,6 +45,12 @@ if [[ $(uname -s) == Darwin ]]; then
     exit
   fi
   paths="$paths,\"$source_dir\""
+  patch_source gpui_platform_macos 0.3.0 macos-input.patch macos-input
+  if [[ "${1:-}" == --macos-path ]]; then
+    printf '%s\n' "$source_dir"
+    exit
+  fi
+  paths="$paths,\"$source_dir\""
 elif [[ $(uname -s) == Linux ]]; then
   patch_source gpui_renderer_wgpu 0.3.0 linux-fallback.patch renderer
   if [[ "${1:-}" == --renderer-path ]]; then

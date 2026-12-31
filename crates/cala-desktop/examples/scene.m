@@ -196,6 +196,28 @@ int cala_button(void *parent,const char *name,double *x,double *y) {
     *y=view.isFlipped?NSMidY(frame):NSHeight(view.bounds)-NSMidY(frame);
     return 1;
 }
+// Hidden test windows do not route sendEvent:. Hit-test and deliver both
+// halves of the click locally, without posting events to the user's Mac.
+static int clickAt(NSView *container, NSString *command, NSView *focus) {
+    NSArray<NSString *> *xy=[command componentsSeparatedByString:@","];
+    if(xy.count!=2)return 0;
+    NSPoint p=NSMakePoint(xy[0].doubleValue,xy[1].doubleValue);
+    if(!container.isFlipped)p.y=NSHeight(container.bounds)-p.y;
+    if(!NSPointInRect(p,container.bounds))return 0;
+    p=[container convertPoint:p toView:nil];
+    NSView *hit=[container hitTest:[container.superview convertPoint:p fromView:nil]];
+    if(!hit)return 0;
+    NSWindow *window=container.window;
+    if(focus)[window makeFirstResponder:focus];
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    for(int i=0;i<2;i++){
+        NSEvent *event=[NSEvent mouseEventWithType:i?NSEventTypeLeftMouseUp:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:now+.05*i windowNumber:window.windowNumber context:nil eventNumber:100+i clickCount:1 pressure:1];
+        if(i)[hit mouseUp:event];
+        else [hit mouseDown:event];
+    }
+    return 1;
+}
+
 int cala_scenario(const char *request,void *parent){
     NSString *action=[NSString stringWithUTF8String:request];
     if([action isEqualToString:@"reopen"]){
@@ -215,6 +237,43 @@ int cala_scenario(const char *request,void *parent){
         (void)view.window.contentView.accessibilityChildren;
         return 1;
     }
+    // Exercise GPUI's AppKit key path without posting an event or activating the app.
+    if ([action isEqualToString:@"unfocus-view"]) {
+        NSWindow *window=view.window;
+        if(window.isVisible || window.firstResponder!=view)return 0;
+        [window makeFirstResponder:nil];
+        return window.firstResponder==window;
+    }
+    if ([action isEqualToString:@"type-k"]) {
+        NSWindow *window=view.window;
+        if(window.isVisible)return 0;
+        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        for(int i=0;i<2;i++){
+            NSEvent *event=[NSEvent keyEventWithType:i?NSEventTypeKeyUp:NSEventTypeKeyDown
+                location:NSZeroPoint modifierFlags:0 timestamp:now+.05*i
+                windowNumber:window.windowNumber context:nil characters:@"k"
+                charactersIgnoringModifiers:@"k" isARepeat:NO keyCode:40];
+            [window sendEvent:event];
+        }
+        return 1;
+    }
+    if ([action isEqualToString:@"responder"])
+        return view.window.firstResponder==view && view.inputContext!=nil;
+    if ([action isEqualToString:@"web-responder"])
+        return [view.window.firstResponder isKindOfClass:WKWebView.class];
+    if ([action isEqualToString:@"release-focused-web"]) {
+        extern void *cala_web_new(void *,double,double);
+        extern void cala_native_frame(void *,double,double,double,double);
+        extern void cala_web_release(void *);
+        void *web=cala_web_new(parent,320,1);
+        cala_native_frame(web,0,0,320,156);
+        [view.window makeFirstResponder:(__bridge NSView *)web];
+        BOOL focused=view.window.firstResponder==(__bridge NSView *)web;
+        cala_web_release(web);
+        return focused;
+    }
+    if ([action hasPrefix:@"click:"])
+        return clickAt(view,[action substringFromIndex:6],nil);
     // These requests stay within the app's own NSView. Exercise the
     // platform adapter's actions without posting events to the user's Mac.
     if ([action hasPrefix:@"ax:"]) {
@@ -277,21 +336,7 @@ int cala_scenario(const char *request,void *parent){
                     NSEvent *event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagCommand timestamp:now windowNumber:window.windowNumber context:nil characters:@"w" charactersIgnoringModifiers:@"w" isARepeat:NO keyCode:13];
                     return [window performKeyEquivalent:event];
                 }
-                NSArray<NSString *> *xy=[command componentsSeparatedByString:@","];
-                if(xy.count!=2)return 0;
-                NSPoint p=NSMakePoint(xy[0].doubleValue,xy[1].doubleValue);
-                if(!clip.isFlipped)p.y=NSHeight(clip.bounds)-p.y;
-                if(!NSPointInRect(p,clip.bounds))return 0;
-                p=[clip convertPoint:p toView:nil];
-                NSView *hit=[clip hitTest:[clip.superview convertPoint:p fromView:nil]];
-                if(!hit)return 0;
-                [window makeFirstResponder:item];
-                for(int i=0;i<2;i++){
-                    NSEvent *event=[NSEvent mouseEventWithType:i?NSEventTypeLeftMouseUp:NSEventTypeLeftMouseDown location:p modifierFlags:0 timestamp:now+.05*i windowNumber:window.windowNumber context:nil eventNumber:100+i clickCount:1 pressure:1];
-                    if(i)[hit mouseUp:event];
-                    else [hit mouseDown:event];
-                }
-                return 1;
+                return clickAt(clip,command,item);
             }
         }
         return 0;

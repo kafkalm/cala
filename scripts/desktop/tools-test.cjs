@@ -59,7 +59,7 @@ async function servePreview(visit){
     requests.push(req.url);
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
     const title=req.url.startsWith('/order/')?'Checkout':'Root';
-    res.end('<!doctype html><title>'+title+'</title><style>body{font:15px system-ui;padding:16px}</style><h1>'+title+'</h1>');
+    res.end('<!doctype html><title>'+title+'</title><style>body{font:15px system-ui;padding:16px}input{position:absolute;top:90px;left:24px;width:200px;height:32px}</style><h1>'+title+'</h1><input aria-label="Search">');
   }).listen(0,'127.0.0.1');
   await once(server,'listening');
   try{
@@ -77,6 +77,11 @@ async function web(ctx) {
       'until=web_title:Checkout,web_error:false,web_loading:false','wait=240','preview','expect=web_back:true',
       'tap=后退','until=web_title:Root,web_forward:true','preview-back','tap=前进','until=web_title:Checkout,web_loading:false','preview-forward',
       'tap=刷新|right','wait=1250','until=web_title:Checkout,web_error:false,web_loading:false','preview-reload',
+      // GPUI can edit a draft even when AppKit still routes the keyboard to WebKit.
+      ...(process.platform==='darwin'?['native=click:800,312','wait=400','native=web-responder',
+        'native=click:550,763','native=responder','wait=150','marked=zhong','expect-mark=5',
+        'commit=中','expect=draft:1','key=cmd-a','key=backspace','expect=draft:0',
+        'native=release-focused-web','native=responder']:[]),
       'expect=tab:browser,page:Checkout','tap=新建工具标签','until=tool_menu:true','wait=220','tap=侧边聊天','wait=500','expect=tab:side,tabs:2,files:false',
       'side','text=请解释这次修改','key=enter','until=questions:1,side_pending:false,side_draft:0,draft:0,error:false','wait=320','side-result',
       'text=请检查 `totals.txt` **第二行**','key=enter','until=questions:2,side_pending:false,side_draft:0','wait=320','side-follow',
