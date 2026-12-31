@@ -429,12 +429,10 @@ impl Cala {
         let selected = d.field.focus_handle(cx).is_focused(w);
         col()
             .flex_none()
-            .px(px(8.))
-            .pt(px(8.))
+            .p(px(8.))
             .border_b_1()
             .border_color(c.line)
-            .pb(px(6.))
-            .gap(px(6.))
+            .gap(px(8.))
             .child(
                 row()
                     .h(px(28.))
@@ -461,7 +459,7 @@ impl Cala {
                             .cleanable(true),
                     ),
             )
-            .child(d.filters(c, cx))
+            .child(d.filters(self, w, cx))
     }
 
     fn rail_task(

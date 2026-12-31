@@ -16,7 +16,7 @@ const tests={
   board:'',
   surfaces:'empty sidebar home settings device form tools focus',
   topic:'heading counts titleTip disclosure slide background menu rename sources paging changes drag command directory',
-  messaging:'queue steer prediction recall streaming slowReceipt receipt steerReceipt attachmentReceipt',
+  messaging:'queue steer prediction completions recall streaming streamChart streamImages slowRestore slowSteer slowReceipt receipt steerReceipt attachmentReceipt',
   configuration:'change wide keys retry tiers extended reviewer context',
   requests:'question approval approvalKey expired secret',
   connection:'default picker',
@@ -57,7 +57,7 @@ const all=Object.entries(tests).flatMap(([group,options])=>options.split(' ').ma
 // reference captures use the matching Core and renderer, outside --compare.
 const macNative=all.concat('connection/startup','fork-turn/case','forward/draft','forward/send','forward/create',
   'forward/excerpt','forward/start','forward/queue','forward/upload','forward-list/many',
-  'rail/terminal','drafts/storage','creation/storage','creation/destination','forward/vanished','forward/reminder');
+  'rail/terminal','topic/cardScroll','story/chartInput','drafts/storage','creation/storage','creation/destination','forward/vanished','forward/reminder');
 // Linux capture supports input and state assertions. AppKit commands and
 // Metal scene snapshots require macOS. Linux screenshots use linux-check.sh.
 const linuxNative=new Set([

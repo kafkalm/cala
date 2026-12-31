@@ -117,7 +117,8 @@ fn sorted<'a>(rows: &'a [Value], filters: [usize; 2], query: &str) -> [Vec<&'a V
                 match r.s("id") {
                     "sources" => 1,
                     "timing" => 2,
-                    "device" => 3,
+                    "finished_at" => 3,
+                    "device" => 4,
                     _ => 0,
                 }
             } else {
@@ -297,7 +298,7 @@ impl Cala {
             .map(|r| {
                 (
                     r.s("id").to_owned(),
-                    Item::sample(r, topic, &tasks, project),
+                    Item::sample(r, topic, &tasks, project, &self.prefs.completed_time_format),
                 )
             })
             .collect()
@@ -836,6 +837,16 @@ impl Cala {
                 .ml(px(if position.is_some() { -72. } else { -14. }));
         if let Some(item) = samples.get(key) {
             sample = sample.child(item.content(false, ty::CAPTION, c))
+        }
+        if key == "finished_at" && position.is_none() {
+            sample = sample.child(spacer()).child(
+                self.preference_button("completedFormat", cx)
+                    .h(px(28.))
+                    .px(px(9.))
+                    .gap(px(6.))
+                    .rounded(px(7.))
+                    .flex_none(),
+            )
         }
         if let Some((zone, index)) = position {
             let below = zone == "below_title";

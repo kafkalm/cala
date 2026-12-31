@@ -367,10 +367,10 @@ impl Cala {
             .flex_col()
             .items_start()
             .flex_none()
-            .px(px(8.))
+            .px(px(if rail { 8. } else { 6. }))
             .pt(px(5.))
             .pb(px(6.))
-            .gap(px(2.))
+            .gap(px(6.))
             .rounded(px(9.))
             .hover(move |s| s.bg(c.selected))
             .when(self.panel == Some(Panel::Quota), |v| v.bg(c.selected))
@@ -401,11 +401,7 @@ impl Cala {
             let mut bars = col()
                 .gap(px(if rail { 2. } else { 4. }))
                 .when(rail, |v| v.w_full())
-                .when(!rail, |v| {
-                    // The meter may shrink before the account name and plan.
-                    v.w(px(if many { 110. } else { 100. }))
-                        .min_w(px(if many { 72. } else { 64. }))
-                });
+                .when(!rail, |v| v.flex_1());
             let mut hint = [r.s("name"), plan, q.s("email")]
                 .into_iter()
                 .filter(|s| !s.is_empty())
@@ -464,20 +460,26 @@ impl Cala {
             summary = summary.child(
                 row()
                     .id(("quota-row", i))
-                    .gap(px(6.))
+                    .gap(px(8.))
                     .w_full()
                     .when(!rail, |v| {
-                        v.min_h(px(28.))
-                            .when(periods.len() > 1, |v| v.py(px(4.)))
+                        // Keep the plan inside the account column so all meters line up.
+                        let account = row()
+                            .w(px(92.))
+                            .flex_none()
+                            .gap(px(4.))
                             .child(agent_mark(agent, 15., c))
                             .child(
                                 label(r.s("name").to_owned(), ty::CAPTION, c.text)
                                     .flex_1()
-                                    .min_w(px(49.)),
+                                    .min_w_0(),
                             )
                             .when(!plan.is_empty(), |v| {
                                 v.child(plan_badge(plan, true, c).max_w(px(48.)).flex_none())
-                            })
+                            });
+                        v.min_h(px(28.))
+                            .when(periods.len() > 1, |v| v.py(px(4.)))
+                            .child(account)
                     })
                     .child(bars)
                     .tooltip(move |w, cx| {

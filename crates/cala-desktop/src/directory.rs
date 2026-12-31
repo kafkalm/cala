@@ -692,6 +692,7 @@ impl Cala {
         )
         .w_full()
         .h_full();
+        let sessions = s.list.clone();
         let viewport =
             col()
                 .id("stack")
@@ -699,6 +700,15 @@ impl Cala {
                 .mx(px(10.))
                 .h(px(limit.min(cap + 2.)))
                 .overflow_hidden()
+                // GPUI lists handle the wheel without consuming it. Keep vertical
+                // scrolling inside a long card, including momentum at either end.
+                .on_scroll(move |event, _, cx| {
+                    if event.delta.pixel_delta(px(1.)).y != px(0.)
+                        && sessions.max_offset_for_scrollbar().y > px(0.)
+                    {
+                        cx.stop_propagation();
+                    }
+                })
                 .on_hover(cx.listener(move |a, on: &bool, _, cx| {
                     if let Some(s) = a.stacks.get_mut(&focus) {
                         s.hovered = *on;
@@ -900,10 +910,31 @@ impl Directory {
             })
         }
     }
-    fn filters(&self, c: Colors, cx: &Cx) -> Stateful<Div> {
+    fn filters(&self, app: &Cala, w: &Window, cx: &Cx) -> Stateful<Div> {
+        let c = app.colors;
         let host = self.host;
         let rail = host == DirectoryHost::Rail;
         let style = if rail { ty::META } else { ty::CONTROL };
+        let names = FILTERS.map(|key| SharedString::from(tr(key)));
+        let counts = self.counts.map(|n| SharedString::from(n.to_string()));
+        let compact = rail && {
+            let size = style.size();
+            let mut style = w.text_style();
+            style.font_weight = FontWeight::MEDIUM;
+            style.font_features = tabular_numbers();
+            let text_width: f32 = names
+                .iter()
+                .chain(&counts)
+                .map(|s| {
+                    let line =
+                        w.text_system()
+                            .shape_line(s.clone(), size, &[style.to_run(s.len())], None);
+                    f32::from(line.width).ceil()
+                })
+                .sum();
+            // Rail insets, three gaps, then padding and label/count gap per button.
+            text_width + 16. + 3. * 4. + 4. * (12. + 4.) > app.session_rail_width()
+        };
         let button = |i: usize| {
             let name = FILTERS[i];
             let active = i == self.filter;
@@ -923,42 +954,50 @@ impl Directory {
                     }
                 }
             })
-            .aria_label(tr(name))
             .aria_selected(active)
-            .flex_none()
-            .gap(px(if rail { 3. } else { 4. }))
+            .gap(px(4.))
+            .font_weight(FontWeight::MEDIUM)
             .when(rail, |v| {
-                v.h(px(20.))
-                    .my(px(1.))
-                    .px(px(4.))
+                v.h(px(24.))
+                    .flex_auto()
+                    .justify_center()
                     .rounded(px(6.))
-                    .when(active, |v| {
-                        v.bg(c.selected).font_weight(FontWeight::SEMIBOLD)
-                    })
+                    .when(active, |v| v.bg(c.selected))
                     .hover(move |s| s.bg(c.selected))
             })
             .when(!rail, |v| {
                 v.h(px(44.))
+                    .flex_none()
                     .px(px(8.))
                     .border_b_2()
-                    .font_weight(FontWeight::MEDIUM)
                     .border_color(if active { tone } else { transparent_black() })
             })
-            .child(label(tr(name), style, tone))
+            .when(compact, |v| {
+                let (glyph, color) = [
+                    ("list", tone),
+                    ("diamond", c.attention),
+                    ("circle-dashed", c.work),
+                    ("circle-check", c.done),
+                ][i];
+                v.tool_label(names[i].clone())
+                    .child(icon(glyph, 14., color))
+            })
+            .when(!compact, |v| {
+                v.aria_label(names[i].clone())
+                    .child(label(names[i].clone(), style, tone))
+            })
             .child(
-                label(self.counts[i].to_string(), style, tone)
+                label(counts[i].clone(), style, tone)
                     .font_features(tabular_numbers())
-                    .when(rail, |v| v.opacity(0.72)),
+                    .when(rail && !compact, |v| v.opacity(0.72)),
             )
         };
         if rail {
-            // Keep two pairs together when a narrow rail needs a second line.
             row()
                 .id("rail-filters")
                 .flex_none()
-                .mx(px(-4.))
-                .flex_wrap()
-                .children([0, 2].map(|i| row().flex_none().child(button(i)).child(button(i + 1))))
+                .gap(px(4.))
+                .children((0..FILTERS.len()).map(button))
         } else {
             row()
                 .id("directory-filters")
@@ -1207,7 +1246,7 @@ impl Cala {
                     .bordered(false)
                     .cleanable(true),
             );
-        let tabs = v.filters(c, cx);
+        let tabs = v.filters(self, w, cx);
         let results = col()
             .id("session-results")
             .role(gpui::Role::ListBox)

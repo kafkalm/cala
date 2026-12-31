@@ -59,6 +59,7 @@ pub(crate) struct Preferences {
     pub(crate) quotas: HashMap<String, Value>,
     pub(crate) chat_size: u8,
     pub(crate) dock: String,
+    pub(crate) completed_time_format: String,
     pub(crate) queue_default: bool,
     pub(crate) queue: Vec<delivery::Queued>,
     #[serde(deserialize_with = "delivery::read_unknown")]

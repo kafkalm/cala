@@ -1,23 +1,168 @@
 use super::*;
+use chrono::{DateTime, Datelike, Local};
 
-pub const BUILTIN: [&str; 6] = ["sources", "git", "device", "timing", "usage", "agent"];
+pub const BUILTIN: [&str; 7] = [
+    "sources",
+    "git",
+    "device",
+    "timing",
+    "finished_at",
+    "usage",
+    "agent",
+];
 pub fn extension_title(id: &str) -> String {
     tr(match id {
         "sources" => "linkedSources",
         "git" => "cardGit",
         "device" => "executionDevice",
         "timing" => "cardElapsed",
+        "finished_at" => "cardCompleted",
         "usage" => "tokenUsage",
         "agent" => "agentsModels",
         _ => return id.to_string(),
     })
 }
 pub fn default_zone(id: &str) -> &'static str {
-    if matches!(id, "device" | "timing" | "usage" | "agent") {
+    if matches!(id, "device" | "timing" | "finished_at" | "usage" | "agent") {
         "footer"
     } else {
         "below_title"
     }
+}
+fn short_date(dt: DateTime<Local>, same_year: bool, locale: &str) -> String {
+    let pattern = if same_year {
+        match locale {
+            "zh-CN" | "zh-TW" | "ja" => "%-m月%-d日",
+            "ko" => "%-m월 %-d일",
+            "en" => "%b %-d",
+            _ => "%-d/%m",
+        }
+    } else {
+        match locale {
+            "zh-CN" | "zh-TW" | "ja" | "ko" => "%Y/%m/%d",
+            "en" => "%b %-d, %Y",
+            _ => "%-d/%m/%Y",
+        }
+    };
+    dt.format(pattern).to_string()
+}
+fn calendar_time(dt: DateTime<Local>, now: DateTime<Local>, locale: &str) -> String {
+    let today = now.date_naive();
+    let day = dt.date_naive();
+    if day == today {
+        dt.format("%H:%M").to_string()
+    } else if Some(day) == today.pred_opt() {
+        format!("{} {}", tr("yesterday"), dt.format("%H:%M"))
+    } else {
+        short_date(dt, day.year() == today.year(), locale)
+    }
+}
+fn relative_time(dt: DateTime<Local>, now: DateTime<Local>, locale: &str, hybrid: bool) -> String {
+    let secs = (now.timestamp_millis() - dt.timestamp_millis()).max(0) / 1000;
+    if secs < 60 {
+        return tr("timestamp5");
+    }
+    if secs < 3600 {
+        return tr("minutesAgo").replace("{count}", &(secs / 60).to_string());
+    }
+    if hybrid {
+        return calendar_time(dt, now, locale);
+    }
+    let today = now.date_naive();
+    let day = dt.date_naive();
+    if day == today {
+        tr("hoursAgo").replace("{count}", &(secs / 3600).to_string())
+    } else if Some(day) == today.pred_opt() {
+        tr("yesterday")
+    } else {
+        let days = (today - day).num_days();
+        if (2..=7).contains(&days) {
+            tr("daysAgo").replace("{count}", &days.to_string())
+        } else {
+            calendar_time(dt, now, locale)
+        }
+    }
+}
+fn active_locale() -> &'static str {
+    match tr("today").as_str() {
+        "今天" => "zh-CN",
+        "今日" => "ja",
+        "오늘" => "ko",
+        "Hoy" => "es",
+        "Aujourd’hui" | "Aujourd'hui" => "fr",
+        _ => "en",
+    }
+}
+pub(crate) fn format_completed(
+    at: i64,
+    started: Option<i64>,
+    mode: &str,
+    now: DateTime<Local>,
+) -> Option<(String, String, String)> {
+    let dt = DateTime::from_timestamp_millis(at)?.with_timezone(&Local);
+    let locale = active_locale();
+    let summary = match mode {
+        "relative" => relative_time(dt, now, locale, false),
+        "hybrid" => relative_time(dt, now, locale, true),
+        _ => calendar_time(dt, now, locale),
+    };
+    let today = now.date_naive();
+    let day = dt.date_naive();
+    let value = if day == today {
+        format!("{} {}", tr("today"), dt.format("%H:%M"))
+    } else if Some(day) == today.pred_opt() {
+        format!("{} {}", tr("yesterday"), dt.format("%H:%M"))
+    } else {
+        format!(
+            "{} {}",
+            short_date(dt, day.year() == today.year(), locale),
+            dt.format("%H:%M")
+        )
+    };
+    let full = dt.format("%Y-%m-%d %H:%M").to_string();
+    let detail = if let Some(start) = started
+        .and_then(DateTime::from_timestamp_millis)
+        .map(|d| d.with_timezone(&Local))
+    {
+        let start_text = if start.date_naive() == day {
+            start.format("%H:%M").to_string()
+        } else {
+            format!(
+                "{} {}",
+                short_date(start, start.year() == day.year(), locale),
+                start.format("%H:%M")
+            )
+        };
+        format!(
+            "{full} · {}",
+            tr("startedAt").replace("{time}", &start_text)
+        )
+    } else {
+        full
+    };
+    Some((summary, value, detail))
+}
+pub(crate) fn completed_sample(mode: &str) -> String {
+    let now = Local::now();
+    let recent = (now - chrono::Duration::minutes(7)).timestamp_millis();
+    format_completed(recent, None, mode, now)
+        .map(|(summary, _, _)| summary)
+        .unwrap_or_default()
+}
+pub(crate) fn completed_menu_sample(mode: &str) -> String {
+    if mode == "hybrid" {
+        let now = Local::now();
+        let recent = (now - chrono::Duration::minutes(7)).timestamp_millis();
+        let earlier = (now - chrono::Duration::hours(2)).timestamp_millis();
+        let a = format_completed(recent, None, "hybrid", now)
+            .map(|(s, _, _)| s)
+            .unwrap_or_default();
+        let b = format_completed(earlier, None, "hybrid", now)
+            .map(|(s, _, _)| s)
+            .unwrap_or_default();
+        return format!("{a} / {b}");
+    }
+    completed_sample(mode)
 }
 pub fn row_zone(row: &Value) -> &str {
     first(
@@ -148,7 +293,7 @@ impl Item {
             provider: first(item.s("provider"), key).to_owned(),
         }
     }
-    pub(super) fn native(key: &str, t: &Value, tasks: &[&Value]) -> Option<Self> {
+    pub(super) fn native(key: &str, t: &Value, tasks: &[&Value], format: &str) -> Option<Self> {
         let mut item = match key {
             "git" => {
                 let git = &t["git"];
@@ -173,6 +318,22 @@ impl Item {
                     tr("waiting"),
                     duration(timing.n("waiting_ms"))
                 );
+                v
+            }
+            "finished_at"
+                if (t.s("status") == "done" || status(t) == "completed")
+                    && t["timing"]["finished_at"].as_i64().is_some() =>
+            {
+                let timing = &t["timing"];
+                let (summary, value, detail) = format_completed(
+                    timing["finished_at"].as_i64()?,
+                    timing["started_at"].as_i64(),
+                    format,
+                    Local::now(),
+                )?;
+                let mut v = Self::new(key, value, "calendar-check");
+                v.summary = summary;
+                v.detail = detail;
                 v
             }
             "usage" if t["usage"]["total_tokens"].is_number() => {
@@ -242,9 +403,15 @@ impl Item {
         }
         Some(item)
     }
-    pub fn sample(row: &Value, topic: &Value, tasks: &[&Value], project: &Value) -> Self {
+    pub fn sample(
+        row: &Value,
+        topic: &Value,
+        tasks: &[&Value],
+        project: &Value,
+        format: &str,
+    ) -> Self {
         let key = row.s("id");
-        if let Some(item) = Self::native(key, topic, tasks) {
+        if let Some(item) = Self::native(key, topic, tasks, format) {
             return item;
         }
         if let Some(item) = topic["card_extensions"]["items"]
@@ -277,6 +444,7 @@ impl Item {
             }
             "device" => Self::new(key, tr("thisMac"), "monitor"),
             "timing" => Self::new(key, duration(720000), "clock"),
+            "finished_at" => Self::new(key, completed_sample(format), "calendar-check"),
             "usage" => Self::new(key, compact(42800), "layers"),
             "agent" => Self::new(
                 key,
@@ -336,7 +504,9 @@ impl Item {
                             },
                         ))
                     })
-                    .when(self.key == "timing", |v| v.font_features(tabular_numbers())),
+                    .when(matches!(self.key.as_str(), "timing" | "finished_at"), |v| {
+                        v.font_features(tabular_numbers())
+                    }),
             )
             .when(!self.error.is_empty(), |v| {
                 v.child(icon("clock", 12., color))
@@ -418,6 +588,12 @@ impl Group {
             .min_w_0()
             .h(px(28.))
             .max_w(relative(if visible.len() == 1 { 0.88 } else { 0.52 }))
+            .when(item.key == "finished_at" && !item.detail.is_empty(), |v| {
+                let tip = item.detail.clone();
+                v.tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                })
+            })
             .child(item.content(
                 !footer,
                 if footer {
@@ -427,7 +603,7 @@ impl Group {
                 },
                 c,
             ));
-            if matches!(item.key.as_str(), "timing" | "usage") {
+            if matches!(item.key.as_str(), "timing" | "finished_at" | "usage") {
                 count = count.flex_none()
             }
             if footer && slot > 0 {
@@ -476,11 +652,11 @@ pub(super) fn order(project: &Value) -> Vec<&str> {
     }
 }
 
-pub(super) fn task_metrics(task: &Value, order: &[&str], c: Colors) -> Option<Div> {
+pub(super) fn task_metrics(task: &Value, order: &[&str], format: &str, c: Colors) -> Option<Div> {
     let mut metrics = order
         .iter()
-        .filter(|&&key| matches!(key, "timing" | "usage"))
-        .filter_map(|key| Item::native(key, task, &[task]))
+        .filter(|&&key| matches!(key, "timing" | "finished_at" | "usage"))
+        .filter_map(|key| Item::native(key, task, &[task], format))
         .peekable();
     metrics.peek()?;
     Some(
@@ -490,13 +666,14 @@ pub(super) fn task_metrics(task: &Value, order: &[&str], c: Colors) -> Option<Di
             .gap(px(10.))
             .flex_wrap()
             .children(metrics.map(|item| {
+                let text = first(&item.summary, &item.value).to_owned();
                 row()
                     .id(item.key)
                     .gap(px(4.))
                     .h(px(14.))
                     .flex_none()
                     .child(icon(item.icon, 12., c.muted))
-                    .child(label(item.value, ty::META, c.muted).font_features(tabular_numbers()))
+                    .child(label(text, ty::META, c.muted).font_features(tabular_numbers()))
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(item.detail.clone()).build(w, cx)
                     })
@@ -508,6 +685,7 @@ pub fn groups(
     tasks: &[&Value],
     project: &Value,
     full: Option<&Value>,
+    format: &str,
 ) -> [Group; 2] {
     let mut parts = [Group::default(), Group::default()];
     let summary = &topic["card_extensions"];
@@ -517,7 +695,7 @@ pub fn groups(
     for key in order {
         let zone = first(project["card_extension_zones"].s(key), default_zone(key));
         let g = &mut parts[usize::from(zone == "footer")];
-        if let Some(item) = Item::native(key, topic, tasks) {
+        if let Some(item) = Item::native(key, topic, tasks, format) {
             g.push(item)
         }
         let before = g.total;
@@ -620,6 +798,7 @@ impl Cala {
             tasks,
             self.board.project(topic.s("project_id")),
             None,
+            &self.prefs.completed_time_format,
         )
     }
     pub(crate) fn extension_row(
@@ -659,6 +838,7 @@ impl Cala {
                 tasks,
                 self.board.project(topic.s("project_id")),
                 Some(&state.data),
+                &self.prefs.completed_time_format,
             ))
         } else {
             None
@@ -874,6 +1054,7 @@ mod tests {
                 "git",
                 &json!({"git":{"state":state,"local":true,"target":"main"}}),
                 &[],
+                "",
             )
         };
         assert!(item("checking").is_none());
@@ -891,7 +1072,7 @@ mod tests {
     fn unmerged_card_matches_the_done_filter() {
         locale("en");
         let topic = json!({"git":{"state":"pending","target":"master"}});
-        let item = Item::native("git", &topic, &[]).unwrap();
+        let item = Item::native("git", &topic, &[], "").unwrap();
         assert_eq!(item.summary, "Unmerged");
         assert_eq!(item.summary, tr("gitUnmerged"));
     }
@@ -900,10 +1081,10 @@ mod tests {
         locale("en");
         let task = json!({"session":{"agent":"codex","model":"old","effective_config":{
             "agent":"codex","model":"default","service_tier":"default"}}});
-        let single = Item::native("agent", &Value::Null, &[&task]).unwrap();
+        let single = Item::native("agent", &Value::Null, &[&task], "").unwrap();
         assert_eq!(single.summary, agent_name("codex"));
         let second = json!({"session":{"agent":"codex","model":"m","reasoning_effort":"high"}});
-        let many = Item::native("agent", &Value::Null, &[&second, &task, &second]).unwrap();
+        let many = Item::native("agent", &Value::Null, &[&second, &task, &second], "").unwrap();
         assert_eq!(many.summary, single.summary);
         assert_eq!(
             many.detail,
@@ -922,7 +1103,7 @@ mod tests {
             "items":[{"id":"a","extension":"sources"},{"id":"b","extension":"sources"},{"id":"c","extension":"ci"}],
             "by_extension":{"sources":{"total":17,"alerts":2},"ci":{"total":1,"alerts":0}}
         }});
-        let [tags, footer] = groups(&t, &[], &p, None);
+        let [tags, footer] = groups(&t, &[], &p, None, "");
         assert_eq!(tags.total, 19);
         assert_eq!(tags.pick(2), [0, 2]);
         assert_eq!(tags.alerts, 2);
@@ -930,9 +1111,91 @@ mod tests {
         assert_eq!(footer.items[0].value, "111");
         let off = json!({"card_extensions":[]});
         assert!(
-            groups(&t, &[], &off, None)
+            groups(&t, &[], &off, None, "")
                 .iter()
                 .all(|g| g.items.is_empty())
         )
+    }
+    #[test]
+    fn finished_at_only_shows_on_completed_items_and_respects_format() {
+        use chrono::TimeZone;
+        locale("zh-CN");
+        let now = Local.with_ymd_and_hms(2026, 12, 31, 16, 0, 0).unwrap();
+        let seven_min_ago = Local.with_ymd_and_hms(2026, 12, 31, 15, 53, 0).unwrap();
+        let started = Local.with_ymd_and_hms(2026, 12, 31, 15, 48, 0).unwrap();
+        let two_hours_ago = Local.with_ymd_and_hms(2026, 12, 31, 14, 0, 0).unwrap();
+        let yesterday = Local.with_ymd_and_hms(2026, 12, 30, 18, 5, 0).unwrap();
+        let older = Local.with_ymd_and_hms(2026, 12, 20, 9, 15, 0).unwrap();
+        let prev_year = Local.with_ymd_and_hms(2025, 11, 2, 10, 0, 0).unwrap();
+
+        let (sum, val, detail) = format_completed(
+            seven_min_ago.timestamp_millis(),
+            Some(started.timestamp_millis()),
+            "calendar",
+            now,
+        )
+        .unwrap();
+        assert_eq!(sum, "15:53");
+        assert_eq!(val, "今天 15:53");
+        assert_eq!(detail, "2026-12-31 15:53 · 始于 15:48");
+
+        assert_eq!(
+            format_completed(seven_min_ago.timestamp_millis(), None, "relative", now)
+                .unwrap()
+                .0,
+            "7分钟前"
+        );
+        assert_eq!(
+            format_completed(two_hours_ago.timestamp_millis(), None, "relative", now)
+                .unwrap()
+                .0,
+            "2小时前"
+        );
+        assert_eq!(
+            format_completed(two_hours_ago.timestamp_millis(), None, "hybrid", now)
+                .unwrap()
+                .0,
+            "14:00"
+        );
+        assert_eq!(
+            format_completed(yesterday.timestamp_millis(), None, "calendar", now)
+                .unwrap()
+                .0,
+            "昨天 18:05"
+        );
+        assert_eq!(
+            format_completed(yesterday.timestamp_millis(), None, "relative", now)
+                .unwrap()
+                .0,
+            "昨天"
+        );
+        assert_eq!(
+            format_completed(older.timestamp_millis(), None, "relative", now)
+                .unwrap()
+                .0,
+            "12月20日"
+        );
+        assert_eq!(
+            format_completed(prev_year.timestamp_millis(), None, "calendar", now)
+                .unwrap()
+                .0,
+            "2025/11/02"
+        );
+
+        let working =
+            json!({"status":"working","timing":{"finished_at":seven_min_ago.timestamp_millis()}});
+        assert!(Item::native("finished_at", &working, &[], "calendar").is_none());
+        let needs_you =
+            json!({"status":"needs_you","timing":{"finished_at":seven_min_ago.timestamp_millis()}});
+        assert!(Item::native("finished_at", &needs_you, &[], "calendar").is_none());
+        let done =
+            json!({"status":"done","timing":{"finished_at":seven_min_ago.timestamp_millis()}});
+        assert!(Item::native("finished_at", &done, &[], "calendar").is_some());
+        let reply_task = json!({"status":"completed","attention":{"kind":"reply"},"timing":{"finished_at":seven_min_ago.timestamp_millis()}});
+        assert!(Item::native("finished_at", &reply_task, &[], "calendar").is_none());
+        let done_task =
+            json!({"status":"completed","timing":{"finished_at":seven_min_ago.timestamp_millis()}});
+        assert!(Item::native("finished_at", &done_task, &[], "calendar").is_some());
+        assert!(Assets.load("icons/calendar-check.svg").unwrap().is_some());
     }
 }

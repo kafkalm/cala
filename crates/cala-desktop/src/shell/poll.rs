@@ -62,6 +62,16 @@ impl Cala {
         if tick.is_multiple_of(5) && self.page == Page::Board && w.is_visible() {
             self.refresh_meter(w, cx);
         }
+        if tick.is_multiple_of(43)
+            && self.page == Page::Board
+            && w.is_visible()
+            && matches!(
+                self.prefs.completed_time_format.as_str(),
+                "relative" | "hybrid"
+            )
+        {
+            cx.notify();
+        }
         if w.is_visible() {
             self.poll_usage(w, cx);
             self.update_quota(false, w, cx)

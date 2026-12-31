@@ -42,6 +42,13 @@ impl Scanner {
     }
 }
 impl Tree {
+    pub(super) fn expiry_days(&self) -> Option<i64> {
+        self.data["merged_branch_expiry_days"].as_i64()
+    }
+    // Older hosts can report usage even without branch expiry.
+    fn supports_usage(&self) -> bool {
+        self.expiry_days().is_some() || self.data["cleanup_minutes"].is_number()
+    }
     fn filter(&mut self, cx: &App) {
         let q = self
             .query
@@ -105,19 +112,6 @@ fn count(n: i64) -> String {
     })
     .replace("{count}", &n.to_string())
 }
-fn cleanup(minutes: i64, locale: &str) -> String {
-    if minutes == 0 {
-        return tr("cleanupArchiveOnly");
-    }
-    let (n, i) = if minutes < 60 {
-        (minutes as f32, 0)
-    } else if minutes < 1440 {
-        (minutes as f32 / 60., 1)
-    } else {
-        (minutes as f32 / 1440., 2)
-    };
-    tr("cleanupAfter").replace("{time}", &duration_label(n, i, locale))
-}
 pub(super) fn duration_label(n: f32, i: usize, locale: &str) -> String {
     let units = match locale {
         "zh-CN" => ["分钟", "小时", "天"],
@@ -169,7 +163,7 @@ impl Cala {
                 .count()
         );
         s["fetch"] = json!(t.data.yes("fetch_before_create"));
-        s["cleanup"] = json!(t.data.n("cleanup_minutes"));
+        s["expiry_days"] = t.data["merged_branch_expiry_days"].clone();
         s["tree_saved"] = json!(t.saved);
     }
     pub(super) fn worktree_data(&mut self, w: &mut Window, cx: &mut Cx) {
@@ -221,7 +215,7 @@ impl Cala {
                     .detach();
                     tree.query = Some(q);
                 }
-                if !tree.data["cleanup_minutes"].is_null() {
+                if tree.supports_usage() {
                     a.scan_disk(false, true, w, cx)
                 }
                 cx.notify()
@@ -417,7 +411,7 @@ impl Cala {
         }
         self.save_tree(json!({"root":path}), w, cx)
     }
-    fn save_tree(&mut self, data: Value, w: &mut Window, cx: &mut Cx) {
+    pub(super) fn save_tree(&mut self, data: Value, w: &mut Window, cx: &mut Cx) {
         let root = data.get("root").is_some();
         let id = self
             .preferences
@@ -444,32 +438,6 @@ impl Cala {
                 a.scan_disk(false, true, w, cx)
             },
         );
-    }
-    pub(super) fn cleanup_menu(&self, cx: &Cx) -> Div {
-        let c = self.colors;
-        let mut list = col().gap(px(2.)).flex_none();
-        let n = self.preferences.worktree.data.n("cleanup_minutes");
-        let options = [30, 120, 1440, 10080, 0];
-        for m in (!options.contains(&n))
-            .then_some(n)
-            .into_iter()
-            .chain(options)
-        {
-            list = list.child(menu_item(
-                format!("tree:{m}"),
-                if n == m { "check" } else { "" },
-                cleanup(m, &self.prefs.locale),
-                c,
-                cx,
-                move |a, w, cx| {
-                    a.dismiss(w, cx);
-                    if n != m {
-                        a.save_tree(json!({"cleanup_minutes":m}), w, cx)
-                    }
-                },
-            ))
-        }
-        list
     }
     fn disk_archive(&mut self, id: String, archive: bool, w: &mut Window, cx: &mut Cx) {
         let path = self.setting_path(&format!("topics/{}/archive", enc(&id)));
@@ -634,37 +602,19 @@ impl Cala {
                         .child(toggle(on, c)),
                     ),
             );
-        if let Some(minutes) = t.data["cleanup_minutes"].as_i64() {
-            config = config
-                .child(
-                    line(c)
-                        .child(
-                            col()
-                                .flex_1()
-                                .gap(px(4.))
-                                .child(label(tr("worktreeCleanup"), ty::BODY, c.text))
-                                .child(label(tr("cleanupSnapshot"), ty::CONTROL, c.sub)),
-                        )
-                        .child(
-                            action("tree-cleanup", cx, |a, w, cx| {
-                                a.show(Panel::Preference("cleanup".into()), w, cx)
-                            })
-                            .aria_label(tr("worktreeCleanup"))
-                            .w(px(135.))
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(c.seam)
-                            .px(px(10.))
-                            .h(px(36.))
-                            .hover(move |s| s.bg(c.weak))
-                            .child(
-                                label(cleanup(minutes, &self.prefs.locale), ty::BODY, c.text)
-                                    .flex_1(),
-                            )
-                            .child(icon("chevron-down", 15., c.sub)),
-                        ),
-                )
-                .child(self.disk_details(cx));
+        if t.expiry_days().is_some() {
+            config = config.child(
+                line(c)
+                    .child(
+                        label(tr("mergedBranchExpiry"), ty::BODY, c.text)
+                            .flex_1()
+                            .truncate(),
+                    )
+                    .child(self.preference_button("mergedBranchExpiry", cx).w(px(158.))),
+            );
+        }
+        if t.supports_usage() {
+            config = config.child(self.disk_details(cx));
         }
         col()
             .gap(px(24.))

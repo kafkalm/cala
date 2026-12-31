@@ -737,7 +737,8 @@ impl Cala {
                 )
                 .when(multi && named, |v| {
                     v.children(
-                        extensions::task_metrics(t, &order, c).map(|m| m.pl(px(22.)).mt(px(2.))),
+                        extensions::task_metrics(t, &order, &self.prefs.completed_time_format, c)
+                            .map(|m| m.pl(px(22.)).mt(px(2.))),
                     )
                 }),
             t,
@@ -1042,7 +1043,8 @@ impl Cala {
                             }),
                     )
                     .children(
-                        extensions::task_metrics(t, &order, c).map(|v| v.opacity(detail_opacity)),
+                        extensions::task_metrics(t, &order, &self.prefs.completed_time_format, c)
+                            .map(|v| v.opacity(detail_opacity)),
                     );
                 entries = entries
                     .child(if history {

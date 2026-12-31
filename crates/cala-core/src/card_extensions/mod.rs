@@ -13,7 +13,15 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const BUILTINS: &[&str] = &["sources", "git", "device", "timing", "usage", "agent"];
+const BUILTINS: &[&str] = &[
+    "sources",
+    "git",
+    "device",
+    "timing",
+    "finished_at",
+    "usage",
+    "agent",
+];
 #[derive(Default)]
 pub(crate) struct Extensions {
     state: Mutex<State>,
@@ -50,6 +58,26 @@ struct Settings {
     projects: HashMap<String, Vec<Setting>>,
 }
 
+fn normalize_settings(rows: &mut Vec<Setting>) {
+    // Older projects stored the card header progress toggle here.
+    rows.retain(|entry| entry.id != "progress");
+    if !rows.iter().any(|entry| entry.id == "finished_at") {
+        let index = rows
+            .iter()
+            .position(|entry| entry.id == "timing")
+            .map(|i| i + 1)
+            .unwrap_or(rows.len());
+        rows.insert(
+            index,
+            Setting {
+                id: "finished_at".into(),
+                enabled: true,
+                zone: None,
+            },
+        );
+    }
+}
+
 fn settings(conn: &rusqlite::Connection) -> Result<Settings> {
     use rusqlite::OptionalExtension;
     let global: Option<String> = conn
@@ -63,16 +91,17 @@ fn settings(conn: &rusqlite::Connection) -> Result<Settings> {
     for row in rows {
         let (project, entries) = row?;
         let mut rows: Vec<Setting> = serde_json::from_str(&entries)?;
-        // Older projects stored the card header progress toggle here.
-        rows.retain(|entry| entry.id != "progress");
+        normalize_settings(&mut rows);
         map.insert(project, rows);
     }
+    let mut global = global
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_else(defaults);
+    normalize_settings(&mut global);
     Ok(Settings {
-        global: global
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()?
-            .unwrap_or_else(defaults),
+        global,
         projects: map,
     })
 }
@@ -494,8 +523,36 @@ mod tests {
         let rows = settings(&conn).unwrap();
         assert_eq!(
             json!(rows.projects["a"]),
-            json!([{"id":"device","enabled":false},{"id":"git","enabled":true}])
+            json!([{"id":"device","enabled":false},{"id":"git","enabled":true},{"id":"finished_at","enabled":true}])
         );
         assert!(defaults().iter().all(|row| row.id != "progress"));
+    }
+
+    #[test]
+    fn legacy_settings_insert_finished_at_after_timing_without_overriding_explicit_state() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(r#"CREATE TABLE card_extension_defaults(singleton INTEGER PRIMARY KEY, entries TEXT);
+            CREATE TABLE card_extension_settings(project TEXT, entries TEXT);
+            INSERT INTO card_extension_defaults VALUES(1, '[{"id":"sources","enabled":true},{"id":"git","enabled":true},{"id":"device","enabled":true},{"id":"timing","enabled":true},{"id":"usage","enabled":true},{"id":"agent","enabled":true}]');
+            INSERT INTO card_extension_settings VALUES('b', '[{"id":"timing","enabled":true},{"id":"finished_at","enabled":false,"zone":"below_title"}]');"#).unwrap();
+        let rows = settings(&conn).unwrap();
+        let ids: Vec<_> = rows.global.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "sources",
+                "git",
+                "device",
+                "timing",
+                "finished_at",
+                "usage",
+                "agent"
+            ]
+        );
+        assert!(rows.global[4].enabled);
+        assert_eq!(
+            json!(rows.projects["b"]),
+            json!([{"id":"timing","enabled":true},{"id":"finished_at","enabled":false,"zone":"below_title"}])
+        );
     }
 }

@@ -113,7 +113,7 @@ impl Cala {
             Panel::FileMenu => shade.children(self.file_menu(w, cx)),
             Panel::RaceEntries => modal(shade).children(self.race_sheet(w, cx)),
             Panel::FileReview => modal(shade).children(self.file_review(w, cx)),
-            Panel::Preference(id) if id != "cleanup" && !id.starts_with("voice:") => {
+            Panel::Preference(id) if !id.starts_with("voice:") => {
                 shade.child(self.choice_popup(&id, w, cx))
             }
             Panel::Spaces => shade.child(
@@ -402,7 +402,7 @@ impl Cala {
                         .bottom(w.viewport_size().height - px(y) + px(8.))
                         .max_h(px(y - 16.))
                 }
-                shade.child(menu.child(self.preference_menu(&key, cx)))
+                shade.child(menu.child(self.voice_menu(key.trim_start_matches("voice:"), cx)))
             }
         }
     }

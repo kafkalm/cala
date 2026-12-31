@@ -92,12 +92,13 @@ async function disk(a){
   const bottom='scroll=-20,580,328 wait=540';
   const steps=[open,`until=trees:${usage.count} ${bottom} device-bottom expect=fetch:false,disk:false`,
     'tap=创建前~Fetch until=fetch:true expect=fetch:true',
-    'tap=自动清理 wait=350 tap=完成~1~天后 until=cleanup:1440 expect=cleanup:1440',
+    'expect=expiry_days:7 tap=永久删除已合并的本地分支 until=preference:true wait=350 device-expiry key=home key=enter until=expiry_days:0 expect=expiry_days:0 probe=never',
+    'tap=永久删除已合并的本地分支 until=preference:true key=end key=up key=enter until=expiry_days:14 expect=expiry_days:14',
     'tap=磁盘占用 until=disk:true wait=440 device-changed-disks',
-    'click=1200,619 wait=330 text=退款 until=disk_rows:1 disk-search expect=disk_rows:1',
+    'click=1200,600 wait=330 text=退款 until=disk_rows:1 disk-search expect=disk_rows:1',
     `tap=归档~·~${title} until=archived_disk:1 disk-archived expect=archived_disk:1 probe=archived`,
     `tap=撤销归档~·~${title} until=archived_disk:0 expect=archived_disk:0 probe=undo`,
-    `tap=磁盘占用 until=disk:false ${bottom} click=938,349 key=cmd-a text=ignore wait=450 key=escape wait=510 expect=settings:3,tree_saved:false probe=cancel-root`,
+    `tap=磁盘占用 until=disk:false ${bottom} click=938,330 key=cmd-a text=ignore wait=450 key=escape wait=510 expect=settings:3,tree_saved:false probe=cancel-root`,
     'key=cmd-a text='+file+' wait=480 key=enter until=tree_saved:true expect=tree_saved:true probe=root',
     `tap=高级 until=concurrency:true wait=690 expect=concurrency:true ${bottom} device-changed-advanced`,
     'click=1300,400 key=cmd-a text=0 wait=700 probe=invalid key=cmd-a text=9 wait=880 probe=changed'
@@ -109,12 +110,13 @@ async function disk(a){
       if(stage==='undo')assert.ok((await a.api('snapshot')).topics.some(t=>t.id===topic.id));
     }
     if(stage==='invalid'||stage==='changed')assert.equal((await a.api('radar/scanners')).scanners.find(s=>s.channel==='feishu').concurrency,stage==='invalid'?2:9);
+    if(stage==='never')assert.equal((await request()).merged_branch_expiry_days,0);
     if(stage==='cancel-root')assert.equal((await request()).root,originalRoot);
     if(stage==='root')assert.equal((await request()).root,file);
   });
-  assert.equal((await request()).cleanup_minutes,1440);
+  assert.equal((await request()).merged_branch_expiry_days,14);
   assert.equal((await request()).fetch_before_create,true);
-  console.log('Disk rows, archive and undo, cleanup and root changes verified.');
+  console.log('Disk rows, archive and undo, merged branch expiry and root changes verified.');
 }
 async function offline(a,b){
   const {pair}=require('./host-test.cjs');

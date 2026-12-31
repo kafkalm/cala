@@ -209,6 +209,27 @@ async function paging(c){
   await native(c,(entry+' expect=source_count:20,source_more:true source-page scroll=-28,738,552 wait=890 expect=source_count:25,source_more:false source-more').split(' '));
   console.log('All 25 links loaded in two pages.');
 }
+async function cardScroll(c){
+  const workdir=require('node:path').join(c.dir,'Checkout');
+  require('node:fs').mkdirSync(workdir);
+  const {id:project_id}=await c.api('projects',{workdir,name:'Checkout',space_id:'personal'});
+  // Both the session list and the lane must overflow to see a duplicated wheel step.
+  for(const [title,count] of [['排查支付回调',15],['核对退款金额',5]]){
+    const {id:topic_id}=await c.api('topics',{project_id,title});
+    for(let i=1;i<=count;i++){
+      await c.api('tasks',{topic_id,title:'验收会话 '+i,prompt:title+' '+i,agent:'codex'});
+    }
+  }
+  await native(c,[
+    'until=connected:true,working_cards:2','expect=working_scrolled:false,stack_offset:0',
+    'scroll=-1,832,406,86','expect=stack_offset:1,working_scrolled:false',
+    'scroll=-12,832,406','expect=working_scrolled:false',
+    'scroll=14,832,406','expect=stack_offset:0,working_scrolled:false',
+    // Scroll down over the header and back up over the second list, which fits.
+    'scroll=-1,832,211','expect=working_scrolled:true,stack_offset:0',
+    'scroll=1,832,738','expect=working_scrolled:false,stack_offset:0',
+  ]);
+}
 async function directorySeed(ctx,n=119){
  const t=(await ctx.api('snapshot')).topics.find(t=>t.title.startsWith("排查重复"));
  const tasks=[];
@@ -298,8 +319,9 @@ async function titleTip(c){
 }
 module.exports={directorySeed,extendTitle,longTitle,titleSeed,sessionTitle};
 if(require.main===module)(async()=>{
- for(const [name,test] of Object.entries({heading,counts,titleTip,disclosure,slide,menu,rename,background,sources,paging,changes,drag,command,directory})){
+ for(const [name,test] of Object.entries({heading,counts,titleTip,disclosure,slide,menu,rename,background,sources,paging,changes,drag,command,directory,cardScroll})){
    if(process.argv.length>2&&!process.argv.includes(name))continue;
+   if(name==='cardScroll')process.env.EMPTY='1';
    await withCore(test);
  }
 })().catch(e=>{console.error(e);process.exitCode=1});

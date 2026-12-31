@@ -22,11 +22,18 @@ fn choice_rows(anchor: Bounds<Pixels>, height: Pixels, count: usize) -> (bool, u
 }
 fn choice_text(id: &str, key: &str) -> String {
     match id {
+        "mergedBranchExpiry" if key == "0" => tr("expiryNever"),
+        "mergedBranchExpiry" => tr("expiryAfterDays").replace("{days}", key),
         "language" => language(key),
         "terminalTheme" if key.is_empty() => tr("followCala"),
         "terminalTheme" => key.to_owned(),
         "chatFontSize" => format!("{key} px"),
         "dockIcon" => tr(key),
+        "completedFormat" => tr(match key {
+            "relative" => "completedFormatRelative",
+            "hybrid" => "completedFormatHybrid",
+            _ => "completedFormatCalendar",
+        }),
         "sendWhileRunning" => tr(if key == "queue" {
             "queueAfterThisTurn"
         } else {
@@ -37,8 +44,10 @@ fn choice_text(id: &str, key: &str) -> String {
 }
 pub(crate) fn options(id: &str) -> Vec<&'static str> {
     match id {
+        "mergedBranchExpiry" => vec!["0", "3", "7", "14", "30"],
         "language" => LANGS.iter().map(|(code, _)| *code).collect(),
         "dockIcon" => vec!["light", "dark"],
+        "completedFormat" => vec!["calendar", "relative", "hybrid"],
         "chatFontSize" => vec!["13", "14", "15", "16", "17", "18", "20"],
         "sendWhileRunning" => vec!["steer", "queue"],
         "terminalTheme" => vec![
@@ -93,6 +102,17 @@ fn content(id: &str, value: &str, text: String, menu: bool, c: Colors) -> Div {
         ty::CONTROL
     };
     line.child(label(text, style, c.text))
+        .when(menu && id == "completedFormat", |v| {
+            v.child(spacer()).child(
+                label(
+                    crate::extensions::completed_menu_sample(value),
+                    ty::META,
+                    c.sub,
+                )
+                .font_features(tabular_numbers())
+                .flex_none(),
+            )
+        })
 }
 impl Cala {
     fn choice_options(&self, id: &str) -> Vec<SharedString> {
@@ -106,10 +126,17 @@ impl Cala {
         let p = &self.prefs;
         match id {
             "sessionRetention" => self.retention_days().to_string(),
+            "mergedBranchExpiry" => self
+                .preferences
+                .worktree
+                .expiry_days()
+                .unwrap_or_default()
+                .to_string(),
             "language" => p.locale.clone(),
             "terminalTheme" => p.terminal_theme.clone(),
             "chatFontSize" => p.chat_size.to_string(),
             "dockIcon" => first(&p.dock, "light").into(),
+            "completedFormat" => first(&p.completed_time_format, "calendar").into(),
             "sendWhileRunning" => {
                 if p.queue_default {
                     "queue".into()
@@ -136,9 +163,7 @@ impl Cala {
     }
     pub(super) fn choice_row(&self, id: &'static str, cx: &Cx) -> Div {
         let c = self.colors;
-        let open = matches!(&self.panel,Some(Panel::Preference(key))if key==id);
         let label_key = shortcuts::find(id).map_or(id, |b| b.label);
-        let current = self.choice_value(id);
         row()
             .h(px(60.))
             .flex_none()
@@ -148,26 +173,40 @@ impl Cala {
                     .flex_1()
                     .truncate(),
             )
-            .child(
-                trigger(id, cx, move |a, w, cx| a.open_choices(id, w, cx))
-                    .aria_label(format!("{} · {}", tr(label_key), choice_text(id, &current)))
-                    .aria_expanded(open)
-                    .h(px(38.))
-                    .w(relative(0.48))
-                    .px(px(12.))
-                    .gap(px(10.))
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(if open { c.accent } else { c.seam })
-                    .bg(c.card)
-                    .hover(move |s| s.border_color(c.muted))
-                    .child(content(id, &current, choice_text(id, &current), false, c))
-                    .child(icon("chevrons-up-down", 14., c.sub)),
-            )
+            .child(self.preference_button(id, cx).w(relative(0.48)))
+    }
+    pub(super) fn preference_button(&self, id: &'static str, cx: &Cx) -> Stateful<Div> {
+        let c = self.colors;
+        let open = matches!(&self.panel,Some(Panel::Preference(key))if key==id);
+        let label_key = shortcuts::find(id).map_or(id, |b| b.label);
+        let current = self.choice_value(id);
+        trigger(id, cx, move |a, w, cx| a.open_choices(id, w, cx))
+            .aria_label(format!("{} · {}", tr(label_key), choice_text(id, &current)))
+            .aria_expanded(open)
+            .h(px(38.))
+            .px(px(12.))
+            .gap(px(10.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(if open { c.accent } else { c.seam })
+            .bg(c.card)
+            .hover(move |s| s.border_color(c.muted))
+            .child(content(id, &current, choice_text(id, &current), false, c))
+            .child(icon("chevrons-up-down", 14., c.sub))
     }
     fn choose_preference(&mut self, id: &str, value: &str, w: &mut Window, cx: &mut Cx) {
         if id == "sessionRetention" {
             self.select_retention(value.parse().unwrap(), false, w, cx);
+        } else if id == "mergedBranchExpiry" {
+            if let Ok(days) = value.parse::<i64>()
+                && self
+                    .preferences
+                    .worktree
+                    .expiry_days()
+                    .is_some_and(|current| current != days)
+            {
+                self.save_tree(json!({"merged_branch_expiry_days":days}), w, cx);
+            }
         } else {
             self.apply_preference(id, value, w, cx);
         }
@@ -187,6 +226,13 @@ impl Cala {
             "chatFontSize" => self.prefs.chat_size = value.parse().unwrap_or(15),
             "sendWhileRunning" => self.prefs.queue_default = value == "queue",
             "terminalTheme" => self.prefs.terminal_theme = value.into(),
+            "completedFormat" => {
+                self.prefs.completed_time_format = if value == "calendar" {
+                    String::new()
+                } else {
+                    value.into()
+                };
+            }
             "dockIcon" => {
                 let previous = std::mem::replace(&mut self.prefs.dock, value.into());
                 self.preferences.dock_error = self.prefs.try_save().is_err();
@@ -226,13 +272,15 @@ impl Cala {
         let values = self.choice_options(id);
         let anchor = self.popup.trigger;
         let (above, rows) = choice_rows(anchor, w.viewport_size().height, values.len());
-        let (side, alignment, dy) = if above {
-            (Anchor::TopLeft, Anchor::BottomLeft, -6.)
-        } else {
-            (Anchor::BottomLeft, Anchor::TopLeft, 6.)
+        let right = id == "completedFormat";
+        let (side, alignment, dy) = match (above, right) {
+            (true, true) => (Anchor::TopRight, Anchor::BottomRight, -6.),
+            (false, true) => (Anchor::BottomRight, Anchor::TopRight, 6.),
+            (true, false) => (Anchor::TopLeft, Anchor::BottomLeft, -6.),
+            (false, false) => (Anchor::BottomLeft, Anchor::TopLeft, 6.),
         };
         let current = self.choice_value(id);
-        let width = f32::from(anchor.size.width).max(158.);
+        let width = f32::from(anchor.size.width).max(if right { 256. } else { 158. });
         let scroll = &self.preferences.keys.choices;
         let clipped = values.len() > rows;
         let gutter = if clipped { scrollbar_gutter(cx) } else { 0. };
@@ -268,6 +316,7 @@ impl Cala {
                 .h(px(CHOICE_ROW))
                 .flex_none()
                 .px(px(10.))
+                .gap(px(8.))
                 .rounded(px(6.))
                 .relative()
                 .when(checked || selected, |v| v.bg(c.selected))
@@ -284,7 +333,16 @@ impl Cala {
                 })
                 .hover(move |v| v.bg(c.selected))
                 .child(item)
-                .when(checked, |v| v.child(icon("check", 15., c.text))),
+                .when(right, |v| {
+                    v.child(
+                        row()
+                            .w(px(15.))
+                            .flex_none()
+                            .justify_center()
+                            .when(checked, |v| v.child(icon("check", 15., c.text))),
+                    )
+                })
+                .when(!right && checked, |v| v.child(icon("check", 15., c.text))),
             );
         }
         let menu = popup("choices", width, c)

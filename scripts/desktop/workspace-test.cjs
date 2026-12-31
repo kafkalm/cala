@@ -1,5 +1,6 @@
 const {withCore}=require('./core.cjs');
 const {native}=require('./native.cjs');
+const {ready,settings,tap}=require('./settings-steps.cjs');
 const assert=require('node:assert/strict');
 
 async function space(a){
@@ -17,7 +18,9 @@ async function space(a){
   await native(a,'wait=670 wait=1920 click=210,839 wait=410 click=353,491 wait=890 expect=settings:5 expect=space_icon:🐳,inherit:false space-reopen'.split(' '),null,null);
   console.log('Space emoji, name and explicit account selection verified after restart.');
 }
-const entry='wait=670 wait=1920 click=210,839 wait=410 click=347,529 wait=840 expect=settings:6 click=655,372 wait=1100 expect=project_details:true,extension_count:6,channels:2';
+// The editable destination is Slack. Feishu uses the separate bot bindings.
+const entry=[ready,settings.general,tap('项目','347,529'),'until=settings:6 wait=350',
+  'click=655,372 until=project_details:true,extension_count:7,channels:1 wait=350'].join(' ');
 async function checkout(a){return (await a.api('workspace/spaces/personal/snapshot?cards=true')).projects.find(p=>p.name==='Checkout')}
 async function project(a){
   const id=(await checkout(a)).id;
@@ -37,7 +40,7 @@ async function project(a){
 async function extensions(a){
   const id=(await checkout(a)).id;
   const state=()=>a.api('projects/'+id+'/card-extensions?include_defaults=true');
-  const steps=entry+' expect=inherited:true click=1109,434 wait=820 expect=inherited:false extension-edit scroll=-14,952,501 wait=570 extension-bottom scroll=14,951,501 wait=510 click=1178,659 wait=580 extension-filters click=1132,609 wait=380 expect=found:0 extension-filtered click=1132,531 wait=490 expect=found:6 key=escape wait=360 click=1309,658 wait=590 expect=reorder:true extension-sort move=1282,792 wait=300 click=1286,792 wait=770 extension-shift probe=shift click=1322,656 wait=460 expect=reorder:false click=1335,739 wait=810 expect=enabled:5 extension-disabled click=1341,388 wait=960 expect=extension_global:true,enabled:6 extension-global click=1336,545 wait=780 expect=enabled:5 probe=defaults key=escape wait=800 expect=extension_global:false,enabled:5,inherited:false key=escape wait=520 key=escape wait=620 board-extensions';
+  const steps=entry+' expect=inherited:true click=1109,434 wait=820 expect=inherited:false extension-edit scroll=-14,952,501 wait=570 extension-bottom scroll=14,951,501 wait=510 click=1178,659 wait=580 extension-filters click=1132,609 wait=380 expect=found:0 extension-filtered click=1132,531 wait=490 expect=found:7 key=escape wait=360 click=1309,658 wait=590 expect=reorder:true extension-sort move=1282,792 wait=300 click=1286,792 wait=770 extension-shift probe=shift click=1322,656 wait=460 expect=reorder:false click=1335,739 wait=810 expect=enabled:6 extension-disabled click=1341,388 wait=960 expect=extension_global:true,enabled:7 extension-global click=1336,545 wait=780 expect=enabled:6 probe=defaults key=escape wait=800 expect=extension_global:false,enabled:6,inherited:false key=escape wait=520 key=escape wait=620 board-extensions';
   await native(a,steps.split(' '),async stage=>{
     const data=await state();
     assert.equal(data.custom.find(r=>r.id==='git').zone,'footer');
@@ -51,7 +54,7 @@ async function extensions(a){
   const p=await checkout(a);
   assert.equal(p.card_extensions.includes('agent'),false);
   assert.equal(p.card_extensions.includes('usage'),true);
-  await native(a,(entry+' custom-saved expect=inherited:false,enabled:5 click=699,435 wait=920 expect=inherited:true,error:false,enabled:5 extension-reset').split(' '),null,null);
+  await native(a,(entry+' custom-saved expect=inherited:false,enabled:6 click=699,435 wait=920 expect=inherited:true,error:false,enabled:6 extension-reset').split(' '),null,null);
   assert.equal((await state()).custom,null);
   assert.equal((await checkout(a)).card_extensions.includes('agent'),true);
   assert.equal((await checkout(a)).card_extensions.includes('usage'),false);
@@ -75,7 +78,7 @@ function extensionBundle(a){
 }
 async function install(a){
   const {bundle,manifest}=extensionBundle(a);
-  const steps=entry+' click=1120,438 wait=820 click=1234,386 wait=580 expect=install:true extension-add text=badrepo key=enter wait=870 expect=extension_error:true extension-invalid move=727,376 wait=165 drop=727,376,'+bundle+' wait=1120 extension-inspect expect=extension_preview:true,install:true probe=inspect click=865,636 wait=1200 extension-installed expect=install:false,extension_count:7,enabled:6';
+  const steps=entry+' click=1120,438 wait=820 click=1234,386 wait=580 expect=install:true extension-add text=badrepo key=enter wait=870 expect=extension_error:true extension-invalid move=727,376 wait=165 drop=727,376,'+bundle+' wait=1120 extension-inspect expect=extension_preview:true,install:true probe=inspect click=865,636 wait=1200 extension-installed expect=install:false,extension_count:8,enabled:7';
   await native(a,steps.split(' '), async stage=>{
     assert.equal(stage,'inspect');assert(!(await a.api('card-extensions/defaults')).some(r=>r.id===manifest.id));
   });

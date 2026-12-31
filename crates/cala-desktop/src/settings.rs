@@ -608,15 +608,6 @@ impl Cala {
                 })),
         )
     }
-    pub(crate) fn preference_menu(&self, key: &str, cx: &Cx) -> Div {
-        if key == "cleanup" {
-            return self.cleanup_menu(cx);
-        }
-        if let Some(key) = key.strip_prefix("voice:") {
-            return self.voice_menu(key, cx);
-        }
-        col()
-    }
     fn general_view(&self, w: &Window, cx: &Cx) -> Div {
         let c = self.colors;
         let follow = !matches!(self.prefs.theme.as_str(), "light" | "dark");

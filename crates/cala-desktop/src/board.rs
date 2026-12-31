@@ -22,7 +22,7 @@ impl Cala {
         if self.prefs.compact {
             60.
         } else {
-            (f32::from(w.viewport_size().width) * 0.18).clamp(220., 262.)
+            (f32::from(w.viewport_size().width) * 0.18).clamp(220., 236.)
         }
     }
     pub(crate) fn sidebar(&self, w: &mut Window, cx: &mut Cx) -> Div {
