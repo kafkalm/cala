@@ -25,6 +25,7 @@ pub(crate) enum Tab {
     Terminal(usize, Entity<Panes>),
     Browser(Box<Browser>),
     File(Entity<Document>),
+    Graph(Entity<git::graph::Graph>),
     Diff(execution::DiffTab),
     Side,
 }
@@ -397,6 +398,7 @@ impl Cala {
                 self.refresh_side(w, cx);
             }
             Some(Tab::File(doc)) => doc.update(cx, |d, cx| d.focus(w, cx)),
+            Some(Tab::Graph(graph)) => graph.read(cx).focus.clone().focus(w, cx),
             Some(Tab::Diff(_)) | None => self.focus.focus(w, cx),
         }
     }
@@ -913,6 +915,7 @@ impl Cala {
                 ),
                 Tab::Browser(page) => ("globe", page.title()),
                 Tab::Diff(_) => ("file-text", tr("changes")),
+                Tab::Graph(_) => ("git-fork", "Git Graph".into()),
                 Tab::Side => ("git-branch", tr("sideChat")),
                 Tab::File(doc) => doc.read(cx).tab(cx),
             };
@@ -1002,6 +1005,7 @@ impl Cala {
             }
             Some(Tab::File(doc)) => center = center.child(doc.clone()),
             Some(Tab::Diff(tab)) => center = center.child(self.full_diff(tab, cx)),
+            Some(Tab::Graph(graph)) => center = center.child(graph.clone()),
             Some(Tab::Side) => {
                 center = center.child(Entrance::Side.reveal(self.side_view(w, cx), cx))
             }

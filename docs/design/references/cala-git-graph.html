@@ -1,0 +1,64 @@
+<meta charset="utf-8">
+<title>Cala · Git Graph</title>
+<section id="cala-history" aria-label="Cala 提交图">
+<style>
+:root{color-scheme:light dark;--foreground:CanvasText;--border:color-mix(in srgb,CanvasText 14%,Canvas);--blue:light-dark(#526593,#aab7df);--green:light-dark(#1b7355,#83dab1);--red:light-dark(#ad372a,#ef9186)}
+#cala-history{font:13px/1.4 -apple-system,system-ui,sans-serif;color:var(--foreground);border:1px solid var(--border);border-radius:12px;overflow:hidden;--a:var(--blue);--b:var(--green);--t:color-mix(in srgb,currentColor 68%,transparent)}
+#cala-history header,#cala-history footer{padding:12px 14px;background:color-mix(in srgb,currentColor 3%,transparent)}
+#cala-history header,#cala-history footer div{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#cala-history header{border-bottom:1px solid var(--border)}
+#cala-history button{background:transparent;color:inherit;font:inherit;width:100%;padding:0 12px 0 0;border:none;display:grid;grid-template-columns:55px 1fr auto;align-items:center;text-align:left;min-height:44px}
+#cala-history button:hover{background:color-mix(in srgb,currentColor 5%,transparent)}
+#cala-history button[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 12%,transparent);font-weight:600}
+#cala-history small,#cala-history time{font-size:12px;color:var(--t)}
+#cala-history code{font:12px ui-monospace,monospace}
+#cala-history footer{border-top:1px solid var(--border)}
+#cala-history footer div+div{margin-top:7px;font-size:12px}
+#cala-history em{color:var(--green);font-style:normal}
+#cala-history i{color:var(--red);font-style:normal}
+#cala-history label{display:flex;align-items:center;gap:4px}
+#cala-history input{accent-color:var(--blue)}
+#cala-history svg{display:block}
+@media(max-width:480px){#cala-history time{display:none}#cala-history button{font-size:12px}}
+</style>
+<header><strong>Git Graph　<small>12 月 27 日</small></strong><label><input type="checkbox">仅看主线</label></header>
+<div role="group" aria-label="提交"></div><footer aria-live="polite"></footer>
+<script>
+(()=>{
+const root=document.getElementById('cala-history'),list=root.querySelector('div'),filter=root.querySelector('input'),detail=root.querySelector('footer')
+const rows=[
+['d31d12d8','09:14','分批分析项目反馈',6,580,131,'batch.rs','analyze.rs'],
+['5eacee2a','01:34','合并空闲回收机制',48,2233,308,'cleanup.rs','smoke_reclamation.py'],
+['3858a441','01:33','移除运行超时限制',28,307,150,'session.rs','analyze.rs'],
+['b7c1ec5d','01:31','分开回收进程和工作树',48,2233,308,'cleanup.rs','smoke_reclamation.py'],
+['7c7a9fa4','00:09','统一 macOS 启动流程',10,218,1,'dev.cjs','smoke_dev.py'],
+['68b9ac73','00:05','移除全窗口模糊',1,3,6,'palette.css'],
+['d3a8a493','00:03','调整控件间距和焦点环',8,75,18,'smoke_workspace_ui.cjs','settings.css']]
+let selected=1
+function choose(index){
+ selected=index
+ for(const b of list.children)b.setAttribute('aria-pressed',Number(b.value)===index)
+ const [sha,,,count,plus,minus,...files]=rows[index]
+ detail.innerHTML='<div><code>'+sha+(index===1?' ← 3858a441':'')+'</code><span>'+count+' 个文件　<em>+'+plus+'</em>　<i>−'+minus+'</i></span></div><div>'+files.join('　')+(count>2?' …':'')+'</div>'
+}
+function draw(){
+ const full=!filter.checked
+ list.replaceChildren()
+ rows.forEach(([sha,time,title],i)=>{
+  if(!full&&i===3)return
+  const branch=full?({1:'M16 22 C16 34 38 32 38 44',2:'M38 0V44',3:'M38 0V44',4:'M38 0V44',5:'M38 0C38 12 16 10 16 22'}[i]||''):''
+  const x=i===3?38:16,color=i===3?'var(--b)':'var(--a)'
+  const b=document.createElement('button')
+  b.className='cursor-interaction'
+  b.value=i
+  b.innerHTML='<svg width="55" height="44" aria-hidden="true"><path stroke="var(--a)" stroke-width="2" d="M16 0V44"/><path fill="none" stroke="var(--b)" stroke-width="2" d="'+branch+'"/><circle cx="'+x+'" cy="22" r="5" fill="'+color+'"/>'+(i===1?'<circle cx="16" cy="22" r="8" fill="none" stroke="var(--a)" stroke-width="1.5"/>':'')+'</svg><span>'+title+'</span><span><time>'+time+'　</time><code>'+sha+'</code></span>'
+  b.onclick=()=>choose(i)
+  list.append(b)
+ })
+ choose(!full&&selected===3?1:selected)
+}
+filter.onchange=draw
+draw()
+})()
+</script>
+</section>

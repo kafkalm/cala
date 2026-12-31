@@ -1076,26 +1076,9 @@ impl Cala {
                 )
                 .vertical_scrollbar(state);
         }
-        let metric = |key| {
-            let item =
-                extensions::Item::native(key, topic, &tasks, &self.prefs.completed_time_format)?;
-            let color = item.color(c);
-            Some(item.inline_metric(color))
-        };
-        let footer = row()
-            .h(px(36.))
-            .flex_none()
-            .border_t_1()
-            .border_color(c.line)
-            .px(px(12.))
-            .gap(px(9.))
-            .child(row().flex_1().min_w_0().children(metric("device")))
-            .children(
-                ["timing", "usage"]
-                    .into_iter()
-                    .filter_map(metric)
-                    .map(|v| v.flex_none()),
-            );
+        let metrics = ["device", "timing", "usage"].map(|key| {
+            extensions::Item::native(key, topic, &tasks, &self.prefs.completed_time_format)
+        });
         col()
             .absolute()
             .left(px(rail.width - width))
@@ -1122,7 +1105,7 @@ impl Cala {
                         }
                     })),
             )
-            .child(footer)
+            .child(extensions::topic_footer(metrics, width, c, w))
             .child(
                 self.splitter(tools::Resize::Rail, w, cx)
                     .absolute()

@@ -1,5 +1,6 @@
 use super::*;
 mod deletion;
+pub(super) mod graph;
 pub(super) use deletion::SessionDelete;
 
 #[derive(Clone)]

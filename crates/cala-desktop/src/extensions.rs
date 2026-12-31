@@ -484,15 +484,12 @@ impl Item {
             _ => c.sub,
         }
     }
-    pub(super) fn inline_metric(self, color: Hsla) -> Stateful<Div> {
-        let text = first(&self.summary, &self.value).to_owned();
-        row()
+    fn metric_text(&self) -> &str {
+        first(&self.summary, &self.value)
+    }
+    fn inline_metric(self, color: Hsla) -> Stateful<Div> {
+        metric_label(self.icon, self.metric_text().to_owned(), color)
             .id(self.key)
-            .min_w_0()
-            .gap(px(4.))
-            .h(ty::META.leading())
-            .child(icon(self.icon, 12., color))
-            .child(summary_label(text, ty::META, color).font_features(tabular_numbers()))
             .when(!self.detail.is_empty(), |v| {
                 v.tooltip(move |w, cx| {
                     gpui_component::tooltip::Tooltip::new(self.detail.clone()).build(w, cx)
@@ -534,6 +531,76 @@ impl Item {
             })
     }
 }
+
+const FOOTER_INSET: f32 = 12.;
+const FOOTER_GAP: f32 = 9.;
+const METRIC_ICON: f32 = 12.;
+const METRIC_GAP: f32 = 4.;
+
+pub(super) fn sidebar_footer(c: Colors) -> Div {
+    row()
+        .h(px(36.))
+        .flex_none()
+        .border_t_1()
+        .border_color(c.line)
+        .px(px(FOOTER_INSET))
+        .gap(px(FOOTER_GAP))
+}
+
+pub(super) fn topic_footer(
+    [mut device, timing, usage]: [Option<Item>; 3],
+    width: f32,
+    c: Colors,
+    w: &Window,
+) -> Div {
+    // Truncate before distributing space so the remainder of a clipped glyph
+    // is shared by both gaps instead of accumulating after the device name.
+    if let Some(device) = &mut device {
+        let mut style = w.text_style();
+        style.font_features = tabular_numbers();
+        let shape = |s: &str| {
+            w.text_system().shape_line(
+                s.to_owned().into(),
+                ty::META.size(),
+                &[style.to_run(s.len())],
+                None,
+            )
+        };
+        let prefix = METRIC_ICON + METRIC_GAP;
+        let mut available = px(width - 2. * FOOTER_INSET - prefix);
+        for item in [&timing, &usage].into_iter().flatten() {
+            available -= px(FOOTER_GAP + prefix) + shape(item.metric_text()).width.ceil();
+        }
+        let line = shape(device.metric_text());
+        if line.width > available {
+            let end = line.index_for_x(available - shape("…").width).unwrap_or(0);
+            device.detail = device.metric_text().to_owned();
+            if end == 0 {
+                device.value.clear();
+                device.summary.clear();
+            } else {
+                device.summary = format!("{}…", &device.detail[..end]);
+            }
+        }
+    }
+    sidebar_footer(c)
+        .justify_between()
+        .children([device, timing, usage].into_iter().flatten().map(|item| {
+            let color = item.color(c);
+            item.inline_metric(color)
+        }))
+}
+
+pub(super) fn metric_label(name: &str, text: String, color: Hsla) -> Div {
+    row()
+        .gap(px(METRIC_GAP))
+        .h(ty::META.leading())
+        .child(icon(name, METRIC_ICON, color))
+        .when(!text.is_empty(), |v| {
+            v.child(summary_label(text, ty::META, color).font_features(tabular_numbers()))
+        })
+}
+
 // Align the summary optically with its icon on macOS.
 fn summary_label(text: String, style: ty::Style, color: Hsla) -> Div {
     label(text, style, color).when(cfg!(target_os = "macos"), |v| v.relative().bottom(px(0.5)))

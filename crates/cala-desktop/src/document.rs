@@ -89,6 +89,7 @@ pub(crate) fn raster(path: &str, typ: &str, bytes: &[u8]) -> Option<ImageFormat>
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Origin {
     Workspace,
+    Commit,
     Local,
     Embedded(i64),
     Picture,
@@ -454,7 +455,9 @@ impl Document {
         };
         (
             icon,
-            if self.scope.is_some() {
+            if self.origin == Origin::Commit {
+                format!("{name} · {}", &self.scope.as_ref().unwrap()[..8])
+            } else if self.scope.is_some() {
                 format!("{name} · Diff")
             } else {
                 name.into()
@@ -746,13 +749,13 @@ impl Document {
         }
     }
     pub(super) fn follows_scope(&self, path: &str) -> bool {
-        self.scope.is_some() && self.path == path
+        self.origin != Origin::Commit && self.scope.is_some() && self.path == path
     }
     fn set_scope(&mut self, scope: &str, active: bool, w: &mut Window, cx: &mut DocCx) {
         let Some(current) = &mut self.scope else {
             return;
         };
-        if current == scope {
+        if current == scope || self.origin == Origin::Commit {
             return;
         }
         *current = scope.into();
@@ -771,13 +774,15 @@ impl Document {
         self.notify_parent(w, cx);
         let core = self.core.clone();
         let scope = self.scope.clone();
-        let tail = scope
-            .as_ref()
-            .map_or_else(|| "head=true".into(), |s| format!("scope={s}"));
+        let tail = match (&scope, self.origin) {
+            (Some(sha), Origin::Commit) => format!("git-graph?commit={sha}"),
+            (Some(s), _) => format!("changes?scope={s}"),
+            _ => "changes?head=true".into(),
+        };
         let route = resource(
             "tasks",
             &self.task,
-            &format!("changes?{tail}&path={}", enc(&self.path)),
+            &format!("{tail}&path={}", enc(&self.path)),
         );
         let body = self
             .editor
@@ -1263,6 +1268,11 @@ impl Cala {
             self.desk().active
         };
         Some((i, new))
+    }
+    pub(super) fn open_commit_diff(&mut self, path: &str, sha: &str, w: &mut Window, cx: &mut Cx) {
+        if let Some(slot) = self.file_slot(path, Origin::Commit, Some(sha), cx) {
+            self.select_section(slot, 0, None, None, w, cx)
+        }
     }
     pub(crate) fn open_snapshot(
         &mut self,

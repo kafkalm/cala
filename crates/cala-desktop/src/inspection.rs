@@ -346,6 +346,10 @@ pub fn workspace_state(root: &Root, cx: &App) -> Value {
             json!("file")
         }
         Some(tools::Tab::Diff(_)) => json!("diff"),
+        Some(tools::Tab::Graph(graph)) => {
+            graph.read(cx).inspect(&mut state);
+            json!("graph")
+        }
         Some(tools::Tab::Side) => json!("side"),
         None => Value::Null,
     };

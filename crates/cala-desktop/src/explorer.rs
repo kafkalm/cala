@@ -1055,21 +1055,37 @@ impl Cala {
         diff = diff.child(self.file_changes(false, cx));
         let show_device = !tree.root.s("device").is_empty() && !self.topic_rail_shows_device();
         let has_branch = !tree.root.s("branch").is_empty();
-        let footer = row()
-            .h(px(30.))
-            .px(px(10.))
-            .gap(px(6.))
-            .flex_none()
-            .border_t_1()
-            .border_color(c.seam)
+        let footer = extensions::sidebar_footer(c)
             .when(show_device, |v| {
-                v.child(icon("server", 13., c.sub)).child(
-                    label(tree.root.s("device").to_string(), ty::NOTE, c.sub).max_w(relative(0.45)),
+                v.child(
+                    extensions::metric_label("server", tree.root.s("device").to_owned(), c.sub)
+                        .max_w(relative(0.45)),
                 )
             })
             .when(has_branch, |v| {
-                v.child(icon("git-branch", 13., c.sub))
-                    .child(label(tree.root.s("branch").to_owned(), ty::NOTE, c.sub).flex_1())
+                v.child(
+                    action("open-git-graph", cx, Self::open_graph)
+                        .tool_label("Git Graph")
+                        .group("graph-trigger")
+                        .flex_1()
+                        .h_full()
+                        .gap(px(4.))
+                        .child(
+                            extensions::metric_label(
+                                "git-branch",
+                                tree.root.s("branch").to_owned(),
+                                c.sub,
+                            )
+                            .flex_1(),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .opacity(0.55)
+                                .group_hover("graph-trigger", |v| v.opacity(1.))
+                                .child(icon("chevron-right", 12., c.sub)),
+                        ),
+                )
             });
         col()
             .flex_none()

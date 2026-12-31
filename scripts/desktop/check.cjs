@@ -55,7 +55,7 @@ const tests={
 const all=Object.entries(tests).flatMap(([group,options])=>options.split(' ').map(s=>s?group+'/'+s:group));
 // These features arrived after the pinned Electron baseline. Their main
 // reference captures use the matching Core and renderer, outside --compare.
-const macNative=all.concat('connection/startup','fork-turn/case','forward/draft','forward/send','forward/create',
+const macNative=all.concat('git-graph','connection/startup','fork-turn/case','forward/draft','forward/send','forward/create',
   'forward/excerpt','forward/start','forward/queue','forward/upload','forward-list/many',
   'rail/terminal','topic/cardScroll','story/chartInput','drafts/storage','creation/storage','creation/destination','forward/vanished','forward/reminder');
 // Linux capture supports input and state assertions. AppKit commands and
