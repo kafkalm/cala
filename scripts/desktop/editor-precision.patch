@@ -286,7 +286,64 @@
 +                            });
 +                            (marker.entity_id(), watch)
                          });
-@@ -3293,6 +3317,7 @@
+@@ -1759 +1783,6 @@
++        // Use the actual shaped glyphs and the same per-word opacity as
++        // the foreground. No second parse, text layout or animation clock.
++        if self.highlights.iter().any(|(_, h)| h.style.fade_out.is_some()) {
++            self.paint_stream_edge(&text_layout, window);
++        }
+         _ = text_layout.paint_foreground(window, cx);
+@@ -1991,2 +2020,49 @@
+         self.retain_styled_text(cx);
++    }
++}
++
++impl Inline {
++    fn paint_stream_edge(&self, text: &TextLayout, window: &mut Window) {
++        let style = window.text_style();
++        if style.text_align != TextAlign::Left {
++            return;
++        }
++        let height = text.line_height();
++        let mut origin = text.bounds().origin;
++        let mut offset = 0;
++        let mut budget = 96;
++        for line in text.line_layouts() {
++            let layout = &line.unwrapped_layout;
++            let mut base = origin + point(px(0.), (height + layout.ascent - layout.descent) / 2.);
++            let mut wraps = line.wrap_boundaries.iter().peekable();
++            for (run_ix, run) in layout.runs.iter().enumerate() {
++                for (glyph_ix, glyph) in run.glyphs.iter().enumerate() {
++                    if wraps.peek().is_some_and(|b| (b.run_ix, b.glyph_ix) == (run_ix, glyph_ix)) {
++                        wraps.next();
++                        base.x = origin.x - glyph.position.x;
++                        base.y += height;
++                    }
++                    let index = offset + glyph.index;
++                    let ix = self.highlights.partition_point(|(range, _)| range.end <= index);
++                    let Some((range, h)) = self.highlights.get(ix) else { continue };
++                    let Some(fade) = h.style.fade_out else { continue };
++                    if index < range.start || glyph.is_emoji || !(0.15..0.99).contains(&fade) {
++                        continue;
++                    }
++                    let center = base + glyph.position;
++                    let radius = layout.font_size * (0.09 * fade);
++                    let color = h.style.color.unwrap_or(style.color).opacity(0.32 * fade * (1. - fade));
++                    for (x, y) in [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)] {
++                        let pos = center + point(radius * x, radius * y);
++                        _ = window.paint_glyph(pos, run.font_id, glyph.id, layout.font_size, color);
++                    }
++                    budget -= 1;
++                    if budget == 0 {
++                        return;
++                    }
++                }
++            }
++            offset += line.len() + 1;
++            origin.y += line.size(height).height;
++        }
+     }
+@@ -3293,6 +3369,7 @@
              RangePaint {
                  background: gpui::white(),
                  foreground: Some(gpui::red()),
@@ -449,3 +506,68 @@
 @@ -165 +165 @@
 -    pub(super) link_hover_watch: Option<gpui::Subscription>,
 +    pub(super) link_hover_watch: Option<(gpui::EntityId, gpui::Subscription)>,
+@@ -1439,3 +1439,5 @@
+         let stream_fade = self.stream_fade.frame(Instant::now(), cx.reduce_motion());
+-        if stream_fade.is_some() && self.fade_tick.is_none() {
++        if stream_fade.is_some() && !self.stream_fade.motion.stream_fade_stagger().is_zero() {
++            window.request_animation_frame();
++        } else if stream_fade.is_some() && self.fade_tick.is_none() {
+             self.fade_tick = Some(cx.spawn(async move |this, cx| {
+--- a/src/text/stream_fade.rs
++++ b/src/text/stream_fade.rs
+@@ -193,3 +193,3 @@
+ pub(super) struct StreamFadeTracker {
+-    motion: TextViewMotion,
++    pub(super) motion: TextViewMotion,
+     pending: PendingUpdate,
+@@ -278 +278,2 @@
++        let mut stagger = Vec::new();
+         for (key, leaf) in affected {
+@@ -283,9 +284,10 @@
+                 .map_or(0, |(_, old_leaf)| leaf.common_prefix_len(old_leaf));
+-            let segments = match self.segments.iter().position(|(k, _)| *k == key) {
+-                Some(ix) => &mut self.segments[ix].1,
++            let ix = match self.segments.iter().position(|(k, _)| *k == key) {
++                Some(ix) => ix,
+                 None => {
+                     self.segments.push((key, Vec::new()));
+-                    &mut self.segments.last_mut().expect("just pushed").1
++                    self.segments.len() - 1
+                 }
+             };
++            let segments = &mut self.segments[ix].1;
+             // Text past the divergence is repainted, so its earlier fade no
+@@ -306,16 +308,19 @@
+             }
+-            let words = fade_units(leaf.chunks(), prefix, len);
+-            let step = self.motion.stagger_step(words.len());
+-            if step.is_zero() {
+-                segments.push(FadeSegment {
+-                    range: prefix..len,
+-                    started_at: now,
+-                });
+-                continue;
+-            }
+-            for (ix, range) in words.into_iter().enumerate() {
+-                segments.push(FadeSegment {
+-                    range,
+-                    started_at: now + step * ix as u32,
+-                });
++            stagger.push((key, ix, fade_units(leaf.chunks(), prefix, len)));
++        }
++        // The parser visits blocks from the end. Schedule one sweep in reading
++        // order, after any words still waiting from the previous update.
++        if !stagger.is_empty() {
++            stagger.sort_unstable_by_key(|(key, ..)| *key);
++            let mut start = self.segments.iter().filter_map(|(_, s)| s.last())
++                .map(|seg| seg.started_at).fold(now, Instant::max);
++            let count = stagger.iter().map(|(_, _, words)| words.len()).sum::<usize>();
++            let gaps = count.saturating_sub(1).max(1) as u32;
++            let available = self.motion.stream_fade.saturating_sub(start - now);
++            let step = self.motion.stagger_step(count).min(available / gaps);
++            for (_, ix, words) in stagger {
++                for range in words {
++                    self.segments[ix].1.push(FadeSegment { range, started_at: start });
++                    start += step;
++                }
+             }

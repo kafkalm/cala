@@ -3,7 +3,6 @@
 use super::*;
 mod automation;
 mod media_cache;
-mod reveal;
 mod stream;
 use browser::{FrameEvent, Surface};
 use gpui_component::text::{RangeHighlight, TextView, TextViewState};
@@ -1739,24 +1738,23 @@ impl Cala {
                 && fence_body(text).is_none()
                 && !text.starts_with("```")
                 && !text.starts_with("~~~");
-            let (view, soft) = if live {
-                reveal::stream(ch, key, source, font, w, cx)
-            } else {
-                (
-                    prose_view(key, &source, Some(ch), search.is_some(), w, cx)
-                        .motion(gpui_base::text::TextViewMotion::default()),
-                    None,
-                )
-            };
+            let mut motion = gpui_base::text::TextViewMotion::default();
+            if live {
+                // Spread each poll across successive frames. GPUI compresses
+                // long bursts to at most one fade before the last word starts.
+                motion = motion
+                    .with_stream_fade(Duration::from_millis(160))
+                    .with_stream_fade_stagger(Duration::from_millis(22))
+                    .with_stream_fade_easing(
+                        gpui_base::motion::Easing::cubic_bezier(0.2, 0., 0.4, 1.).unwrap(),
+                    );
+            }
+            let view = prose_view(key, &source, Some(ch), search.is_some(), w, cx).motion(motion);
             let view = finish(self.markdown(view, m.source, width, cx), text)
                 .when(cfg!(target_os = "linux") && contains_han(text), |v| {
                     v.relative().bottom(px(2.))
                 });
-            if live {
-                out.child(col().relative().w_full().child(view).children(soft))
-            } else {
-                out.child(view)
-            }
+            out.child(view)
         };
         let mut code_end = 0;
         let mut baseline = px(turn.map_or(0., |t| (t + 1) as f32 * conversation::AUTHOR_HEIGHT));
