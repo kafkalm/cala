@@ -754,8 +754,11 @@ pub fn prepare(name: &str, args: &ArgMatches, ctx: &Value) -> Result<Request> {
         "bot delegate" => {
             body = Some(json!({"title":required("TITLE"),"prompt":input(required("PROMPT"))?}))
         }
-        "bot stop" | "bot forward" => body = Some(json!({})),
-        "bot wait" => param("until", get("until")),
+        "bot stop" | "bot forward" => body = Some(json!({"anchor":get("anchor")})),
+        "bot wait" => {
+            param("until", get("until"));
+            param("anchor", get("anchor"));
+        }
         "bot context" => {
             for key in ["cursor", "scope", "attachment"] {
                 param(key, get(key));

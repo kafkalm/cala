@@ -118,7 +118,7 @@ function Work({
 }) {
   const { selection, nav, jobs } = controls;
   const [stopping, setStopping] = useState(false);
-  const selected = selection?.flow === job.id;
+  const selected = selection?.flow === job.id && selection.appendTo === job.anchor;
   const label = title(job, jobs);
   const p = job.progress;
   const running = job.state === 'running';
@@ -136,7 +136,7 @@ function Work({
   async function stop() {
     setStopping(true);
     try {
-      await api('botStop', { id: job.id });
+      await api('botStop', { id: job.id, anchor: job.anchor });
       nav.refresh();
     } catch (e) {
       nav.error(e);
@@ -224,7 +224,7 @@ function Work({
                   type="button"
                   aria-pressed={selected}
                   disabled={!running}
-                  onClick={() => nav.quote({ flow: job.id, name: label })}
+                  onClick={() => nav.quote({ flow: job.id, appendTo: job.anchor, name: label })}
                 >
                   {selected ? <Check size={15} /> : <Reply size={15} />}
                   {selected ? t('botQuoted') : t('botAdd')}

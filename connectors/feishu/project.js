@@ -66,6 +66,9 @@ export class ProjectBot {
       await routes.write(host,'tasks/'+ref.task+'/reply',{prompt:text,...attachments},[group,parent]);
       return;
     }
+    // A project card has an explicit target. Otherwise the owner's topic
+    // already identifies a session, so skip project intent matching.
+    if(personal&&m.thread_id)return personal();
     const projects=snap?this.candidates(route,snap,group):[];
     if(!projects.length)return personal?.();
     const quoted=await quotedMessage(chat.feishu,m).catch(()=>null);

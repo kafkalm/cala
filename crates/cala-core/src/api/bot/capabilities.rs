@@ -31,7 +31,7 @@ const GROUPS:&[(&str,&[Rule])] = &[
         ("POST","/v1/bot/link","Reference an existing projectId, topicId or taskId and optional requestId"),
         ("POST","/v1/bot/progress","title, step, optional completed, total, next[] for your current job"),
         ("POST","/v1/bot/delegate","title, prompt for an independent part of the current user request"),
-        ("POST","/v1/bot/jobs/{id}/forward","Relay this user message to a running job once"),
+        ("POST","/v1/bot/jobs/{id}/forward","Relay this user message once to a running job in the same space and channel"),
         ("POST","/v1/bot/jobs/{id}/stop","Stop a named Bot job only when the user requests it"),
         ("GET","/v1/snapshot","Local projects, topics, tasks and requests"),
         ("GET","/v1/project-sessions","?project_id=... to find native session IDs and working directories"),

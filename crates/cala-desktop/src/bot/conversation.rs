@@ -1085,7 +1085,9 @@ impl Cala {
                 )
             }
             let key = id.clone();
-            let selected = bot.quote.s("flow") == id;
+            let anchor = j.s("anchor").to_owned();
+            let stop_anchor = native_id(&anchor);
+            let selected = bot.quote.s("flow") == id && bot.quote.s("appendTo") == anchor;
             body = body.child(
                 box_view.child(
                     row()
@@ -1095,7 +1097,8 @@ impl Cala {
                         .child(
                             action("extra", cx, move |a, w, cx| {
                                 if running {
-                                    a.quote_bot(&name, &key, "", w, cx)
+                                    a.quote_bot(&name, &key, "", w, cx);
+                                    a.assistant.quote["appendTo"] = json!(anchor)
                                 }
                             })
                             .gap(px(8.))
@@ -1117,7 +1120,7 @@ impl Cala {
                                     a.mutate(
                                         "POST",
                                         resource("bot/jobs", &id, "stop"),
-                                        json!({}),
+                                        json!({"anchor":stop_anchor}),
                                         w,
                                         cx,
                                         |a, _, w, cx| a.refresh_bot(w, cx),

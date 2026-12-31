@@ -888,15 +888,6 @@ impl Session {
         }
     }
 
-    async fn interrupt_turn(&mut self, id: &str) -> Result<Value> {
-        self.rpc
-            .request(
-                "turn/interrupt",
-                json!({"threadId":self.thread,"turnId":id}),
-            )
-            .await
-    }
-
     async fn compact(
         &mut self,
         operation: &str,
@@ -932,7 +923,7 @@ impl Session {
                             // A late interrupt can race successful completion. A rejected
                             // interrupt does not settle the operation, the native turn does.
                             if let Some(id) = &turn {
-                                if let Err(e) = self.interrupt_turn(id).await {
+                                if let Err(e) = self.rpc.interrupt_turn(id).await {
                                     if !e.is::<RpcRejected>() { return Err(e); }
                                     if let Some(reply) = control.reply { let _ = reply.send(Err(e)); }
                                     continue;
@@ -971,7 +962,7 @@ impl Session {
                         )?;
                         turn = Some(id.to_owned());
                         if stopping {
-                            if let Err(e) = self.interrupt_turn(id).await {
+                            if let Err(e) = self.rpc.interrupt_turn(id).await {
                                 if !e.is::<RpcRejected>() {
                                     return Err(e);
                                 }
@@ -1154,7 +1145,7 @@ impl Session {
                     .as_ref()
                     .ok_or_else(|| client("No active turn to interrupt"))?
                     .clone();
-                let result = self.interrupt_turn(&turn).await?;
+                let result = self.rpc.interrupt_turn(&turn).await?;
                 self.app.db.tasks().event(
                     &self.task,
                     "turn.interrupt_requested",
@@ -1303,7 +1294,6 @@ impl Session {
                     .map(|turn| Prediction { turn, result: None });
             }
             self.turn = None;
-            self.pending.clear();
             return Ok(());
         }
         self.app

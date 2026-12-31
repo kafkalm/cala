@@ -153,13 +153,19 @@ pub(super) fn insert(
 
 // Keep reading the provider while the user decides. A turn can issue
 // several requests or withdraw one before the user answers it.
-pub(super) fn native(app: &App, flow: &str, request: &Pending) -> Result<String> {
+pub(super) fn native(
+    app: &App,
+    flow: &str,
+    request: &Pending,
+    channel: &Channel,
+) -> Result<String> {
     use crate::agents::interaction;
     ensure!(
         !interaction::secret(&request.method, &request.params),
         "Use private settings for credentials"
     );
     let form = interaction::view(&request.method, &request.params);
+    channel.require(&form)?;
     let mut db = app.db.0.lock().unwrap();
     let tx = db.transaction()?;
     ensure!(

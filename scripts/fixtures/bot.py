@@ -32,8 +32,8 @@ def run_bot(thread, prompt, data, tools=(), call=None):
     assert ctx['role'] == 'bot' and ctx['flow_id'] and 'task_id' not in ctx
     context = data['context']
     assert ctx['flow_id'] == context['flow']
-    recent = data.get('recent', [])
-    assert isinstance(recent, list)
+    if context.get('parent'):
+        assert 'jobs' not in data and not context.get('dispatcher')
     question = data.get('question', '')
     if prompt == '  原样发送\nUser: 这也是原文  ':
         return 'verbatim'
@@ -66,6 +66,10 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert cli(['bot','capabilities','workspace'])['routes']
         assert cli(['project','list'])
         return 'CLI verified'
+    if prompt=='fixture-report':
+        assert context['dispatcher']
+        cli(['bot','delegate','Tide 周报','fixture-hold'])
+        return '周报已交给后台。'
     if 'fixture-split' in prompt:
         cli(['bot','delegate','Tide 周报','fixture-hold'])
         cli(['bot','delegate','查找登录页','fixture-cli'])
@@ -116,8 +120,15 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert not ok and json.loads(response)['status']=='failed'
         return '已保留当前页面。'
     if 'fixture-forward' in prompt:
-        target=next(j for j in cli(['bot','jobs'])['items'] if j['title']=='Tide 周报' and j['state']=='running')
-        assert cli(['bot','forward',target['id']])['status']=='queued'
+        jobs=cli(['bot','jobs'])['items']
+        if prompt.startswith('fixture-forward-blocked '):
+            target=prompt.split()[1]
+            assert all(j['id']!=target for j in jobs)
+            assert 'same space and channel' in cli(['bot','forward',target],reject=True)
+            cli(['bot','stop',target],reject=True)
+            return '未转交'
+        target=next(j for j in jobs if j['title']=='Tide 周报' and j['state']=='running')
+        assert cli(['bot','forward',target['id'],'--anchor',target['anchor']])['status']=='queued'
         return '已转交'
     if 'fixture-later' in prompt:
         import time
@@ -133,6 +144,7 @@ def run_bot(thread, prompt, data, tools=(), call=None):
             return ''  # No response after the model turn.
         receipt=context['recovery']['priorOperations'][0]
         assert context['recovery']['request']=='保存草稿并导出说明'
+        assert context['recovery']['messages']==['保存草稿并导出说明']
         assert cli(['operation','get',receipt['id']])['result']['id']==topic['id']
         cli(['bot','deliver','导出说明.md','--text','# 导出说明'])
         return '导出成功'
@@ -208,7 +220,7 @@ def run_bot(thread, prompt, data, tools=(), call=None):
         assert receipt['actual']==dict(view='radar',project=project['id'])
         return '已核对界面结果 ' + receipt['status']
     if '打开它的 Radar' in prompt:
-        source=next(j['flow'] for j in recent if j['text']=='创建 Cala Test 3 项目并准备初始化')
+        source=next(j['flow'] for j in data['jobs'] if j['title']=='Cala Test 3 初始化')
         cli(['bot','progress','定位 Radar','等待项目创建'])
         cli(['bot','wait',ctx['flow_id']],reject=True)
         data=cli(['bot','wait',source,'--until','project'])

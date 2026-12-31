@@ -92,6 +92,9 @@ impl Cala {
         if !reference.is_empty() {
             body["reference"] = json!(native_id(reference))
         }
+        if !quote.s("appendTo").is_empty() {
+            body["appendTo"] = json!(native_id(quote.s("appendTo")))
+        }
         if quote["retryOf"].is_number() {
             body["retryOf"] = quote["retryOf"].clone()
         }

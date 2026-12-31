@@ -1,6 +1,6 @@
 # Cala Bot · 全局智能管家
 
-[信道与渲染](channels.md) · [定时任务的归属与生命周期](schedules/README.md)
+[主会话与任务执行](execution.md) · [信道与渲染](channels.md) · [信道接口与双工通信](duplex.md) · [定时任务的归属与生命周期](schedules/README.md)
 
 [当前能力、接口与实测记录](implementation/README.md) · [桌面概览](implementation/overview.png) · [桌面并行对话实测截图](implementation/parallel.png)
 

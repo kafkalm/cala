@@ -257,7 +257,9 @@ pub(super) async fn record(
                 .and_then(|s| base64::decode(s.as_bytes()).ok())
                 .and_then(|b| String::from_utf8(b).ok())
                 .map(|s| s.chars().take(320).collect::<String>());
-            conn.execute("INSERT INTO bot_operations(id,flow,method,path,reason) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET flow=excluded.flow,reason=excluded.reason",
+            conn.execute("INSERT INTO bot_operations(id,flow,method,path,reason,anchor)
+                VALUES(?1,?2,?3,?4,?5,(SELECT anchor FROM bot_current WHERE flow=?2))
+                ON CONFLICT(id) DO UPDATE SET flow=excluded.flow,reason=excluded.reason,anchor=excluded.anchor",
                 params![id,turn.flow,method,path,reason]).map_err(peers::internal)?;
         }
         conn.execute(

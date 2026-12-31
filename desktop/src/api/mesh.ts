@@ -212,7 +212,7 @@ async function bot(api: WorkspaceApi, d: Directory, op: string, args: Args) {
     input.actual = { ...input.actual };
     for (const key of ['project', 'topic', 'task']) useWorkspaceRef(key, input.actual);
   }
-  for (const k of ['flow', 'reference', 'series', 'anchor']) if (input[k]) input[k] = use(input[k]);
+  for (const k of ['flow', 'reference', 'series', 'anchor', 'appendTo']) if (input[k]) input[k] = use(input[k]);
   if (op !== 'botSend') useWorkspaceRef('project');
   if (op === 'botSend' && input.flow) {
     // The project's original context stays on the Flow.

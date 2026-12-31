@@ -106,7 +106,7 @@ pub const ROUTES: &[Route] = &[
     ("bot link", "POST", "/v1/bot/link", "Reference an existing Cala object in this reply"),
     ("bot progress", "POST", "/v1/bot/progress", "Report progress for this Bot job"),
     ("bot delegate", "POST", "/v1/bot/delegate", "Start an independent part of this request"),
-    ("bot forward", "POST", "/v1/bot/jobs/{flow}/forward", "Relay this message to a running Bot job"),
+    ("bot forward", "POST", "/v1/bot/jobs/{flow}/forward", "Relay this message to a running Bot job in the same space and channel"),
     ("bot stop", "POST", "/v1/bot/jobs/{flow}/stop", "Stop one Bot job"),
     ("bot activity", "GET", "/v1/workspace/activity", "Search activity, decisions and follow-ups"),
     ("bot operations", "GET", "/v1/bot/operations", "Trace writes in a bot conversation"),
@@ -603,9 +603,9 @@ Read agent installations first. Use null for saved environment values to keep."#
             .arg(arg!(--total <N>).value_parser(value_parser!(u64)).requires("completed"))
             .arg(arg!(--next <STEP>).action(ArgAction::Append)),
         "bot delegate"=>c.arg(arg!(<TITLE>)).arg(arg!(<PROMPT> "Task or - for stdin")),
-        "bot wait"=>c.arg(arg!(--until <RESULT> "Return as soon as the job creates this kind of object")
+        "bot wait"=>c.arg(arg!(--anchor <ID> "Original Bot request ID")).arg(arg!(--until <RESULT> "Return as soon as the job creates this kind of object")
             .value_parser(["project","topic","task","file","done"]).default_value("done")),
-        "bot stop"|"bot forward"=>c,
+        "bot stop"|"bot forward"=>c.arg(arg!(--anchor <ID> "Original Bot request ID")),
         "bot activity" => c
             .arg(query)
             .arg(project)

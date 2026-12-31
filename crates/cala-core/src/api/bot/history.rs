@@ -89,9 +89,9 @@ fn page(db: &Connection, f: Filter) -> Result<Value> {
                 .map(Value::from)
                 .collect(),
         );
-        result["jobs"] = jobs::rows(db, Some(&ids))?.into();
+        result["jobs"] = jobs::rows(db, Some(&ids), None)?.into();
         if f.before.is_none() && f.after.is_none() && f.flow.is_none() {
-            result["active"] = jobs::rows(db, None)?.into();
+            result["active"] = jobs::rows(db, None, None)?.into();
         }
     }
     Ok(result)

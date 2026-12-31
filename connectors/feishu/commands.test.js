@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {openState} from './state.js';
 import {events,dispatch} from './events.js';
 import {userAuth} from './user-auth.js';
+import {Channel} from '../shared/channel.js';
 import {Personal} from './personal.js';
 import {ProjectBot} from './project.js';
 import {Chat} from './chat.js';
@@ -28,6 +29,21 @@ function harness(){
     action:{value:{op:'publish',id}}},route);
   return {bot,api,state,feishu,confirm,out,sent,results};
 }
+
+test('transport, per-chat permissions and complete interaction handlers are independent',()=>{
+  class Notice extends Channel {send(){} update(){}}
+  class Chat extends Notice {
+    receive(){}
+    questions={text:{show(){},decode(){}},single:{show(){}}};
+    approval={decode(){}};
+  }
+  const channel=new Chat(null,null,'test','a');
+  assert.deepEqual(new Notice().describe('room').methods,['send','update']);
+  assert.deepEqual(channel.describe('room'),{
+    address:{platform:'test',account:'a',conversation:'room'},
+    methods:['send','receive','update'],questions:['text'],approval:false});
+  assert.deepEqual(channel.describe('room',k=>k!=='receive').methods,['send','update']);
+});
 
 test('team mentions require a project on a home bot and never authorize approval',async()=>{
   const state=openState(':memory:');
@@ -83,6 +99,40 @@ test('only the owner can DM a personal bot, with no mention, profile lookup or u
   assert.equal(state.command(sent[0].id).phase,'sent');
 });
 
+test('a late quote cannot steer a different worker on the same card',async()=>{
+  const {bot,state,sent,results,out}=harness();
+  const dm=id=>({...source(id,'dm'),chat_type:'p2p'});
+  await bot.receive(dm('m'),'整理周报并查天气',route,'bot');
+  const [{id}]=sent;
+  const running={pending:true,state:'running'};
+  results.set(id,{...running,flow:'report',draft:'周报'});
+  await bot.poll(route);
+  const parent_id=state.command(id).live;
+  results.set(id,{...running,flow:'weather',draft:'天气'});
+  await bot.receive({...dm('late'),parent_id},'只写 iOS',route,'bot');
+  assert.equal(sent.length,1);
+  assert.match(out.at(-1).path,/\/reply$/);
+  await bot.poll(route);
+  await bot.receive({...dm('current'),parent_id},'查上海',route,'bot');
+  assert.equal(sent.at(-1).flow,'weather');
+  assert.equal(sent.at(-1).appendTo,id);
+});
+
+test('a plain DM while a question is open starts its own request',async()=>{
+  const {bot,state,sent,results}=harness();
+  const dm=id=>({...source(id,'dm'),chat_type:'p2p'});
+  await bot.receive(dm('m'),'整理周报',route,'bot');
+  const [{id}]=sent;
+  const request={id:'q',interaction:{kind:'question',questions:[{id:'scope',text:'写哪些团队？',options:[],allow_text:true}]}};
+  results.set(id,{pending:true,state:'waiting',request});
+  await bot.poll(route);
+  await bot.receive(dm('new'),'上海明天会下雨吗？',route,'bot');
+  assert.equal(state.command(id).phase,'running');
+  assert.equal(sent.length,2);
+  assert.equal(sent[1].home,true);
+  assert.equal(sent[1].appendTo,undefined);
+});
+
 test('one DM card survives a worker restart, asks inline and resumes without duplicate frames',async()=>{
   const {bot,api,feishu,state,sent,results,out}=harness();
   const dm=id=>({...source(id,'dm'),chat_type:'p2p'});
@@ -98,7 +148,7 @@ test('one DM card survives a worker restart, asks inline and resumes without dup
   const request={id:'q',interaction:{kind:'question',questions:[{id:'env',text:'哪个环境？',options:[],allow_text:true}]}};
   results.set(id,{pending:true,state:'waiting',request});
   assert.equal(await resume.poll(route),false);
-  await resume.receive(dm('answer'),'预发布',route,'bot');
+  await resume.receive({...dm('answer'),parent_id:state.command(id).live},'预发布',route,'bot');
   assert.deepEqual(actions,[{id:'q',reply:{kind:'question',answers:[{question_id:'env',text:'预发布'}]}}]);
   results.set(id,{...running,draft:'正在检查预发布'});
   await resume.poll(route);
@@ -140,7 +190,9 @@ test('personal group requests stay private, use form values and keep publishing 
   const {bot,state,sent,results,out,api,confirm}=harness();
   await bot.receive(source('m'),'check',route,'bot');
   const [input]=sent,answers=[];
-  assert.equal(input.feishu.interactive,true);
+  assert.deepEqual(input.channel.methods,['send','receive','update','append','stop','context','publish']);
+  assert.deepEqual(input.channel.questions,['text','single','multiple','form']);
+  assert.equal(input.channel.approval,true);
   bot.cala=(path,body)=>path==='/v1/bot/actions'?answers.push(body):api(path,body);
   const questions=[
     {id:'q0',text:'范围',mode:'multiple',options:[{id:'a',label:'A'},{id:'b',label:'B'}]},
@@ -351,7 +403,7 @@ test('chat history is on demand, uses the original chat and reports missing acce
   const user=async path=>{calls.push(path);return {items:[]}};
   await bot.receive(m,'处理下这个',route,'user',user,{chat_mode:'group',name:'Team'});
   assert.deepEqual(calls,['/im/v1/messages/original?card_msg_content_type=user_card_content']);
-  assert.equal(sent[0].feishu.quote_unavailable,true);
+  assert.equal(sent[0].chat.quote_unavailable,true);
   const r=state.command(sent[0].id);
   assert.ok((await bot.context(r,undefined)).error);
   await bot.context(r,user);
@@ -372,7 +424,7 @@ test('stop requires an unambiguous chat or a direct reply to the request',async(
   await bot.receive(source('c'),'stop',route,'user');
   assert.deepEqual(stopped,[]);
   await bot.receive({...source('d'),parent_id:'b'},'stop',route,'user');
-  assert.deepEqual(stopped,['/v1/connectors/feishu/requests/'+bot.id('b')]);
+  assert.deepEqual(stopped,['/v1/connectors/bot/feishu/default/requests/'+bot.id('b')]);
   assert.equal(state.command(bot.id('a')).phase,'running');
 });
 
@@ -620,16 +672,25 @@ test('Cala Bot separates owner intent from team tasks even in a single-project g
   assert.equal(calls.at(-1).body.project_id,'p1');
   snap.topics.push({id:'topic',project_id:'p1'});
   snap.tasks.push({id:'task',topic_id:'topic'});
-  await send('continue',owner,{parent_id:'reply2'});
+  await send('continue',owner,{parent_id:'reply2',thread_id:'project-topic'});
   assert.equal(calls.at(-1).path,'/v1/tasks/task/reply');
   await dispatch('action',{context:card,operator:{open_id:owner},action:{value:{op:'stop'}}},context);
   assert.equal(calls.at(-1).path,'/v1/tasks/task/interrupt');
   assert.equal(sent.length,4);
+  // A topic already identifies the owner's target, even when the same
+  // wording in the main group would start a project task.
+  bind('p1');
+  const before=calls.length;
+  await send('fix',owner,{thread_id:'topic'});
+  assert.equal(calls.length,before);
+  assert.equal(sent.at(-1).channel.routing,'session');
+  await send('fix','alice',{thread_id:'topic'});
+  assert.equal(calls.at(-1).path,'/v1/topics/start');
   route.project_ids=[];
   context.snap=undefined;
   await send('personal');
   await send('team','alice');
-  assert.equal(sent.length,5);
+  assert.equal(sent.length,6);
   assert.equal(sent.at(-1).text,'personal');
 });
 
@@ -738,9 +799,9 @@ test('quoted v2 card exposes visible fields, and only its own command can read t
   const reads=[];
   user.resource=async item=>{reads.push(item);return Buffer.from([255,216,255])};
   await bot.receive({...source('cmd'),parent_id:'alert'},'看一下',route,'user',user,{chat_mode:'group'});
-  assert.equal(sent[0].feishu.quote,'告警\n接口超时\n看详情\nhttps://example.org\n截图');
+  assert.equal(sent[0].chat.quote,'告警\n接口超时\n看详情\nhttps://example.org\n截图');
   assert.deepEqual(reads,[]);
-  const attachment=sent[0].feishu.quote_attachments[0].id;
+  const attachment=sent[0].chat.quote_attachments[0].id;
   await bot.receive(source('another'),'再看看',route,'user',user,{chat_mode:'group'});
   assert.ok((await bot.context(state.command(sent[1].id),user,{attachment})).error);
   bot.cala=async(path,{name})=>{assert.equal(path,'/v1/attachments');return {name}};
@@ -757,7 +818,7 @@ test('DM files and forwarded cards are data, not user commands',async()=>{
   await deliver('file',{file_name:'stop',file_key:'key'});
   await deliver('interactive',{title:'/ai stop',elements:[[{tag:'text',text:'请检查'}]]});
   assert.equal(sent[0].text,'查看这个附件');
-  assert.equal(sent[0].feishu.attachments[0].name,'stop');
+  assert.equal(sent[0].chat.attachments[0].name,'stop');
   assert.equal(sent[1].text,'查看这张消息卡片');
-  assert.equal(sent[1].feishu.card,'/ai stop\n请检查');
+  assert.equal(sent[1].chat.card,'/ai stop\n请检查');
 });

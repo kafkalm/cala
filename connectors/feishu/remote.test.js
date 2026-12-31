@@ -20,7 +20,7 @@ import {SlackChat} from '../slack/channel.js';
 async function start(t,overrides={}){
   const root=fileURLToPath(new URL('../../',import.meta.url));
   const dir=await mkdtemp(join(tmpdir(),'cala-route-'));
-  const env={...process.env,CALA_DATA_DIR:dir,CALA_TEST_BOT_THREAD:join(dir,'thread'),CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
+  const env={...process.env,CALA_EXTENSION_SOURCE_DIR:join(root,'connectors/dist'),CALA_DATA_DIR:dir,CALA_TEST_BOT_THREAD:join(dir,'thread'),CALA_LISTEN:'127.0.0.1:0',CALA_TOKEN:crypto.randomUUID(),CALA_CODEX_BIN:join(root,'scripts/fixtures/codex.py')};
   const proc=spawn(join(root,'target/debug/cala-core'),[],{env:{...env,...overrides},stdio:['ignore','ignore','pipe']});
   const exited=once(proc,'exit');
   t.after(async()=>{proc.kill();await exited;await rm(dir,{recursive:true,force:true})});
@@ -320,12 +320,14 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   assert.equal((await cala(account)).visibility,'private');
   await cala(account,{role:'personal',visibility:'original'});
   assert.equal((await cala('/v1/connectors/feishu/bindings?account=default')).route.visibility,'original');
-  const requests='/v1/connectors/feishu/requests/';
+  const requests='/v1/connectors/bot/feishu/default/requests/';
   const send=async(text,extra={})=>cala('/v1/bot/send',{id:crypto.randomUUID(),text,space:'personal',home:true,...extra});
   const until=(id,ready)=>waitForCore(()=>cala(requests+id),ready);
   const first=await send('fixture-home',{host:'',project:'inspiration'});
-  const firstResult=await until(first.id,r=>!r.pending);
-  assert.equal(firstResult.state,'idle');
+  const local=flow=>waitForCore(async()=>(await cala('/v1/workspace/activity?flow='+flow)).items[0],
+    r=>r.kind==='show'&&r.state==='idle');
+  const firstResult=await local(first.flow);
+  await assert.rejects(cala(requests+first.id),/does not belong/);
   const state=openState(':memory:'),previews=[];
   const bot=new Personal(cala,async(path,body)=>{
     previews.push({path,body});
@@ -337,7 +339,7 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   assert.notEqual(next.flow,first.flow);
   const groupResult=await until(next.id,r=>!r.pending);
   assert.equal(groupResult.state,'idle');
-  assert.notEqual(groupResult.reply,firstResult.reply);
+  assert.notEqual(groupResult.reply,firstResult.text);
   await cala(account,{role:'personal',visibility:'private'});
   await bot.poll(await cala(account));
   assert.equal(state.command(next.id).phase,'private');
@@ -349,7 +351,7 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
   const direct=await until(bot.id(dm.message_id),r=>!r.pending);
   assert.equal(direct.state,'idle');
   assert.notEqual(direct.reply,groupResult.reply);
-  assert.notEqual(direct.reply,firstResult.reply);
+  assert.notEqual(direct.reply,firstResult.text);
   await bot.poll(await cala(account));
   assert.equal(previews[1].path,'/im/v1/messages?receive_id_type=open_id');
   assert.equal(previews[1].body.receive_id,'owner');
@@ -365,30 +367,105 @@ test('Feishu settings isolate accounts and keep the home role unique; task resul
     return JSON.parse(result.reply);
   };
   const other=await fromChat('other','', 'user',{parent_id:'original'});
-  assert.equal(other.feishu.quote,'订单 B');
-  assert.equal(other.feishu.name,'Team');
+  assert.equal(other.chat.quote,'订单 B');
+  assert.equal(other.chat.name,'Team');
   assert.deepEqual(other.history,[]);
   const same=await fromChat('group','');
   assert.equal(same.thread,groupResult.reply);
+  assert.equal(same.dispatcher,true);
   assert.deepEqual(same.history,[]);
   const topic=await fromChat('group','topic-a');
+  assert.equal(topic.dispatcher,false);
   const secondTopic=await fromChat('group','topic-b');
-  assert.equal(new Set([firstResult.reply,direct.reply,same.thread,other.thread,topic.thread,secondTopic.thread]).size,6);
+  assert.equal(new Set([firstResult.text,direct.reply,same.thread,other.thread,topic.thread,secondTopic.thread]).size,6);
   assert.equal((await fromChat('group','topic-a','bot')).thread,topic.thread);
   const desktop=await send('fixture-context');
   assert.equal(desktop.flow,first.flow);
-  assert.deepEqual(JSON.parse((await until(desktop.id,r=>!r.pending)).reply).history,[]);
-  const hold=await send('fixture-stream-stop',{feishu:same.feishu});
+  assert.deepEqual(JSON.parse((await local(desktop.flow)).text).history,[]);
+  const external={channel:same.channel};
+  const hold=await send('fixture-stream-stop',external);
   assert.equal(hold.flow,next.flow);
-  assert.deepEqual((await cala(requests+first.id,undefined,'DELETE')).stopped,[]);
-  const concurrent=await send('fixture-stream',{feishu:same.feishu});
-  assert.notEqual(concurrent.flow,hold.flow);
+  assert.deepEqual((await cala(requests+next.id,undefined,'DELETE')).stopped,[]);
+  await assert.rejects(cala(requests.replace('default','other')+hold.id),/does not belong/);
+  const independent=await send('fixture-context',external);
+  assert.notEqual(independent.flow,hold.flow);
+  assert.equal((await until(independent.id,r=>!r.pending)).state,'idle');
+  const concurrent=await send('fixture-stream',{...external,flow:hold.flow});
+  assert.equal(concurrent.flow,hold.flow);
+  assert.equal((await cala(requests+concurrent.id)).state,'queued');
+  const cancelled=await send('fixture-home',{...external,flow:hold.flow});
+  assert.deepEqual((await cala(requests+cancelled.id,undefined,'DELETE')).stopped,[hold.flow]);
+  assert.equal((await cala(requests+cancelled.id)).state,'unsent');
+  assert.equal((await cala(requests+hold.id)).state,'running');
   assert.deepEqual((await cala(requests+hold.id,undefined,'DELETE')).stopped,[hold.flow]);
   assert.equal((await until(concurrent.id,r=>!r.pending)).state,'idle');
   assert.equal((await until(hold.id,r=>!r.pending)).state,'stopped');
   await cala(account,{role:'project',project_ids:['inspiration']});
   assert.deepEqual((await cala(account)).project_ids,['inspiration']);
   await cala(endpoint+id,{role:'personal'});
+});
+
+test('a Feishu topic queues on its own execution session while another topic runs',async t=>{
+  const {cala}=await start(t);
+  const state=openState(':memory:');
+  const bot=new Personal(cala,async()=>({}),state,{FEISHU_APP_ID:'app',FEISHU_OWNER_OPEN_ID:'owner'});
+  const route={role:'personal',visibility:'private'};
+  const send=async(thread_id,text='fixture-context',via='bot')=>{
+    const message_id=crypto.randomUUID();
+    await bot.receive({chat_id:'group',chat_type:'group',message_id,thread_id},text,route,via,null,{chat_mode:'topic'});
+    return state.command(bot.id(message_id));
+  };
+  const path=r=>'/v1/connectors/bot/feishu/default/requests/'+r.id;
+  const context=async r=>{
+    const result=await waitForCore(()=>cala(path(r)),v=>!v.pending);
+    assert.equal(result.state,'idle');
+    return JSON.parse(result.reply);
+  };
+  const first=await send('report');
+  const report=await context(first);
+  assert.equal(report.dispatcher,false);
+  const busy=await send('report','fixture-stream-stop');
+  assert.equal(busy.flow,first.flow);
+  await waitForCore(()=>cala(path(busy)),v=>!!v.draft);
+  const follow=await send('report','fixture-context','user');
+  assert.equal(follow.flow,busy.flow);
+  assert.equal((await cala(path(follow))).state,'queued');
+  const weather=await send('weather');
+  assert.notEqual((await context(weather)).thread,report.thread);
+  assert.equal((await cala(path(busy))).state,'running');
+  assert.deepEqual((await cala(path(busy),undefined,'DELETE')).stopped,[first.flow]);
+  const resumed=await context(follow);
+  assert.equal(resumed.thread,report.thread);
+  assert.equal(resumed.dispatcher,false);
+  assert.equal((await cala(path(busy))).state,'stopped');
+  assert.deepEqual(await context(first),report);
+
+  // An ordinary follow-up must leave the pending question for the original card.
+  const asking=await send('report','fixture-native-question');
+  const {request}=await waitForCore(()=>cala(path(asking)),v=>v.request);
+  const pending=await send('report');
+  assert.equal((await cala(path(pending))).state,'queued');
+  await bot.answer(asking,request,'#1');
+  assert.equal((await context(pending)).thread,report.thread);
+  assert.equal((await cala(path(asking))).reply,'same turn answered');
+});
+
+test('one address keeps its thread across capability changes and isolates accounts and platforms',async t=>{
+  const {cala}=await start(t);
+  const run=async(platform,account,extra={})=>{
+    const channel={address:{platform,account,conversation:'room'},methods:['send','receive'],...extra};
+    const {flow,id}=await cala('/v1/bot/send',{id:crypto.randomUUID(),text:'fixture-context',home:true,channel});
+    const path='/v1/connectors/bot/'+platform+'/'+account+'/requests/'+id;
+    const result=await waitForCore(()=>cala(path),r=>!r.pending);
+    const context=JSON.parse(result.reply);
+    assert.deepEqual(context.channel,channel);
+    return {flow,thread:context.thread};
+  };
+  const room=await run('feishu','work',{questions:['single'],approval:true});
+  assert.deepEqual(await run('feishu','work'),room);
+  const other=await run('feishu','personal');
+  const platform=await run('sample','work');
+  assert.equal(new Set([room.thread,other.thread,platform.thread]).size,3);
 });
 
 test('personal live card streams the original turn, answers, steers and stops',async t=>{
@@ -405,7 +482,7 @@ test('personal live card streams the original turn, answers, steers and stops',a
     return bot.id(m.message_id);
   };
   const until=async(id,ready)=>{
-    const result=await waitForCore(()=>cala('/v1/connectors/feishu/requests/'+id),ready);
+    const result=await waitForCore(()=>cala('/v1/connectors/bot/feishu/default/requests/'+id),ready);
     await bot.poll(route);
     return result;
   };
@@ -471,10 +548,42 @@ test('personal live card streams the original turn, answers, steers and stops',a
   const work=await send('fixture-hold');
   await until(work,r=>r.step);
   assert.match(sent.at(-1).content.header.title.content,/核对合入状态/);
-  await bot.receive(dm(),'继续',route,'bot');
+  const weather=await send('fixture-cli');
+  assert.notEqual(state.command(weather).flow,state.command(work).flow);
+  assert.equal((await until(weather,done)).reply,'CLI verified');
+  assert.equal((await bot.request(work)).state,'running');
+  // Another client can queue an independent question before the DM is done.
+  const flow=state.command(work).flow,local=crypto.randomUUID();
+  await cala('/v1/bot/send',{id:local,flow,text:'fixture-context'});
+  await assert.rejects(bot.request(local),/does not belong/);
+  await assert.rejects(cala('/v1/bot/send',{id:crypto.randomUUID(),flow,text:'late',appendTo:stream}),/no longer running/);
+  await bot.receive({...dm(),parent_id:state.command(work).live},'继续',route,'bot');
   assert.equal((await until(work,done)).reply,'Steered: 继续');
   assert.equal(sent.at(-1).method,'PATCH');
   assert.equal(sent.at(-1).content.elements[0].content,'Steered: 继续');
+  const row=await waitForCore(async()=>(await cala('/v1/workspace/activity?flow='+flow)).items[0],
+    r=>r.kind==='show'&&r.state==='idle');
+  const context=JSON.parse(row.text);
+  assert.equal(context.channel,null);
+  assert.equal(context.chat,null);
+  assert.equal((await bot.request(work)).reply,'Steered: 继续');
+  const again=await send('fixture-context');
+  assert.equal(state.command(again).flow,flow);
+  assert.equal(JSON.parse((await until(again,done)).reply).thread,context.thread);
+  assert.equal((await bot.request(work)).reply,'Steered: 继续');
+  const report=await send('fixture-report');
+  const worker=await until(report,r=>r.step&&r.flow!==flow);
+  const card=state.command(report).live;
+  const question=await send('fixture-cli');
+  assert.equal((await until(question,done)).reply,'CLI verified');
+  await bot.receive({...dm(),parent_id:card},'只写 iOS',route,'bot');
+  assert.equal((await until(report,done)).reply,'Steered: 只写 iOS');
+  const follow={...dm(),parent_id:card};
+  await bot.receive(follow,'fixture-cli',route,'bot',null,null,{quoted:{text:'只写 iOS'}});
+  const followId=bot.id(follow.message_id);
+  assert.equal(state.command(followId).flow,worker.flow);
+  assert.equal((await until(followId,done)).reply,'CLI verified');
+  assert.equal((await bot.request(report)).reply,'Steered: 只写 iOS');
   const stopped=await send('fixture-stream-stop');
   await until(stopped,r=>r.draft);
   await bot.receive({...dm(),parent_id:state.command(stopped).live},'停止',route,'bot');

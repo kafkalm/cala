@@ -44,6 +44,14 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/v1/bot/send", post(send))
         .route("/v1/bot/context", get(requests::context))
         .route(
+            "/v1/connectors/bot/context/{read}",
+            post(requests::complete),
+        )
+        .route(
+            "/v1/connectors/bot/{platform}/{account}/requests/{id}",
+            get(requests::result).delete(requests::stop),
+        )
+        .route(
             "/v1/connectors/feishu/context/{read}",
             post(requests::complete),
         )
@@ -189,7 +197,10 @@ fn answer(
                 json!({"kind":"answer","text":summary.chars().take(240).collect::<String>()}),
             )
         };
-        if let Some(flow) = flow.as_deref().filter(|_| key.is_none()) {
+        if let Some(flow) = flow
+            .as_deref()
+            .filter(|_| key.is_none() && body["client"].is_null())
+        {
             activity::record(&tx, flow, entry)?;
         }
         tx.execute(
@@ -199,22 +210,22 @@ fn answer(
     }
     if let Some(flow) = flow {
         if cancel {
-            jobs::stop_in(&tx, &flow)?;
-        } else {
-            if tx.query_row("SELECT signature IS NOT NULL AND json_extract(answer,'$.answers[0].option_ids[0]')='decline' FROM bot_items WHERE id=?",[id],|r|r.get::<_,bool>(0))? {
-                jobs::discard(&tx,&flow)?;
-                tx.execute("UPDATE bot_flows SET state='idle' WHERE id=?",[flow])?;
-                let result=receipt(&tx,id)?;
-                tx.commit()?;
-                jobs::changed(app);
-                return Ok(result)
+            if jobs::stop_in(&tx, &flow)?.1 {
+                resume = Some(flow);
             }
+        } else if tx.query_row("SELECT signature IS NOT NULL AND json_extract(answer,'$.answers[0].option_ids[0]')='decline' FROM bot_items WHERE id=?",[id],|r|r.get::<_,bool>(0))? {
+            jobs::discard(&tx,&flow)?;
+            tx.execute("UPDATE bot_flows SET state='idle' WHERE id=?",[&flow])?;
+            if next_request(&tx,&flow,"idle")? {
+                resume=Some(flow);
+            }
+        } else {
             // A reply can come from a different device or a headless caller.
             // Never inherit the window which originally asked this question.
             client::validate_context(&body["client"])?;
             tx.execute(
                 "UPDATE bot_flows SET state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=?2 AND kind='ask' AND pending)
-                  THEN 'waiting' ELSE 'running' END,settings=json_set(settings,'$.client',json(?1)) WHERE id=?2",
+                  THEN 'waiting' ELSE 'running' END,settings=json_set(settings,'$.client',CASE WHEN json_extract(settings,'$.channel') IS NULL AND json_extract(settings,'$.feishu') IS NULL THEN json(?1) END) WHERE id=?2",
                 params![body["client"].to_string(), flow],
             )?;
             let live: bool = tx.query_row(
@@ -328,50 +339,71 @@ fn agent_settings(tx: &Connection, b: &Value) -> Result<Value> {
     Ok(settings)
 }
 
-// Resolve and claim the foreground thread in the same transaction as its
-// user item. Never steer an unrelated turn or take over a pending decision.
+// Claim the address in the same transaction as the incoming message.
+// A topic keeps its execution session. A busy dispatcher can fan out.
 fn begin_job(
     tx: &Connection,
     b: &Value,
     id: &str,
     actor: Option<&super::mesh::Actor>,
+    channel: &Channel,
 ) -> Result<String> {
-    let settings = agent_settings(tx, b)?;
+    let mut settings = agent_settings(tx, b)?;
+    settings["origin"] = channel.key();
     let mut scope = None;
-    if let Some(channel) = Channel::home(b) {
+    let session = channel.binds_session();
+    if session || (b["home"] == true && channel.duplex()) {
         // A Mesh grant belongs to the original caller, including while its
         // children outlive this turn. Never reuse it for a different caller.
+        let owner = actor.map(|a| (&a.device, &a.subject));
+        let bound = session.then(|| {
+            json!({"session":settings["origin"],"actor":owner,"space":settings["space"]})
+                .to_string()
+        });
+        let lookup = |key: &str| {
+            tx.query_row(
+                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?",
+                [key],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()
+        };
+        if let Some(key) = &bound {
+            if let Some((flow, _)) = lookup(key)? {
+                return Ok(flow);
+            }
+        }
+        // Claim the previous dispatcher for this address and agent on upgrade.
         let key = json!([
-            actor.map(|a| (&a.device, &a.subject)),
+            owner,
             settings["space"],
-            channel,
+            settings["origin"],
             settings["agent"],
             settings["provider_id"],
             settings["model"],
             settings["reasoning_effort"]
         ])
         .to_string();
-        let current = tx
-            .query_row(
-                "SELECT flow,state FROM bot_homes JOIN bot_flows ON id=flow WHERE scope=?",
-                [&key],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        match current {
-            Some((flow, state)) if state == "idle" => {
+        let mut current = lookup(&key)?;
+        if current.is_none() {
+            current = channel.upgrade_home(tx, &key)?;
+        }
+        match (bound, current) {
+            (Some(bound), Some((flow, _))) => {
                 tx.execute(
-                    "UPDATE bot_flows SET state='running',progress=NULL,title=NULL WHERE id=?",
-                    [&flow],
+                    "UPDATE bot_homes SET scope=? WHERE flow=?",
+                    params![bound, flow],
                 )?;
                 return Ok(flow);
             }
-            Some((_, state)) if matches!(state.as_str(), "running" | "waiting" | "stopping") => {}
-            _ => scope = Some(key),
+            (_, Some((flow, state))) if state == "idle" => return Ok(flow),
+            (_, Some((_, state)))
+                if matches!(state.as_str(), "running" | "waiting" | "stopping") => {}
+            (bound, _) => scope = Some(bound.unwrap_or(key)),
         }
     }
     tx.execute(
-        "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'running')",
+        "INSERT INTO bot_flows(id,settings,state) VALUES(?,?,'idle')",
         params![id, settings.to_string()],
     )?;
     if let Some(key) = scope {
@@ -381,17 +413,21 @@ fn begin_job(
     Ok(id.to_owned())
 }
 
+fn intent_signature(b: &Value) -> String {
+    let mut intent = b.clone();
+    if let Some(obj) = intent.as_object_mut() {
+        obj.remove("client");
+    }
+    intent.to_string()
+}
+
 fn enqueue(
     app: &Arc<App>,
     headers: &HeaderMap,
     b: &Value,
     actor: Option<&super::mesh::Actor>,
 ) -> Result<Value> {
-    let mut intent = b.clone();
-    if let Some(obj) = intent.as_object_mut() {
-        obj.remove("client");
-    }
-    let signature = intent.to_string();
+    let signature = intent_signature(b);
     let text = b["text"].as_str().context("Missing message")?;
     super::required(text)?;
     let id = request_id(headers, b)?;
@@ -408,7 +444,7 @@ fn enqueue(
         // Earlier versions signed the complete JSON, including client context.
         if old != signature {
             ensure!(
-                old == serde_json::to_string(b)?,
+                intent_signature(&serde_json::from_str(&old)?) == signature,
                 "Operation ID already used"
             );
         }
@@ -420,69 +456,67 @@ fn enqueue(
         retry.is_none() || b["flow"].is_string(),
         "A retry needs its original job"
     );
-    let flow = if let Some(flow) = b["flow"].as_str() {
-        let state: String =
-            tx.query_row("SELECT state FROM bot_flows WHERE id=?", [flow], |r| {
-                r.get(0)
-            })?;
-        if let Some(seq) = retry {
-            let latest: i64 =
-                tx.query_row("SELECT max(seq) FROM bot_items WHERE flow=?", [flow], |r| {
-                    r.get(0)
-                })?;
-            ensure!(
-                latest == seq && matches!(state.as_str(), "interrupted" | "error"),
-                "This job has already moved on"
-            );
-        }
-        if state == "running" {
-            tx.execute("INSERT INTO bot_items(id,flow,kind,text,signature,data) VALUES(?,?,'user',?,?,json_object('dispatch','queued'))",params![id,flow,text,signature])?;
-            tx.commit()?;
-            jobs::changed(app);
-            return Ok(json!({"flow":flow,"id":id}));
-        }
-        ensure!(
-            matches!(state.as_str(), "idle" | "error" | "interrupted" | "stopped"),
-            "Answer the pending question first"
-        );
-        tx.execute(
-            "UPDATE bot_flows SET state='running',progress=NULL WHERE id=?",
-            [flow],
-        )?;
-        flow.to_owned()
-    } else {
-        begin_job(&tx, b, &id, actor)?
+    let channel = Channel::of(b);
+    channel.validate()?;
+    let append = b
+        .get("appendTo")
+        .map(|v| v.as_str().context("Invalid request anchor"))
+        .transpose()?;
+    ensure!(
+        append.is_none() || b["flow"].is_string(),
+        "Choose the request to supplement"
+    );
+    let flow = match b["flow"].as_str() {
+        Some(flow) => flow.to_owned(),
+        None => begin_job(&tx, b, &id, actor, &channel)?,
     };
-    // A retry keeps the original targets and committed work, even if the
-    // user is now looking at another project. New requests start a fresh scope.
-    let mut context = json!({});
-    if retry.is_some() {
-        context["retryFrom"] = tx
-            .query_row(
-                "SELECT coalesce(json_extract(settings,'$.since'),0) FROM bot_flows WHERE id=?",
-                [&flow],
-                |r| r.get::<_, i64>(0),
-            )?
-            .into();
-    } else if b["flow"].is_string() && b.get("space").is_none() {
-        context = json!({"retryFrom":null});
-    } else {
-        let since: i64 = tx.query_row(
-            "SELECT coalesce(max(rowid),0) FROM bot_operations WHERE flow=?",
+    let (state, current): (String, String) = tx.query_row(
+        "SELECT state,settings FROM bot_flows WHERE id=?",
+        [&flow],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let current: Value = serde_json::from_str(&current)?;
+    let mut meta = json!({"home":b["home"]==true,"reference":b["reference"],"voice":b["voice"]==true,"retryOf":retry});
+    if let Some(seq) = retry {
+        let (latest,input): (i64,String) = tx.query_row(
+            "SELECT (SELECT max(seq) FROM bot_items WHERE flow=?1),input FROM bot_current WHERE flow=?1",
             [&flow],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?,r.get(1)?)),
         )?;
-        context = json!({"host":b["host"],"zone":b["zone"],"since":since,"retryFrom":null});
-        for key in ["space", "project", "reference", "feishu"] {
-            if b.get(key).is_some()
-                || b["home"] == true
-                || (key == "project" && b.get("space").is_some())
-            {
-                context[key] = b[key].clone();
-            }
-        }
+        ensure!(
+            latest == seq && matches!(state.as_str(), "interrupted" | "error"),
+            "This job has already moved on"
+        );
+        // The receipt can be reused without being written again. Only this
+        // retry, not future requests on the flow, inherits those operations.
+        meta["retryParent"] = input.into();
     }
-    tx.execute("UPDATE bot_flows SET settings=json_set(json_patch(settings,?),'$.client',json(?)) WHERE id=?", params![context.to_string(),b["client"].to_string(),flow])?;
+    ensure!(
+        state != "stopping" || channel.binds_session(),
+        "Wait for this job to stop"
+    );
+    let busy = matches!(state.as_str(), "running" | "waiting" | "stopping");
+    if b["flow"].is_string() && !channel.has_window() {
+        let origin = current
+            .get("origin")
+            .cloned()
+            .unwrap_or_else(|| Channel::of(&current).key());
+        ensure!(channel.key() == origin, "Cannot continue another channel");
+    }
+    if let Some(anchor) = append {
+        ensure!(
+            state == "running" && requests::active(&tx, &flow)?.as_deref() == Some(anchor),
+            "This request is no longer running"
+        );
+        let target = Channel::of(&current);
+        ensure!(
+            channel.has_window() || channel.can_append_to(&target),
+            "Cannot supplement another channel"
+        );
+    }
+    if !busy {
+        activate(&tx, &flow, b, &channel, &state)?;
+    }
     if let Some(actor) = actor {
         tx.execute(
             "INSERT OR IGNORE INTO mesh_flows VALUES(?,?,?)",
@@ -497,14 +531,106 @@ fn enqueue(
             })
         })
         .transpose()?;
-    let meta = json!({"home":b["home"]==true,"reference":b["reference"],"name":reference,"voice":b["voice"]==true,"retryOf":retry});
+    meta["name"] = json!(reference);
+    if busy {
+        meta["dispatch"] = json!("queued");
+        if append.is_none() {
+            meta["separate"] = true.into();
+        }
+    }
+    // Keep the window snapshot private until the queued turn starts.
+    let stored = if meta["separate"] == true {
+        b.to_string()
+    } else {
+        signature
+    };
     tx.execute("INSERT INTO bot_items(id,flow,kind,text,signature,data,project)
-        SELECT ?,?,'user',?,?,?,CASE WHEN coalesce(json_extract(settings,'$.host'),'')='' THEN json_extract(settings,'$.project') END FROM bot_flows WHERE id=?",
-        params![id,flow,text,signature,meta.to_string(),flow])?;
+        SELECT ?,id,'user',?,?,?,CASE WHEN coalesce(json_extract(settings,'$.host'),'')='' THEN json_extract(settings,'$.project') END FROM bot_flows WHERE id=?",
+        params![id,text,stored,meta.to_string(),flow])?;
     tx.commit()?;
-    agent::start(app.clone(), flow.clone());
+    if !busy {
+        agent::start(app.clone(), flow.clone());
+    }
     jobs::changed(app);
     Ok(json!({"flow":flow,"id":id}))
+}
+
+fn activate(
+    tx: &Connection,
+    flow: &str,
+    b: &Value,
+    channel: &Channel,
+    previous: &str,
+) -> Result<()> {
+    // Preserve a stopped or failed input when reusing its flow. On a worker
+    // the input is its assignment, while the delivery anchor is on the parent.
+    if previous != "idle" {
+        tx.execute(
+            "UPDATE bot_items SET data=json_set(coalesce(data,'{}'),'$.terminal',?)
+             WHERE id=(SELECT input FROM bot_current WHERE flow=?)",
+            params![previous, flow],
+        )?;
+    }
+    let retry = b["retryOf"].as_i64();
+    // A retry keeps the original targets and committed work, even if the
+    // user is now looking at another project. New requests start a fresh scope.
+    let mut context = json!({});
+    if retry.is_some() {
+        context["retryFrom"] = tx
+            .query_row(
+                "SELECT coalesce(json_extract(settings,'$.since'),0) FROM bot_flows WHERE id=?",
+                [&flow],
+                |r| r.get::<_, i64>(0),
+            )?
+            .into();
+    } else {
+        let since: i64 = tx.query_row(
+            "SELECT coalesce(max(rowid),0) FROM bot_operations WHERE flow=?",
+            [&flow],
+            |r| r.get(0),
+        )?;
+        context = json!({"since":since,"retryFrom":null});
+        if b["home"] == true || b.get("space").is_some() || !b["flow"].is_string() {
+            context["host"] = b["host"].clone();
+            context["zone"] = b["zone"].clone();
+        }
+        for key in ["space", "project", "reference"] {
+            if b.get(key).is_some()
+                || b["home"] == true
+                || (key == "project" && b.get("space").is_some())
+            {
+                context[key] = b[key].clone();
+            }
+        }
+    }
+    // Each independent request owns its channel, even on a reused home.
+    let chat = b.get("chat").unwrap_or(&b["feishu"]);
+    let client = if channel.has_window() {
+        &b["client"]
+    } else {
+        &Value::Null
+    };
+    tx.execute("UPDATE bot_flows SET state='running',progress=NULL,title=CASE WHEN parent IS NULL THEN NULL ELSE title END,settings=json_set(json_patch(json_remove(settings,'$.feishu'),?),
+        '$.client',json(?),'$.channel',json(?),'$.chat',json(?)) WHERE id=?",
+        params![context.to_string(),client.to_string(),channel.descriptor().to_string(),chat.to_string(),flow])?;
+    Ok(())
+}
+
+// Only explicit corrections enter the Agent's steer queue. An independent
+// message keeps its place in history but its result span starts at activation.
+fn next_request(tx: &Connection, flow: &str, state: &str) -> Result<bool> {
+    let next:Option<(String,String)>=tx.query_row(
+        "SELECT id,signature FROM bot_items WHERE flow=? AND kind='user'
+        AND json_extract(data,'$.separate') AND json_extract(data,'$.dispatch')='queued' ORDER BY seq LIMIT 1",
+        [flow],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    let Some((id, raw)) = next else {
+        return Ok(false);
+    };
+    let b: Value = serde_json::from_str(&raw)?;
+    activate(tx, flow, &b, &Channel::of(&b), state)?;
+    tx.execute("UPDATE bot_items SET signature=?, data=json_set(json_remove(data,'$.dispatch','$.separate'),
+        '$.startedAfter',(SELECT max(seq) FROM bot_items)) WHERE id=?",params![intent_signature(&b),id])?;
+    Ok(true)
 }
 
 // A task assignment starts its own Bot conversation without borrowing a user's

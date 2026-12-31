@@ -47,6 +47,12 @@ test('iOS merges Bot history but sends all writes via the selected Core across g
   await api('botSend', {source:'a', flow:'b~f', reference:'b~r', host:'a', project:'other'});
   assert.deepEqual(calls.at(-1)[1], {hostId:'a', botOwner:'b', flow:'f', reference:'r'});
   await assert.rejects(api('botSend', {flow:'b~f', reference:'a~r'}));
+  await api('botSend', {flow:'b~f', appendTo:'b~turn'});
+  assert.deepEqual(calls.at(-1)[1], {hostId:'a', botOwner:'b', flow:'f', appendTo:'turn'});
+  await assert.rejects(api('botSend', {flow:'b~f', appendTo:'a~turn'}));
+  await api('botStop', {id:'b~f', anchor:'b~turn'});
+  assert.deepEqual(calls.at(-1)[1], {hostId:'a', botOwner:'b', id:'f', anchor:'turn'});
+  await assert.rejects(api('botStop', {id:'b~f', anchor:'a~turn'}));
   const topic = JSON.stringify(['b', 'topic']);
   const task = JSON.stringify(['b', 'session']);
   const schedules = await api('botSchedules', {topic});

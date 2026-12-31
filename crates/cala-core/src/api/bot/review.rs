@@ -11,7 +11,9 @@ impl BotTurn {
             |r| r.get(0),
         )?;
         let channel = Channel::of(&serde_json::from_str(&settings)?);
-        channel.require_forms()?;
+        if let Some(form) = review.get("form") {
+            channel.require(&form["interaction"])?;
+        }
         ensure!(
             channel.has_window() || review.get("form").is_some(),
             "Complete this configuration in Cala"

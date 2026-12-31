@@ -217,6 +217,7 @@ export function useBot(
         zone: timeZone(),
         home: !source.quote?.flow,
         flow: source.quote?.flow,
+        appendTo: source.quote?.appendTo,
         reference: source.quote?.reference,
         client: await client.context(),
       };

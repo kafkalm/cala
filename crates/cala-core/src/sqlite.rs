@@ -81,7 +81,7 @@ impl Db {
                 INSERT INTO space_projects(project_id,space_id) VALUES ('inspiration','personal');
                 PRAGMA user_version=1;")?;
         }
-        ensure!(version <= 25, "Unsupported Cala database schema");
+        ensure!(version <= 26, "Unsupported Cala database schema");
         if version < 2 {
             tx.execute_batch("ALTER TABLE task_execution ADD COLUMN reasoning_effort TEXT; ALTER TABLE orchestration_roots ADD COLUMN reasoning_effort TEXT; PRAGMA user_version=2;")?;
         }
@@ -273,11 +273,11 @@ impl Db {
             WHERE pending AND kind='client';
             UPDATE bot_items SET pending=0 WHERE pending AND kind='ask' AND json_extract(data,'$.interaction.kind')='approval';
             UPDATE bot_flows SET state='stopped',token=NULL WHERE state='stopping';
-            UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
-              WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')
-              AND flow IN (SELECT id FROM bot_flows WHERE state!='waiting');
             UPDATE bot_flows SET token=NULL WHERE state='waiting';
             UPDATE bot_flows SET state='interrupted' WHERE state='waiting' AND NOT EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending);
+            UPDATE bot_items SET data=json_set(data,'$.dispatch','unsent')
+              WHERE kind IN ('user','relay') AND json_extract(data,'$.dispatch') IN ('queued','next')
+              AND coalesce(json_extract(data,'$.forward'),flow) IN (SELECT id FROM bot_flows WHERE state!='waiting');
             UPDATE bot_flows SET settings=json_remove(settings,'$.review'),state=CASE WHEN EXISTS(SELECT 1 FROM bot_items WHERE flow=bot_flows.id AND pending) THEN 'waiting' ELSE 'interrupted' END, token=NULL WHERE state='running';")?;
         crate::pricing::init(&tx, path)?;
         tx.execute_batch(
@@ -383,6 +383,12 @@ impl Db {
                 tx.execute_batch(include_str!("sqlite/schedules.sql"))?;
             }
             tx.execute_batch("PRAGMA user_version=25;")?;
+        }
+        if version < 26 {
+            if !tx.column_exists(None, "bot_items", "anchor")? {
+                tx.execute_batch(include_str!("api/bot/requests.sql"))?;
+            }
+            tx.execute_batch("PRAGMA user_version=26;")?;
         }
         tx.commit()?;
         frames::reader(&conn)?;

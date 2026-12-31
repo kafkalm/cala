@@ -111,6 +111,20 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
             chats.append(flow)
         assert chats[0]==chats[1]!=chats[2]
         print('PASS: duplex text chat resumes by conversation without waiting for a form')
+        # The old dispatcher already owns a native thread for this topic.
+        channel=dict(address=dict(platform='feishu',account='default',conversation='topic'),
+                     methods=['send','receive'])
+        def context(**extra):
+            flow=send('fixture-context',**extra)
+            def read():
+                row=api('workspace/activity?flow='+flow)['items'][0]
+                return json.loads(row['text']) if row['state']=='idle' else None
+            return flow,wait(read)
+        topic,old=context(channel=channel,home=True)
+        assert old['dispatcher']
+        channel['routing']='session'
+        bound,current=context(channel=channel,home=True)
+        assert bound==topic and current['thread']==old['thread'] and not current['dispatcher']
         flow = send('记住偏好')
         finished(flow, 'stored')
         writes = api('bot/operations?flow='+flow)['items']
@@ -119,6 +133,12 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         process.terminate()
         process.wait(timeout=8)
         process = start()
+        _,local=context(flow=topic)
+        assert local['channel'] is None and not local['dispatcher']
+        bound,resumed=context(channel=channel,reasoning_effort='high')
+        assert bound==topic and resumed['thread']==local['thread']==old['thread']
+        assert not resumed['dispatcher']
+        print('PASS: topic claims its existing thread and stays bound across restart and a Cala follow-up')
         finished(send('回忆偏好'), 'recall ok')
         finished(send('隔离检查',None), 'recall ok')
         saved = api('bot/memory?project=inspiration&q=color')['items'][0]
@@ -331,7 +351,7 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         time.sleep(2.4)
         finished(send('fixture-cli'), 'CLI verified')
         assert job(a)['state']=='running' and job(a)['progress']['completed']==6
-        send('只列已合入的改动',flow=a)
+        send('只列已合入的改动',flow=a,appendTo=a)
         finished(a,'Steered: 只列已合入的改动')
         assert api('workspace/activity?flow='+a)['items'][1]['data']['dispatch']=='delivered'
         split=send('fixture-split')
@@ -341,8 +361,23 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         left,right=children[1]['id'],children[2]['id']
         finished(right,'CLI verified')
         wait(lambda: job(left)['progress'])
+        room=dict(conversation='room-a',interactive=True,source='bot')
+        finished(send('fixture-forward-blocked '+left,feishu=room),'未转交')
         finished(send('fixture-forward'),'已转交')
         finished(left,'Steered: fixture-forward')
+        chat=send('fixture-hold',feishu=room)
+        wait(lambda: job(chat)['progress'])
+        finished(send('fixture-forward-blocked '+chat),'未转交')
+        finished(send('fixture-forward-blocked '+chat,feishu=dict(room,conversation='room-b')),'未转交')
+        assert [i['kind'] for i in api('workspace/activity?flow='+chat)['items']]==['user']
+        finished(send('fixture-forward',feishu=dict(room,source='user')),'已转交')
+        finished(chat,'Steered: fixture-forward')
+        chat=send('fixture-hold',feishu=room)
+        wait(lambda: job(chat)['progress'])
+        send('手动补充',flow=chat,appendTo=chat)
+        finished(chat,'Steered: 手动补充')
+        assert api('connectors/feishu/requests/'+chat)['reply']=='Steered: 手动补充'
+        print('PASS: Bot relays stay in one channel and explicit user follow-ups can cross channels')
         held=send('fixture-hold')
         other=send('fixture-hold')
         wait(lambda: job(held)['progress'] and job(other)['progress'])
@@ -353,20 +388,33 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         wait(lambda: job(other)['state']=='stopped')
         no_steer=send('fixture-later',agent='claude')
         wait(lambda: job(no_steer)['progress'])
-        send('fixture-next',flow=no_steer)
+        send('fixture-next',flow=no_steer,appendTo=no_steer)
         finished(no_steer,'next completed')
         assert [r['text'] for r in api('workspace/activity?flow='+no_steer)['items'] if r['kind']=='show']==['next completed','first completed']
         print('PASS: concurrent messages, delegation, progress, steering, per-job cancellation and non-steering continuation')
-        failed=send('保存草稿并导出说明')
+        # The correction follows the second submission, but belongs to the first turn.
+        failed=send('fixture-hold')
+        wait(lambda: job(failed)['progress'])
+        send('保存草稿并导出说明',flow=failed)
+        send('只列 iOS',flow=failed,appendTo=failed)
         wait(lambda:job(failed)['state']=='error')
         seq=job(failed)['latest']
         # A new turn intentionally repeats the same write with a *new* key.
         # The previous draft must survive and its ID must be returned.
         send('重试未完成的导出',project=None,flow=failed,retryOf=seq)
         finished(failed,'导出成功')
-        assert sum(t['title']=='重试保留的草稿' for t in api('snapshot')['topics'])==1
+        drafts=[t for t in api('snapshot')['topics'] if t['title']=='重试保留的草稿']
+        assert len(drafts)==1
+        retry=job(failed)['anchor']
+        def draft_receipt():
+            result=api('bot/jobs/'+failed+'/wait?until=topic&anchor='+retry)
+            assert result['ready'] and [o['id'] for o in result['objects'] if o['kind']=='topic']==[drafts[0]['id']],result
+        draft_receipt()
         api('bot/send',dict(id=str(uuid.uuid4()),flow=failed,text='stale retry',retryOf=seq),status=400)
-        print('PASS: partial retry reuses committed writes and rejects stale retries')
+        finished(send('fixture-cli',flow=failed),'CLI verified')
+        assert not api('bot/jobs/'+failed+'/wait?until=topic')['ready']
+        draft_receipt()
+        print('PASS: queued retry keeps its own corrections and receipts, including after reuse')
         delivered=send('fixture-files')
         finished(delivered,'周报已更新')
         files=api('bot/files?project=inspiration&type=text/markdown&q=Tide')['items']
@@ -405,8 +453,10 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         finished(home,thread)
         assert job(held)['state']=='running' and job(held)['anchor']==anchor
         assert not job(home)['split'] and job(home)['anchor']!=anchor
-        api('bot/jobs/'+held+'/stop',{})
+        api('bot/jobs/'+held+'/stop',dict(anchor=anchor))
         wait(lambda: job(held)['state']=='stopped')
+        assert api('bot/jobs/'+home+'/wait?anchor='+anchor)['state']=='stopped'
+        assert api('bot/jobs/'+home+'/wait')['reply']==thread
         trace=[line.split() for line in (Path(tmp)/'processes').read_text().splitlines()]
         foreground={pid for pid,f,_ in trace if f==home}
         assert len(foreground)==1 and foreground.isdisjoint(pid for pid,f,_ in trace if f in (held,done))
@@ -419,11 +469,12 @@ with tempfile.TemporaryDirectory(prefix='cala-steward-') as tmp:
         # own thread. Only an explicit correction should steer the original.
         assert send('fixture-hold',home=True)==home
         wait(lambda: job(home)['progress'])
+        api('bot/jobs/'+home+'/stop',dict(anchor=anchor),status=400)
         independent=send('fixture-cli',home=True)
         assert independent!=home
         finished(independent,'CLI verified')
         assert job(home)['state']=='running'
-        send('继续',flow=home)
+        send('继续',flow=home,appendTo=job(home)['anchor'])
         finished(home,'Steered: 继续')
         assert send('fixture-home-follow',home=True)==home
         finished(home,thread)

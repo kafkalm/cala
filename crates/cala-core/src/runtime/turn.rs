@@ -5,6 +5,20 @@ use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path};
 
+// A new provider turn after interruption must see accepted corrections in
+// submission order, including ones the provider never echoed into history.
+pub(crate) fn recovery_messages(
+    prompt: &str,
+    steers: &mut rusqlite::Statement<'_>,
+    params: impl rusqlite::Params,
+) -> Result<Vec<String>> {
+    let mut messages = vec![prompt.to_owned()];
+    for steer in steers.query_map(params, |r| r.get::<_, String>(0))? {
+        messages.push(steer?);
+    }
+    Ok(messages)
+}
+
 pub(crate) struct Pending {
     pub rpc_id: Value,
     pub method: String,
@@ -42,6 +56,14 @@ impl Agent {
                 "input": crate::attachments::input(data, prompt),
                 "effort": effort,
             }),
+        )
+        .await
+    }
+
+    pub(crate) async fn interrupt_turn(&mut self, turn: &str) -> Result<Value> {
+        self.request(
+            "turn/interrupt",
+            json!({"threadId":self.thread_id(),"turnId":turn}),
         )
         .await
     }
@@ -117,6 +139,7 @@ impl Agent {
                 ),
                 "Invalid terminal turn status"
             );
+            pending.clear();
             return Ok(Event::Completed);
         }
         Ok(Event::Update)

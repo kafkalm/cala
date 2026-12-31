@@ -63,14 +63,12 @@ impl Repository<'_> {
         // Steers are absent from metric_events. They are durable after RPC
         // acceptance, even if the agent hasn't echoed the user message yet.
         // A restart creates another native turn, not a new logical request.
-        let mut messages = vec![prompt];
         let mut steers = conn.prepare(
             "SELECT payload->>'$.prompt' FROM events
              WHERE task_id=? AND id>? AND kind='message.steered' ORDER BY id",
         )?;
-        for steer in steers.query_map(params![id, since], |r| r.get::<_, String>(0))? {
-            messages.push(steer?);
-        }
+        let messages =
+            crate::runtime::turn::recovery_messages(&prompt, &mut steers, params![id, since])?;
         let mut responses = Vec::new();
         let mut stmt = conn.prepare(
             "SELECT r.method,r.params,r.response FROM metric_events e JOIN requests r ON r.id=json_extract(e.payload,'$.id')

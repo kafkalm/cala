@@ -1,3 +1,4 @@
+import {Channel} from '../shared/channel.js';
 import {operationKey} from '../shared/routes.js';
 import {background,quotedMessage} from './message-input.js';
 import {context,references} from './context.js';
@@ -6,15 +7,20 @@ import {answerForm} from './question.js';
 import {currentStep,withActivity} from './activity.js';
 import {showCard,serializeCard} from './chat.js';
 
-const requests='/v1/connectors/feishu/requests/';
 const encode=encodeURIComponent;
 const direct=r=>r.via==='bot'&&!r.group;
 // Feishu rejects fractional seconds in message search (99992402).
 const searchTime=ms=>new Date(ms).toISOString().slice(0,19)+'Z';
-export class Personal {
+export class Personal extends Channel {
   nextSearchAt=0;
   constructor(cala,feishu,state,env){
-    Object.assign(this,{cala,feishu,state,owner:env.FEISHU_OWNER_OPEN_ID,app:env.FEISHU_APP_ID});
+    super(cala,state,'feishu',env.CALA_FEISHU_ACCOUNT||'default');
+    const show=(r,result)=>this.update(r,result);
+    const question={show,decode:(request,value,response)=>response||(typeof value==='string'
+      ?answerText(request,value.replace(/^回答\s+/,'').trim()):answerForm(request,value))};
+    this.questions={text:question,single:question,multiple:question,form:question};
+    this.approval={show,decode:(request,value,response)=>response||answerText(request,value)};
+    Object.assign(this,{feishu,owner:env.FEISHU_OWNER_OPEN_ID,app:env.FEISHU_APP_ID});
   }
   id(m){return operationKey(this.app,'personal',m)}
   async receive(m,text,route,via,user,chat,{quoted,resources=[],card}={}){
@@ -27,19 +33,25 @@ export class Personal {
       at:Number(m.create_time),internal:chat?.external===false,
       via,visibility:route.visibility,text};
     const stop=(text==='stop'||text==='停止')&&(via==='user'||!group)&&!resources.length;
-    if(direct(command)&&!resources.length&&!stop){
-      const parent=state.get('message:'+m.parent_id);
-      const active=state.active().filter(r=>r.phase==='running'&&(m.parent_id
-        ?parent?.personal===r.id:r.chat===command.chat&&r.thread===command.thread));
-      if(active.length===1){
-        const target=active[0],result=await this.cala(requests+target.id);
-        if(result.request&&state.get('message:'+target.live)?.request===result.request.id){
-          await this.answer(target,result.request,text);
-          state.set('out:'+m.message_id,true);
-          return;
-        }
-        if(result.state==='running'&&result.flow===target.flow){
-          await this.cala('/v1/bot/send',{id,text,flow:target.flow});
+    // Only a quoted live card can steer a running request.
+    let flow;
+    if(direct(command)&&m.parent_id&&!resources.length&&!stop){
+      const ref=state.get('message:'+m.parent_id);
+      const target=ref?.personal&&state.command(ref.personal);
+      if(target&&direct(target)&&target.chat===command.chat&&target.thread===command.thread){
+        if(target.phase==='sent'&&target.receipt===m.parent_id)flow=target.flow;
+        if(target.phase==='running'&&target.live===m.parent_id){
+          const result=await this.request(target.id);
+          if(result.request?.interaction.kind==='question'&&ref.request===result.request.id){
+            await this.answer(target,result.request,text);
+          }else if(!ref.request&&result.state==='running'&&ref.flow&&ref.flow===result.flow){
+            await this.append(target,id,text,ref.flow);
+          }else{
+            // The card can change workers before the next poll. Never send
+            // a late correction to the new worker or turn it into a new job.
+            await this.feishu('/im/v1/messages/'+encode(m.parent_id)+'/reply',{
+              msg_type:'text',content:JSON.stringify({text:'卡片状态已变化，这条回复未提交。请查看最新卡片。'}),uuid:id});
+          }
           state.set('out:'+m.message_id,true);
           return;
         }
@@ -53,7 +65,7 @@ export class Personal {
       const target=matches[0];
       if(target.phase==='received')state.advance(target.id,'cancelled');
       else {
-        const {stopped}=await this.cala(requests+target.id,undefined,'DELETE');
+        const {stopped}=await this.stop(target.id);
         if(!stopped.length){state.advance(id,'not_running');return}
         if(!target.live)state.advance(target.id,'stopped');
       }
@@ -71,21 +83,28 @@ export class Personal {
     const quote_attachments=references(id,files,quoted?.resources||[]);
     if(attachments.length||quote_attachments.length)command.files=files;
     const {selection}=await this.cala('/v1/bot/agent');
-    // Mentions and /ai share history in the same chat and topic, even after a rename.
-    const conversation=operationKey(this.app,'conversation',m.chat_id,command.thread);
-    const input={...selection,id,text,home:true,space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
-      feishu:{conversation,interactive:true,source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
+    const publish=!direct(command)&&route.visibility==='original'&&(via==='bot'||user?.canSend);
+    const input={...selection,id,text,...(flow?{flow}:{home:true}),space:'personal',zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+      channel:this.channel(command,publish),
+      chat:{source:via,group,name:chat?.name||null,topic:!!command.thread,quote,
         card:card?.slice(0,4000)||null,attachments,quote_attachments,
         quote_unavailable:!!(m.parent_id||m.root_id)&&!quote}};
     if(state.create({...command,input}))await this.start(id,input);
   }
-  async start(id,input){
-    const {flow}=await this.cala('/v1/bot/send',input);
-    this.state.advance(id,'running',{flow,input:null});
+  // Mentions and /ai share history in the same chat and topic, even after a rename.
+  channel(command,publish=false){
+    const conversation=operationKey(this.app,'conversation',command.chat,command.thread);
+    const channel=this.describe(conversation,k=>k!=='publish'||publish);
+    if(command.group&&command.thread)channel.routing='session';
+    return channel;
   }
+  append(target,id,text,flow){
+    return this.cala('/v1/bot/send',{id,text,flow,appendTo:target.id,channel:this.channel(target)});
+  }
+  stop(id){return this.request(id,'DELETE')}
   // Keep execution details in the owner's DM, including for group commands.
-  async show(r,view,request){
-    const id=await showCard(this,this.owner,'live:'+r.id,view,{personal:r.id,request},null,'open_id');
+  async show(r,view,request,flow){
+    const id=await showCard(this,this.owner,'live:'+r.id,view,{personal:r.id,request,flow},null,'open_id');
     if(!r.live)this.state.update(r.id,{live:id});
     return id;
   }
@@ -93,17 +112,16 @@ export class Personal {
     const r=this.state.command(ref.personal);
     if(e.operator?.open_id!==this.owner||r?.phase!=='running'||r.live!==e.context.open_message_id)return;
     const {op,id,response}=e.action.value;
-    if(op==='stop'&&id===r.id)return this.cala(requests+r.id,undefined,'DELETE');
+    if(op==='stop'&&id===r.id)return this.stop(r.id);
     if(op!=='answer'||!id||id!==ref.request)return;
-    const {request}=await this.cala(requests+r.id);
+    const {request}=await this.request(r.id);
     if(request?.id!==id)return;
-    if(response)return this.cala('/v1/bot/actions',{id,reply:response});
-    await this.answer(r,request,e.action.form_value||{});
+    await this.answer(r,request,e.action.form_value||{},response);
   }
-  async answer(r,request,value){
+  async answer(r,request,value,response){
     let reply;
     try{
-      reply=typeof value==='string'?answerText(request,value.replace(/^回答\s+/,'').trim()):answerForm(request,value);
+      reply=this.handler(request).decode(request,value,response);
     }
     catch(err){
       await this.feishu('/im/v1/messages/'+encode(r.live)+'/reply',{
@@ -120,7 +138,7 @@ export class Personal {
     const view=request?approval(request,true):draft?replyCard(title,draft):card(title,r.text);
     if(r.name)view.header.title.content=(view.header.title.content+' · '+r.name).slice(0,100);
     view.elements.push({tag:'action',actions:[button('停止',{op:'stop',id:r.id})]});
-    await this.show(r,withActivity(view,activity),request?.id);
+    await this.show(r,withActivity(view,activity),request?.id,result.flow);
   }
   context(r,user,options){return context(this,r,user,options)}
   async search(user,route){
@@ -156,39 +174,14 @@ export class Personal {
     }
     state.set('searchTo',now);
   }
-  async poll(route,user){
-    let streaming=false;
-    for(const r of this.state.active()){
-      if(r.phase==='received'){
-        if(r.input)await this.start(r.id,r.input);
-        else this.state.advance(r.id,'uncertain');
-        continue;
-      }
-      const result=await this.cala(requests+r.id);
-      if(result.context){
-        const {read}=result.context;
-        const page=await this.context(r,user,result.context).catch(()=>({error:'无法读取原会话，请提供原文'}));
-        await this.cala('/v1/connectors/feishu/context/'+encode(read),page);
-      }
-      if(result.pending){
-        if(result.state==='running')streaming=true;
-        if(result.request||result.state==='running'){
-          await this.update(r,result).catch(err=>console.error('Bot reply',r.id,err.message));
-        }
-        continue;
-      }
-      if(result.reply&&direct(r)){
-        await this.directReply(r,result);
-        continue;
-      }
-      const title=result.reply?'已完成':result.state==='stopped'?'已停止':'执行中断';
-      if(r.live)await this.show(r,withActivity(card(title,r.text),result.activity,true)).catch(()=>{});
-      if(result.reply)await this.preview(r,result.reply,route,user);
-      else this.state.advance(r.id,result.state==='idle'?'empty':result.state);
-    }
-    return streaming;
+  async send(r,result,route,user){
+    if(result.reply&&direct(r))return this.directReply(r,result);
+    const title=result.reply?'已完成':result.state==='stopped'?'已停止':'执行中断';
+    if(r.live)await this.show(r,withActivity(card(title,r.text),result.activity,true)).catch(()=>{});
+    if(result.reply)await this.preview(r,result.reply,route,user);
+    else this.state.advance(r.id,result.state==='idle'?'empty':result.state);
   }
-  async directReply(r,{reply,activity}){
+  async directReply(r,{reply,activity,flow}){
     this.state.advance(r.id,'sending',{reply});
     try{
       const receipt=await this.show(r,withActivity(replyCard('已完成',reply),activity,true)).catch(async err=>{
@@ -199,13 +192,13 @@ export class Personal {
         if(!sent.message_id)throw Error('Missing receipt');
         return sent.message_id;
       });
-      this.state.advance(r.id,'sent',{receipt});
+      this.state.advance(r.id,'sent',{receipt,flow:flow||r.flow});
     }catch(e){this.state.advance(r.id,e.code?'draft':'uncertain')}
   }
   async preview(r,reply,route,user){
     const {state,feishu,owner}=this;
     const visible=r.visibility==='original'&&route.visibility==='original';
-    const publish=visible&&(r.via==='bot'||user?.canSend)&&reply.length<=6000;
+    const publish=visible&&(!r.methods||r.methods.includes('publish'))&&(r.via==='bot'||user?.canSend)&&reply.length<=6000;
     const target=r.name||r.chat;
     const title='Cala Bot · '+target;
     const preview=card(title,r.text.slice(0,140)+'\n\n'+reply.slice(0,6500));
@@ -247,6 +240,10 @@ export class Personal {
       return this.closePreview(r,'已保留草稿',reply);
     }
     if(op!=='publish')return;
+    return this.publish(r,reply,user);
+  }
+  async publish(r,reply,user){
+    const {state}=this,{id}=r;
     const api=r.via==='user'?user:this.feishu;
     state.advance(id,'sending',{reply,confirmed:Date.now()});
     try{

@@ -15,7 +15,7 @@ pub(super) fn load(db: &Connection, id: &str) -> Result<Option<Value>> {
 }
 
 pub(super) fn record(db: &Connection, flow: &str, entry: Value) -> Result<()> {
-    let Some(id) = requests::anchor(db, flow)? else {
+    let Some(id) = requests::anchor(db, flow, "update")? else {
         return Ok(());
     };
     let mut activity = load(db, &id)?.unwrap_or_else(|| json!({"items":[],"total":0}));

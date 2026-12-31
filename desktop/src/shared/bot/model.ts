@@ -97,7 +97,7 @@ export type Schedule = {
   enabled: boolean;
   busy: boolean;
 };
-export type Quote = { name: string; flow?: string; reference?: string };
+export type Quote = { name: string; flow?: string; appendTo?: string; reference?: string };
 export type Pane = 'pulse' | 'files' | 'schedules' | 'search' | 'settings' | 'memory' | 'jobs';
 export type Detail =
   | { kind: 'file'; id: string }

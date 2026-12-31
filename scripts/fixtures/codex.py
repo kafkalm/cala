@@ -582,6 +582,10 @@ for line in sys.stdin:
             assert len(params['input']) == 1 and 'You are Cala Bot,' not in prompt
             assert 'You are Cala Bot,' in guide and 'Cala data: ' not in guide
             assert server is None
+            if data['context'].get('dispatcher'):
+                assert 'You are the home dispatcher' in guide
+            elif data['context'].get('parent') or (data['context'].get('channel') or {}).get('routing')=='session':
+                assert 'You are the home dispatcher' not in guide
             from bot import run_bot, with_frontend
             if '统计本周的回归次数。' in prompt:
                 continue
@@ -669,15 +673,17 @@ for line in sys.stdin:
                 complete(turn,text=json.dumps(page['items']+earlier['items']+ambient['items']))
                 continue
             if prompt == 'fixture-context':
-                complete(turn,text=json.dumps(dict(thread=thread,feishu=data['context'].get('feishu'),
-                    history=data.get('recent',[])+data.get('background',[]))))
+                complete(turn,text=json.dumps(dict(thread=thread,chat=data['context'].get('chat'),channel=data['context'].get('channel'),
+                    dispatcher=data['context'].get('dispatcher',False),history=data.get('jobs',[]))))
                 continue
             if prompt in ('fixture-home', 'fixture-home-follow'):
                 assert data['context']['home']
                 assert cli('context').get('project_id') == data['context'].get('project')
                 if prompt == 'fixture-home-follow':
-                    assert 'recent' not in data
-                    assert any(b['text']=='CLI verified' for b in data['background'])
+                    assert 'recent' not in data and 'background' not in data
+                    assert all('text' not in item for item in data.get('jobs',[]))
+                    reports=[j for j in data.get('jobs',[]) if j['title']=='Tide 周报']
+                    assert bool(reports)==bool(data['context'].get('project'))
                 complete(turn,text=thread)
                 continue
             if 'fixture-hold' in prompt:
