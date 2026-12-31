@@ -1076,43 +1076,26 @@ impl Cala {
                 )
                 .vertical_scrollbar(state);
         }
-        let device = &topic["device"];
-        let muted = if device.s("state") == "offline" {
-            c.red
-        } else {
-            c.sub
+        let metric = |key| {
+            let item =
+                extensions::Item::native(key, topic, &tasks, &self.prefs.completed_time_format)?;
+            let color = item.color(c);
+            Some(item.inline_metric(color))
         };
-        let footer =
-            row()
-                .h(px(36.))
-                .flex_none()
-                .border_t_1()
-                .border_color(c.line)
-                .px(px(12.))
-                .gap(px(9.))
-                .child(row().flex_1().min_w_0().gap(px(4.)).when(
-                    !device.s("name").is_empty(),
-                    |v| {
-                        v.child(icon("monitor", 12., muted))
-                            .child(label(device.s("name").to_string(), ty::META, muted).flex_1())
-                    },
-                ))
-                .when_some(topic["timing"]["elapsed_ms"].as_i64(), |v, n| {
-                    v.child(
-                        row()
-                            .gap(px(4.))
-                            .child(icon("clock", 12., c.sub))
-                            .child(label(duration(n), ty::META, c.sub)),
-                    )
-                })
-                .when_some(topic["usage"]["total_tokens"].as_i64(), |v, n| {
-                    v.child(
-                        row()
-                            .gap(px(4.))
-                            .child(icon("coins", 12., c.sub))
-                            .child(label(extensions::compact(n), ty::META, c.sub)),
-                    )
-                });
+        let footer = row()
+            .h(px(36.))
+            .flex_none()
+            .border_t_1()
+            .border_color(c.line)
+            .px(px(12.))
+            .gap(px(9.))
+            .child(row().flex_1().min_w_0().children(metric("device")))
+            .children(
+                ["timing", "usage"]
+                    .into_iter()
+                    .filter_map(metric)
+                    .map(|v| v.flex_none()),
+            );
         col()
             .absolute()
             .left(px(rail.width - width))

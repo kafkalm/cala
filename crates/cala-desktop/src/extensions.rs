@@ -293,6 +293,9 @@ impl Item {
             provider: first(item.s("provider"), key).to_owned(),
         }
     }
+    fn usage(tokens: i64) -> Self {
+        Self::new("usage", compact(tokens), "layers")
+    }
     pub(super) fn native(key: &str, t: &Value, tasks: &[&Value], format: &str) -> Option<Self> {
         let mut item = match key {
             "git" => {
@@ -338,7 +341,7 @@ impl Item {
             }
             "usage" if t["usage"]["total_tokens"].is_number() => {
                 let usage = &t["usage"];
-                let mut v = Self::new(key, compact(usage.n("total_tokens")), "layers");
+                let mut v = Self::usage(usage.n("total_tokens"));
                 v.detail = join(
                     [
                         ("inputTokens", "input_tokens"),
@@ -445,7 +448,7 @@ impl Item {
             "device" => Self::new(key, tr("thisMac"), "monitor"),
             "timing" => Self::new(key, duration(720000), "clock"),
             "finished_at" => Self::new(key, completed_sample(format), "calendar-check"),
-            "usage" => Self::new(key, compact(42800), "layers"),
+            "usage" => Self::usage(42800),
             "agent" => Self::new(
                 key,
                 agent_name(first(project.s("default_agent"), "codex")).to_owned(),
@@ -480,6 +483,21 @@ impl Item {
             "warning" | "pending" => c.attention,
             _ => c.sub,
         }
+    }
+    pub(super) fn inline_metric(self, color: Hsla) -> Stateful<Div> {
+        let text = first(&self.summary, &self.value).to_owned();
+        row()
+            .id(self.key)
+            .min_w_0()
+            .gap(px(4.))
+            .h(ty::META.leading())
+            .child(icon(self.icon, 12., color))
+            .child(summary_label(text, ty::META, color).font_features(tabular_numbers()))
+            .when(!self.detail.is_empty(), |v| {
+                v.tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(self.detail.clone()).build(w, cx)
+                })
+            })
     }
     pub fn content(&self, chip: bool, style: ty::Style, c: Colors) -> Div {
         let color = self.color(c);
@@ -665,19 +683,7 @@ pub(super) fn task_metrics(task: &Value, order: &[&str], format: &str, c: Colors
             .pl(px(49.))
             .gap(px(10.))
             .flex_wrap()
-            .children(metrics.map(|item| {
-                let text = first(&item.summary, &item.value).to_owned();
-                row()
-                    .id(item.key)
-                    .gap(px(4.))
-                    .h(px(14.))
-                    .flex_none()
-                    .child(icon(item.icon, 12., c.muted))
-                    .child(label(text, ty::META, c.muted).font_features(tabular_numbers()))
-                    .tooltip(move |w, cx| {
-                        gpui_component::tooltip::Tooltip::new(item.detail.clone()).build(w, cx)
-                    })
-            })),
+            .children(metrics.map(|item| item.inline_metric(c.muted).flex_none())),
     )
 }
 pub fn groups(
