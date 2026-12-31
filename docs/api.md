@@ -513,6 +513,10 @@ To save an existing UTF-8 workspace file, send authenticated `PUT /v1/tasks/{id}
 
 The file tab uses `GET /v1/tasks/{id}/changes?head=true&path=…` to fetch the file at HEAD as `{"text":"…"}` (empty for untracked files). The client compares this with its current draft without saving.
 
+`GET /v1/tasks/{id}/git-graph` reads local history on the task executor without creating a checkout or fetching. The default `scope=related` follows HEAD and the default branch (preferring its remote-tracking tip). `all` includes local branches, remotes and tags, and `mainline` follows HEAD's first parents. Optional `q` matches the subject, author, SHA or ref. The response contains up to 100 `commits` in date order with `id`, `parents`, `author`, `time` (Unix seconds), `subject` and `refs`. For another page send `offset=next` and `anchor` equal to the previous page's last ID. A null `next` ends the list and `{"reset":true}` requests a fresh first page.
+
+On the same route, `commit` takes a full object ID and returns file `entries` compared with the first parent (or the empty tree for a root). Adding a relative `path` returns a bounded unified `diff` for just that file. These comparisons exclude the index and working directory.
+
 The Topic menu reads `GET /v1/topics/{id}/changes` for the current shared checkout, including any adopted Race result. It accepts the same optional `path` as the Session review. Independent Fork and active Race reviews use their own starting snapshots.
 
 By default `GET /v1/tasks/{id}/changes` compares the current checkout with the merge base of its HEAD and the project HEAD, including local edits and non-ignored untracked files. Tasks sharing that worktree see the same changes. Direct project sessions compare against HEAD. Each entry has a path, change status, and added/removed line counts (null for binary files or untracked files above 16 MiB, which carry `oversized: true`). Pass `?path=…` to load the unified diff for one file, up to 2 MiB and 10,000 lines.

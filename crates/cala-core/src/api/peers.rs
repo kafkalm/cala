@@ -250,6 +250,7 @@ pub(super) fn supported(method: &Method, path: &str) -> bool {
                         | "files"
                         | "skills"
                         | "changes"
+                        | "git-graph"
                         | "switch-agent"
                 ]
                 | ["tasks", _, "browser", "snapshot" | "screenshot"]

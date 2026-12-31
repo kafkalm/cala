@@ -108,7 +108,7 @@ async fn read(
     Ok(Json(result))
 }
 
-fn git(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
+pub(super) fn git(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
     let output = Command::new("git")
         .args(["--literal-pathspecs", "-c", "color.ui=false"])
         .args(args)
@@ -127,7 +127,7 @@ fn git(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
 const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 const PATCH_LIMIT: u64 = 2 * 1024 * 1024;
 
-fn patch(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
+pub(super) fn patch(root: &FsPath, args: &[&str]) -> anyhow::Result<String> {
     let mut child = Command::new("git")
         .args(["--literal-pathspecs", "-c", "color.ui=false"])
         .args(args)
@@ -336,6 +336,10 @@ fn tracked(root: &FsPath, against: &str) -> anyhow::Result<BTreeMap<String, Valu
             ".",
         ],
     )?;
+    parse_changes(&output)
+}
+
+pub(super) fn parse_changes(output: &str) -> anyhow::Result<BTreeMap<String, Value>> {
     let mut records = output.split_terminator('\0').peekable();
     let mut statuses = BTreeMap::new();
     while let Some(record) = records.next_if(|record| record.starts_with(':')) {

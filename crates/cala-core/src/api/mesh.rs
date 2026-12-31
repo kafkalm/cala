@@ -436,7 +436,7 @@ pub(super) fn allowed(method: &Method, path: &str, bot: bool) -> bool {
                 | [
                     "tasks",
                     _,
-                    "requests" | "result" | "changes" | "skills" | "files" | "file"
+                    "requests" | "result" | "changes" | "git-graph" | "skills" | "files" | "file"
                 ]
                 | [
                     "tasks",

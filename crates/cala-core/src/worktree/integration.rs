@@ -422,6 +422,11 @@ struct Target {
     remote: Option<String>,
 }
 
+pub(crate) async fn graph_base(repo: &Path) -> Option<String> {
+    let target = target(repo).await.ok()?;
+    target.upstream.or(target.local)
+}
+
 async fn target(repo: &Path) -> Result<Target> {
     let remotes = git(repo, &["remote"]).await?;
     let remote = if remotes.lines().any(|s| s == "origin") {

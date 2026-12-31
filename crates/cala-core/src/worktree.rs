@@ -16,7 +16,7 @@ mod usage;
 pub(crate) use cleanup::preview_expiry;
 pub use cleanup::run_cleanup;
 pub(crate) use clone::clone_project;
-pub(crate) use integration::branch_base;
+pub(crate) use integration::{branch_base, graph_base};
 pub(crate) use usage::DiskCache;
 
 // Prepare, resident-session reuse and retirement all pass the same per-tree gate.

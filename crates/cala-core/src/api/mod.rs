@@ -8,6 +8,7 @@ mod compression;
 mod context;
 pub(crate) mod device_info;
 mod federation;
+mod git_graph;
 mod git_tools;
 pub(crate) use git_tools::DiskScan;
 pub(crate) mod terminal;
@@ -227,6 +228,7 @@ pub fn router(app: Arc<App>) -> Router {
             get(orchestrations::assignment),
         )
         .route("/v1/tasks/{id}/changes", get(session_changes::changes))
+        .route("/v1/tasks/{id}/git-graph", get(git_graph::read))
         .route("/v1/topics/{id}/changes", get(session_changes::topic_changes))
         .route("/v1/projects/{id}/skills", get(session_suggestions::project_skills))
         .route("/v1/projects/{id}/branches", get(branches::list))
